@@ -81,6 +81,20 @@ public final class SoundSection extends Section {
         final Audio a = Audio.get(x);
         if (a == null) { smartTabs(c, x, sc, null, false, false); return; } // no MicomAudioManager (emulator)
 
+        // What this car reported, for adapting to other audio systems (Meridian, Bose, Krell...) from a user's log:
+        // grep "ccncSound". Smart-control keys answer -1 (none) when the stock sound app doesn't offer that option.
+        try {
+            StringBuilder d = new StringBuilder("sound: amp=").append(a.integer("getAmpType"))
+                    .append(" dsc=").append(a.integer("getSoundAvailability", BOSE_DSC))
+                    .append(" product=").append(android.os.Build.PRODUCT).append(" premium");
+            for (int k : PREMIUM) d.append(" 0x").append(Integer.toHexString(k)).append('=').append(sc.value(k));
+            d.append(" active");
+            for (int k : ACTIVE) d.append(" 0x").append(Integer.toHexString(k)).append('=').append(sc.value(k));
+            d.append(" tone=").append(a.setting(BASS)).append('/').append(a.setting(MIDDLE)).append('/').append(a.setting(TREBLE))
+                    .append(" pos=").append(a.setting(FADE)).append('/').append(a.setting(BALANCE));
+            android.util.Log.i("ccncSound", d.toString());
+        } catch (Throwable t) { android.util.Log.w("ccncSound", "sound diagnostics", t); }
+
         // Premium Sound (PremiumSound.getList): Dynamic Speed Compensation when SoundAdvancedManager has BOSE_DSC
         // (getAmpType Bose + getSoundAvailability(BOSE_DSCMODE 0x2f) == 1; value getSoundSetting == 1, write setSound(0x2f, 1/0));
         // Start-up Volume Limit on KR20y6th builds (stepofspec >= 25): get/setAutoAdjustingVolumeSetting(boolean).

@@ -100,6 +100,7 @@ public final class ThemePacks {
             if (a != null) for (int i = 0; i < 4 && i < a.length(); i++) bg[i] = color(a.optString(i), bg[i]);
             String wall = o.optString("wallpaper", null);
             String icons = o.optString("icons", null);
+            String cards = o.optString("cards", null);
             List<String> brands = new ArrayList<String>();
             JSONArray b = o.optJSONArray("brands");
             if (b != null) for (int i = 0; i < b.length(); i++) brands.add(b.optString(i).toLowerCase(java.util.Locale.US));
@@ -110,6 +111,7 @@ public final class ThemePacks {
                     color(k.optString("subtext"), base.subtext), color(k.optString("accent"), base.accent),
                     wall == null || wall.length() == 0 ? null : SCHEME + id + "/" + wall,
                     icons == null || icons.length() == 0 ? null : SCHEME + id + "/" + icons);
+            if (cards != null && cards.length() > 0 && !"null".equals(cards)) t.cards = SCHEME + id + "/" + cards;
             return new Pack(id, name, o.optString("author", ""), o.optString("version", ""), brands,
                     o.optString("boot_video", null), o.optString("shutdown_video", null), t, json);
         } catch (Throwable e) {

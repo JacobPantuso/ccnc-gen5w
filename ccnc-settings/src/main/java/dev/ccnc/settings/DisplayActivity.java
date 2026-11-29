@@ -62,7 +62,7 @@ public final class DisplayActivity extends Activity {
         sv.addView(col);
         content.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         col.addView(text(mgr == null ? "The display service isn't available on this unit (sample values shown)" : "Current values from the display service", 14f, Palette.HINT, Fonts.REGULAR));
-        col.addView(Ui.row(this, "Open Gen5W Stock Launcher", null, null, new View.OnClickListener() {
+        col.addView(Ui.row(this, "Return to Stock Launcher", null, null, new View.OnClickListener() {
             @Override public void onClick(View v) { Ui.openStockLauncher(DisplayActivity.this); }
         }));
 

@@ -46,12 +46,21 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
 
     /** Opens the popup, or closes it when it is already up. False only if it could not be shown. */
     static boolean toggle(Context c) {
+        long now = android.os.SystemClock.uptimeMillis();
         if (shown != null) {
+            // Over CarPlay one press of the seat button arrives twice (the car's own event, then again as CarPlay
+            // hands the screen back): the popup opened and shut at once and only Home was left. A toggle this soon
+            // after opening is that echo, not a second press.
+            if (now - openedAt < 1000) { Log.i(TAG, "seat button again " + (now - openedAt) + " ms after opening: kept open"); return true; }
             shown.hide();
             return true;
         }
+        openedAt = now;
+        Log.i(TAG, "seat button: opening");
         return new SeatOverlay(c.getApplicationContext()).show();
     }
+
+    private static long openedAt;
 
     private boolean show() {
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(

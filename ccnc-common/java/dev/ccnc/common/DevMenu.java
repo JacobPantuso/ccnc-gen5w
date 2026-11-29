@@ -666,7 +666,7 @@ public final class DevMenu {
             return "Couldn't prepare the export: " + t;
         }
         try {
-            String r = root("sh " + collect.getAbsolutePath() + " " + raw.getAbsolutePath(), 90000);
+            String r = root("sh " + collect.getAbsolutePath() + " " + raw.getAbsolutePath(), 180000);
             if (!r.startsWith("Ran through") || !r.contains("collected")) return r;
             // Clean every file the root step collected, plus ccNC's own summary.
             deleteTree(clean);
@@ -734,16 +734,25 @@ public final class DevMenu {
                     } catch (Throwable ignored) { }
                 } });
                 r.start();
+                long end = android.os.SystemClock.uptimeMillis() + timeoutMs;
                 r.join(timeoutMs);
-                int code;
-                try { code = p.exitValue(); } catch (IllegalThreadStateException e) { p.destroy(); code = -1; }
+                // The output can end a moment before the command does: wait for the command itself, up to the limit.
+                // (Asking for its exit code straight away failed there, and the export was reported as "exit -1".)
+                int code = -1;
+                boolean timedOut = false;
+                while (true) {
+                    try { code = p.exitValue(); break; } catch (IllegalThreadStateException e) {
+                        if (android.os.SystemClock.uptimeMillis() >= end) { p.destroy(); timedOut = true; break; }
+                        Thread.sleep(100);
+                    }
+                }
                 String o;
                 synchronized (out) { o = out.toString(); }
                 if (o.length() > 1500) o = "…" + o.substring(o.length() - 1500);
                 Log.i(TAG, bin + " root -c '" + cmd + "' -> " + code + "\n" + o);
                 boolean refused = o.contains("Permission denied") || o.contains("not allowed") || o.contains("daemon not running");
                 if (code == 0 && !refused) return "Ran through " + bin + " (exit 0)\n" + o.trim();
-                why.append(bin).append(": exit ").append(code).append(' ').append(o.trim()).append('\n');
+                why.append(bin).append(timedOut ? ": timed out after " + timeoutMs / 1000 + " s" : ": exit " + code).append(' ').append(o.trim()).append('\n');
             } catch (Throwable t) {
                 why.append(bin).append(": ").append(t.getMessage()).append('\n');
             }

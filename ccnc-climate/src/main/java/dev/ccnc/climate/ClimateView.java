@@ -105,7 +105,7 @@ final class ClimateView extends View {
                 Hit h = down;
                 down = null;
                 invalidate();
-                if (h != null && h.box.contains(x, y)) { h.run.run(); if (h.change) cb.onChanged(); else invalidate(); }
+                if (h != null && h.box.contains(x, y)) { h.run.run(); if (h.change) cb.onChanged(); else invalidate(); s.autoCycle = false; }
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 down = null;
@@ -310,7 +310,8 @@ final class ClimateView extends View {
         img(c, "clm_ic_up_red", l + 28f, t, 64f, a);
         img(c, "clm_ic_down_blue", l + 28f, t + 356f, 64f, a);
         String txt;
-        if (v <= TEMP_RANGE[0]) txt = "LO";
+        if (!driver && s.driverOnly && s.power) txt = "OFF";   // Driver Only: the passenger side is off
+        else if (v <= TEMP_RANGE[0]) txt = "LO";
         else if (v >= TEMP_RANGE[1]) txt = "HI";
         else if (s.celsius) txt = String.format(Locale.US, "%.1f", v);
         else txt = String.format(Locale.US, "%d", Math.round(v * 9f / 5f + 32f));
@@ -321,6 +322,9 @@ final class ClimateView extends View {
 
     private void step(boolean driver, float d) {
         if (!driver && !s.dual) s.dual = true; // touching the passenger side unlinks it
+        // The passenger's temperature ends Driver Only: the car does that itself (the stock screen sends no Driver
+        // Only request for it), so it's only shown here.
+        if (!driver && s.driverOnly) s.driverOnly = false;
         float v = driver ? s.driverTemp : s.passengerTemp;
         v = Math.max(TEMP_RANGE[0], Math.min(TEMP_RANGE[1], v + d));
         if (driver) { s.driverTemp = v; if (!s.dual) s.passengerTemp = v; }
@@ -579,10 +583,22 @@ final class ClimateView extends View {
 
         // OFF, air flow and A/C are on every car; AUTO, the seat popup and SYNC only where the car has them.
         boolean seatPop = eq.anySeatControl();
-        int n = 3 + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0), i = 0;
+        boolean drvOnly = eq.dual && s.driverOnlyAvail;
+        int n = 3 + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0), i = 0;
 
-        if (eq.auto) toggle(c, slot(i++, n, 282f, 220f), 637f, "AUTO", s.auto && s.power, new Runnable() { @Override public void run() {
-            s.auto = !s.auto; s.power = true; if (s.auto) s.blower = Math.max(1, s.blower); } });
+        // AUTO: on cars with AUTO levels, three bars like the seat buttons show the level (low 1, medium 2, high 3),
+        // and a tap while AUTO is on asks the car for its next level (the stock button's same request). The bars
+        // follow what the car reports; nothing is guessed here.
+        boolean autoOn = s.auto && s.power;
+        Runnable autoTap = new Runnable() { @Override public void run() {
+            if (s.auto && s.power && s.autoLevels) { s.autoCycle = true; return; }
+            // AUTO alone: a fan level sent with it is a manual setting, and the car drops AUTO again at once.
+            s.auto = !s.auto; s.power = true; } };
+        if (eq.auto) {
+            float ax = slot(i++, n, 282f, 220f);
+            if (s.autoLevels) levelToggle(c, ax, 637f, "AUTO", autoOn ? s.autoStep : 0, autoTap);
+            else toggle(c, ax, 637f, "AUTO", autoOn, autoTap);
+        }
 
         boolean off = !s.power || (s.blower == 0 && !s.auto);
         float ofx = slot(i++, n, 554f, 220f);
@@ -616,6 +632,8 @@ final class ClimateView extends View {
         toggle(c, slot(i++, n, 1502f, 220f), 637f, "A/C", s.ac && s.power, new Runnable() { @Override public void run() { s.ac = !s.ac; } });
         if (eq.dual) toggle(c, slot(i++, n, 1768f, 220f), 637f, "SYNC", !s.dual, new Runnable() { @Override public void run() {
             s.dual = !s.dual; if (!s.dual) s.passengerTemp = s.driverTemp; } });
+        if (drvOnly) toggle(c, slot(i++, n, 1768f, 220f), 637f, "DRIVER ONLY", s.driverOnly && s.power, new Runnable() { @Override public void run() {
+            s.driverOnly = !s.driverOnly; } });
     }
 
     private final java.util.HashMap<String, Bitmap> ind = new java.util.HashMap<String, Bitmap>();
@@ -645,6 +663,14 @@ final class ClimateView extends View {
     }
 
     /** ccNC ClimateToggleButton: 220 x 71, one 38 x 5 indicator at (91,12), caption 32 px at y18 h47; no background. */
+    /** A bottom-row button with three level bars (like the seat buttons) instead of one: {@code lit} of 3 on. */
+    private void levelToggle(Canvas c, float l, float t, String caption, int lit, Runnable run) {
+        RectF b = box(l, t, 220f, 71f);
+        for (int j = 0; j < 3; j++) indicator(c, l + 66f + j * 32f, t + 12f, 24f, j < lit, false);
+        label(c, caption, l + 110f, t + 18f + 23.5f, 32f, Palette.TEXT, Fonts.REGULAR);
+        hit(b, true, run);
+    }
+
     private void toggle(Canvas c, float l, float t, String caption, boolean on, Runnable run) {
         RectF b = box(l, t, 220f, 71f);
         indicator(c, l + 91f, t + 12f, 38f, on, false);

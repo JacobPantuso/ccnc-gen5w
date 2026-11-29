@@ -112,7 +112,7 @@ public final class ThemeProvider extends ContentProvider {
         if (c != null && "store_info".equals(uri.getLastPathSegment())) return storeInfo(c);
         MatrixCursor m = new MatrixCursor(new String[]{"theme", "accent"});
         if (c != null) {
-            android.content.SharedPreferences p = c.getSharedPreferences("home", Context.MODE_PRIVATE);
+            android.content.SharedPreferences p = HomePrefs.get(c);
             m.addRow(new Object[]{p.getString("theme", "nebula"), p.getInt("accent", 0)});
         }
         return m;
@@ -125,7 +125,7 @@ public final class ThemeProvider extends ContentProvider {
     @Override public int update(Uri uri, ContentValues v, String s, String[] a) {
         Context c = getContext();
         if (c == null || v == null) return 0;
-        android.content.SharedPreferences.Editor e = c.getSharedPreferences("home", Context.MODE_PRIVATE).edit();
+        android.content.SharedPreferences.Editor e = HomePrefs.get(c).edit();
         if (v.containsKey("theme")) e.putString("theme", v.getAsString("theme"));
         if (v.containsKey("store_url") && (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             ThemeStore.prefs(c).edit().putString("url", v.getAsString("store_url")).apply(); // test builds only

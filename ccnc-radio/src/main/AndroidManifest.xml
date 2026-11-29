@@ -28,5 +28,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Station logos for the now-playing chip and ccNC Home (LogoProvider), read-only. -->
+        <provider android:name=".LogoProvider" android:authorities="dev.ccnc.radio.logo" android:exported="true" />
     </application>
 </manifest>

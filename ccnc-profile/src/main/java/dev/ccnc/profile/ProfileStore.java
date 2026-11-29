@@ -81,6 +81,38 @@ final class ProfileStore {
         try { c.getContentResolver().notifyChange(ROOT, null); } catch (Throwable ignored) { }
     }
 
+    /**
+     * The photo the car keeps for profile {@code id} (1 or 2) when it was set from the phone app (getUserImg = 4):
+     * the stock profile app's ProfileImageCopyWriter copies ProfilePicture_Driver1/2 between these folders.
+     * Null when none can be read.
+     */
+    static Bitmap carPhoto(int id) {
+        if (id != 1 && id != 2) return null;
+        String name = "ProfilePicture_Driver" + id;
+        for (String dir : new String[]{"/oem_data/user_profile/", "/mnt/user_profile/system_on_profile/",
+                "/securedata/com.hkmc.system.app.userprofile/picture/"}) {
+            File f = new File(dir + name);
+            for (File g : new File[]{f, new File(f.getPath() + ".png"), new File(f.getPath() + ".jpg")}) {
+                try {
+                    if (!g.isFile() || !g.canRead()) continue;
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(g.getPath(), o);
+                    int sample = 1;
+                    while (o.outWidth / (sample * 2) >= 256 && o.outHeight / (sample * 2) >= 256) sample *= 2;
+                    BitmapFactory.Options d = new BitmapFactory.Options();
+                    d.inSampleSize = sample;
+                    Bitmap b = BitmapFactory.decodeFile(g.getPath(), d);
+                    if (b != null) { android.util.Log.i("ccncProfiles", "car photo for profile " + id + ": " + g); return b; }
+                } catch (Throwable t) {
+                    android.util.Log.i("ccncProfiles", "car photo " + g + ": " + t);
+                }
+            }
+        }
+        android.util.Log.i("ccncProfiles", "no readable car photo for profile " + id);
+        return null;
+    }
+
     /** ccNC avatar n (1-11), or the guest picture for n = 0. */
     static Bitmap avatar(Context c, int n) {
         String name = n <= 0 ? "frs_ic_thumbnail_guest" : String.format(java.util.Locale.US, "frs_ic_detailinfo_01_l_%02d", n);
@@ -105,6 +137,10 @@ final class ProfileStore {
         }
         if (id == Profiles.GUEST) return avatar(c, 0);
         int st = Profiles.stockImage(c, id);
+        if (st == 4) {   // a photo downloaded to the car (Bluelink / MyHyundai app): the car's own copy of it
+            Bitmap b = carPhoto(id);
+            if (b != null) return b;
+        }
         int n = st >= 1 && st <= 3 ? st : st >= 5 && st <= 12 ? st - 1 : id;
         return avatar(c, n);
     }

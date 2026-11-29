@@ -47,6 +47,10 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             {"Apple CarPlay", "com.daudio.app.dipo", ".ui.DipoActivity", "me_ic_mode_cp_n.png"},
     };
 
+    /** The source tiles. SiriusXM has no tile of its own: it lives under Radio (ccNC Radio's SiriusXM tab). */
+    private String[][] sources = SOURCES;
+    static final String SXM = "SiriusXM";
+
     private Media.Source active;
     private final Map<String, Media.State> known = new HashMap<String, Media.State>();
     private String current;       // source name of the latest feed, or null
@@ -116,7 +120,37 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         home.setVisibility(on ? View.GONE : View.VISIBLE);
     }
 
+    /**
+     * The now-playing card: ccNC's own screen for the source, where ccNC has one (Radio: ccNC Radio; SiriusXM has
+     * no ccNC screen: the stock one), else this app's player page.
+     */
+    private void openNowPlaying() {
+        if ("Radio".equals(current) && openCcncRadio()) return;
+        if (SXM.equals(current)) { launchSource(sxmSource()); return; }
+        showPlayer(true);
+    }
+
+    private static String[] sxmSource() { return new String[]{SXM, "", "", "me_ic_mode_radio_160_n.png"}; }
+
+    private boolean openCcncRadio() {
+        Intent i = getPackageManager().getLaunchIntentForPackage("dev.ccnc.radio");
+        if (i == null) return false;
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(i); return true; } catch (Throwable t) { return false; }
+    }
+
     private void launchSource(String[] src) {
+        // Radio: ccNC Radio. SiriusXM: ccNC has no screen of its own, the mode service opens the stock one.
+        if ("Radio".equals(src[0]) && openCcncRadio()) return;
+        if (SXM.equals(src[0])) {
+            new Thread(new Runnable() { @Override public void run() {
+                final int r = dev.ccnc.common.CarMedia.launchMode(MainActivity.this, dev.ccnc.common.CarMedia.MODE_SXM);
+                if (r != dev.ccnc.common.CarMedia.LAUNCHED) runOnUiThread(new Runnable() { @Override public void run() {
+                    Toast.makeText(MainActivity.this, "SiriusXM isn't available right now", Toast.LENGTH_SHORT).show();
+                } });
+            } }, "ccncSxm").start();
+            return;
+        }
         // Bluetooth Audio's screen isn't exported: the mode manager opens it, as the stock media list does.
         if (dev.ccnc.common.CarMedia.BT_AUDIO_PKG.equals(src[1])) {
             int r = dev.ccnc.common.CarMedia.launchMode(this, dev.ccnc.common.CarMedia.MODE_BLUETOOTH);
@@ -219,14 +253,14 @@ public final class MainActivity extends Activity implements Media.Source.Listene
     }
 
     private String[] cur() {
-        for (String[] s : SOURCES) if (s[0].equals(current)) return s;
+        for (String[] s : sources) if (s[0].equals(current)) return s;
         return null;
     }
 
     // ---- media home ----
 
     private final class Home extends View {
-        private final RectF[] hit = new RectF[SOURCES.length + 1];
+        private final RectF[] hit = new RectF[SOURCES.length + 2];
         private int down = -2;
         Home(Context c) { super(c); }
 
@@ -250,18 +284,22 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             if (down == 0) { Paint d = new Paint(); d.setColor(0x26FFFFFF); cv.drawRoundRect(hit[0], 30, 30, d); }
             // one tile per source
             float x = cx + cw + 40;
-            for (int i = 0; i < SOURCES.length; i++) {
-                String[] s = SOURCES[i];
+            int n = sources.length;
+            // 272 wide as on ccNC; narrower when a fifth source (SiriusXM) has to fit before the screen's edge
+            float tw = Math.min(272f, (1876f - x - (n - 1) * 40f) / n);
+            for (int i = n + 1; i < hit.length; i++) hit[i] = null;
+            for (int i = 0; i < n; i++) {
+                String[] s = sources[i];
                 Media.State k = known.get(s[0]);
-                hit[i + 1] = new RectF(x, top, x + 272, top + 272 + 150);
-                thumb(cv, x, top, 272, k == null ? null : k.art, s[3], 30);
-                text(cv, s[0], x + 11, top + 272 + 32 + 30, 250, 30, Fonts.SEMIBOLD, ink(0xFFFFFFFF, Palette.TEXT));
+                hit[i + 1] = new RectF(x, top, x + tw, top + tw + 150);
+                thumb(cv, x, top, tw, k == null ? null : k.art, s[3], 30);
+                text(cv, s[0], x + 11, top + tw + 32 + 30, (tw - 22), 30, Fonts.SEMIBOLD, ink(0xFFFFFFFF, Palette.TEXT));
                 if (k != null && has(k.title)) {
-                    text(cv, k.title, x + 11, top + 272 + 32 + 38 + 26, 250, 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
-                    text(cv, k.artist, x + 11, top + 272 + 32 + 38 + 34 + 8 + 26, 250, 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
+                    text(cv, k.title, x + 11, top + tw + 32 + 38 + 26, (tw - 22), 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
+                    text(cv, k.artist, x + 11, top + tw + 32 + 38 + 34 + 8 + 26, (tw - 22), 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
                 }
-                if (down == i + 1) { Paint d = new Paint(); d.setColor(0x26FFFFFF); cv.drawRoundRect(new RectF(x, top, x + 272, top + 272), 30, 30, d); }
-                x += 272 + 40;
+                if (down == i + 1) { Paint d = new Paint(); d.setColor(0x26FFFFFF); cv.drawRoundRect(new RectF(x, top, x + tw, top + tw), 30, 30, d); }
+                x += tw + 40;
             }
         }
 
@@ -272,7 +310,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
                 case MotionEvent.ACTION_DOWN: down = idx; invalidate(); return true;
                 case MotionEvent.ACTION_UP:
                     if (idx >= 0 && idx == down) {
-                        if (idx == 0) showPlayer(true); else launchSource(SOURCES[idx - 1]);
+                        if (idx == 0) openNowPlaying(); else launchSource(sources[idx - 1]);
                     }
                     down = -2; invalidate(); return true;
                 case MotionEvent.ACTION_CANCEL: down = -2; invalidate(); return true;

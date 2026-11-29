@@ -20,6 +20,8 @@ public final class Themes {
         final int[] bg;
         /** Icon override folder of a theme pack ("pack:<id>/icons"), or null. */
         public final String icons;
+        /** Theme pack only: folder of card background pictures (card_01.png ...), or null. */
+        public String cards;
         final int glow1, glow2, shade, card, border, press, divider, text, subtext, hint, accent;
         public final String wallpaper;
 
@@ -138,7 +140,8 @@ public final class Themes {
         int acc = accentOf(t, accentOverride);
         boolean same = Palette.WALLPAPER == null ? t.wallpaper == null : Palette.WALLPAPER.equals(t.wallpaper);
         same &= Palette.ACCENT == acc && Palette.BG == t.bg && Palette.TEXT == t.text && Palette.LIGHT == t.light
-                && (Palette.ICONS == null ? t.icons == null : Palette.ICONS.equals(t.icons));
+                && (Palette.ICONS == null ? t.icons == null : Palette.ICONS.equals(t.icons))
+                && (Palette.CARDS == null ? t.cards == null : Palette.CARDS.equals(t.cards));
         if (same) return false;
         Palette.BG = t.bg;
         Palette.GLOW1 = t.glow1; Palette.GLOW2 = t.glow2; Palette.SHADE = t.shade;
@@ -148,6 +151,7 @@ public final class Themes {
         Palette.ACCENT = acc; Palette.ACCENT_DIM = (acc & 0x00FFFFFF) | 0x66000000;
         Palette.WALLPAPER = t.wallpaper;
         Palette.ICONS = t.icons;
+        Palette.CARDS = t.cards;
         Palette.VERSION++;
         return true;
     }

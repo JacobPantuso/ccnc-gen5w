@@ -97,6 +97,28 @@ final class Usm {
     private boolean namedTried;
     private final java.util.HashMap<String, Method> methods = new java.util.HashMap<String, Method>();
 
+    /**
+     * This unit's transaction code for an IUSMService method, read from its own framework stub
+     * (IUSMService$Stub.TRANSACTION_<name>). Firmwares number them differently: on the 260507 builds (2024 Ioniq 5,
+     * EV6) everything from the wheel warmer on is one higher than on the CEEV 250818 unit the fallbacks come from,
+     * so the fixed numbers sent the driver's seat to the wheel indicator and the passenger's to the driver's seat.
+     */
+    private final java.util.HashMap<String, Integer> codes = new java.util.HashMap<String, Integer>();
+
+    private int code(String name, int fallback) {
+        Integer c = codes.get(name);
+        if (c != null) return c;
+        int v = fallback;
+        try {
+            java.lang.reflect.Field f = Class.forName("com.hkmc.usm.IUSMService$Stub").getDeclaredField("TRANSACTION_" + name);
+            f.setAccessible(true);
+            v = f.getInt(null);
+        } catch (Throwable ignored) { }
+        codes.put(name, v);
+        Log.i(TAG, "code " + name + " = 0x" + Integer.toHexString(v) + (v != fallback ? " (fallback was 0x" + Integer.toHexString(fallback) + ")" : ""));
+        return v;
+    }
+
     private int get(String name, int code) {
         if (!namedTried) {
             namedTried = true;
@@ -116,7 +138,7 @@ final class Usm {
                 if (v instanceof Integer) return (Integer) v;
             } catch (Throwable ignored) { } // fall through to the code
         }
-        return get(code);
+        return get(code(name, code));
     }
 
     private int get(int code) {
@@ -159,6 +181,16 @@ final class Usm {
         int[] o = {drvOpt, astOpt, rlOpt, rrOpt, drv, ast, rl, rr, swOpt, swInf, swStep1, swStep2};
         boolean ch = false;
         for (int i = 0; i < n.length; i++) if (n[i] != o[i]) ch = true;
+        if (!validOpt(n[0]) && !validOpt(n[1])) {
+            // Some cars (a Kia EV6 on firmware 260507) answer the front seats with -1 here; the body controller
+            // (BCM) has its own front-seat readings, which are tried before deciding the seats aren't there.
+            int[] b = bcmFront();
+            if (b != null && (validOpt(b[0]) || validOpt(b[1]))) {
+                n[0] = b[0]; n[1] = b[1];
+                if (n[4] < 2) n[4] = b[2];
+                if (n[5] < 2) n[5] = b[3];
+            }
+        }
         drvOpt = n[0]; astOpt = n[1]; rlOpt = n[2]; rrOpt = n[3]; drv = n[4]; ast = n[5]; rl = n[6]; rr = n[7];
         swOpt = n[8]; swInf = n[9]; swStep1 = n[10]; swStep2 = n[11];
         if (ch) Log.i(TAG, "STATE drvOpt=" + drvOpt + " astOpt=" + astOpt + " rlOpt=" + rlOpt + " rrOpt=" + rrOpt
@@ -166,17 +198,66 @@ final class Usm {
                 + " swStep1=" + swStep1 + " swStep2=" + swStep2);
     }
 
-    boolean setDriver(int state) { return connect() && set(S_DRV, state); }
-    boolean setPassenger(int state) { return connect() && set(S_AST, state); }
-    boolean setRearLeft(int state) { return connect() && set(S_RL, state); }
-    boolean setRearRight(int state) { return connect() && set(S_RR, state); }
+    private static boolean validOpt(int o) { return o >= 1 && o <= 6; }
+
+    // ---- BCM (com.hkmc.micom.bcm, com.hkmc.bcm.IBCMService): getDrvSeatHeatOption 0x14, getDrvSeatHeatState 0x15,
+    // getAstSeatHeatOption 0x16, getAstSeatHeatState 0x17 (the same numbers on the 250818 and 260507 builds) ----
+    private IBinder bcm;
+    private boolean bcmTried;
+    private String lastBcm = "";
+
+    /** {drvOpt, astOpt, drvState, astState} from the BCM, or null without the service. */
+    private int[] bcmFront() {
+        if (!bcmTried) {
+            bcmTried = true;
+            try {
+                String name = "com.hkmc.micom.bcm";
+                try {
+                    Object v = Class.forName("com.hkmc.Service").getField("BCM_SERVICE").get(null);
+                    if (v instanceof String) name = (String) v;
+                } catch (Throwable ignored) { }
+                bcm = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, name);
+            } catch (Throwable t) { bcm = null; }
+            Log.i(TAG, "bcm service = " + (bcm != null));
+        }
+        if (bcm == null) return null;
+        int[] r = {bcmGet("getDrvSeatHeatOption", 0x14), bcmGet("getAstSeatHeatOption", 0x16),
+                bcmGet("getDrvSeatHeatState", 0x15), bcmGet("getAstSeatHeatState", 0x17)};
+        String s = "BCM front drvOpt=" + r[0] + " astOpt=" + r[1] + " drv=" + r[2] + " ast=" + r[3];
+        if (!s.equals(lastBcm)) { lastBcm = s; Log.i(TAG, s); }
+        return r;
+    }
+
+    private int bcmGet(String name, int fallback) {
+        int code = fallback;
+        try {
+            java.lang.reflect.Field f = Class.forName("com.hkmc.bcm.IBCMService$Stub").getDeclaredField("TRANSACTION_" + name);
+            f.setAccessible(true);
+            code = f.getInt(null);
+        } catch (Throwable ignored) { }
+        Parcel d = Parcel.obtain(), r = Parcel.obtain();
+        try {
+            d.writeInterfaceToken("com.hkmc.bcm.IBCMService");
+            bcm.transact(code, d, r, 0);
+            r.readException();
+            return r.readInt();
+        } catch (Throwable t) {
+            return -1;
+        } finally { d.recycle(); r.recycle(); }
+    }
+
+    boolean setDriver(int state) { return connect() && set(code("setFrontSeatHeatDrvStep", S_DRV), state); }
+    boolean setPassenger(int state) { return connect() && set(code("setFrontSeatHeatAstStep", S_AST), state); }
+    boolean setRearLeft(int state) { return connect() && set(code("setRearSeatHeatLeftStep", S_RL), state); }
+    boolean setRearRight(int state) { return connect() && set(code("setRearSeatHeatRightStep", S_RR), state); }
 
     /** Press (1) and release (0), like the stock wheel button. */
     boolean pressWheel() {
         if (!connect()) return false;
-        boolean a = set(S_SW, 1);
+        int sw = code("setSWRC_SteeringwheelWarmerSet", S_SW);
+        boolean a = set(sw, 1);
         try { Thread.sleep(150); } catch (InterruptedException ignored) { }
-        return set(S_SW, 0) && a;
+        return set(sw, 0) && a;
     }
 
     /** Wheel heat is available when HeatingOpt == 1 and SWInf == 1; on when IndStep2 == 1 (stock mV / mU). */

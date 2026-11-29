@@ -91,10 +91,20 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         @Override public void onReceive(Context c, Intent i) { reload(); }
     };
 
+    private static java.lang.ref.WeakReference<HomeActivity> live;
+
+    /** Quick Control changed the theme (Day/Night): Home redraws in it straight away. */
+    static void themeChanged() {
+        final HomeActivity a = live == null ? null : live.get();
+        if (a != null) a.runOnUiThread(new Runnable() { @Override public void run() { a.refreshTheme(); } });
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        live = new java.lang.ref.WeakReference<HomeActivity>(this);
         UninstallCleanup.run(this);   // after an uninstall + restart: removes Climate and Home (see the class)
         StartupProfile.run(this);     // default profile / auto-advance on the start-up profile screen
+        QuickControl.install(this);   // swipe down from the top edge, over any app
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         dp = getResources().getDisplayMetrics().density;
@@ -205,7 +215,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         welcomeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean on = !welcomeEnabled();
-                getSharedPreferences("home", MODE_PRIVATE).edit().putBoolean("welcome_page", on).apply();
+                HomePrefs.get(HomeActivity.this).edit().putBoolean("welcome_page", on).apply();
                 welcomeBtn.setText(on ? "Hide Welcome" : "Show Welcome");
                 builtW = -1;
                 buildPages();
@@ -280,8 +290,23 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         }
     }
 
+    /**
+     * Theme and Home layout are per profile (HomePrefs). When the car switched profile, Home is rebuilt with that
+     * profile's; at start-up, once ccNC's chooser has gone (StartupHold), so its hand-over isn't interrupted.
+     */
+    private void checkProfile() {
+        int before = HomePrefs.profile;
+        int now = HomePrefs.refresh(this);
+        if (before == -2 || before == now) return;
+        android.util.Log.i("ccncHome", "profile " + before + " -> " + now + ": that profile's theme and layout");
+        dev.ccnc.common.StartupHold.run("profileLayout", new Runnable() { @Override public void run() {
+            if (!isFinishing()) recreate();
+        } });
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        checkProfile();
         if (splitHider == null) splitHider = new SplitScreenHider(this);
         splitHider.apply();
         // Held while the car's start-up screen (and ccNC's chooser) is up: see dev.ccnc.common.StartupHold.
@@ -307,6 +332,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         refreshSlots();
         if (profileWatch == null) profileWatch = dev.ccnc.common.Profiles.watch(this, new dev.ccnc.common.Profiles.Listener() {
             @Override public void onProfilesChanged() {
+                checkProfile();
                 welcome.setDriver(demo ? "Jacob" : driverName());
                 if (!dev.ccnc.common.StartupHold.holding()) dev.ccnc.common.ProfileCache.refresh(HomeActivity.this);   // the start-up chooser's copy
             }
@@ -372,7 +398,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     private boolean welcomeEnabled() {
-        return getSharedPreferences("home", MODE_PRIVATE).getBoolean("welcome_page", true);
+        return HomePrefs.get(this).getBoolean("welcome_page", true);
     }
 
     private void updateWelcomeWeather() {
@@ -462,7 +488,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private static final String[] SLOT_DEFAULTS = {"weather", "phone"};
 
     private void loadSlots() {
-        android.content.SharedPreferences p = getSharedPreferences("home", MODE_PRIVATE);
+        android.content.SharedPreferences p = HomePrefs.get(this);
         for (int i = 0; i < 2; i++) welcome.slots[i] = p.getString("welcome_slot" + i, SLOT_DEFAULTS[i]);
         refreshSlots();
     }
@@ -516,7 +542,13 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     @Override public void onSlotTapped(int slot, String kind) {
         if (kind.equals("weather")) onWeatherTapped();
         else if (kind.equals("ev")) {
-            Intent i = getPackageManager().getLaunchIntentForPackage("dev.ccnc.ev");
+            // A PHEV (its firmware has the stock PHEV app) gets ccNC Plug-in Hybrid; other cars ccNC EV.
+            Intent i = null;
+            try {
+                getPackageManager().getPackageInfo(AppRepo.STOCK_PHEV_PKG, 0);
+                i = getPackageManager().getLaunchIntentForPackage(AppRepo.PHEV_PKG);
+            } catch (Exception ignored) { }
+            if (i == null) i = getPackageManager().getLaunchIntentForPackage("dev.ccnc.ev");
             if (i != null) launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "EV");
         } else if (kind.startsWith("app:")) {
             AppRepo.Entry e = entryFor(kind.substring(4));
@@ -539,7 +571,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 .options(labels.toArray(new String[0]), sel, new dev.ccnc.common.Popup.Pick() {
                     @Override public void onPick(int i) {
                         welcome.slots[slot] = keys.get(i);
-                        getSharedPreferences("home", MODE_PRIVATE).edit().putString("welcome_slot" + slot, keys.get(i)).apply();
+                        HomePrefs.get(HomeActivity.this).edit().putString("welcome_slot" + slot, keys.get(i)).apply();
                         refreshSlots();
                         welcome.invalidate();
                     }
@@ -781,6 +813,13 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             }
             return true;
         }
+        if (editing && pendingPick != null) {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_MOVE) {
+                if (Math.hypot(ev.getRawX() - pickX, ev.getRawY() - pickY) > px(14)) cancelPick();   // a swipe, not a hold
+                else { pickNowX = ev.getRawX(); pickNowY = ev.getRawY(); }
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) cancelPick();
+        }
         if (editing && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
             // Chrome (Done/hint/guide) gets its touches first; it sits above cards.
             if (onChrome(ev.getRawX(), ev.getRawY())) {
@@ -799,14 +838,38 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 } else if (hit.inUngroup(lx, ly)) {
                     unstack(hit.entry);
                 } else {
-                    tapEntry = hit.entry; tapX = ev.getRawX(); tapY = ev.getRawY(); tapT = ev.getEventTime();
-                    startDrag(hit.entry, ev);
+                    // Press and hold picks the card up; a swipe that starts on it turns the page.
+                    pendingPick = hit.entry; pickX = pickNowX = ev.getRawX(); pickY = pickNowY = ev.getRawY();
+                    handler.postDelayed(pickUp, 450);
+                    return super.dispatchTouchEvent(ev);
                 }
                 return true;
             }
         }
         return super.dispatchTouchEvent(ev);
     }
+
+    private AppRepo.Entry pendingPick;
+    private float pickX, pickY, pickNowX, pickNowY;
+
+    private void cancelPick() { pendingPick = null; handler.removeCallbacks(pickUp); }
+
+    /** Held still on a card long enough: it lifts and follows the finger; the pager lets go of the gesture. */
+    private final Runnable pickUp = new Runnable() { @Override public void run() {
+        AppRepo.Entry e = pendingPick;
+        pendingPick = null;
+        if (e == null || !editing || dragging) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+        HomeActivity.super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+        pager.toPage(pager.page(), true);   // settle any half-started swipe
+        tapEntry = e; tapX = pickNowX; tapY = pickNowY;
+        root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        startDrag(e, null);
+        dragNeedsAnchor = false;
+        anchor(pickNowX, pickNowY);
+    } };
 
     /** True when the point lands on edit chrome (Done/hint) or the guide overlay. */
     private boolean onChrome(float rawX, float rawY) {
@@ -877,7 +940,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void enterEditMode() {
         if (editing) return;
         editing = true;
-        pager.setPagingEnabled(false);
+        // Swipe between pages while editing; cards are picked up with press and hold. No page numbers.
+        if (tray != null) tray.setVisibility(View.GONE);
         // Drop the grid and give edit controls a dedicated toolbar row.
         pagerLp.topMargin = px(132);
         pager.setLayoutParams(pagerLp);
@@ -891,6 +955,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     private void exitEditMode() {
         editing = false;
+        cancelPick();
         cancelDrag();
         pager.setPagingEnabled(true);
         pagerLp.topMargin = px(80);
@@ -971,8 +1036,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         lastRawY = rawY;
         pinDragCard();
 
-        // Over a page chip: show that page and wait for the drop; the list order isn't touched.
-        int chip = tray != null && editChrome.getVisibility() == View.VISIBLE ? tray.chipAt(rawX, rawY) : -1;
+        // Pages change by holding the card at the screen's edge (below); the page chips are only for tapping.
+        int chip = -1;
         if (chip != dragChip) {
             dragChip = chip;
             if (tray != null) tray.setHover(chip);
@@ -985,8 +1050,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             setEdge(0);
             return;
         }
-        float x = rawX - loc[0];
-        setEdge(x > pager.getWidth() - px(56) ? 1 : x < px(56) ? -1 : 0);
+        // Edge: the finger near it, or a quarter of the card pushed past it. Held there, the page flips.
+        float x = rawX - loc[0], w = pager.getWidth();
+        float cl = x - grabDX;   // the card's left edge on screen (pinDragCard keeps the grab point under the finger)
+        float cr = cl + cardW;
+        int edge = x > w - px(72) || cr > w + cardW * 0.25f ? 1 : x < px(72) || cl < -cardW * 0.25f ? -1 : 0;
+        setEdge(edge);
         if (pagerSettled()) retarget(); // mid-flip the slots are flying past: decided when the page lands
     }
 
@@ -1129,6 +1198,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         clearAim();
         clearPending();
         edgeDir = 0;
+        showEdgeGlow(0);
         dragChip = -1;
         if (tray != null) tray.setHover(-1);
         dragging = false;
@@ -1142,9 +1212,37 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
      * zone and is left alone while it stays there: restarting it on every move meant it never fired under a
      * real (always slightly moving) finger.
      */
+    private View edgeL, edgeR;
+
+    /** The accent glow on the edge a held card will flip the page to. */
+    private void showEdgeGlow(int dir) {
+        if (edgeL == null) {
+            edgeL = edgeGlow(true); edgeR = edgeGlow(false);
+            root.addView(edgeL, new FrameLayout.LayoutParams(px(28), -1, Gravity.LEFT));
+            root.addView(edgeR, new FrameLayout.LayoutParams(px(28), -1, Gravity.RIGHT));
+        }
+        edgeL.setVisibility(dir < 0 ? View.VISIBLE : View.GONE);
+        edgeR.setVisibility(dir > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private View edgeGlow(final boolean left) {
+        View v = new View(this) {
+            private final android.graphics.Paint p = new android.graphics.Paint();
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                int a = Theme.current.accent();
+                p.setShader(new android.graphics.LinearGradient(left ? 0 : getWidth(), 0, left ? getWidth() : 0, 0,
+                        (a & 0x00FFFFFF) | 0x99000000, a & 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, getWidth(), getHeight(), p);
+            }
+        };
+        v.setVisibility(View.GONE);
+        return v;
+    }
+
     private void setEdge(int dir) {
         if (dir == edgeDir) return;
         edgeDir = dir;
+        showEdgeGlow(dragging ? dir : 0);
         handler.removeCallbacks(edgeFlip);
         if (dir != 0 && pager.pageCount() > 1) handler.postDelayed(edgeFlip, 450);
     }

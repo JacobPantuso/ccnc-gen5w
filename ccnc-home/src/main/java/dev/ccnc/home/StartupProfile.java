@@ -44,13 +44,16 @@ public final class StartupProfile extends BroadcastReceiver {
     private static boolean started;
 
     static final String ACC = "com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED";
+    /** What makes SystemUI's ConsentScreen manager (consentscreen.D) create a new start-up screen after a soft start. */
+    static final String SHOW_CONSENT = "com.mobis.user_profile.intent.action.SHOW_CONSENT",
+            POWER_ON = "com.hkmc.intent.action.SYSTEM_POWERON";
 
     /** Emulator preview, debuggable builds only: am broadcast -n dev.ccnc.home/.StartupProfile -a dev.ccnc.home.STARTUP_PREVIEW */
     static final String PREVIEW = "dev.ccnc.home.STARTUP_PREVIEW";
 
     @Override public void onReceive(Context c, Intent i) {
         String a = i == null ? null : i.getAction();
-        if (ACC.equals(a)) again(c);
+        if (ACC.equals(a) || SHOW_CONSENT.equals(a) || POWER_ON.equals(a)) again(c, a.substring(a.lastIndexOf('.') + 1));
         else if (PREVIEW.equals(a)) preview(c);
         else run(c);
     }
@@ -61,7 +64,6 @@ public final class StartupProfile extends BroadcastReceiver {
             StartupHold.release("preview not opened");
     }
 
-    private static long lastAgain;
     private static final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /** Home's copy of ccNC Profile's photos and settings (ccNC Profile isn't woken at start-up). */
@@ -92,22 +94,40 @@ public final class StartupProfile extends BroadcastReceiver {
         } });
     }
 
+    private static boolean watching;
+    private static long watchUntil;
+
     /**
      * A soft start (the car switched off and on while the head unit only slept): nothing restarts, but SystemUI makes
-     * its start-up screen again on the same ACC change (ConsentScreen sets sys.boot.confirm_screen=false). Wait a
-     * moment for that screen, then open ccNC's chooser over it, as at a full start. Only with ccNC's SystemUI step.
+     * a new start-up screen when the user-profile service asks (SHOW_CONSENT), at power on, or on an ACC change (logic
+     * off with a password set); the screen sets sys.boot.confirm_screen=false. Each of these starts, or extends, one
+     * watcher that waits up to 30 s for such a screen and opens ccNC's chooser over it, as at a full start. There is no
+     * lock-out: switching the car off (several ACC changes) used to block the next start for 15 s, and the screen
+     * could come after the old 10 s wait. When the car makes no new screen (a short off), Home stays, as stock.
+     * Only with ccNC's SystemUI step.
      */
-    static synchronized void again(Context ctx) {
-        long now = SystemClock.elapsedRealtime();
-        if (now - lastAgain < 15000) return;                          // one ACC change can arrive more than once
-        lastAgain = now;
+    static void again(Context ctx, final String why) {
         final Context c = ctx.getApplicationContext();
+        synchronized (StartupProfile.class) {
+            watchUntil = SystemClock.elapsedRealtime() + 30000;
+            if (watching) return;
+            watching = true;
+        }
+        Log.i(TAG, "watching for the start-up screen (" + why + ")");
         new Thread(new Runnable() { @Override public void run() {
-            if (!StartupScreen.patchActive()) return;
-            long wait = SystemClock.elapsedRealtime() + 10000;
-            while (!StartupScreen.pending() && SystemClock.elapsedRealtime() < wait) SystemClock.sleep(250);
-            if (!StartupScreen.pending()) return;                      // ACC change without a new start-up screen
-            openChooser(c, "after an ACC change: soft start");
+            try {
+                if (!StartupScreen.patchActive()) return;
+                while (true) {
+                    if (StartupScreen.pending() && !dev.ccnc.common.StartupChooser.running()) {
+                        openChooser(c, "soft start, " + why);
+                        return;
+                    }
+                    synchronized (StartupProfile.class) { if (SystemClock.elapsedRealtime() >= watchUntil) return; }
+                    SystemClock.sleep(250);
+                }
+            } finally {
+                synchronized (StartupProfile.class) { watching = false; }
+            }
         } }, "ccncStartupAgain").start();
     }
 
@@ -117,6 +137,7 @@ public final class StartupProfile extends BroadcastReceiver {
         final Context c = ctx.getApplicationContext();
         if (SystemClock.elapsedRealtime() > 5 * 60 * 1000L) {         // not a fresh start (Home restarted later)
             ProfileCache.refresh(c);
+            again(c, "Home started");   // Home's process can be restarted on a soft start: a start-up screen may be waiting
             return;
         }
         StartupHold.hold();   // (main thread) until it's known whether the start-up screen comes, then until it's gone

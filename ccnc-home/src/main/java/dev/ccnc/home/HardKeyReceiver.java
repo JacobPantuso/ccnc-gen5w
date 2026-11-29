@@ -34,6 +34,9 @@ public final class HardKeyReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         if (!isOrderedBroadcast()) return;                        // a copy sent directly: not the key
         int reason = i.getIntExtra(X_REASON, -1);
+        String act = i.getAction();
+        if (act != null && act.startsWith("com.hkmc.intent.action.") && act.endsWith("_SHORTCUT")
+                && !NAVI.equals(act) && !MEDIAGATE.equals(act)) { radioKey(c, i, reason); return; }
         if (reason != HWKEY && reason != HWLONGKEY && reason != HWKEY_CUSTOM && reason != HWKEY_SWRC) return;
         if (!enabled(c)) return;
         String a = i.getAction();
@@ -59,6 +62,37 @@ public final class HardKeyReceiver extends BroadcastReceiver {
             abortBroadcast();
             Log.i(TAG, "MEDIA key (source list) -> ccNC Media");
         }
+    }
+
+    static final String RADIO_PKG = "dev.ccnc.radio", STOCK_RADIO_PKG = "com.hkmc.av.app.radiona";
+    static final String X_RUNNING = "com.hkmc.mode.EXTRA_RUNNING_STATE";
+
+    /**
+     * The MEDIA key while the radio (FM, AM, SiriusXM) plays: the mode service starts the stock radio's service with
+     * this action and that service opens its own screen ~100 ms later, which a receiver can't stop. So ccNC Radio is
+     * opened over it once it's up. Only for a key (shortcut reason) asking for the screen (running state 1, foreground);
+     * the source changes ccNC Radio makes itself come with running state 2 (background) and are left alone.
+     */
+    private void radioKey(final Context c, Intent i, int reason) {
+        if (reason != HWKEY && reason != HWLONGKEY && reason != HWKEY_CUSTOM && reason != HWKEY_SWRC) return;
+        if (i.getIntExtra(X_RUNNING, -1) != 1 || !enabled(c)) return;
+        if (c.getPackageManager().getLaunchIntentForPackage(RADIO_PKG) == null) return;
+        final String why = i.getAction();
+        final Context app = c.getApplicationContext();
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final long until = android.os.SystemClock.uptimeMillis() + 2000;
+        h.post(new Runnable() { @Override public void run() {
+            String top = top(app);
+            if (STOCK_RADIO_PKG.equals(top) || android.os.SystemClock.uptimeMillis() > until) {
+                try {
+                    app.startActivity(new Intent(HARD_KEY).setComponent(new ComponentName(RADIO_PKG, RADIO_PKG + ".MainActivity"))
+                            .putExtra("key", why).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                    Log.i(TAG, why + " -> ccNC Radio (over " + top + ")");
+                } catch (Throwable t) { Log.w(TAG, "can't open ccNC Radio", t); }
+                return;
+            }
+            h.postDelayed(this, 60);
+        } });
     }
 
     static boolean enabled(Context c) {

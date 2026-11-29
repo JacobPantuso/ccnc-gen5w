@@ -21,10 +21,11 @@ t = json.load(open(os.path.join(src, 'theme.json'), encoding='utf-8'))
 shutil.copy(os.path.join(src, 'theme.json'), dst)
 for k in ('wallpaper', 'boot_video', 'shutdown_video'):
     if t.get(k): shutil.copy(os.path.join(src, t[k]), os.path.join(dst, t[k]))
-if t.get('icons') and os.path.isdir(os.path.join(src, t['icons'])):
-    os.makedirs(os.path.join(dst, t['icons']))
-    for f in os.listdir(os.path.join(src, t['icons'])):
-        if f.endswith('.png'): shutil.copy(os.path.join(src, t['icons'], f), os.path.join(dst, t['icons'], f))
+for key in ('icons', 'cards'):
+    if t.get(key) and os.path.isdir(os.path.join(src, t[key])):
+        os.makedirs(os.path.join(dst, t[key]))
+        for f in os.listdir(os.path.join(src, t[key])):
+            if f.endswith('.png'): shutil.copy(os.path.join(src, t[key], f), os.path.join(dst, t[key], f))
 PY
 printf '%s' "$ID" > "$N/files/PACK_ID"
 zipdir() { (cd "$1" && find . -type f -exec touch -t 202601010000 {} + && find . -type f | sed 's#^\./##' | sort | zip -q -X -D "$2" -@); }

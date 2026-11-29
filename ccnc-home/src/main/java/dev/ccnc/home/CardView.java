@@ -184,6 +184,9 @@ final class CardView extends View {
             sub.setColor(t.subtitle);
         }
         c.drawRoundRect(rect, r, r, body);
+        // Theme pack card picture (dev.ccnc.common.Art.card): fills the card; the round icon isn't drawn over it.
+        android.graphics.Bitmap pic = entry.hiddenApp ? null : dev.ccnc.common.Art.card(getContext(), entry.key());
+        if (pic != null) drawPicture(c, pic, w, h, r);
         c.drawPath(bandPath, band);
         RectF inset = new RectF(rect);
         inset.inset(border.getStrokeWidth() / 2, border.getStrokeWidth() / 2);
@@ -203,6 +206,8 @@ final class CardView extends View {
         float iconCy = h * 0.30f;
         if (entry.hiddenApp) {
             // A hidden app: the crossed-out eye takes the icon's place (drawHiddenVeil).
+        } else if (pic != null) {
+            // the picture is the card's art
         } else if (entry.art != null) {
             // ccNC artwork: 90 px icons drawn on a 1920x720 screen like ours, so ~1:1 scale.
             float s = iconSize * 0.95f;
@@ -317,6 +322,25 @@ final class CardView extends View {
         c.drawText(s, cx - hint.measureText(s) / 2f, h * 0.93f, hint);
     }
 
+    private final Paint picPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), picShade = new Paint();
+    private final Path picClip = new Path();
+    private final android.graphics.Rect picSrc = new android.graphics.Rect();
+
+    /** {@code pic} cropped to fill the card (centre), darkened towards the bottom so the name stays readable. */
+    private void drawPicture(Canvas c, android.graphics.Bitmap pic, float w, float h, float r) {
+        float pw = pic.getWidth(), ph = pic.getHeight(), s = Math.max(w / pw, h / ph);
+        float cw = w / s, ch = h / s;
+        picSrc.set(Math.round((pw - cw) / 2f), Math.round((ph - ch) / 2f), Math.round((pw + cw) / 2f), Math.round((ph + ch) / 2f));
+        c.save();
+        picClip.reset();
+        picClip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+        c.clipPath(picClip);
+        c.drawBitmap(pic, picSrc, new RectF(0, 0, w, h), picPaint);
+        picShade.setShader(new LinearGradient(0, h * 0.40f, 0, h, 0x00000000, 0xC0000000, Shader.TileMode.CLAMP));
+        c.drawRect(0, h * 0.40f, w, h, picShade);
+        c.restore();
+    }
+
     // ---- stacks: two half-height cards sharing one slot ----
 
     private int stackDown = -1; // 0 top, 1 bottom while pressed
@@ -388,11 +412,24 @@ final class CardView extends View {
         ln.setColor(t.border);
         RectF in = new RectF(b);
         in.inset(ln.getStrokeWidth() / 2, ln.getStrokeWidth() / 2);
+        // Theme pack card picture: fills the half card, darkened so the name stays readable; no icon over it.
+        android.graphics.Bitmap pic = dev.ccnc.common.Art.card(getContext(), e.key());
+        if (pic != null) {
+            c.save();
+            c.translate(0, top);
+            drawPicture(c, pic, w, hh, r);
+            picShade.setShader(null);
+            picShade.setColor(0x59000000);
+            c.drawRoundRect(new RectF(0, 0, w, hh), r, r, picShade);
+            c.restore();
+        }
         c.drawRoundRect(in, r, r, ln);
 
         // Icon on the left, title and subtitle on the right.
         float is = Math.min(46f * dp, hh * 0.46f), ix = 14f * dp, iy = top + (hh - is) / 2f - (TextUtils.isEmpty(e.subtitle) ? 0 : 4f * dp);
-        if (e.art != null) {
+        if (pic != null) {
+            // the picture is the card's art
+        } else if (e.art != null) {
             RectF d = new RectF(ix, iy, ix + is, iy + is);
             artPaint.setAlpha(255);
             if (t.light) artPaint.setColorFilter(LIGHT_FILTER); else artPaint.setColorFilter(null);

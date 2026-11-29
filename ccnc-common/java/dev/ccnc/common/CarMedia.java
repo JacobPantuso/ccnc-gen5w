@@ -41,6 +41,10 @@ public final class CarMedia {
 
     /** ModeConstants.ModeType.BLUETOOTH. */
     public static final int MODE_BLUETOOTH = 0x36;
+    /** ModeConstants.ModeType on this unit: FM1, FM2, AM, SiriusXM. */
+    public static final int MODE_FM = 0x2, MODE_FM2 = 0x3, MODE_AM = 0x4, MODE_SXM = 0xd;
+
+    public static boolean isRadioMode(int m) { return m == MODE_FM || m == MODE_FM2 || m == MODE_AM; }
     public static final String BT_AUDIO_PKG = "com.daudio.av.app.btaudio.ui";
 
     /** Results of {@link #launchMode}. */
@@ -73,6 +77,27 @@ public final class CarMedia {
         return modeManager;
     }
 
+    /** The modes this car offers now (ModeManager.getAvailableMediaModes), or an empty array. */
+    public static int[] availableModes(Context ctx) {
+        try {
+            Object mm = modeManager(ctx);
+            Object r = modeManagerClass.getMethod("getAvailableMediaModes").invoke(mm);
+            return r instanceof int[] ? (int[]) r : new int[0];
+        } catch (Throwable t) { return new int[0]; }
+    }
+
+    public static boolean hasMode(Context ctx, int mode) { for (int m : availableModes(ctx)) if (m == mode) return true; return false; }
+
+    /** The radio band the car last played (ModeManager.getLastRadioMode), or {@link #MODE_FM}. */
+    public static int lastRadioMode(Context ctx) {
+        try {
+            Object mm = modeManager(ctx);
+            Object r = modeManagerClass.getMethod("getLastRadioMode").invoke(mm);
+            int m = r instanceof Integer ? (Integer) r : MODE_FM;
+            return isRadioMode(m) ? m : MODE_FM;
+        } catch (Throwable t) { return MODE_FM; }
+    }
+
     /** The source that has the audio now (ModeConstants.ModeType), or -1 when the mode service can't be read. */
     public static int currentMode(Context ctx) {
         try {
@@ -83,15 +108,119 @@ public final class CarMedia {
         }
     }
 
+    private static int cachedMode = -1;
+    private static long cachedAt;
+
+    /**
+     * Whether a now-playing feed ({@code com.hkmc.*.widgetupdate}) is from the source that has the audio. A source
+     * that isn't playing still sends the odd update (CarPlay's cover or position while the radio plays), which would
+     * otherwise take over the now-playing chip. Radio, SiriusXM and Bluetooth feeds count only while that source
+     * plays; while one of those plays, the other feeds don't count. Anything else (CarPlay, Android Auto, USB) is
+     * accepted unless radio or Bluetooth plays. True when the mode service can't be read. Cached for a second.
+     */
+    public static boolean isCurrentSource(Context ctx, String action) {
+        if (action == null) return true;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - cachedAt > 1000) { cachedMode = currentMode(ctx); cachedAt = now; }
+        if (matches(cachedMode, action)) return true;
+        if (now - cachedAt > 150) { cachedMode = currentMode(ctx); cachedAt = now; }   // just switched? ask again
+        return matches(cachedMode, action);
+    }
+
+    private static boolean matches(int m, String action) {
+        if (m < 0) return true;
+        boolean radioFeed = action.equals("com.hkmc.radio.widgetupdate"), sxmFeed = action.contains("sxmradio"),
+                btFeed = action.contains("btaudio");
+        if (isRadioMode(m)) return radioFeed;
+        if (m == MODE_SXM) return sxmFeed;
+        if (m == MODE_BLUETOOTH) return btFeed;
+        return !radioFeed && !sxmFeed && !btFeed && !action.contains("radio.dab");
+    }
+
+    /** Forget the cached source (call when the source changes). */
+    public static void sourceChanged() { cachedAt = 0; }
+
+    /**
+     * Radio and SiriusXM feeds have no track title: {title, subtitle} for the station, or null when this update
+     * carries none. FM/AM: the station name (broad_name) over "FM 103.5", or "FM 103.5" alone; SiriusXM: the
+     * channel name over "Channel N".
+     */
+    public static String[] radioText(Intent i) {
+        String act = i.getAction() == null ? "" : i.getAction();
+        android.os.Bundle x = i.getExtras();
+        if (x == null) return null;
+        if (act.contains("sxm")) {
+            String name = clean(i.getStringExtra("channel_name"));
+            Object no = x.get("channel_no");
+            if (name == null) return null;
+            return new String[]{name, no != null ? "Channel " + no : ""};
+        }
+        String name = clean(i.getStringExtra("broad_name"));
+        String mode = clean(i.getStringExtra("radio_mode"));
+        Object f = x.get("frq_total");
+        String freq = null;
+        if (f instanceof Float || f instanceof Double) freq = String.format(java.util.Locale.US, "%.1f", ((Number) f).doubleValue());
+        else if (f instanceof Number) freq = String.valueOf(((Number) f).intValue());
+        else if (f != null) freq = clean(f.toString());
+        String band = freq == null ? null : ((mode != null ? mode : "FM") + " " + freq);
+        if (name != null) return new String[]{name, band != null ? band : ""};
+        return band == null ? null : new String[]{band, ""};
+    }
+
+    /**
+     * The playing station's logo from ccNC Radio (content://dev.ccnc.radio.logo/<kind>_<units>.png), or null: only
+     * stations whose logo ccNC Radio has received (HD Radio) have one. Blocks: call off the UI thread.
+     */
+    public static android.graphics.Bitmap stationLogo(Context ctx, Intent feed, int sample) {
+        String k = logoKey(feed);
+        if (k == null) return null;
+        java.io.InputStream in = null;
+        try {
+            in = ctx.getContentResolver().openInputStream(android.net.Uri.parse("content://dev.ccnc.radio.logo/" + k + ".png"));
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = Math.max(1, sample);
+            return android.graphics.BitmapFactory.decodeStream(in, null, o);
+        } catch (Throwable t) {
+            return null;
+        } finally { if (in != null) try { in.close(); } catch (Throwable ignored) { } }
+    }
+
+    /** "<kind>_<units>" for a radio / SiriusXM feed (kinds as ccNC Radio: 1 AM, 2 FM, 3 SiriusXM), or null. */
+    public static String logoKey(Intent feed) {
+        android.os.Bundle x = feed.getExtras();
+        String act = feed.getAction();
+        if (x == null || act == null) return null;
+        if (act.contains("sxm")) {
+            Object no = x.get("channel_no");
+            return no instanceof Number ? "3_" + ((Number) no).intValue() : null;
+        }
+        Object f = x.get("frq_total");
+        if (!(f instanceof Number)) return null;
+        double v = ((Number) f).doubleValue();
+        boolean am = "AM".equalsIgnoreCase(clean(feed.getStringExtra("radio_mode")));
+        return am ? "1_" + Math.round(v) : "2_" + Math.round(v * 100);
+    }
+
+    private static String clean(String s) { return s == null || s.trim().isEmpty() ? null : s.trim(); }
+
     /**
      * Switches to a source and shows its stock screen. {@link #NOT_AVAILABLE}: the car says the source can't be
      * used now (for Bluetooth: no phone connected for audio). {@link #FAILED}: no mode service, or it refused.
      */
-    public static int launchMode(Context ctx, int mode) {
+    public static int launchMode(Context ctx, int mode) { return launchMode(ctx, mode, true); }
+
+    /**
+     * Makes {@code mode} the car's audio source without bringing up its stock screen: the mode service's
+     * launchMode(mode, foreground = false). The source's own service takes over the sound, as when the steering
+     * wheel's MODE key picks it; ccNC's screen stays in front. Off the UI thread.
+     */
+    public static int selectMode(Context ctx, int mode) { return launchMode(ctx, mode, false); }
+
+    private static int launchMode(Context ctx, int mode, boolean foreground) {
         try {
             Object mm = modeManager(ctx);
             modeManagerClass.getMethod("launchMode", int.class, boolean.class)
-                    .invoke(mm, Integer.valueOf(mode), Boolean.TRUE);
+                    .invoke(mm, Integer.valueOf(mode), Boolean.valueOf(foreground));
             Log.i(TAG, "launchMode(0x" + Integer.toHexString(mode) + ") sent");
             return LAUNCHED;
         } catch (InvocationTargetException e) {
@@ -159,6 +288,72 @@ public final class CarMedia {
             synchronized (CarMedia.class) { avrcp = null; avrcpBinding = false; }
         }
     };
+
+    // ---- CarPlay play / pause ----
+    // The CarPlay app (com.daudio.app.dipo) serves com.hkmc.remote.media.IRemoteCarPlayService for the action
+    // android.intent.action.REMOTE_CARPLAY_SERVICE. Its sendCommand(cmd, arg) (transaction 1) runs the same
+    // DipoService command the stock split screen's pause button sends (ISplitConnectivityListener.onDoCommand):
+    // 3 = play when paused, pause when playing; 1 next, 2 previous. Its play() / pause() only log.
+    private static final String CARPLAY_PKG = "com.daudio.app.dipo", CARPLAY_IFACE = "com.hkmc.remote.media.IRemoteCarPlayService";
+    private static final int CARPLAY_PLAY_PAUSE = 3;
+    private static IBinder carplay;
+    private static boolean carplayBinding, carplayPending;
+
+    private static final ServiceConnection CARPLAY = new ServiceConnection() {
+        @Override public void onServiceConnected(ComponentName name, IBinder service) {
+            boolean send;
+            synchronized (CarMedia.class) { carplay = service; carplayBinding = false; send = carplayPending; carplayPending = false; }
+            Log.i(TAG, "CarPlay remote service connected");
+            if (send) sendCarPlay(service, CARPLAY_PLAY_PAUSE);
+        }
+        @Override public void onServiceDisconnected(ComponentName name) {
+            synchronized (CarMedia.class) { carplay = null; carplayBinding = false; }
+        }
+    };
+
+    /** Play / pause CarPlay's audio. False when the CarPlay app's remote service can't be bound. */
+    public static boolean carPlayPlayPause(Context ctx) {
+        IBinder b;
+        synchronized (CarMedia.class) {
+            b = carplay;
+            if (b == null) {
+                if (!carplayBinding) {
+                    try {
+                        Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+                        boolean ok = app.bindService(new Intent("android.intent.action.REMOTE_CARPLAY_SERVICE").setPackage(CARPLAY_PKG),
+                                CARPLAY, Context.BIND_AUTO_CREATE);
+                        Log.i(TAG, "CarPlay remote bind = " + ok);
+                        if (!ok) return false;
+                        carplayBinding = true;
+                    } catch (Throwable t) {
+                        Log.w(TAG, "CarPlay remote bind failed", t);
+                        return false;
+                    }
+                }
+                carplayPending = true;   // sent once connected
+                return true;
+            }
+        }
+        sendCarPlay(b, CARPLAY_PLAY_PAUSE);
+        return true;
+    }
+
+    private static void sendCarPlay(final IBinder b, final int cmd) {
+        IO.execute(new Runnable() { @Override public void run() {
+            android.os.Parcel d = android.os.Parcel.obtain(), r = android.os.Parcel.obtain();
+            try {
+                d.writeInterfaceToken(CARPLAY_IFACE);
+                d.writeInt(cmd);
+                d.writeInt(0);
+                b.transact(1, d, r, 0);
+                r.readException();
+                Log.i(TAG, "CarPlay command " + cmd + " sent");
+            } catch (Throwable t) {
+                Log.w(TAG, "CarPlay command " + cmd + " failed", t);
+                synchronized (CarMedia.class) { if (carplay == b) carplay = null; }
+            } finally { d.recycle(); r.recycle(); }
+        } });
+    }
 
     /** Connects to the Bluetooth app's AVRCP service ahead of the first press. Safe to call again. */
     public static synchronized boolean btConnect(Context ctx) {

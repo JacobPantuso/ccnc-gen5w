@@ -196,7 +196,7 @@ public final class MainActivity extends Activity implements Host {
                 entries.add(new Entry(n.title, s, null, s != null ? s.icon() : null, null));
             }
         }
-        entries.add(new Entry("Stock Launcher", null, null, null, "launcher"));
+        entries.add(new Entry("Return to Stock Launcher", null, null, null, "launcher"));
         entries.add(new Entry("NEMESIS", null, null, null, "nemesis"));
     }
 

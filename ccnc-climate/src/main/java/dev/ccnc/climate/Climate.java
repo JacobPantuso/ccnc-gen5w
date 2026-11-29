@@ -40,7 +40,8 @@ final class Climate {
                     && driverSeatHeat == o.driverSeatHeat && passengerSeatHeat == o.passengerSeatHeat
                     && driverSeatVent == o.driverSeatVent && passengerSeatVent == o.passengerSeatVent
                     && rearLeftHeat == o.rearLeftHeat && rearLeftVent == o.rearLeftVent
-                    && rearRightHeat == o.rearRightHeat && rearRightVent == o.rearRightVent && wheelHeat == o.wheelHeat;
+                    && rearRightHeat == o.rearRightHeat && rearRightVent == o.rearRightVent && wheelHeat == o.wheelHeat
+                    && driverOnly == o.driverOnly;   // (the AUTO level isn't held: ccNC never guesses the car's next one)
         }
 
                 State copy() {
@@ -51,6 +52,17 @@ final class Climate {
         boolean dual;
         boolean power = true;
         boolean auto;
+        /**
+         * AUTO level as lit bars (0..3), on cars that have AUTO levels (autoLevels). From DatcStatus AutoStep the way
+         * the stock screen lights its three bars (InteriorClimateNew.aE, clm_btn_led_02_on/off): 2 = three bars
+         * (high), 3 = two (medium), 4 = one (low), 1 = none.
+         */
+        int autoStep;
+        boolean autoLevels;
+        /** One-shot: AUTO was tapped while on, so the car goes to its next AUTO level. Not a setting; never compared. */
+        boolean autoCycle;
+        /** Driver Only (DatcStatus DriverOnly), and whether this car has it (the stock screen's rule). */
+        boolean driverOnly, driverOnlyAvail;
         int blower = 3; // 1..8 (0 = off when not AUTO)
         static final int MODE_FACE = 0, MODE_FACE_FEET = 1, MODE_FEET = 2, MODE_FEET_DEFOG = 3, MODE_DEFOG = 4;
         int mode = MODE_FACE;
@@ -106,7 +118,8 @@ final class Climate {
     static final class DemoSource implements Source {
         final State state = new State();
         { state.drvOpt = 6; state.astOpt = 6; state.rlOpt = 1; state.rrOpt = 1; state.wheelAvail = true; // like the car
-          state.swOpt = 1; state.swInf = 1; state.equipRead = true; }
+          state.swOpt = 1; state.swInf = 1; state.equipRead = true;
+          state.driverOnlyAvail = true; state.autoLevels = true; }   // the demo car has Driver Only and three AUTO levels
         private Listener listener;
 
         @Override public void start(Listener l) {
@@ -128,6 +141,10 @@ final class Climate {
             } else if (s.auto && s.blower == 0) {
                 s.blower = 3;
             }
+            s.autoLevels = true;
+            if (s.autoCycle) { s.autoStep = s.autoStep >= 3 ? 1 : s.autoStep + 1; s.autoCycle = false; }
+            if (s.auto && s.power && s.autoStep == 0) s.autoStep = 2;   // AUTO comes on at medium
+            if (!s.auto) s.autoStep = 0;
             emit();
         }
 

@@ -103,20 +103,20 @@ final class Theme {
     int accent() { return accentOverride != 0 ? accentOverride : accent; }
 
     static void loadAccent(Context c) {
-        accentOverride = c.getSharedPreferences("home", Context.MODE_PRIVATE).getInt("accent", 0);
+        accentOverride = HomePrefs.get(c).getInt("accent", 0);
     }
 
     static void saveAccent(Context c, int color) {
         accentOverride = color;
-        c.getSharedPreferences("home", Context.MODE_PRIVATE).edit().putInt("accent", color).apply();
+        HomePrefs.get(c).edit().putInt("accent", color).apply();
     }
 
     static String savedId(Context c) {
-        return c.getSharedPreferences("home", Context.MODE_PRIVATE).getString("theme", NEBULA.id);
+        return HomePrefs.get(c).getString("theme", NEBULA.id);
     }
 
     static void save(Context c, String id) {
-        c.getSharedPreferences("home", Context.MODE_PRIVATE).edit().putString("theme", id).apply();
+        HomePrefs.get(c).edit().putString("theme", id).apply();
     }
 
     private static final java.util.Map<dev.ccnc.common.Themes.T, Theme> packThemes = new java.util.HashMap<dev.ccnc.common.Themes.T, Theme>();

@@ -60,6 +60,8 @@ final class Curated {
             {"com.hkmc.telematics.service.apps.climate/.activities.UIClimate", "Climate (stock)", Icons.Kind.CLIMATE, "climate"},
             {"dev.ccnc.ev/.MainActivity", "EV", Icons.Kind.EV, "ev"},
             {"com.hkmc.daudio.app.ev3/.MainActivity", "EV (stock)", Icons.Kind.EV, "ev"},
+            {"dev.ccnc.phev/.MainActivity", "Plug-in Hybrid", Icons.Kind.EV, "ev"},
+            {"com.hkmc.daudio.app.phev2/.MainActivity", "Plug-in Hybrid (stock)", Icons.Kind.EV, "ev"},
             {"com.hkmc.telematics.apps.Vrm.main/.BluelinkUvoMenu", "Bluelink", Icons.Kind.APP, "bluelink"},
             {"dev.ccnc.profile/.MainActivity", "Profile", Icons.Kind.PROFILE, "userprofile"},
             {"com.hkmc.system.app.userprofile/.UserProfileMainActivity", "Profile (stock)", Icons.Kind.PROFILE, "userprofile"},
@@ -98,6 +100,7 @@ final class Curated {
                 {"com.hkmc.av.app.mediagate/.MediaGateActivity", "dev.ccnc.media"},
                 {"com.hkmc.telematics.service.apps.climate/.activities.UIClimate", "dev.ccnc.climate"},
                 {"com.hkmc.daudio.app.ev3/.MainActivity", "dev.ccnc.ev"},
+                {"com.hkmc.daudio.app.phev2/.MainActivity", "dev.ccnc.phev"},
                 {"com.hkmc.system.app.userprofile/.UserProfileMainActivity", "dev.ccnc.profile"},
                 {"com.android.settings/.Settings", "dev.ccnc.settings"},
         };

@@ -11,4 +11,5 @@ public class MicomRadioManager {
     public void cancelSeek() {}
     public boolean directTune(int frequency, boolean isFMStep50KHz) { return false; }
     public void readPreset(int presetNumber) {}
+    public void writePreset(int presetNumber, byte band, int frequency, byte sps) {}
 }

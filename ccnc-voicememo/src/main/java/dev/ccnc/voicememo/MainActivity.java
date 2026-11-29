@@ -103,6 +103,20 @@ public final class MainActivity extends Activity {
         setContentView(root);
         reload();
         build();
+        recordIfAsked(getIntent());
+    }
+
+    /** ccNC Quick Control's Voice Memo record button opens this screen with "record": start recording. */
+    @Override protected void onNewIntent(android.content.Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        recordIfAsked(i);
+    }
+
+    private void recordIfAsked(android.content.Intent i) {
+        if (i == null || !i.getBooleanExtra("record", false)) return;
+        i.removeExtra("record");
+        handler.postDelayed(new Runnable() { @Override public void run() { if (recorder == null) toggleRecord(); } }, 300);
     }
 
     @Override protected void onPause() {

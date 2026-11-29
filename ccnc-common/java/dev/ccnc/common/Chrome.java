@@ -215,7 +215,30 @@ public final class Chrome {
         }
 
         private void onFeed(Intent i) {
-            if (!i.getAction().equals(action)) { action = i.getAction(); title = ""; artist = ""; art = null; pos = 0; dur = 0; }
+            if (!CarMedia.isCurrentSource(getContext(), i.getAction())) return;   // a source that isn't playing
+            if (!i.getAction().equals(action)) { action = i.getAction(); title = ""; artist = ""; art = null; pos = 0; dur = 0; logoKey = null; }
+            if (action.contains("radio")) {   // radio / SiriusXM: the station, no cover or progress
+                String[] t = CarMedia.radioText(i);
+                if (t != null) {
+                    if (!t[0].equals(title)) art = null;
+                    title = t[0]; artist = t[1]; pos = 0; dur = 0;
+                    final String key = CarMedia.logoKey(i), shown = title;
+                    long nowMs = android.os.SystemClock.uptimeMillis();
+                    if (key != null && (!key.equals(logoKey) || (art == null && nowMs - logoTried > 15000))) {   // retry: ccNC Radio may get it later
+                        logoTried = nowMs;   // the station's logo, from ccNC Radio
+                        logoKey = key;
+                        final Intent feed = new Intent(i);
+                        new Thread(new Runnable() { @Override public void run() {
+                            final Bitmap b = CarMedia.stationLogo(getContext(), feed, 2);
+                            post(new Runnable() { @Override public void run() {
+                                if (shown.equals(title)) { art = b; invalidate(); }
+                            } });
+                        } }, "ccncLogo").start();
+                    }
+                    invalidate();
+                }
+                return;
+            }
             if (i.hasExtra("valid_media") && !i.getBooleanExtra("valid_media", true)) {
                 title = ""; artist = ""; art = null; pos = 0; dur = 0;
             } else {
@@ -240,7 +263,8 @@ public final class Chrome {
             invalidate();
         }
 
-        private String artTried;
+        private String artTried, logoKey;
+        private long logoTried;
 
         /** No cover yet for this title: ask ccNC Home for the one it collected (sent before this screen opened). */
         private void fetchArt() {

@@ -104,6 +104,25 @@ public final class Art {
 
     private static final java.util.HashMap<String, Bitmap> inked = new java.util.HashMap<String, Bitmap>();
 
+    private static int cardCount = -1;
+    private static String cardDir;
+
+    /**
+     * The theme pack's card background for {@code key} (an app), or null when the theme has none: card_01.png,
+     * card_02.png ... in the pack's cards folder, the same picture for the same key every time.
+     */
+    public static synchronized Bitmap card(Context c, String key) {
+        String dir = Palette.CARDS;
+        if (dir == null || key == null) return null;
+        if (!dir.equals(cardDir)) {
+            cardDir = dir; cardCount = 0;
+            while (cardCount < 24 && load(c, String.format(java.util.Locale.US, "%s/card_%02d.png", dir, cardCount + 1)) != null) cardCount++;
+        }
+        if (cardCount == 0) return null;
+        int i = (key.hashCode() & 0x7fffffff) % cardCount;
+        return load(c, String.format(java.util.Locale.US, "%s/card_%02d.png", dir, i + 1));
+    }
+
     private static synchronized Bitmap load(Context c, String path) {
         Bitmap b = cache.get(path);
         if (b != null) return b == MISSING ? null : b;

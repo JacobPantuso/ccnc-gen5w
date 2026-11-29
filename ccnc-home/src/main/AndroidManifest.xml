@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.GET_TASKS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Quick Control: the stock brightness backups in Settings.System, as ccNC Setup writes them -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- ccNC Theme Store: downloads theme packs over Wi-Fi (ThemeStore, StoreCheckReceiver). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -66,16 +68,26 @@
         <receiver android:name=".StartupProfile" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <!-- soft start: the car's ACC on again after sleep; SystemUI shows its start-up screen again -->
+                <!-- soft start: SystemUI makes a new start-up screen on any of these (StartupProfile.again) -->
                 <action android:name="com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED" />
+                <action android:name="com.mobis.user_profile.intent.action.SHOW_CONSENT" />
+                <action android:name="com.hkmc.intent.action.SYSTEM_POWERON" />
             </intent-filter>
         </receiver>
-        <!-- The car's NAV key -> ccNC Navigation, the MEDIA key's source list -> ccNC Media (HardKeyReceiver).
+        <!-- The car's NAV key -> ccNC Navigation, the MEDIA key's source list -> ccNC Media, the MEDIA key on radio -> ccNC Radio (HardKeyReceiver).
              priority 1000 runs ahead of every stock receiver of these ordered broadcasts (all 0). The MAP key stays stock. -->
         <receiver android:name=".HardKeyReceiver" android:exported="true">
             <intent-filter android:priority="1000">
                 <action android:name="com.hkmc.intent.action.NAVI_SHORTCUT" />
                 <action android:name="com.mobis.intent.action.MEDIAGATE_SHORTCUT" />
+            </intent-filter>
+            <!-- The radio bands' shortcuts (MEDIA key with the radio playing): ccNC Radio comes up over the stock screen. -->
+            <intent-filter android:priority="1000">
+                <action android:name="com.hkmc.intent.action.FM1_SHORTCUT" />
+                <action android:name="com.hkmc.intent.action.FM2_SHORTCUT" />
+                <action android:name="com.hkmc.intent.action.AM_SHORTCUT" />
+                <action android:name="com.hkmc.intent.action.RADIO_SHORTCUT" />
+                <action android:name="com.hkmc.intent.action.SXM_SHORTCUT" />
             </intent-filter>
         </receiver>
         <!-- Emulator test of the bottom notice popup (climate, USB debugging, seat memory); ignored unless the build is debuggable (ClimateNotice.Test). -->

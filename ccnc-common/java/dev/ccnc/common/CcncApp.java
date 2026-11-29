@@ -30,6 +30,13 @@ public final class CcncApp extends Application {
         });
         if (getPackageName().equals("dev.ccnc.home")) {
             NowPlayingArt.collect(this);   // the latest cover per source, for screens that open later
+            // Quick Control's top-edge swipe as soon as Home's process runs (a service can start it after an install or
+            // restart while CarPlay is in front), not only once the Home screen has been opened.
+            try {
+                java.lang.reflect.Method m = Class.forName("dev.ccnc.home.QuickControl").getDeclaredMethod("install", android.content.Context.class);
+                m.setAccessible(true);
+                m.invoke(null, this);
+            } catch (Throwable t) { android.util.Log.w("ccncQuick", "Quick Control not started with the process", t); }
             return;                        // Home owns the theme and refreshes itself
         }
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {

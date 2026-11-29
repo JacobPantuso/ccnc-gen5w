@@ -36,7 +36,7 @@ final class DatcSource implements Climate.Source {
     // DATCFlag$DATCControl / DATCConstants ids (KVT49L smali), used for getClimateInfo(id) and
     // setFrontClimateControl(id, value).
     static final int C_BLOWER_UP_DN = 0x4, C_BLOWER_LEVEL = 0x5, C_BLOWER_MODE = 0x6, C_AUTO = 0x8, C_AC = 0x9,
-            C_FRONT_DEFOG = 0xa, C_INTAKE = 0xb, C_SYNC = 0x16, C_TEMP_PS_UPDN = 0x31, C_TEMP_DR_UPDN = 0x32, C_OFF_REQ = 0x33;
+            C_FRONT_DEFOG = 0xa, C_INTAKE = 0xb, C_SYNC = 0x16, C_DRV_ONLY = 0x18, C_TEMP_PS_UPDN = 0x31, C_TEMP_DR_UPDN = 0x32, C_OFF_REQ = 0x33;
     private static final int[] READ_IDS = {C_AUTO, C_AC, C_BLOWER_LEVEL, C_BLOWER_MODE, C_INTAKE, C_FRONT_DEFOG, C_SYNC};
 
     // IDATCListener transaction codes.
@@ -287,13 +287,23 @@ final class DatcSource implements Climate.Source {
         // onClickBlowerOffButton: setFrontClimateControl(0x33, 1)) and nothing else. A fan level of 0 can't be sent
         // as a level (the stock control only takes 2..9), and a power flag left on meant nothing was sent at all.
         if (from.power && !to.power) { control(C_OFF_REQ, 1); return; }
-        if (from.auto != to.auto) control(C_AUTO, to.auto ? 1 : 0);
+        // AUTO: the stock button always sends 1; while AUTO is on, that moves the car to its next AUTO level
+        // (low, medium, high) on cars that have levels. Cars without levels turn AUTO off with 0, as before.
+        if (to.autoCycle && to.auto) control(C_AUTO, 1);   // AUTO tapped while on: the car's next AUTO level
+        else if (to.auto && !from.auto) control(C_AUTO, 1);
+        else if (!to.auto && from.auto) control(C_AUTO, 0);
+        // Driver Only: the stock button's own request (NewClimateControl onClickDriverOnlyButton: 0x18, 1), a toggle.
+        // (Driver Only ended by the passenger's temperature: the car ends it itself; a toggle here would turn it back on.)
+        boolean byPassengerTemp = from.driverOnly && !to.driverOnly && Math.abs(from.passengerTemp - to.passengerTemp) > 0.01f;
+        // Stock (NewClimateControl.onClickDriverOnlyButton): 1 turns Driver Only on, 0 turns it off.
+        if (from.driverOnly != to.driverOnly && !byPassengerTemp) control(C_DRV_ONLY, to.driverOnly ? 1 : 0);
         if (from.ac != to.ac) control(C_AC, to.ac ? 1 : 0);
         if (from.recirculated != to.recirculated) control(C_INTAKE, to.recirculated ? 1 : 0);
         if (from.frontDefrost != to.frontDefrost) control(C_FRONT_DEFOG, to.frontDefrost ? 1 : 0);
         if (from.dual != to.dual) control(C_SYNC, to.dual ? 0 : 1);
         // The stock fan control only accepts 2..9 for its 8 steps (BlowerGraphView: "only able to set (2~9)").
-        if (from.blower != to.blower && to.blower >= 1) control(C_BLOWER_LEVEL, to.blower + 1);
+        // Never while AUTO is on: the car sets the fan itself, and a manual level ends AUTO.
+        if (!to.auto && from.blower != to.blower && to.blower >= 1) control(C_BLOWER_LEVEL, to.blower + 1);
         if (from.ccMode != to.ccMode && to.ccMode > 0) control(C_BLOWER_MODE, to.ccMode);
         int dr = Math.round((to.driverTemp - from.driverTemp) / 0.5f);
         for (int i = 0; i < Math.min(Math.abs(dr), 8); i++) control(C_TEMP_DR_UPDN, dr > 0 ? 1 : 2);
@@ -427,6 +437,9 @@ final class DatcSource implements Climate.Source {
      * (0 off, 1 normal, 2 system off), 8 Dual, 11 AutoDefogBlink, 14 MainBlowerLevel (0 off, 2..9 = levels 1..8),
      * 32 SyncDisp (1 on, 2 off), 60 HeatOnOff. Mode values are DatcModeDisp (the ccNC mode numbers).
      */
+    /** The car has reported an AUTO level at least once (AutoStep 2..4): its AUTO button cycles levels. */
+    private boolean autoLevelsSeen;
+
     private void decodeStatus(int[] s) {
         if (s.length < 61) return;
         int op = s[7], blower = s[14], mode = s[1];
@@ -436,6 +449,15 @@ final class DatcSource implements Climate.Source {
         state.recirculated = s[5] == 1;
         state.frontDefrost = s[11] == 1;
         state.dual = s[32] != 1;
+        // 22 DriverOnly: the stock screen leaves the button out when it reads 3, or on these hybrid/EV units.
+        String prod = android.os.Build.PRODUCT == null ? "" : android.os.Build.PRODUCT;
+        state.driverOnlyAvail = s[22] >= 0 && s[22] != 3 && !prod.contains("hrev") && !prod.contains("puev") && !prod.contains("cn7hev");
+        state.driverOnly = s[22] == 1;
+        // 72 AutoStep (deodexed DatcStatus parcel order), lit as on the stock screen: 2 = 3 bars, 3 = 2, 4 = 1, 1 = none.
+        int step = s.length > 72 ? s[72] : 0;
+        if (step >= 2 && step <= 4) autoLevelsSeen = true;
+        state.autoLevels = autoLevelsSeen;
+        state.autoStep = step == 2 ? 3 : step == 3 ? 2 : step == 4 ? 1 : 0;
         if (!celsiusCached || celsiusUnit != s[4]) { celsiusUnit = s[4]; state.celsius = isCelsius(s[4]); celsiusCached = true; }
         state.blower = (blower >= 2 && blower <= 9) ? blower - 1 : 0;
         boolean valid = (mode >= 1 && mode <= 5) || mode == 7 || (mode >= 9 && mode <= 14);
@@ -443,7 +465,8 @@ final class DatcSource implements Climate.Source {
         state.modeKnown = valid || mode == 0;
         Log.i(CAL, "DECODED off=" + (op != 1) + " op=" + op + " blowerWire=" + blower + " fan=" + state.blower + " mode=" + mode
                 + " auto=" + s[6] + " ac=" + s[3] + " intake=" + s[5] + " defogBlink=" + s[11] + " dual=" + s[8]
-                + " sync=" + s[32] + " heat=" + s[60] + " unit=" + s[4] + " driverOnly=" + s[22]);
+                + " sync=" + s[32] + " heat=" + s[60] + " unit=" + s[4] + " driverOnly=" + s[22]
+                + " autoStep=" + (s.length > 72 ? s[72] : -1) + " autoStepPs=" + (s.length > 73 ? s[73] : -1));
     }
 
     /** Hands a copy of the state to the screen, on the main thread. */

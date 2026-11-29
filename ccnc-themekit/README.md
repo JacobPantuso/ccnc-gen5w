@@ -22,6 +22,7 @@ Copy `template/` to a new folder and edit `theme.json`:
 | `colors.accent` | highlight colour (selections, progress, toggles). Owners can still override it |
 | `wallpaper` | `wallpaper.jpg`: **1920 x 720 JPEG**, at most 2 MB |
 | `icons` | folder of **90 x 90 PNG** icons replacing ccNC's; names must be from `icon-names.txt`. Leave any out to keep ccNC's |
+| `cards` | optional folder of Home card pictures, `card_01.png`, `card_02.png` ... (PNG, 150 to 1024 px a side, at most 1 MB each). Each app's card gets one (always the same one), filling the card behind its name |
 | `boot_video`, `shutdown_video` | optional `.mp4` (max 30 MB). Carried in the pack; applied by the ccNC Videos package (coming) |
 
 Colours are `#rrggbb` or `#aarrggbb` (alpha first).

@@ -43,6 +43,8 @@ public final class Palette {
     public static String WALLPAPER;
     /** Icon override folder of the current theme pack ("pack:<id>/icons"), or null for the built-in icons. */
     public static String ICONS;
+    /** Theme pack card backgrounds (Art.card), or null. */
+    public static String CARDS;
     /** Bumped whenever {@link Themes#apply} changes the palette, so views know to rebuild their shaders. */
     public static int VERSION;
 

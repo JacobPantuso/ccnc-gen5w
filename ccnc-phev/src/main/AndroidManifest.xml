@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.ccnc.phev"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_STATE" />
+    <!-- as the stock PHEV app: HEV service reads (INFO) and the fuel economy graph reset (CONTROL) -->
+    <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_INFO" />
+    <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_CONTROL" />
+
+    <uses-permission android:name="android.permission.BLUETOOTH"/>
+    <application android:name="dev.ccnc.common.CcncApp"
+        android:label="Plug-in Hybrid"
+        android:icon="@drawable/ic_launcher"
+        android:theme="@style/PhevTheme"
+        android:hardwareAccelerated="true"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

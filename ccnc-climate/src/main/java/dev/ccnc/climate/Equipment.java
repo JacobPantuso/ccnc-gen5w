@@ -74,6 +74,9 @@ final class Equipment {
 
     private static int front(int opt, String prop, boolean vehicle, boolean otherValid) {
         if (valid(opt)) return option(opt);
+        // A value the stock firmware's table doesn't know (newer cars, e.g. a Kia EV6 that showed no seat buttons):
+        // the seat is there, its type isn't known, so heating and ventilation are both offered rather than nothing.
+        if (vehicle && opt > 6) return HEAT | VENT;
         if (!vehicle) return HEAT | VENT;      // nothing read: show everything
         if (otherValid) return 0;              // the car is answering and this seat has no option
         if (prop != null && prop.length() >= 2)

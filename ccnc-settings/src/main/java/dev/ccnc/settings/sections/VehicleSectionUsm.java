@@ -184,6 +184,10 @@ final class VehicleSectionUsm {
         Cursor c = null;
         try {
             c = app.getContentResolver().query(uri, null, null, null, "_id");
+            // The ssearch table (com.hkmc.ssearch.DataBaseHelperBase) numbers its rows "no", not "_id": a provider
+            // that passes the sort straight to SQLite (the EV3 app's EvSettingsProvider) fails on "_id" and answers
+            // null, which read as "no EV settings". Its natural order is the same row order.
+            if (c == null) c = app.getContentResolver().query(uri, null, null, null, null);
             if (c != null) {
                 Locale l = Locale.getDefault();
                 int txt = c.getColumnIndex(l.getLanguage() + "_" + l.getCountry());
@@ -242,7 +246,7 @@ final class VehicleSectionUsm {
         known.clear();
         known.addAll(types.keySet());
         sortKids(out);
-        Log.w(TAG, "items " + byKey.size() + " menus " + out.size());
+        Log.w(TAG, "items " + byKey.size() + " menus " + out.size() + " (" + pkg + ")");
         menus = out;
         menusAt = System.currentTimeMillis();
         return out;

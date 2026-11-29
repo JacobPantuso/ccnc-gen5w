@@ -308,8 +308,8 @@ final class ThemeStore {
     static void remove(Context c, String id) {
         if (!ID.matcher(id).matches()) return;
         deleteTree(new File(ThemeProvider.packsDir(c), id));
-        SharedPreferences p = c.getSharedPreferences("home", Context.MODE_PRIVATE);
-        if (("pack." + id).equals(p.getString("theme", ""))) p.edit().putString("theme", "nebula").apply();
+        for (SharedPreferences p : HomePrefs.all(c))
+            if (("pack." + id).equals(p.getString("theme", ""))) p.edit().putString("theme", "nebula").apply();
         state.remove(id);
     }
 

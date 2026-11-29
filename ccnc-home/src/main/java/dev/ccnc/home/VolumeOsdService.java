@@ -272,6 +272,7 @@ public final class VolumeOsdService extends Service {
         if (action.contains("gpmaudio")) return "Android Auto";
         if (action.contains("btaudio")) return "Bluetooth Audio";
         if (action.contains("usb")) return "USB Music";
+        if (action.contains("sxm")) return "SiriusXM";
         if (action.contains("radio")) return "Radio";
         return "Media";
     }

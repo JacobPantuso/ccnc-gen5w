@@ -59,8 +59,30 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     @Override protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
         setIntent(i);
+        String a = i == null ? null : i.getAction();
+        boolean inFront = resumed || android.os.SystemClock.uptimeMillis() - pausedAt < 500;
+        if (inFront && (CLIMATE_BUTTON.equals(a) || CLIMATE_PANEL.equals(a))) {
+            // The car's climate button again while this screen is showing: close, like the stock climate screen,
+            // back to the app that was there before (CarPlay included: it gets its screen back).
+            android.util.Log.i("ccncClimate", "climate button again: back to the previous app");
+            moveTaskToBack(true);
+            SeatOverlayActivity.dismissCarPlay(this);
+            return;
+        }
         seatsFrom(i);
     }
+
+    /**
+     * In front: resumed, or paused just now. A new intent for the screen in front comes right after a short pause
+     * (that press should close it); one that brings the screen back from the background comes after onStart, long
+     * after its last pause (that press should open it).
+     */
+    private boolean resumed;
+    private long pausedAt;
+
+    @Override protected void onResume() { super.onResume(); resumed = true; }
+
+    @Override protected void onPause() { resumed = false; pausedAt = android.os.SystemClock.uptimeMillis(); super.onPause(); }
 
     /** What the patched stock climate service sends for the car's seat and climate buttons (ccnc.climatebtn). */
     static final String SEAT_BUTTON = "com.hkmc.telematics.service.apps.climate.activities.SWRCFrontSeatHeatVentControl",
@@ -86,7 +108,14 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
 
     @Override public void onClimate(Climate.State s) {
         if (source.isVehicle()) vehicleState = s.copy();
-        if (source.isVehicle() && !hold.accept(s)) return;   // a tap the car hasn't applied yet stays on screen
+        if (source.isVehicle() && !hold.accept(s)) {   // a tap the car hasn't applied yet stays on screen...
+            // ...but the AUTO level is always the car's (ccNC never guesses its next one)
+            if (state.autoStep != s.autoStep || state.autoLevels != s.autoLevels) {
+                state.autoStep = s.autoStep; state.autoLevels = s.autoLevels;
+                panel.setState(state, source.isVehicle());
+            }
+            return;
+        }
         state = s;
         render();
     }

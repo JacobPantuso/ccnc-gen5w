@@ -52,11 +52,13 @@ final class AppRepo {
     }
 
     private final Context ctx;
-    private final SharedPreferences prefs;
+    private final Context prefsCtx;
+    /** The active profile's layout (HomePrefs). */
+    private SharedPreferences prefs() { return HomePrefs.get(prefsCtx); }
 
     AppRepo(Context ctx) {
         this.ctx = ctx;
-        this.prefs = ctx.getSharedPreferences("home", Context.MODE_PRIVATE);
+        this.prefsCtx = ctx.getApplicationContext();
     }
 
     /** Head-unit app list for previewing off the car ({@code am start ... --ez demo true}). */
@@ -98,6 +100,9 @@ final class AppRepo {
             ComponentName cn = new ComponentName(pkg, ri.activityInfo.name);
             String key = cn.flattenToShortString();
             if (Curated.SKIP.contains(key)) continue;
+            // ccNC Plug-in Hybrid is installed on every car but only shown on a PHEV: one whose firmware has the
+            // stock PHEV app (com.hkmc.daudio.app.phev2; EV and other firmwares don't carry it).
+            if (PHEV_PKG.equals(pkg) && !installed(STOCK_PHEV_PKG)) continue;
             // Only the projection that's connected (both if the mode service can't be read).
             if (!proj.shows(pkg)) continue;
             if (!withHidden && hidden.contains(key)) continue;
@@ -281,7 +286,7 @@ final class AppRepo {
     }
 
     List<String> order() {
-        String s = prefs.getString("order", "");
+        String s = prefs().getString("order", "");
         List<String> out = new ArrayList<String>();
         if (!TextUtils.isEmpty(s)) Collections.addAll(out, s.split("\\|"));
         return out;
@@ -292,23 +297,25 @@ final class AppRepo {
         List<String> keys = new ArrayList<String>();
         for (Entry e : visible) keys.add(e.key());
         for (String old : order()) if (!keys.contains(old)) keys.add(old);
-        prefs.edit().putString("order", TextUtils.join("|", keys)).apply();
+        prefs().edit().putString("order", TextUtils.join("|", keys)).apply();
     }
 
     /** What the owner hid (or, until they hide or show something, the curated defaults). */
     private Set<String> chosen() {
-        return !prefs.contains("hidden") ? new HashSet<String>(Curated.DEFAULT_HIDDEN)
-                : new HashSet<String>(prefs.getStringSet("hidden", Collections.<String>emptySet()));
+        return !prefs().contains("hidden") ? new HashSet<String>(Curated.DEFAULT_HIDDEN)
+                : new HashSet<String>(prefs().getStringSet("hidden", Collections.<String>emptySet()));
     }
 
     Set<String> hidden() {
         Set<String> h = chosen();
         // Stock apps a ccNC app replaces stay off the pages while it's installed, unless the owner showed them.
-        Set<String> shown = prefs.getStringSet("shown", Collections.<String>emptySet());
+        Set<String> shown = prefs().getStringSet("shown", Collections.<String>emptySet());
         for (Map.Entry<String, String> r : Curated.REPLACED.entrySet())
             if (!shown.contains(r.getKey()) && installed(r.getValue())) h.add(r.getKey());
         return h;
     }
+
+    static final String PHEV_PKG = "dev.ccnc.phev", STOCK_PHEV_PKG = "com.hkmc.daudio.app.phev2";
 
     private boolean installed(String pkg) {
         try { ctx.getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Exception e) { return false; }
@@ -316,19 +323,19 @@ final class AppRepo {
 
     void setHidden(String key, boolean hide) {
         Set<String> h = chosen();
-        Set<String> shown = new HashSet<String>(prefs.getStringSet("shown", Collections.<String>emptySet()));
+        Set<String> shown = new HashSet<String>(prefs().getStringSet("shown", Collections.<String>emptySet()));
         if (hide) { h.add(key); shown.remove(key); } else { h.remove(key); shown.add(key); }
-        prefs.edit().putStringSet("hidden", h).putStringSet("shown", shown).apply();
+        prefs().edit().putStringSet("hidden", h).putStringSet("shown", shown).apply();
     }
 
     void reset() {
-        prefs.edit().remove("order").remove("hidden").remove("shown").remove("stacks").apply();
+        prefs().edit().remove("order").remove("hidden").remove("shown").remove("stacks").apply();
     }
 
     /** Stacks as {frontKey, backKey} pairs. A stack holds exactly two cards. */
     List<String[]> stacks() {
         List<String[]> out = new ArrayList<String[]>();
-        String s = prefs.getString("stacks", "");
+        String s = prefs().getString("stacks", "");
         if (!TextUtils.isEmpty(s)) for (String pair : s.split(";")) {
             String[] k = pair.split("\\|");
             if (k.length == 2) out.add(k);
@@ -339,7 +346,7 @@ final class AppRepo {
     void saveStacks(List<String[]> stacks) {
         List<String> parts = new ArrayList<String>();
         for (String[] k : stacks) parts.add(k[0] + "|" + k[1]);
-        prefs.edit().putString("stacks", TextUtils.join(";", parts)).apply();
+        prefs().edit().putString("stacks", TextUtils.join(";", parts)).apply();
     }
 
     /** Puts the back card of a stack in front (and swaps their places in the saved order). */
@@ -352,7 +359,7 @@ final class AppRepo {
         if (a >= 0 && b >= 0) {
             order.set(a, back);
             order.set(b, front);
-            prefs.edit().putString("order", TextUtils.join("|", order)).apply();
+            prefs().edit().putString("order", TextUtils.join("|", order)).apply();
         }
     }
 

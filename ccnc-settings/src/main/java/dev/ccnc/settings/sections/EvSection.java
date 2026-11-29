@@ -49,7 +49,16 @@ public final class EvSection extends Section {
     /**
      * Native EV menus: the stock EV3 app's own settings table (EvSettingsProvider, the rows its search uses, in its
      * wording) with values read and changed through its smart-control receiver, as the Vehicle category does. The stock
-     * app does each write itself (HEVManager.setTargetSOCext, setBatteryConditioning, USMManager...). Not tested on car.
+     * app does each write itself (HEVManager.setTargetSOCext, setBatteryConditioning, USMManager...).
+     *
+     * The table files most settings loose (no menu), so ccNC groups them in three tabs, Charging, Battery and Driving
+     * (anything it doesn't know goes in More), each with the stock EV3 guide picture on the right; option pages show
+     * the picture for the option that's chosen. Keys (EV3 ssearch table, the same on the EV3 builds seen so far):
+     *   40012 / 40013 Max. % Charge DC / AC; 10002 AC Charging Current; 10007 Charging Connector Locking Mode
+     *   (20017 Always, 20018 While Charging, 20019 Do not lock); 10008 Charging Voice Prompts (20020 High .. 20023 Off);
+     *   30003 Battery Conditioning Mode; 30004 Winter Mode; 30006 Smart Regeneration; 10010 Smart Regeneration System
+     *   (20030 Strong, 20031 Medium, 20032 Slower/Smooth; 30029 Link to Navigation Route); 10009 Trailer Mode.
+     * Pictures: assets/ccnc/evset (the stock EV3 guide art, from ccNC's art set; not in the repository).
      */
     private boolean buildFromStockTable(Category c) {
         final VehicleSectionUsm u = VehicleSectionUsm.ev(c.context());
@@ -57,18 +66,108 @@ public final class EvSection extends Section {
         if (menus.isEmpty()) return false;
         u.prefetch(menus);
         if (!u.anyAnswer()) u.awaitFirstAnswers();
+        final Context x = c.context();
         Context e = null;
-        try { e = c.context().createPackageContext(EV3, 0); } catch (Throwable ignored) { }
-        String general = e == null ? null : str(e, "ev_settings");
-        int tabs = 0;
-        for (final VehicleSectionUsm.Node m : menus) {
+        try { e = x.createPackageContext(EV3, 0); } catch (Throwable ignored) { }
+        final String maxTitle = e == null ? null : str(e, "battery_capacity_charging_completeion");
+
+        // Every setting the car offers: the loose ones and the menus (Plug & Charge, Utility Mode...).
+        java.util.List<VehicleSectionUsm.Node> items = new java.util.ArrayList<VehicleSectionUsm.Node>();
+        for (VehicleSectionUsm.Node m : menus) {
             if (u.visible(m).isEmpty()) continue;
-            String title = m.text != null ? m.text : general != null ? general : "EV Settings";
-            c.tab(title, new Fn.Build() { @Override public void build(Page p) { fill(u, p, m); } });
+            if (m.key == 0) items.addAll(u.visible(m)); else items.add(m);
+        }
+        final java.util.List<java.util.List<VehicleSectionUsm.Node>> groups = new java.util.ArrayList<java.util.List<VehicleSectionUsm.Node>>();
+        for (int i = 0; i < 4; i++) groups.add(new java.util.ArrayList<VehicleSectionUsm.Node>());
+        for (VehicleSectionUsm.Node n : items) groups.get(group(n)).add(n);
+        for (java.util.List<VehicleSectionUsm.Node> g : groups) sortByOrder(g);
+
+        String[] titles = {"Charging", "Battery", "Driving", "More"};
+        int tabs = 0;
+        for (int gi = 0; gi < 4; gi++) {
+            final java.util.List<VehicleSectionUsm.Node> g = groups.get(gi);
+            if (g.isEmpty()) continue;
+            final int which = gi;
+            c.tab(titles[gi], new Fn.Build() { @Override public void build(Page p) {
+                u.attach(p.host());
+                p.guideImage(art(x, tabArt(u, which)));
+                boolean maxShown = false;
+                for (VehicleSectionUsm.Node n : g) {
+                    if ((n.key == 40012 || n.key == 40013) && !maxShown && maxTitle != null) { p.heading(maxTitle); maxShown = true; }
+                    row(u, p, n);
+                }
+            } });
             tabs++;
         }
-        Log.i(TAG, "ev: " + tabs + " native tabs from the EV3 table");
+        Log.i(TAG, "ev: " + tabs + " tabs, " + items.size() + " settings from the EV3 table");
         return tabs > 0;
+    }
+
+    private static final int[] ORDER = {40012, 40013, 10002, 10007, 10008, 30003, 30004, 30006, 10010, 10009};
+
+    /** 0 Charging, 1 Battery, 2 Driving, 3 More: by key, else by the setting's wording. */
+    private static int group(VehicleSectionUsm.Node n) {
+        int k = n.key;
+        if (k == 40012 || k == 40013 || k == 10002 || k == 10007 || k == 10008) return 0;
+        if (k == 30003 || k == 30004) return 1;
+        if (k == 30006 || k == 10010 || k == 10009) return 2;
+        String t = n.text == null ? "" : n.text.toLowerCase(java.util.Locale.US);
+        if (t.contains("charg") || t.contains("plug")) return 0;
+        if (t.contains("battery") || t.contains("winter") || t.contains("condition")) return 1;
+        if (t.contains("regen") || t.contains("trailer") || t.contains("utility") || t.contains("drive") || t.contains("pedal")) return 2;
+        return 3;
+    }
+
+    private static void sortByOrder(java.util.List<VehicleSectionUsm.Node> g) {
+        java.util.Collections.sort(g, new java.util.Comparator<VehicleSectionUsm.Node>() {
+            @Override public int compare(VehicleSectionUsm.Node a, VehicleSectionUsm.Node b) { return rank(a) - rank(b); }
+        });
+    }
+
+    private static int rank(VehicleSectionUsm.Node n) {
+        for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == n.key) return i;
+        return ORDER.length + (int) n.id;   // the rest in table order, after the known ones
+    }
+
+    /** The tab's guide picture: Charging the charger, Battery winter / conditioning, Driving the regeneration level. */
+    private static String tabArt(VehicleSectionUsm u, int group) {
+        if (group == 0) return "ev_bg_charger";
+        if (group == 1) return u.value(30004) == 1 ? "ev_bg_winter_mode" : "ev_bg_conditioning_mode";
+        if (group == 2) { String r = optionArt(10010, u.value(10010)); return r != null ? r : "ev_bg_smart_regeneration_distance_02"; }
+        return null;
+    }
+
+    /** The picture for an option (its key), or null. */
+    private static String optionArt(int setting, int option) {
+        switch (option) {
+            case 20017: return "ev_bg_locking_mode_01";   // Always
+            case 20018: return "ev_bg_locking_mode_00";   // While Charging
+            case 20019: return "ev_bg_locking_mode_02";   // Do not lock
+            case 20020: return "ev_bg_voice_prompts_03";  // High
+            case 20021: return "ev_bg_voice_prompts_02";
+            case 20022: return "ev_bg_voice_prompts_01";
+            case 20023: return "ev_bg_voice_prompts_00";  // Off
+            case 20030: return "ev_bg_smart_regen_strong";
+            case 20031: return "ev_bg_smart_regen_medium";
+            case 20032: return "ev_bg_smart_regen_gentle";
+        }
+        if (setting == 10002) return "ev_bg_current";
+        return null;
+    }
+
+    private static final java.util.Map<String, android.graphics.Bitmap> ART = new java.util.HashMap<String, android.graphics.Bitmap>();
+
+    /** assets/ccnc/evset/<name>.png, or null (a build without the art shows no picture). */
+    private static synchronized android.graphics.Bitmap art(Context x, String name) {
+        if (name == null) return null;
+        if (ART.containsKey(name)) return ART.get(name);
+        android.graphics.Bitmap b = null;
+        java.io.InputStream in = null;
+        try { in = x.getAssets().open("ccnc/evset/" + name + ".png"); b = android.graphics.BitmapFactory.decodeStream(in); }
+        catch (Throwable ignored) { }
+        finally { if (in != null) try { in.close(); } catch (Throwable ignored) { } }
+        ART.put(name, b);
+        return b;
     }
 
     private static final String[] PCT = {"50%", "60%", "70%", "80%", "90%", "100%"};
@@ -76,33 +175,52 @@ public final class EvSection extends Section {
     /** Like VehicleSection.fill; EV levels (4xxxx: charge limits) are a 50-100 % choice, as the stock EV3 offers. */
     private static void fill(final VehicleSectionUsm u, Page p, VehicleSectionUsm.Node parent) {
         u.attach(p.host());
-        for (final VehicleSectionUsm.Node n : u.visible(parent)) {
-            final int k = n.key;
-            if (k >= 30000 && k < 40000) {
-                p.toggle(n.text,
-                        new Fn.Bool() { @Override public boolean get() { return u.value(k) == 1; } },
-                        new Fn.SetBool() { @Override public void set(boolean on) { u.set(k, on ? 1 : 0); } });
-            } else if (k >= 10000 && k < 20000) {
-                final java.util.List<VehicleSectionUsm.Node> opts = new java.util.ArrayList<VehicleSectionUsm.Node>();
-                for (VehicleSectionUsm.Node o : u.visible(n)) if (o.key >= 20000 && o.key < 30000) opts.add(o);
-                if (opts.isEmpty()) continue;
-                String[] labels = new String[opts.size()];
-                for (int i = 0; i < labels.length; i++) labels[i] = opts.get(i).text;
-                p.choice(n.text, labels,
-                        new Fn.Int() { @Override public int get() {
-                            int v = u.value(k);
-                            for (int i = 0; i < opts.size(); i++) if (opts.get(i).key == v) return i;
-                            return -1;
-                        } },
-                        new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < opts.size()) u.set(k, opts.get(i).key); } });
-            } else if (k >= 40000 && k < 50000) {
-                p.choice(n.text, PCT,
-                        new Fn.Int() { @Override public int get() { int v = u.value(k); return v >= 50 && v <= 100 ? (v - 50) / 10 : -1; } },
-                        new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < PCT.length) u.set(k, 50 + i * 10); } });
-            } else if (k < 10000) {
-                if (!u.visible(n).isEmpty())
-                    p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) { fill(u, q, n); } });
+        for (final VehicleSectionUsm.Node n : u.visible(parent)) row(u, p, n);
+    }
+
+    /** One setting: a switch (3xxxx), a choice of options (1xxxx, with its picture), a charge limit (4xxxx) or a menu. */
+    private static void row(final VehicleSectionUsm u, Page p, final VehicleSectionUsm.Node n) {
+        final int k = n.key;
+        final Context x = p.context();
+        if (k >= 30000 && k < 40000) {
+            p.toggle(n.text,
+                    new Fn.Bool() { @Override public boolean get() { return u.value(k) == 1; } },
+                    new Fn.SetBool() { @Override public void set(boolean on) { u.set(k, on ? 1 : 0); } });
+        } else if (k >= 10000 && k < 20000) {
+            final java.util.List<VehicleSectionUsm.Node> opts = new java.util.ArrayList<VehicleSectionUsm.Node>();
+            final java.util.List<VehicleSectionUsm.Node> subs = new java.util.ArrayList<VehicleSectionUsm.Node>();
+            for (VehicleSectionUsm.Node o : u.visible(n)) {
+                if (o.key >= 20000 && o.key < 30000) opts.add(o);
+                else if (o.key >= 30000 && o.key < 40000) subs.add(o);   // e.g. Link to Navigation Route
             }
+            if (opts.isEmpty()) return;
+            final String[] labels = new String[opts.size()];
+            for (int i = 0; i < labels.length; i++) labels[i] = opts.get(i).text;
+            final Fn.Int get = new Fn.Int() { @Override public int get() {
+                int v = u.value(k);
+                for (int i = 0; i < opts.size(); i++) if (opts.get(i).key == v) return i;
+                return -1;
+            } };
+            final Fn.SetInt set = new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < opts.size()) u.set(k, opts.get(i).key); } };
+            p.drill(n.text, new Fn.Str() { @Override public String get() { int i = get.get(); return i >= 0 ? labels[i] : null; } },
+                    new Fn.Build() { @Override public void build(Page q) {
+                        u.attach(q.host());
+                        q.guideImage(art(x, optionArt(k, u.value(k))));
+                        q.radios(labels, get, set);
+                        for (VehicleSectionUsm.Node sn : subs) row(u, q, sn);
+                    } });
+        } else if (k >= 40000 && k < 50000) {
+            p.choice(n.text, PCT,
+                    new Fn.Int() { @Override public int get() { int v = u.value(k); return v >= 50 && v <= 100 ? (v - 50) / 10 : -1; } },
+                    new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < PCT.length) u.set(k, 50 + i * 10); } });
+        } else if (k < 10000) {
+            if (!u.visible(n).isEmpty())
+                p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) {
+                    String t = n.text == null ? "" : n.text.toLowerCase(java.util.Locale.US);
+                    if (t.contains("plug")) q.guideImage(art(x, "ev_bg_plugncharge"));
+                    else if (t.contains("utility")) q.guideImage(art(x, "ev_bg_utility_minimizelight_on"));
+                    fill(u, q, n);
+                } });
         }
     }
 

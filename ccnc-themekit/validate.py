@@ -78,6 +78,21 @@ def main(d):
                 if png_size(fp) != (90, 90): err('icons/%s must be a 90x90 PNG' % f)
                 if os.path.getsize(fp) > 200 * 1024: err('icons/%s is over 200 KB' % f)
                 total += os.path.getsize(fp)
+    cd = t.get('cards')
+    if cd:
+        p = os.path.join(d, cd)
+        if not os.path.isdir(p): err('cards folder %s missing' % cd)
+        else:
+            n = 0
+            for f in sorted(os.listdir(p)):
+                fp = os.path.join(p, f)
+                if f.startswith('.'): continue
+                if not re.match(r'^card_\d\d\.png$', f): err('cards/%s: name cards card_01.png, card_02.png ...' % f); continue
+                sz = png_size(fp)
+                if not sz or sz[0] < 150 or sz[1] < 150 or sz[0] > 1024 or sz[1] > 1024: err('cards/%s must be a PNG between 150 and 1024 px a side' % f)
+                if os.path.getsize(fp) > 1024 * 1024: err('cards/%s is over 1 MB' % f)
+                total += os.path.getsize(fp); n += 1
+            if n == 0: err('cards folder %s has no card_NN.png' % cd)
     for k in ('boot_video', 'shutdown_video'):
         v = t.get(k)
         if v:

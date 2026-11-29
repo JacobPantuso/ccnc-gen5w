@@ -237,7 +237,7 @@ final class WelcomePage extends View {
         c.drawText(TextUtils.ellipsize(d, date, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.82f, date);
 
         for (int i = 0; i < 2; i++) {
-            drawBox(c, boxes[i], pressed == i + 1);
+            drawBox(c, boxes[i], pressed == i + 1, "welcome:" + slots[i]);
             String k = slots[i];
             if (k.equals("weather")) drawWeather(c, boxes[i]);
             else if (k.equals("ev")) drawEv(c, boxes[i]);
@@ -269,7 +269,7 @@ final class WelcomePage extends View {
     private void drawEv(Canvas c, RectF b) {
         float pad = 26f * dp, avail = b.width() - 2 * pad, icon = iconSize(b);
         Bitmap ic = dev.ccnc.common.Art.icon(getContext(), "ev");
-        if (ic != null) { tmp.set(b.left + pad, b.top + pad, b.left + pad + icon, b.top + pad + icon); c.drawBitmap(ic, null, tmp, bmp); }
+        if (ic != null && !boxPicture) { tmp.set(b.left + pad, b.top + pad, b.left + pad + icon, b.top + pad + icon); c.drawBitmap(ic, null, tmp, bmp); }
         title.setTextSize(22f * dp);
         c.drawText("Battery", b.left + pad, b.top + pad + icon + 34f * dp, title);
         big.setTextSize(64f * dp);
@@ -294,7 +294,9 @@ final class WelcomePage extends View {
     private void drawApp(Canvas c, RectF b, int i) {
         float pad = 26f * dp, avail = b.width() - 2 * pad, icon = Math.min(b.width() * 0.42f, 110f * dp);
         float cx = b.centerX(), cy = b.top + b.height() * 0.42f;
-        if (appArt[i] != null) {
+        if (boxPicture) {
+            // the theme's card picture is the widget's art
+        } else if (appArt[i] != null) {
             tmp.set(cx - icon / 2f, cy - icon / 2f, cx + icon / 2f, cy + icon / 2f);
             c.drawBitmap(appArt[i], null, tmp, bmp);
         } else if (appIcon[i] != null) {
@@ -376,9 +378,32 @@ final class WelcomePage extends View {
         line(c, from, lx, phoneBox.bottom - pad, avail);
     }
 
-    private void drawBox(Canvas c, RectF r, boolean down) {
+    private final Paint picPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), picShade = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path picClip = new android.graphics.Path();
+
+    /** The widget being drawn has a theme card picture: its own icon isn't drawn over it. */
+    private boolean boxPicture;
+
+    private void drawBox(Canvas c, RectF r, boolean down, String key) {
         float rad = 14f * dp;
         c.drawRoundRect(r, rad, rad, card);
+        // Theme pack card picture (ccNC's widget card backgrounds): fills the widget, darkened for its text.
+        android.graphics.Bitmap pic = dev.ccnc.common.Art.card(getContext(), key);
+        boxPicture = pic != null;
+        if (pic != null) {
+            float pw = pic.getWidth(), ph = pic.getHeight(), s = Math.max(r.width() / pw, r.height() / ph);
+            float cw = r.width() / s, ch = r.height() / s;
+            android.graphics.Rect src = new android.graphics.Rect(Math.round((pw - cw) / 2f), Math.round((ph - ch) / 2f),
+                    Math.round((pw + cw) / 2f), Math.round((ph + ch) / 2f));
+            c.save();
+            picClip.reset();
+            picClip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
+            c.clipPath(picClip);
+            c.drawBitmap(pic, src, r, picPaint);
+            picShade.setColor(0x73000000);
+            c.drawRect(r, picShade);
+            c.restore();
+        }
         tmp.set(r);
         tmp.inset(border.getStrokeWidth() / 2, border.getStrokeWidth() / 2);
         c.drawRoundRect(tmp, rad, rad, border);
