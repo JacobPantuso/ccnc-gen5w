@@ -108,6 +108,13 @@ final class Curated {
     }
 
     /** Shown in "Show hidden apps" but not on the pages until the owner unhides them. */
+    /**
+     * Hidden for everyone (existing layouts too) unless the owner shows them in edit mode: SoundHound is on units
+     * where it doesn't work, and opening it there froze the screen (Sportage PHEV, Canada; issue #6).
+     */
+    static final Set<String> HIDDEN_UNLESS_SHOWN = new HashSet<String>(Arrays.asList(
+            "com.SoundHound/.page.SoundHoundActivity"));
+
     static final Set<String> DEFAULT_HIDDEN = new HashSet<String>(Arrays.asList(
             // Stock settings apps replaced by the ccnc-settings hub.
             "com.android.settings/.Settings",

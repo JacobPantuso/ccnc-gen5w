@@ -86,6 +86,30 @@ public final class CarMedia {
         } catch (Throwable t) { return new int[0]; }
     }
 
+    /**
+     * SiriusXM is fitted: the car lists it as a source (ModeType.SXM), or its SiriusXM tuner service is running
+     * (com.hkmc.Service.SXM65H_SERVICE). A 2023 Sportage PHEV played SiriusXM fine but didn't list it among the
+     * sources when ccNC Radio asked (issue #4), so the list alone hid SiriusXM there.
+     */
+    public static boolean hasSiriusXm(Context ctx) {
+        int[] modes = availableModes(ctx);
+        boolean listed = false;
+        for (int m : modes) if (m == MODE_SXM) listed = true;
+        boolean service = false;
+        String name = null;
+        try {
+            Object v = Class.forName("com.hkmc.Service").getField("SXM65H_SERVICE").get(null);
+            if (v instanceof String) name = (String) v;
+        } catch (Throwable ignored) { }
+        try {
+            java.lang.reflect.Method get = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
+            for (String n : name != null ? new String[]{name} : new String[]{"com.hkmc.micom.sxm65h", "com.hkmc.media.sxm65h"})
+                if (get.invoke(null, n) != null) { service = true; name = n; break; }
+        } catch (Throwable ignored) { }
+        Log.i(TAG, "SiriusXM: listed=" + listed + " service=" + service + " (" + name + ") modes=" + java.util.Arrays.toString(modes));
+        return listed || service;
+    }
+
     public static boolean hasMode(Context ctx, int mode) { for (int m : availableModes(ctx)) if (m == mode) return true; return false; }
 
     /** The radio band the car last played (ModeManager.getLastRadioMode), or {@link #MODE_FM}. */

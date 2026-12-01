@@ -109,6 +109,30 @@ final class BluetoothSectionDevices {
         return btcm;
     }
 
+    private static long visibleUntil;
+    private static final int VISIBLE_S = 120;
+
+    /**
+     * Visible to phones for 2 minutes, as the stock pairing screen does (BluetoothPairingDialog:
+     * BluetoothAdapter.setScanMode(SCAN_MODE_CONNECTABLE_DISCOVERABLE 23, 120)); the Broadcom connection manager's
+     * IbtcmSetDiscoverableMode(true, true), which the stock Bluetooth service also uses, when that's refused.
+     */
+    private static boolean makeVisible(Context x, BluetoothAdapter adapter) {
+        boolean ok = false;
+        try {
+            Object r = adapter.getClass().getMethod("setScanMode", int.class, int.class).invoke(adapter, 23, VISIBLE_S);
+            ok = Boolean.TRUE.equals(r);
+            Log.i(TAG, "bt: setScanMode(23, " + VISIBLE_S + ") -> " + r);
+        } catch (Throwable t) { Log.w(TAG, "bt: setScanMode failed: " + t); }
+        if (!ok) {
+            Object r = btcmCall(x, "IbtcmSetDiscoverableMode", new Class<?>[] { boolean.class, boolean.class }, true, true);
+            ok = Boolean.TRUE.equals(r);
+            Log.i(TAG, "bt: IbtcmSetDiscoverableMode(true, true) -> " + r);
+        }
+        if (ok) visibleUntil = System.currentTimeMillis() + VISIBLE_S * 1000L;
+        return ok;
+    }
+
     private static Object btcmCall(Context x, String m, Class<?>[] types, Object... args) {
         Object b = manager(x);
         if (b == null) return null;
@@ -199,10 +223,15 @@ final class BluetoothSectionDevices {
                 try { unit = adapter.getName(); } catch (Throwable ignored) { }
                 if (unit != null) q.info("Vehicle Name", unit);
                 q.note("Search for the vehicle name on your phone's Bluetooth menu and confirm the passkey shown.");
+                if (visibleUntil > System.currentTimeMillis())
+                    q.info("Visible Until", android.text.format.DateFormat.getTimeFormat(x).format(new java.util.Date(visibleUntil)));
                 q.button("Make Vehicle Visible", new Fn.Act() {
                     @Override public void run(Host h) {
-                        Object r = btcmCall(x, "IbtcmSetDiscoverableMode", new Class<?>[] { boolean.class, boolean.class }, true, true);
-                        android.widget.Toast.makeText(h.activity(), Boolean.TRUE.equals(r) ? "Waiting for the phone" : "--", android.widget.Toast.LENGTH_SHORT).show();
+                        boolean ok = makeVisible(x, adapter);
+                        android.widget.Toast.makeText(h.activity(), ok ? "Visible for 2 minutes. Pair from your phone now."
+                                : "The vehicle couldn't be made visible. Try again, or use the car's own Bluetooth settings.",
+                                android.widget.Toast.LENGTH_LONG).show();
+                        h.refresh();
                     }
                 });
             }

@@ -58,7 +58,8 @@ final class EvData {
      * The car reports the battery level and charge limits in 0.5 % steps (200 = 100 %), always: 38 % is 76. (The old
      * "halve only above 100" guess showed anything under 50 % doubled.) Outside 0..200 = no valid reading (-1).
      */
-    static int half(int v) { return v >= 0 && v <= 200 ? Math.round(v / 2f) : -1; }
+    // Whole percent as the cluster shows it: the half is dropped (157 = 78.5 % shows 78 there, not 79; checked on a car).
+    static int half(int v) { return v >= 0 && v <= 200 ? v / 2 : -1; }
 
     private Object mgr;
     private Method get;

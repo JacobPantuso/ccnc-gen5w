@@ -649,6 +649,7 @@ public final class DevMenu {
                     + "nemesis livepatch status > \"$R/livepatch.txt\" 2>&1\n"
                     + "for f in " + LP_DIR + "/*; do [ -f \"$f\" ] && echo \"$f: $(cat \"$f\")\"; done >> \"$R/livepatch.txt\" 2>&1\n"
                     + "ls -lR " + DIR + " > \"$R/ccnc-files.txt\" 2>&1\n"
+                    + "cat /data/data/dev.ccnc.home/files/startup.log > \"$R/startup-diary.txt\" 2>&1\n"
                     + "[ -f /data/anr/traces.txt ] && cp /data/anr/traces.txt \"$R/anr-traces.txt\"\n"
                     + "ls -l /data/tombstones > \"$R/tombstones.txt\" 2>&1\n"
                     + "chmod 777 \"$R\"; chmod 666 \"$R\"/*\n"

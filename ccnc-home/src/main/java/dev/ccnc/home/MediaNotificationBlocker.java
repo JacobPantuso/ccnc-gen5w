@@ -52,6 +52,19 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
     private static final int AV_OFF_FIRST = 1000, AV_OFF_LAST = 1002;
 
     /** A listener can't cancel a notification with these flags: such a one stays stock, with no ccNC popup. */
+    /** The system process's smart ventilation notice id (no tag). */
+    private static final int SMART_VENT_ID = 17040560;
+
+    /** Title, else text, of a notification ("title. text" when both say something), or null. */
+    private static String text(Notification n) {
+        android.os.Bundle ex = n.extras;
+        if (ex == null) return n.tickerText == null ? null : n.tickerText.toString().trim();
+        CharSequence ti = ex.getCharSequence(Notification.EXTRA_TITLE), tx = ex.getCharSequence(Notification.EXTRA_TEXT);
+        String a = ti == null ? "" : ti.toString().trim(), b = tx == null ? "" : tx.toString().trim();
+        if (a.isEmpty() && b.isEmpty()) return n.tickerText == null ? null : n.tickerText.toString().trim();
+        return a.isEmpty() ? b : b.isEmpty() || b.equals(a) ? a : a + " " + b;
+    }
+
     private static final int STICKY = Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE;
     /** When the USB debugging popup was last shown (elapsedRealtime): one popup per adb connection. */
     private static volatile long adbShownAt;
@@ -89,6 +102,22 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
                 ClimateNotice.show(this, m);
                 Log.i(TAG, "replaced the seat memory notice");
                 return;
+            }
+            if (SYSTEM.equals(sbn.getPackageName()) && sbn.getTag() == null && sbn.getId() == SMART_VENT_ID) {
+                // The climate system's "smart ventilation" notice (posted by the system process with this id and no
+                // tag; seen on a car 2026-11-29): shown by ccNC at the bottom with its own wording, like the others.
+                if ((sbn.getNotification().flags & STICKY) != 0) return;
+                String t = text(sbn.getNotification());
+                if (t == null) return;   // nothing readable to show: stays stock
+                cancelNotification(sbn.getPackageName(), sbn.getTag(), sbn.getId());
+                ClimateNotice.show(this, new ClimateNotice.Match(ClimateNotice.AIR, t));
+                Log.i(TAG, "replaced the smart ventilation notice: " + t);
+                return;
+            }
+            if (SYSTEM.equals(sbn.getPackageName()) && !(sbn.getId() >= AV_OFF_FIRST && sbn.getId() <= AV_OFF_LAST)) {
+                // Any other system notice: logged with its wording, so a new one can be told apart and replaced.
+                String t = text(sbn.getNotification());
+                Log.i(TAG, "system notice id=" + sbn.getId() + " tag=" + sbn.getTag() + " text=" + t);
             }
             if (SYSTEM.equals(sbn.getPackageName()) && sbn.getId() >= AV_OFF_FIRST && sbn.getId() <= AV_OFF_LAST
                     && (sbn.getTag() == null || "default".equals(sbn.getTag()))) {

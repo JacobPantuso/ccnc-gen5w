@@ -106,13 +106,19 @@ public final class VolumeOsdService extends Service {
      * so a change of the active stream's level or of mute is what shows the ccNC bar.
      */
     private void poll() throws Exception {
-        if (mCur != null && (++tickN % 12) == 0 || lastStream < 0) {
+        // About once a second: the car's start-up screen state, so the start-up diary sees every screen the car
+        // makes, also when ccNC got no signal for it (StartupDiary.track only writes when it changes).
+        if (++tickN % 12 == 0) StartupDiary.track(this, "monitor");
+        // The active stream on every check: Android Auto / CarPlay guidance switches it for each prompt, and a
+        // stream that only became active isn't a volume change (it showed the bar on every turn-by-turn prompt).
+        if (mCur != null) {
             try { int cs = (Integer) mCur.invoke(mgr); if (cs > 0) stream = cs; } catch (Throwable t) { }
         }
         int v = (Integer) mGet.invoke(mgr, stream);
         boolean mute = false;
         if (mMute != null) try { mute = (Boolean) mMute.invoke(mgr); } catch (Throwable t) { }
-        boolean changed = lastStream >= 0 && (v != last || mute != lastMute);
+        // Shown only when the same stream's level or mute changes; a switch of stream just takes its level quietly.
+        boolean changed = lastStream >= 0 && stream == lastStream && (v != last || mute != lastMute);
         if (logged++ < 3 || changed) Log.i(TAG, "stream=" + stream + " vol=" + v + " mute=" + mute + " label=" + label(stream));
         last = v; lastMute = mute; lastStream = stream;
         if (changed) {
@@ -125,15 +131,34 @@ public final class VolumeOsdService extends Service {
     private String label(int st) {
         String n = names.get(st);
         if (n != null) return n;
-        int group = -1;
+        int group = -1, type = -1, typeGroup = -1;
+        String sname = null;
         try {
             Object prm = mParam == null ? null : mParam.invoke(mgr, st);
-            if (prm != null) group = prm.getClass().getField("mVolumeGroup").getInt(prm);
+            if (prm != null) {
+                Class<?> k = prm.getClass();
+                group = k.getField("mVolumeGroup").getInt(prm);
+                try { type = k.getField("mType").getInt(prm); } catch (Throwable ignored) { }
+                try { typeGroup = k.getField("mTypeGroup").getInt(prm); } catch (Throwable ignored) { }
+                try { sname = (String) k.getField("mName").get(prm); } catch (Throwable ignored) { }
+            }
         } catch (Throwable t) { }
+        // The stream's own type first (StreamTypeParameter mType / mTypeGroup: TYPE_GROUP_CALL 0xa, AV 0x14,
+        // NONAV 0x1e, TTS 0x28, NAVI 0x32; TYPE_TTS_NAVI 0x34): Android Auto's guidance is a navigation stream
+        // (naviStream 18 on an EV6) whose volume group name said nothing, so it showed as "Media".
+        String byType = type >= 0 ? fallback(type) : "Media";
+        if ("Media".equals(byType) && typeGroup >= 0) byType = fallback(typeGroup);
+        if (!"Media".equals(byType)) {
+            Log.i(TAG, "stream " + st + " name=" + sname + " type=0x" + Integer.toHexString(type) + " typeGroup=0x"
+                    + Integer.toHexString(typeGroup) + " group " + group + " -> " + byType);
+            names.put(st, byType);
+            return byType;
+        }
         try { if (group >= 0 && mName != null) n = (String) mName.invoke(mgr, group, 0); } catch (Throwable t) { }
         if (n != null && n.startsWith("VOLUMEGROUP_")) n = fromGroupName(n); // internal id, e.g. VOLUMEGROUP_DIPOMUSIC_GUEST
         if (n == null || n.trim().isEmpty()) n = fallback(group >= 0 ? group : st);
-        Log.i(TAG, "stream " + st + " group " + group + " -> " + n);
+        Log.i(TAG, "stream " + st + " name=" + sname + " type=0x" + Integer.toHexString(type) + " typeGroup=0x"
+                + Integer.toHexString(typeGroup) + " group " + group + " -> " + n);
         names.put(st, n);
         return n;
     }

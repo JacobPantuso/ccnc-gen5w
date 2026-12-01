@@ -316,8 +316,10 @@ final class ClimateView extends View {
         else if (s.celsius) txt = String.format(Locale.US, "%.1f", v);
         else txt = String.format(Locale.US, "%d", Math.round(v * 9f / 5f + 32f));
         label(c, txt, l + 60f, t + 171f + 39f, 48f, enabled ? Palette.TEXT : Palette.HINT, Fonts.REGULAR);
-        hit(grow(box(l + 28f, t, 64f, 64f), 16f), true, new Runnable() { @Override public void run() { step(driver, 0.5f); } });
-        hit(grow(box(l + 28f, t + 356f, 64f, 64f), 17f), true, new Runnable() { @Override public void run() { step(driver, -0.5f); } });
+        // One step of the car's own scale: 0.5 C, or 1 F on a Fahrenheit car (kept in C here).
+        final float stepC = s.celsius ? 0.5f : 5f / 9f;
+        hit(grow(box(l + 28f, t, 64f, 64f), 16f), true, new Runnable() { @Override public void run() { step(driver, stepC); } });
+        hit(grow(box(l + 28f, t + 356f, 64f, 64f), 17f), true, new Runnable() { @Override public void run() { step(driver, -stepC); } });
     }
 
     private void step(boolean driver, float d) {

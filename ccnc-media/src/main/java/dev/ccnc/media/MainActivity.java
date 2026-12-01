@@ -342,7 +342,9 @@ public final class MainActivity extends Activity implements Media.Source.Listene
                 cv.drawBitmap(art, s, new RectF(ax, ay, ax + 472, ay + 472), p);
             }
             Paint out = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            out.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            // The mask is the corners to cut away (opaque corners, transparent middle), like the thumbnails' own:
+            // DST_OUT removes them. DST_IN kept only the corners, so the cover showed as a black square.
+            out.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
             Bitmap mk = asset("me_bg_nowplaying_mask.png");
             if (mk != null) cv.drawBitmap(mk, null, new RectF(ax, ay, ax + 472, ay + 472), out);
             cv.restore();
@@ -352,7 +354,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             text(cv, t, 104, 190, 1180, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
             if (valid) {
                 text(cv, now.artist, 104, 250, 1180, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
-                text(cv, now.album, 104, 296, 1180, 32, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
+                text(cv, now.album, 104, 296, 360, 32, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));   // short of the buttons
             }
             // progress + times (shown only when a duration is known)
             float py = H - 40 - 28 - 20;
@@ -368,8 +370,11 @@ public final class MainActivity extends Activity implements Media.Source.Listene
                 String d = mmss(now.durationMs);
                 text(cv, d, 104 + 1119 - p.measureText(d), py + 48, 200, 28, Fonts.REGULAR, ink(0x80FFFFFF, Palette.SUBTEXT));
             }
-            // transport
-            float cy = py - 150, cx0 = 104 + 1119 / 2f;
+            // transport: centred between the last line of text and the progress bar, so it sits the same on any
+            // screen height and with or without an album line (a fixed 150 above the bar crowded the artist on the car)
+            // (text y is the baseline). The album line, when there is one, sits beside the buttons: kept short of them.
+            float textBottom = valid && has(now.artist) ? 250 + 8 : 190 + 10;
+            float cy = (textBottom + py) / 2f, cx0 = 104 + 1119 / 2f;
             prev.set(cx0 - 220, cy - 50, cx0 - 120, cy + 50);
             play.set(cx0 - 50, cy - 50, cx0 + 50, cy + 50);
             next.set(cx0 + 120, cy - 50, cx0 + 220, cy + 50);

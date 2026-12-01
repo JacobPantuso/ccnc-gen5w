@@ -186,10 +186,19 @@ final class VehicleSource implements Media.Source, RemoteController.OnClientUpda
     @Override public void command(int keyCode) {
         if (keyCode == KeyEvent.KEYCODE_MEDIA_NEXT || keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
             if (CarMedia.seek(ctx, keyCode == KeyEvent.KEYCODE_MEDIA_NEXT)) return;
+        } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && carPlay()) {
+            // CarPlay ignores Android media keys: its own remote service, as Quick Control does.
+            if (CarMedia.carPlayPlayPause(ctx)) return;
         } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE && bluetooth()) {
             if (CarMedia.btPlayPause(ctx)) return;
         }
         mediaKey(keyCode);
+    }
+
+    /** CarPlay has the sound: the last feed was CarPlay's, or the mode manager says CarPlay (ModeType.DIPO 0x73). */
+    private boolean carPlay() {
+        if ("Apple CarPlay".equals(state.source)) return true;
+        return CarMedia.currentMode(ctx) == 0x73;
     }
 
     /** Bluetooth Audio has the sound: from the mode manager, or from the last feed when it can't be read. */

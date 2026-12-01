@@ -300,16 +300,34 @@ final class DatcSource implements Climate.Source {
         if (from.ac != to.ac) control(C_AC, to.ac ? 1 : 0);
         if (from.recirculated != to.recirculated) control(C_INTAKE, to.recirculated ? 1 : 0);
         if (from.frontDefrost != to.frontDefrost) control(C_FRONT_DEFOG, to.frontDefrost ? 1 : 0);
-        if (from.dual != to.dual) control(C_SYNC, to.dual ? 0 : 1);
+        // Stock onClickSyncButton (NewClimateControl.dD): 2 turns SYNC on, 1 turns it off; 0 is ignored.
+        if (from.dual != to.dual) control(C_SYNC, to.dual ? 1 : 2);
         // The stock fan control only accepts 2..9 for its 8 steps (BlowerGraphView: "only able to set (2~9)").
         // Never while AUTO is on: the car sets the fan itself, and a manual level ends AUTO.
         if (!to.auto && from.blower != to.blower && to.blower >= 1) control(C_BLOWER_LEVEL, to.blower + 1);
-        if (from.ccMode != to.ccMode && to.ccMode > 0) control(C_BLOWER_MODE, to.ccMode);
-        int dr = Math.round((to.driverTemp - from.driverTemp) / 0.5f);
+        // Air flow. The stock popup offers a mode list chosen per climate system (NewClimateControl fF..fK): the basic
+        // one is 1..4 (face, face+floor, floor, floor+windshield) with no windshield-only mode, which is the separate
+        // front defrost button there (control 0xa, 1 on / 0 off). Mode 10 exists only on some lists, so ccNC's
+        // windshield choice sends the defrost button, as the stock button and the K8 port do.
+        if (from.ccMode != to.ccMode && to.ccMode > 0) {
+            boolean wasDefrost = isDefrost(from.ccMode), defrost = isDefrost(to.ccMode);
+            if (defrost) control(C_FRONT_DEFOG, 1);
+            else {
+                if (wasDefrost) control(C_FRONT_DEFOG, 0);
+                control(C_BLOWER_MODE, to.ccMode);
+            }
+        }
+        // Temperature: one up/down request per step of the car's own scale, 0.5 C or 1 F (a Fahrenheit car moves
+        // 1 F per request; counting it in 0.5 C steps drifted the screen a degree from the car).
+        float stepC = to.celsius ? 0.5f : 5f / 9f;
+        int dr = Math.round((to.driverTemp - from.driverTemp) / stepC);
         for (int i = 0; i < Math.min(Math.abs(dr), 8); i++) control(C_TEMP_DR_UPDN, dr > 0 ? 1 : 2);
-        int ps = Math.round((to.passengerTemp - from.passengerTemp) / 0.5f);
+        int ps = Math.round((to.passengerTemp - from.passengerTemp) / stepC);
         if (to.dual) for (int i = 0; i < Math.min(Math.abs(ps), 8); i++) control(C_TEMP_PS_UPDN, ps > 0 ? 1 : 2);
     }
+
+    /** Windshield-only air flow (status values 5 and 10; ccNC's popup uses 10). */
+    static boolean isDefrost(int mode) { return mode == 5 || mode == 10; }
 
     @Override public void start(Listener l) {
         this.listenerCb = l;

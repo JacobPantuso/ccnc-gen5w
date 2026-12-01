@@ -103,6 +103,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         super.onCreate(state);
         live = new java.lang.ref.WeakReference<HomeActivity>(this);
         UninstallCleanup.run(this);   // after an uninstall + restart: removes Climate and Home (see the class)
+        try { registerReceiver(popupActive, new android.content.IntentFilter(POPUP_ACTIVE)); } catch (Throwable ignored) { }
         StartupProfile.run(this);     // default profile / auto-advance on the start-up profile screen
         QuickControl.install(this);   // swipe down from the top edge, over any app
         requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -307,19 +308,22 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     @Override protected void onResume() {
         super.onResume();
         checkProfile();
+        rescueSeatPopup();
         if (splitHider == null) splitHider = new SplitScreenHider(this);
         splitHider.apply();
         // Held while the car's start-up screen (and ccNC's chooser) is up: see dev.ccnc.common.StartupHold.
         dev.ccnc.common.StartupHold.run("volumeOsd", new Runnable() { @Override public void run() {
             startService(new android.content.Intent(HomeActivity.this, VolumeOsdService.class));
         } });
+        // resumed first: StartupHold.run runs the work at once when nothing is held, and with resumed still false
+        // the welcome card's now-playing reader never started again after Home was left (it showed only the phone).
+        resumed = true;
         if (nowPlaying == null) nowPlaying = new NowPlaying(this, new NowPlaying.Listener() {
             @Override public void onNowPlaying(NowPlaying n) { applyNowPlaying(n); }
         });
         dev.ccnc.common.StartupHold.run("nowPlaying", new Runnable() { @Override public void run() {
             if (resumed) nowPlaying.start();
         } });
-        resumed = true;
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
         f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
@@ -359,6 +363,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     @Override protected void onDestroy() {
+        try { unregisterReceiver(popupActive); } catch (Throwable ignored) { }
         evHandler.removeCallbacksAndMessages(null);
         dev.ccnc.common.Profiles.unwatch(this, profileWatch);
         profileWatch = null;
@@ -526,7 +531,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 Object m = c.getConstructor(android.content.Context.class).newInstance(getApplicationContext());
                 java.lang.reflect.Method g = c.getMethod("getHEVStatus", int.class);
                 int raw = ((Number) g.invoke(m, 0x19)).intValue();
-                soc = raw >= 0 && raw <= 200 ? Math.round(raw / 2f) : -1;
+                soc = raw >= 0 && raw <= 200 ? raw / 2 : -1;   // whole percent, the half dropped, as the cluster shows it
                 int e = ((Number) g.invoke(m, 0x9)).intValue(), t = ((Number) g.invoke(m, 0xb)).intValue();
                 range = e >= 0 ? e : t;
                 unit = ((Number) g.invoke(m, 0xc)).intValue();
@@ -590,7 +595,11 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     private void onPhoneTapped() {
-        for (AppRepo.Entry e : entries) {
+        // The connected projection, whether or not its card is on the pages: hiding the CarPlay / Android Auto card
+        // keeps the welcome page's phone button working (it looked only at the shown cards).
+        java.util.List<AppRepo.Entry> all = new java.util.ArrayList<AppRepo.Entry>(entries);
+        if (hiddenEntries != null) all.addAll(hiddenEntries);
+        for (AppRepo.Entry e : all) {
             String pkg = e.component.getPackageName();
             if ((proj.carplay && Projection.CARPLAY_PKG.equals(pkg))
                     || (proj.androidAuto && Projection.ANDROID_AUTO_PKG.equals(pkg))) {
@@ -813,6 +822,22 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             }
             return true;
         }
+        if (editing && pendingUnhide != null) {
+            // A hidden app is unhidden by a tap: lifted where it went down. A swipe that starts on it turns the page.
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_MOVE && Math.hypot(ev.getRawX() - unhideX, ev.getRawY() - unhideY) > px(14)) pendingUnhide = null;
+            else if (a == MotionEvent.ACTION_UP) {
+                AppRepo.Entry e = pendingUnhide;
+                pendingUnhide = null;
+                dev.ccnc.common.Chrome.beep(this);
+                unhideEntry(e);
+                MotionEvent c = MotionEvent.obtain(ev);
+                c.setAction(MotionEvent.ACTION_CANCEL);   // the pager doesn't also take it as a tap
+                super.dispatchTouchEvent(c);
+                c.recycle();
+                return true;
+            } else if (a == MotionEvent.ACTION_CANCEL) pendingUnhide = null;
+        }
         if (editing && pendingPick != null) {
             int a = ev.getActionMasked();
             if (a == MotionEvent.ACTION_MOVE) {
@@ -827,9 +852,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             }
             CardView hit = cardAt(ev.getRawX(), ev.getRawY());
             if (hit != null && hit.entry.hiddenApp) {
-                dev.ccnc.common.Chrome.beep(this);
-                unhideEntry(hit.entry);
-                return true;
+                pendingUnhide = hit.entry; unhideX = ev.getRawX(); unhideY = ev.getRawY();
+                return super.dispatchTouchEvent(ev);   // the pager still sees it, so a swipe turns the page
             }
             if (hit != null) {
                 float lx = ev.getRawX() - screenX(hit), ly = ev.getRawY() - screenY(hit);
@@ -849,7 +873,39 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         return super.dispatchTouchEvent(ev);
     }
 
-    private AppRepo.Entry pendingPick;
+    // ---- the seat popup over CarPlay ----
+    // The seat button: the stock climate service tells CarPlay a car popup is opening (setoempopupstatus.ACTIVE) and
+    // starts ccNC's seat popup (SeatOverlayActivity); CarPlay then hands the screen to Home. When CarPlay's Home start
+    // comes before the popup's activity has resumed (40 ms apart on a car), the popup is left behind Home, never
+    // created, and nothing shows. Home, resumed just after the ACTIVE, brings that waiting popup to the front.
+    static final String POPUP_ACTIVE = "com.daudio.app.dipo.setoempopupstatus.ACTIVE";
+    private static final String SEAT_POPUP = "dev.ccnc.climate.SeatOverlayActivity";
+    private long popupActiveAt;
+    private final android.content.BroadcastReceiver popupActive = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, Intent i) { popupActiveAt = android.os.SystemClock.uptimeMillis(); }
+    };
+
+    private void rescueSeatPopup() {
+        if (android.os.SystemClock.uptimeMillis() - popupActiveAt > 2000) return;
+        handler.postDelayed(new Runnable() { @Override public void run() {
+            try {
+                java.util.List<android.app.ActivityManager.RunningTaskInfo> tasks =
+                        ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getRunningTasks(5);
+                for (int i = 1; i < tasks.size(); i++) {   // behind Home (0 is Home itself)
+                    android.app.ActivityManager.RunningTaskInfo t = tasks.get(i);
+                    if (t.topActivity != null && SEAT_POPUP.equals(t.topActivity.getClassName()) && t.numRunning == 0) {
+                        android.util.Log.i("ccncHome", "seat popup left behind Home: bringing it up");
+                        startActivity(new Intent().setComponent(t.topActivity)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                        return;
+                    }
+                }
+            } catch (Throwable t) { android.util.Log.w("ccncHome", "seat popup check", t); }
+        } }, 250);
+    }
+
+    private AppRepo.Entry pendingPick, pendingUnhide;
+    private float unhideX, unhideY;
     private float pickX, pickY, pickNowX, pickNowY;
 
     private void cancelPick() { pendingPick = null; handler.removeCallbacks(pickUp); }

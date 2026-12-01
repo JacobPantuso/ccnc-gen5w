@@ -53,6 +53,8 @@ public final class StartupProfile extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent i) {
         String a = i == null ? null : i.getAction();
+        StartupDiary.note(c, "signal " + (a == null ? "?" : a.substring(a.lastIndexOf('.') + 1))
+                + (ACC.equals(a) && i.getExtras() != null ? " " + i.getExtras().toString().replace("Bundle", "") : ""));
         if (ACC.equals(a) || SHOW_CONSENT.equals(a) || POWER_ON.equals(a)) again(c, a.substring(a.lastIndexOf('.') + 1));
         else if (PREVIEW.equals(a)) preview(c);
         else run(c);
@@ -76,11 +78,12 @@ public final class StartupProfile extends BroadcastReceiver {
     /** Opens the chooser in Home's process (from any thread); ccNC Profile's service if that can't be done. */
     static void openChooser(final Context c, final String how) {
         main.post(new Runnable() { @Override public void run() {
-            if (StartupChooser.running()) { Log.i(TAG, "start-up chooser already open (" + how + ")"); return; }
+            if (StartupChooser.running()) { Log.i(TAG, "start-up chooser already open (" + how + ")"); StartupDiary.note(c, "chooser already open (" + how + ")"); return; }
             StartupHold.hold();
             boolean ok;
             try {
                 ok = StartupChooser.open(c, false, DATA, new Runnable() { @Override public void run() {
+                    StartupDiary.note(c, "chooser closed");
                     StartupHold.release("start-up chooser closed");
                     main.postDelayed(new Runnable() { @Override public void run() { ProfileCache.refresh(c); } }, 5000);
                 } });
@@ -88,7 +91,8 @@ public final class StartupProfile extends BroadcastReceiver {
                 Log.w(TAG, "start-up chooser in Home", t);
                 ok = false;
             }
-            if (ok) { Log.i(TAG, "start-up chooser opened in Home (" + how + ")"); return; }
+            if (ok) { Log.i(TAG, "start-up chooser opened in Home (" + how + ")"); StartupDiary.note(c, "chooser opened (" + how + ")"); return; }
+            StartupDiary.note(c, "chooser couldn't open in Home (" + how + ")");
             StartupHold.release("start-up chooser not opened here");
             if (StartupScreen.startChooser(c)) Log.i(TAG, "start-up chooser started in ccNC Profile (" + how + ")");
         } });
@@ -110,19 +114,22 @@ public final class StartupProfile extends BroadcastReceiver {
         final Context c = ctx.getApplicationContext();
         synchronized (StartupProfile.class) {
             watchUntil = SystemClock.elapsedRealtime() + 30000;
-            if (watching) return;
+            if (watching) { StartupDiary.note(c, "watch extended (" + why + ")"); return; }
             watching = true;
         }
         Log.i(TAG, "watching for the start-up screen (" + why + ")");
+        StartupDiary.note(c, "watching 30 s (" + why + ")");
         new Thread(new Runnable() { @Override public void run() {
             try {
-                if (!StartupScreen.patchActive()) return;
+                if (!StartupScreen.patchActive()) { StartupDiary.note(c, "SystemUI step not active: stock screen only"); return; }
                 while (true) {
+                    StartupDiary.track(c, "watch");
                     if (StartupScreen.pending() && !dev.ccnc.common.StartupChooser.running()) {
+                        StartupDiary.note(c, "screen pending: opening chooser (" + why + ")");
                         openChooser(c, "soft start, " + why);
                         return;
                     }
-                    synchronized (StartupProfile.class) { if (SystemClock.elapsedRealtime() >= watchUntil) return; }
+                    synchronized (StartupProfile.class) { if (SystemClock.elapsedRealtime() >= watchUntil) { StartupDiary.note(c, "watch ended, no pending screen"); return; } }
                     SystemClock.sleep(250);
                 }
             } finally {
@@ -135,6 +142,7 @@ public final class StartupProfile extends BroadcastReceiver {
         if (started) return;
         started = true;
         final Context c = ctx.getApplicationContext();
+        StartupDiary.note(c, "Home process started");
         if (SystemClock.elapsedRealtime() > 5 * 60 * 1000L) {         // not a fresh start (Home restarted later)
             ProfileCache.refresh(c);
             again(c, "Home started");   // Home's process can be restarted on a soft start: a start-up screen may be waiting
@@ -145,11 +153,15 @@ public final class StartupProfile extends BroadcastReceiver {
             if (StartupScreen.patchActive()) {
                 // Home can be up before SystemUI has made its start-up screen: give it a moment to exist.
                 long wait = SystemClock.elapsedRealtime() + 30000;
-                while (!"true".equals(prop("sys.boot.show_screen")) && SystemClock.elapsedRealtime() < wait) SystemClock.sleep(300);
+                while (!"true".equals(prop("sys.boot.show_screen")) && SystemClock.elapsedRealtime() < wait) { StartupDiary.track(c, "start-up"); SystemClock.sleep(300); }
                 if (StartupScreen.pending()) {
+                    StartupDiary.note(c, "fresh start, screen pending: opening chooser");
                     openChooser(c, "start-up");
                     return;
                 }
+                StartupDiary.note(c, "fresh start, no pending screen");
+            } else {
+                StartupDiary.note(c, "fresh start, SystemUI step not active");
             }
             main.post(new Runnable() { @Override public void run() { StartupHold.release("no ccNC start-up chooser"); } });
             int def = Profiles.setting(c, "default_profile", -1);

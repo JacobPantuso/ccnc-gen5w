@@ -123,7 +123,22 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     /** The panel changed {@link #state}. */
     @Override public void onChanged() {
         if (source.isVehicle()) {
-            if (control && vehicleState != null) {
+            if (control && vehicleState != null && !datc.supportsControl()) {
+                // Front climate set with the car's own buttons only (supportFrontClimateControl false, e.g. a 2020
+                // Grandeur IG): seats and the steering wheel still go through; the rest goes back to the car's reading.
+                Climate.State seats = vehicleState.copy();
+                seats.driverSeatHeat = state.driverSeatHeat; seats.driverSeatVent = state.driverSeatVent;
+                seats.passengerSeatHeat = state.passengerSeatHeat; seats.passengerSeatVent = state.passengerSeatVent;
+                seats.rearLeftHeat = state.rearLeftHeat; seats.rearLeftVent = state.rearLeftVent;
+                seats.rearRightHeat = state.rearRightHeat; seats.rearRightVent = state.rearRightVent;
+                seats.wheelHeat = state.wheelHeat;
+                boolean frontTapped = !state.sameControls(seats);
+                hold.tapped(seats);
+                datc.sendChanges(vehicleState, seats);
+                state = seats;
+                if (frontTapped) Toast.makeText(this, "This car's climate is set with its own buttons. Seats can be changed here.",
+                        Toast.LENGTH_LONG).show();
+            } else if (control && vehicleState != null) {
                 hold.tapped(state);
                 datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
             } else { // view only: put back what the car reports
