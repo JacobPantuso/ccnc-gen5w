@@ -1,0 +1,19 @@
+; ccNC theme start-up video. Built on the car by ccNC Home (ThemeVideo) from a theme pack's boot.mp4; one at a time
+; (fixed id: a new theme's video replaces the last one; uninstalling brings ccNC's own video back after a restart).
+[nemesis]
+version=1.2
+id=ccnc.theme.video
+name=ccNC Theme Video
+type=application
+package-version=@VERSION@
+short-desc="The start-up video of the ccNC theme @NAME@."
+detailed-desc="Plays the ccNC theme @NAME@'s video when the head unit starts, in place of ccNC's. Remove it (or choose ccNC's video in Setup) to go back."
+os=any
+models=any
+
+[patch.0]
+target=/system/app/WelcomeGoodbye.apk
+engine=exec
+tool=bin/lp-themevideo
+args=@ID@
+optional=1

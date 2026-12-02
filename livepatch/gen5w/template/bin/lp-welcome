@@ -36,7 +36,8 @@ is_kia && [ -f files/welcome_kia.mp4 ] && V=files/welcome_kia.mp4
 [ -s "$V" ] || { echo "lp-welcome: missing $V"; exit 1; }
 # Only the brand videos (welcome_hyundai* / welcome_kia*), by exact name: never others such as welcome_disney_*.
 # Stock ones are over 1 MB; the rest are 5-byte stubs, and ccNC's are under 1 MB (so a patched copy is left as it is).
-size_of() { set -- $(ls -l "$1" 2>/dev/null); echo "$4"; }
+# ls -l: toolbox (the car, KitKat) "mode owner group size ..."; toybox adds a link count: "mode links owner group size ..."
+size_of() { set -- $(ls -l "$1" 2>/dev/null); case "$2" in *[!0-9]*|"") echo "$4" ;; *) echo "$5" ;; esac; }
 mine="$(size_of files/welcome_hyundai.mp4) $(size_of files/welcome_kia.mp4)"
 real=0; ours=0; args=""
 patcher list "$in" > "$PWD/lp-welcome.list" 2>/dev/null
@@ -45,14 +46,17 @@ if [ $lrc -ne 0 ]; then
     rm -rf "$PWD/lp-welcome.list" "$D"; mark welcome error
     echo "lp-welcome: couldn't read $in (tool error $lrc); install stopped, nothing changed"; exit 1
 fi
-while read size name; do
+theme=0
+while read size name val; do
     case "$name" in
+    assets/ccnc_theme_video) theme=1 ;;   # a ccNC theme's start-up video is in place (ccnc.theme.video): leave it
     res/raw/welcome_hyundai*.mp4|res/raw/welcome_kia*.mp4)
         [ "$size" -gt 1000000 ] 2>/dev/null && { real=$((real + 1)); args="$args $name=$V"; }
         case " $mine " in *" $size "*) ours=$((ours + 1)) ;; esac ;;
     esac
 done < "$PWD/lp-welcome.list"
 rm -f "$PWD/lp-welcome.list"
+[ $theme -eq 1 ] && { rm -rf "$D"; mark welcome applied; echo "lp-welcome: a ccNC theme's video is in place"; exit 10; }
 [ $real -gt 0 ] || rm -rf "$D"
 [ $real -eq 0 ] && [ $ours -gt 0 ] && { mark welcome applied; echo "lp-welcome: already ccNC's video"; exit 10; }
 [ $real -gt 0 ] || { mark welcome unsupported; echo "lp-welcome: no stock welcome video in $in; left as it is"; exit 10; }

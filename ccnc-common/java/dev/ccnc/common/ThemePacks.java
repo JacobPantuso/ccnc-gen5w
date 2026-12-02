@@ -19,7 +19,9 @@ import java.util.Map;
  * files/themes/<id>/, holding:
  *   theme.json   {"name", "author", "version", "brands": ["hyundai","kia"], "light": false,
  *                 "colors": {"background": ["#rrggbb" x4], "glow1", "glow2", "shade", "card", "subtext", "accent"},
- *                 "wallpaper": "wallpaper.jpg", "icons": "icons", "boot_video": "boot.mp4", "shutdown_video": "shutdown.mp4"}
+ *                 "wallpaper": "wallpaper.jpg", "icons": "icons", "boot_video": "boot.mp4", "shutdown_video": "shutdown.mp4",
+ *                 "font": {"name", "regular": "fonts/X-Regular.ttf", "semibold", "bold", "numeric", "numeric_semibold"}}
+ *   fonts/<name>.ttf|.otf  optional font (only "regular" is required; missing weights fall back, see {@link Font})
  *   wallpaper.jpg  1920 x 720 (optional; the gradient is drawn without one)
  *   icons/<name>.png  optional overrides of ccNC icon names (missing ones fall back to the built-in set)
  * ccNC Home lists them through its theme provider (.../packs) and serves their files (.../file/<id>/<path>), so
@@ -33,8 +35,22 @@ public final class ThemePacks {
     /** Prefix of pack file paths for {@link Art}: "pack:<id>/<path>". */
     static final String SCHEME = "pack:";
 
+    /**
+     * A pack's font, offered in Setup's Font choice (Fonts): one file per ccNC weight, as "pack:<id>/<path>".
+     * Missing weights fall back: semibold to bold to regular, bold to semibold to regular, numeric to regular,
+     * numeric semibold to semibold.
+     */
+    public static final class Font {
+        public final String name;
+        /** By Fonts.REGULAR .. Fonts.NUMERIC_SEMIBOLD. */
+        final String[] files = new String[5];
+        Font(String name) { this.name = name; }
+    }
+
     public static final class Pack {
         public final String id, name, author, version, bootVideo, shutdownVideo;
+        /** The pack's font, or null. */
+        public Font font;
         public final List<String> brands;
         public final Themes.T theme;
         final String json;
@@ -43,6 +59,8 @@ public final class ThemePacks {
             this.id = id; this.name = name; this.author = author; this.version = version; this.brands = brands;
             this.bootVideo = boot; this.shutdownVideo = shutdown; this.theme = theme; this.json = json;
         }
+        /** True when the pack brings a font or a start-up video (Setup gives it its own page). */
+        public boolean extras() { return font != null || (bootVideo != null && bootVideo.length() > 0); }
         /** True when the pack is made for this car's brand (or for any). */
         public boolean fits(Context c) { return brands.isEmpty() || brands.contains(Fonts.brand(c)); }
     }
@@ -112,12 +130,32 @@ public final class ThemePacks {
                     wall == null || wall.length() == 0 ? null : SCHEME + id + "/" + wall,
                     icons == null || icons.length() == 0 ? null : SCHEME + id + "/" + icons);
             if (cards != null && cards.length() > 0 && !"null".equals(cards)) t.cards = SCHEME + id + "/" + cards;
-            return new Pack(id, name, o.optString("author", ""), o.optString("version", ""), brands,
+            Pack pack = new Pack(id, name, o.optString("author", ""), o.optString("version", ""), brands,
                     o.optString("boot_video", null), o.optString("shutdown_video", null), t, json);
+            pack.font = font(id, name, o.optJSONObject("font"));
+            return pack;
         } catch (Throwable e) {
             Log.w(TAG, "theme pack " + id + " not readable: " + e);
             return null;
         }
+    }
+
+    private static Font font(String id, String packName, JSONObject f) {
+        if (f == null) return null;
+        String[] keys = {"regular", "semibold", "bold", "numeric", "numeric_semibold"};
+        String[] v = new String[5];
+        for (int i = 0; i < 5; i++) {
+            String s = f.optString(keys[i], "");
+            v[i] = s.length() > 0 && s.startsWith("fonts/") && !s.contains("..") ? SCHEME + id + "/" + s : null;
+        }
+        if (v[0] == null) return null;
+        Font out = new Font(f.optString("name", packName));
+        out.files[Fonts.REGULAR] = v[0];
+        out.files[Fonts.SEMIBOLD] = v[1] != null ? v[1] : v[2] != null ? v[2] : v[0];
+        out.files[Fonts.BOLD] = v[2] != null ? v[2] : v[1] != null ? v[1] : v[0];
+        out.files[Fonts.NUMERIC] = v[3] != null ? v[3] : v[0];
+        out.files[Fonts.NUMERIC_SEMIBOLD] = v[4] != null ? v[4] : out.files[Fonts.SEMIBOLD];
+        return out;
     }
 
     private static int color(String s, int def) {
