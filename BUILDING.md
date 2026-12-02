@@ -45,7 +45,8 @@ See [`livepatch/gen5w/README.md`](livepatch/gen5w/README.md).
 
 | Folder | What |
 |---|---|
-| `ccnc-common` | Shared code: top/bottom bars, themes and theme packs, fonts, developer menu |
+| `ccnc-common` | Shared code: top/bottom bars, themes and theme packs, fonts, developer menu, the menu kit (`dev.ccnc.common.menu`) |
+| `ccnc-template` | Starter app for your own ccNC-style app; see [Building apps for ccNC](docs/DEVELOPING-APPS.md) |
 | `ccnc-home` | The launcher, theme provider and Theme Store |
 | `ccnc-settings`, `ccnc-climate`, `ccnc-ev`, `ccnc-media`, ... | The apps |
 | `livepatch/gen5w` | The ccNC for Gen5W release package (apps + LivePatch steps) |
