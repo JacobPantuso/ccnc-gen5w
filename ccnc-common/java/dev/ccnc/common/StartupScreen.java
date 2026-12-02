@@ -16,12 +16,14 @@ import java.security.MessageDigest;
 
 /**
  * The car's start-up profile screen (SystemUI's ConsentScreen: the agreement, the three profiles and Done) as the
- * ccNC apps see it. ccNC never closes that screen itself: it can move the selection (CHANGE_FOCUS_CONSENT) and ask
- * the screen to continue (HIDE_CONSENT_SCREEN). Stock, that second broadcast confirms without the screen's own
- * checks, so ccNC only sends it while ccNC's LivePatch step "consent" is the SystemUI that is running: with that
- * step the broadcast goes through the same checks as the screen's 10 s timer (no reverse gear / early camera, power
- * and ACC state, no valet mode, no language dialog, no update view), and the screen's window sits one layer lower so
- * ccNC Profile's start-up chooser can be shown on top of it. See private/systemui/DESIGN.txt.
+ * ccNC apps see it. ccNC never closes that screen itself: it moves the selection (CHANGE_FOCUS_CONSENT), asks the
+ * screen to continue (HIDE_CONSENT_SCREEN), and on a tap presses its Done (CLOSE_CONSENTSCREEN_FORCE, which calls
+ * the same confirm() as the button). Stock, HIDE confirms without the screen's own checks, so ccNC only sends these
+ * while ccNC's LivePatch step "consent" is the SystemUI that is running. With that step HIDE goes through the same
+ * checks as the screen's 10 s timer (no reverse gear / early camera, power and ACC state, no valet mode, no language
+ * dialog, no update view), the screen's window sits one layer lower so ccNC's start-up chooser is drawn above it,
+ * and the screen is invisible until about 12 s after it is made (a fallback for when the chooser isn't there).
+ * See private/systemui/DESIGN.txt.
  */
 public final class StartupScreen {
     private StartupScreen() {}
@@ -29,6 +31,8 @@ public final class StartupScreen {
     static final String TAG = "ccncStartup";
     public static final String FOCUS = "com.mobis.intent.action.CHANGE_FOCUS_CONSENT";
     public static final String HIDE = "com.mobis.intent.action.HIDE_CONSENT_SCREEN";
+    /** The stock screen's receiver calls close() -> confirm() for it: exactly what its Done button does. */
+    public static final String DONE = "com.hkmc.intent.action.CLOSE_CONSENTSCREEN_FORCE";
     public static final String CHOOSER = "dev.ccnc.profile/dev.ccnc.profile.StartupChooser";
     /** bin/lp-ccnc's record of the patched file's md5, and the file it has to match. */
     static final String RECORD = "/data/ccnc/livepatch/consent.md5";
@@ -110,6 +114,17 @@ public final class StartupScreen {
     public static boolean askContinue(Context c) {
         if (!patchActive()) return false;
         c.sendBroadcast(new Intent(HIDE));
+        return true;
+    }
+
+    /**
+     * Continues now with the screen's selected profile, as its Done button does (a tap on ccNC's chooser). Done is
+     * only enabled once the screen is (and not under the early rear camera, which covers ccNC's window anyway), so
+     * this does nothing before that. Only with ccNC's SystemUI step, where ccNC's chooser stands in for the screen.
+     */
+    public static boolean continueNow(Context c) {
+        if (!patchActive()) return false;
+        if (enabled()) c.sendBroadcast(new Intent(DONE));
         return true;
     }
 

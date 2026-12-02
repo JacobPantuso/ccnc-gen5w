@@ -1,9 +1,6 @@
 package dev.ccnc.common;
 
-import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.Intent;
-import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
@@ -27,29 +24,36 @@ import android.widget.TextView;
 
 
 /**
- * ccNC's start-up chooser: the greeting, the three round profiles, a countdown ring, shown
- * ON TOP of the car's own start-up profile screen (SystemUI's ConsentScreen) while that screen waits.
+ * ccNC's start-up chooser: the greeting, the three round profiles, a countdown ring: the start-up screen the
+ * driver sees. The car's own start-up profile screen (SystemUI's ConsentScreen) still does the work behind it; with
+ * ccNC's SystemUI step it is invisible, and only shows itself (under this window) after about 12 s, as a fallback for
+ * when this chooser isn't there.
  *
  * The car's screen stays in charge. This is only a window above it (a system-alert window, which the window policy
- * puts under the rear camera), and it only talks to the screen with the screen's own two broadcasts:
+ * puts under the rear camera), and it only talks to the screen with the screen's own broadcasts:
  *   - a tap, or the default profile, moves the screen's selection (CHANGE_FOCUS_CONSENT);
- *   - a tap, or the end of the countdown, asks the screen to continue (HIDE_CONSENT_SCREEN). With ccNC's SystemUI
- *     step that request passes the same checks as the screen's own 10 s timer; the screen says no by doing nothing.
+ *   - the end of the countdown asks the screen to continue (HIDE_CONSENT_SCREEN). With ccNC's SystemUI step that
+ *     request passes the same checks as the screen's own 10 s timer (power on, ACC, no reverse, ...); the screen says
+ *     no by doing nothing. The chooser then stays and asks again every few seconds, so it continues as soon as the
+ *     car is ready;
+ *   - a tap continues at once, as the stock screen's Done button does (CLOSE_CONSENTSCREEN_FORCE: confirm(), the
+ *     same call Done makes, also without the timer's checks). Like Done, only once the screen is enabled.
  * It never switches the profile itself and never closes the car's screen. Passwords and face recognition are the
- * car's own screens, opened by the car after it continued.
+ * car's own screens, opened by the car after it continued (above this window).
  *
- * It leaves, and the car's screen is what is shown, when: the car's screen reports it continued; the screen didn't
- * continue within a few seconds of being asked; reverse gear is reported; 45 s passed; anything goes wrong here. It
- * does not start at all unless the SystemUI in use is ccNC's patched file (StartupScreen.patchActive()), the
- * screen is waiting, and the unit started less than five minutes ago. If this process dies its window goes with it.
+ * It leaves when the car's screen reports it continued, after 10 minutes, or when anything goes wrong here; then the
+ * car's own screen is what is shown. Reverse gear doesn't close it: the rear camera is drawn above it by the window
+ * policy. It does not start at all unless the SystemUI in use is ccNC's patched file (StartupScreen.patchActive())
+ * and the screen is waiting. If this process dies its window goes with it.
  *
  * Runs in ccNC Home's process, which is already up at start-up (nothing has to start first), or in ccNC Profile's.
  */
 public final class StartupChooser {
     private static final String TAG = "ccncStartup";
-    private static final long MAX_SHOWN_MS = 45000;         // never over the car's screen longer than this
+    private static final long MAX_SHOWN_MS = 600000;        // never over the car's screen longer than this
     private static final long SETTLE_MS = 600;              // the stock screen lays out its buttons after it is enabled
     private static final long ANSWER_MS = 4000, ANSWER_SWITCH_MS = 20000;   // the car changes profile before it continues
+    private static final long RETRY_MS = 2000;              // asking again while the car says no (not ready yet)
     private static final int MIN_SECS = 3, STOCK_SECS = 10; // shown at least 3 s; the car continues at 10 s itself
 
     private static final int WAITING = 0, COUNTING = 1, ASKED = 2, GONE = 3;
@@ -68,7 +72,6 @@ public final class StartupChooser {
     private View root;
     private Cards cards;
     private TextView status;
-    private boolean receiving;
 
     /** Where the chooser gets ccNC Profile's photos and settings: ccNC Profile's own store, or Home's copy of them. */
     public interface Data {
@@ -135,7 +138,6 @@ public final class StartupChooser {
             if (preview) { /* emulator preview: no car checks */ }
             else if (!StartupScreen.pending()) why = "the car's start-up screen isn't waiting";
             else if (!StartupScreen.patchActive()) why = "ccNC's SystemUI step isn't active";
-            else if (reverseNow()) why = "reverse gear";
             if (why == null) {
                 start = Profiles.active(ctx);
                 for (int k = 0; k < 3; k++) {
@@ -156,23 +158,6 @@ public final class StartupChooser {
             if (stop != null) leave(stop); else show();
         } });
     }
-
-    /** PgsManager.requestReverseStatus(), which the stock screen reads too; false when an app can't read it. */
-    private boolean reverseNow() {
-        try {
-            Class<?> pk = Class.forName("com.hkmc.pgs.PgsManager");
-            Object pm = pk.getConstructor(Context.class).newInstance(ctx);
-            return Boolean.TRUE.equals(pk.getMethod("requestReverseStatus").invoke(pm));
-        } catch (Throwable t) {
-            return false;
-        }
-    }
-
-    private final BroadcastReceiver reverse = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            if ("com.hkmc.intent.action.REVERSE_ON".equals(i.getAction())) leave("reverse gear");
-        }
-    };
 
     private FrameLayout frame;
     private LinearLayout col;
@@ -257,9 +242,6 @@ public final class StartupChooser {
             }
             wm.addView(f, params(PixelFormat.TRANSLUCENT, "ccNC Start-Up Chooser"));
             root = f;
-            IntentFilter rf = new IntentFilter("com.hkmc.intent.action.REVERSE_ON");
-            ctx.registerReceiver(reverse, rf);
-            receiving = true;
         } catch (Throwable t) {
             Log.w(TAG, "cover", t);
         }
@@ -479,7 +461,15 @@ public final class StartupChooser {
                 if (left <= 0) ask(chosen, false);
                 else say("Continuing as " + names[chosen] + " in " + ((left + 999) / 1000) + "s. Tap a profile to choose.");
             } else if (state == ASKED) {
-                if (now - askedAt > (chosen != start ? ANSWER_SWITCH_MS : ANSWER_MS)) { leave("the car didn't continue: its own screen takes over"); return; }
+                // The car said no (not ready: power, ACC, reverse, ...): stay, and ask again until it says yes.
+                // A tap still continues at once, as Done does.
+                if (now - askedAt > (waiting ? RETRY_MS : chosen != start ? ANSWER_SWITCH_MS : ANSWER_MS)) {
+                    if (!waiting) Log.i(TAG, "the car didn't continue yet: asking again every " + RETRY_MS / 1000 + " s");
+                    waiting = true;
+                    if (!preview) StartupScreen.askContinue(ctx);
+                    askedAt = now;
+                    say("Waiting for the car to be ready. Tap a profile to continue now.");
+                }
             }
             cards.invalidate();
             next();
@@ -488,17 +478,24 @@ public final class StartupChooser {
         }
     } };
 
-    /** A tap or the end of the countdown: selection first, then the request; the car's screen decides. */
+    /** Asked, the car said no at least once: asking again every RETRY_MS. */
+    private boolean waiting;
+
+    /**
+     * A tap or the end of the countdown: selection first, then the request. The countdown asks the car's screen,
+     * which decides by its own checks; a tap continues at once, as the stock screen's Done button does.
+     */
     private void ask(int id, boolean tapped) {
-        if (state != COUNTING || id < 0 || id > 2) return;
+        if (id < 0 || id > 2 || !(state == COUNTING || tapped && state == ASKED && waiting)) return;
         if (id != chosen) moveTo(id);
         chosen = id;
         pulseAt = motionNow();
         if (!preview && (tapped || id != start)) StartupScreen.select(ctx, id);
         if (preview) Profiles.switchTo(ctx, id, null);   // the emulator demo: the car would switch on confirm
-        if (!preview && !StartupScreen.askContinue(ctx)) { leave("ccNC's SystemUI step isn't active"); return; }
+        if (!preview && !(tapped ? StartupScreen.continueNow(ctx) : StartupScreen.askContinue(ctx))) { leave("ccNC's SystemUI step isn't active"); return; }
         askedAt = SystemClock.uptimeMillis();
         state = ASKED;
+        waiting = false;
         say(locked[id] ? "Enter " + names[id] + "'s password on the screen that opens" : "Continuing as " + names[id] + "…");
         Log.i(TAG, "asked the car to continue as profile " + id + (tapped ? " (tap)" : " (countdown)"));
     }
@@ -523,7 +520,6 @@ public final class StartupChooser {
             try { ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).removeView(bgWin); } catch (Throwable ignored) { }
             bgWin = null;
         }
-        if (receiving) { try { ctx.unregisterReceiver(reverse); } catch (Throwable ignored) { } receiving = false; }
         if (root != null) {
             try { ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).removeView(root); } catch (Throwable ignored) { }
             root = null;
@@ -626,7 +622,7 @@ public final class StartupChooser {
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: down = state == COUNTING ? hit(e.getX(), e.getY()) : -1; invalidate(); return true;
+                case MotionEvent.ACTION_DOWN: down = state == COUNTING || state == ASKED && waiting ? hit(e.getX(), e.getY()) : -1; invalidate(); return true;
                 case MotionEvent.ACTION_MOVE: if (down >= 0 && hit(e.getX(), e.getY()) != down) { down = -1; invalidate(); } return true;
                 case MotionEvent.ACTION_UP:
                     int i = down;
