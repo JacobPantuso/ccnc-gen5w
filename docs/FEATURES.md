@@ -94,6 +94,7 @@ Made with NEMESIS LivePatch: nothing is written to `/system`, and each one is un
 | Startup video | ccNC's welcome video (Hyundai or Kia) when the car starts |
 | Navigation popups | The stock map's pop-ups (route questions, alternative route, loading) use the ccNC card, buttons and spinner |
 | Navigation loading screen | The stock map's start-up screen and searching spinner are ccNC-styled |
+| Navigation map skin | The stock map's own buttons, menus, search screens, result lists and keyboard take the ccNC slate and accent colours (map, road signs and guidance pictures unchanged); prepared on the car after the install and applied from the next restart |
 
 If a change doesn't fit your firmware, it's skipped and that file stays stock; the apps still install. The
 [developer menu](DEVELOPER-MENU.md) shows which changes are active.

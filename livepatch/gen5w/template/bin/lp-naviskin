@@ -4,7 +4,7 @@
 # navi = HKMC_Navi_ExSL.apk (start-up loading screen, searching spinner, OSD strip). Only PNG entries change; the
 # manifest, resources.arsc, META-INF and the odex stay as they are, and a group of images is used only when the stock
 # entries have the same size and 9-patch layout (files/naviskin/<kind>.list, made by ccnc-naviskin/build.sh).
-# The map itself, its menus, search and lists are drawn by the native engine and aren't touched.
+# The engine's own UI (map buttons, menus, search, lists, keyboard) is the map skin's: bin/navimap.sh.
 # Exit 0: written; 10: nothing fits this build or it already has the art, left as it is; anything else: tool error.
 kind="$1"; in="$2"; out="$3"
 case $kind in popup) step=navipopup ;; navi) step=naviscreen ;; *) echo "lp-naviskin: unknown kind '$kind'"; exit 1 ;; esac

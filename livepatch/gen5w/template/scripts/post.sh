@@ -63,5 +63,8 @@ if [ -d /data/hmgapi ]; then
         rm -f "$tmp"
     done
 fi
+# The map skin's service builds ccNC's copy of the map's image pack now (in the background, a few minutes), so the
+# restart below can already mount it. NEMESIS starts it at every boot.
+nemesis service start $ID/navimap >/dev/null 2>&1 && log "map skin: building in the background"
 toast "ccNC installed. Restart the head unit to finish, then press Home and choose ccNC Home."
 exit 0
