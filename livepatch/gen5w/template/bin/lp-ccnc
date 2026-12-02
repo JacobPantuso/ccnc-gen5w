@@ -5,7 +5,7 @@
 # install and that file stays stock); anything else stops the install (a tool error), nothing is committed.
 # The output depends only on <in> and <mode>. Head-unit shell rules: mksh + toolbox, no sed/awk/head/tail/cut/tr/printf.
 mode="$1"; in="$2"; out="$3"
-# Result for ccNC's developer menu: /data/ccnc/livepatch/<step> = applied | unsupported | error
+# Result for ccNC's developer menu: /data/ccnc/livepatch/<step> = applied | unsupported | error | off
 # (CCNC_LP_DIR and DALVIKVM only change for the host tests in livepatch/tool/offline-test.sh)
 LPD=${CCNC_LP_DIR:-/data/ccnc/livepatch}
 mark() {
@@ -26,6 +26,20 @@ keep_md5() {
     return 0
 }
 case "$mode" in volume|sideosd|climate|consent) ;; *) echo "lp-ccnc: unknown mode '$mode'"; exit 1 ;; esac
+# Turned off in ccNC Setup (General > ccNC System Changes): /data/ccnc/lp-off/<step> exists. The file passes through
+# stock (exit 10) and the record says "off". Setup rebuilds the package's files (nemesis livepatch repair) after a
+# change, which never takes a cached result. One exception: with the volume step off but the side-popups step on, the
+# system's own boot "AV off" OSD (which only the side-popups step causes) is still skipped (DexPatch avoff).
+# (CCNC_LP_OFF only changes for the host tests.)
+OFF=${CCNC_LP_OFF:-/data/ccnc/lp-off}
+dmode=$mode; ok_mark=applied; nofit_mark=unsupported
+if [ -e "$OFF/$mode" ]; then
+    if [ "$mode" = volume ] && [ ! -e "$OFF/sideosd" ]; then
+        dmode=avoff; ok_mark=off; nofit_mark=off
+    else
+        mark "$mode" off; keep_md5; echo "lp-ccnc: $mode turned off in ccNC Setup; left stock"; exit 10
+    fi
+fi
 [ -s files/ccnc-lp.jar ] || { echo "lp-ccnc: missing files/ccnc-lp.jar"; exit 1; }
 [ -r "$in" ] || { echo "lp-ccnc: cannot read $in"; exit 1; }
 # dalvikvm needs a writable dalvik-cache for the tool's own jar (never /data/dalvik-cache)
@@ -39,12 +53,12 @@ fi
 [ -n "$BOOTCLASSPATH" ] || { echo "lp-ccnc: no BOOTCLASSPATH"; exit 1; }
 export BOOTCLASSPATH ANDROID_DATA="$D" ANDROID_ROOT=/system
 rm -f "$out"
-${DALVIKVM:-/system/bin/dalvikvm} -Xmx96m -cp files/ccnc-lp.jar ccnc.lp.DexPatch "$mode" "$in" "$out"
+${DALVIKVM:-/system/bin/dalvikvm} -Xmx96m -cp files/ccnc-lp.jar ccnc.lp.DexPatch "$dmode" "$in" "$out"
 rc=$?
 rm -rf "$D"
 case $rc in
-0)  [ -s "$out" ] || { mark "$mode" error; keep_md5; echo "lp-ccnc: $mode wrote nothing"; exit 1; }; mark "$mode" applied; keep_md5 "$out"; exit 0 ;;
-10) rm -f "$out"; mark "$mode" applied; keep_md5 "$in"; exit 10 ;;
-1)  rm -f "$out"; mark "$mode" unsupported; keep_md5; echo "lp-ccnc: $mode doesn't fit this firmware; left stock"; exit 10 ;;
+0)  [ -s "$out" ] || { mark "$mode" error; keep_md5; echo "lp-ccnc: $dmode wrote nothing"; exit 1; }; mark "$mode" $ok_mark; keep_md5 "$out"; exit 0 ;;
+10) rm -f "$out"; mark "$mode" $ok_mark; keep_md5 "$in"; exit 10 ;;
+1)  rm -f "$out"; mark "$mode" $nofit_mark; keep_md5; echo "lp-ccnc: $dmode doesn't fit this firmware; left stock"; exit 10 ;;
 *)  rm -f "$out"; mark "$mode" error; keep_md5; echo "lp-ccnc: $mode failed (tool error $rc); install stopped, nothing changed"; exit 1 ;;
 esac

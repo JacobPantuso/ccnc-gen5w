@@ -23,6 +23,7 @@ Tap the clock in any ccNC top bar **7 times** within 3 seconds. A tap outside cl
 | **Not supported on this firmware** | The change didn't fit this firmware and was skipped; the file is stock |
 | **Patch tool error** | The patch tool failed; see NEMESIS's log (the install stopped, so nothing was changed) |
 | **Patched by LivePatch (no ccNC record)** | Something is mounted over the file but ccNC has no record of it |
+| **Turned off in ccNC Setup** | You turned it off in Setup > General > ccNC System Changes; the file is stock |
 | **Off** | Not installed |
 
 With LivePatch, a change that installs successfully is supported on your firmware.

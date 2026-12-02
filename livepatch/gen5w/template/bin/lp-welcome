@@ -5,12 +5,14 @@
 # videos, which are all under 1 MB, or an unknown app), left as it is; anything else: tool error, install stopped.
 # The video depends on the car's brand (getprop), the one input besides <in>: a unit doesn't change brand.
 in="$1"; out="$2"
-# Result for ccNC's developer menu (best effort): /data/ccnc/livepatch/<step> = applied | unsupported
+# Result for ccNC's developer menu (best effort): /data/ccnc/livepatch/<step> = applied | unsupported | off
 mark() {
     mkdir -p /data/ccnc/livepatch 2>/dev/null && chmod 755 /data/ccnc /data/ccnc/livepatch 2>/dev/null
     echo "$2" > "/data/ccnc/livepatch/$1" 2>/dev/null && chmod 644 "/data/ccnc/livepatch/$1" 2>/dev/null
     return 0
 }
+# Turned off in ccNC Setup (/data/ccnc/lp-off/welcome): the app passes through stock.
+[ -e "${CCNC_LP_OFF:-/data/ccnc/lp-off}/welcome" ] && { mark welcome off; echo "lp-welcome: turned off in ccNC Setup; left as it is"; exit 10; }
 [ -s files/patch.jar ] || { echo "lp-welcome: missing files/patch.jar"; exit 1; }
 [ -r "$in" ] || { echo "lp-welcome: cannot read $in"; exit 1; }
 # Runs the patcher with dalvikvm (as lp-ccnc does), not app_process: NEMESIS and HMG-API both wrap app_process.

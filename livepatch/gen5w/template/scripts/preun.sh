@@ -24,7 +24,7 @@ for f in $HMG_FILES $CONSENT_FILE; do
 done
 # The map skin's copy may be mounted over the map's pack until the restart; the mount keeps it readable after the
 # delete, and without the service nothing mounts it again.
-rm -rf "$CCNC_DIR/livepatch" "$HS_MARKS" "$CCNC_DIR/verify.sh" "$CCNC_DIR/naviskin"
+rm -rf "$CCNC_DIR/livepatch" "$LP_OFF" "$HS_MARKS" "$CCNC_DIR/verify.sh" "$CCNC_DIR/naviskin"
 # nemesis-d stays: Home uses it to finish the job after the restart, then deletes /data/ccnc.
 mkdir -p "$CCNC_DIR" && echo "dev.ccnc.climate dev.ccnc.home" > "$PENDING" && chmod 644 "$PENDING"
 if ! installed dev.ccnc.home; then rm -rf "$CCNC_DIR"; fi

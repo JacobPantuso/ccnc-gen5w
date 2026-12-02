@@ -99,6 +99,11 @@ Made with NEMESIS LivePatch: nothing is written to `/system`, and each one is un
 If a change doesn't fit your firmware, it's skipped and that file stays stock; the apps still install. The
 [developer menu](DEVELOPER-MENU.md) shows which changes are active.
 
+Every change is on by default and can be turned off, and back on, in **Settings > General > ccNC System Changes**,
+along with the NAV and MEDIA keys opening ccNC Navigation and ccNC Media. Turn the switches you want, tap **Apply
+Changes** (NEMESIS rebuilds the changed files, a few minutes) and restart when asked. The NAV and MEDIA keys switch at
+once; the map skin needs only the restart.
+
 ## Hyundai and Kia
 
 ccNC detects the brand from the firmware and uses the matching fonts, names (for example *Kia Connect*),
