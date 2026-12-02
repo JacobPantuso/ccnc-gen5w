@@ -49,12 +49,18 @@ public final class ThemePage {
                 @Override public int get() { return p.id.equals(ThemeVideoPrompt.current(a)) ? 1 : 0; }
             }, new Fn.SetInt() {
                 @Override public void set(int v) {
+                    if (ThemeVideoPrompt.busy(a)) {   // one change at a time; the page says it's under way
+                        h.refresh();
+                        return;
+                    }
                     boolean mine = p.id.equals(ThemeVideoPrompt.current(a));
                     if (v == 1 && !mine) ThemeVideoPrompt.askInstall(a, p.id, p.name, refresh(h));
                     else if (v == 0 && mine) ThemeVideoPrompt.askRemove(a, refresh(h));
                 }
             });
-            page.note("Changing the start-up video restarts the head unit.");
+            page.note(ThemeVideoPrompt.busy(a)
+                    ? "The start-up video is being changed. The head unit restarts when it's ready."
+                    : "Changing the start-up video restarts the head unit.");
         }
     }
 

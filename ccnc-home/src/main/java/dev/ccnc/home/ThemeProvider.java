@@ -93,6 +93,7 @@ public final class ThemeProvider extends ContentProvider {
         if ("video_info".equals(method)) {
             b.putBoolean("has", arg != null && ThemeVideo.video(c, arg) != null);
             b.putString("current", ThemeVideo.current(c));
+            b.putBoolean("busy", ThemeVideo.busy());
             return b;
         }
         int uid = android.os.Binder.getCallingUid();
@@ -103,10 +104,17 @@ public final class ThemeProvider extends ContentProvider {
         }
         final boolean install = "video_install".equals(method);
         if (install && arg == null) return b;
+        if (!ThemeVideo.begin()) {   // a second tap while the first install or removal is still running
+            toast(c, "The start-up video is already being changed. The head unit restarts when it's ready.");
+            b.putBoolean("busy", true);
+            return b;
+        }
         toast(c, install ? "Installing the theme's start-up video. The head unit restarts when it's ready."
                 : "Going back to ccNC's start-up video. It's used from the next restart.");
         new Thread(new Runnable() { @Override public void run() {
-            String r = install ? ThemeVideo.install(c, arg) : ThemeVideo.remove(c);
+            String r;
+            try { r = install ? ThemeVideo.install(c, arg) : ThemeVideo.remove(c); }
+            finally { ThemeVideo.done(); }
             if (r != null) toast(c, (install ? "The start-up video couldn't be installed: " : "The start-up video couldn't be removed: ") + r);
         } }, "ccncThemeVideo").start();
         b.putBoolean("started", true);

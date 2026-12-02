@@ -54,6 +54,12 @@ public final class ThemeVideoPrompt {
         return b == null ? null : b.getString("current");
     }
 
+    /** True while a theme video install or removal is still running (blocking). */
+    public static boolean busy(android.content.Context c) {
+        Bundle b = call(c, "video_info", null);
+        return b != null && b.getBoolean("busy", false);
+    }
+
     private static Bundle call(android.content.Context c, String method, String arg) {
         try { return c.getContentResolver().call(URI, method, arg, null); }
         catch (Throwable t) { Log.w(TAG, method + ": " + t); return null; }

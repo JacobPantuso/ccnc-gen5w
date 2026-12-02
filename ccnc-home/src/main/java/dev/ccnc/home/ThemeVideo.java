@@ -35,6 +35,16 @@ final class ThemeVideo {
     private static final String NEMESIS_D = "/data/ccnc/nemesis-d";
     private static final String PREFS = "theme_video";
 
+    /** An install or removal is running (one at a time: both write the same package zip and restart the unit). */
+    private static final java.util.concurrent.atomic.AtomicBoolean BUSY = new java.util.concurrent.atomic.AtomicBoolean();
+
+    static boolean busy() { return BUSY.get(); }
+
+    /** Claims the one install/removal slot; false when another is still running. Release with {@link #done()}. */
+    static boolean begin() { return BUSY.compareAndSet(false, true); }
+
+    static void done() { BUSY.set(false); }
+
     /** The pack whose video is installed (as far as ccNC knows), or null for ccNC's own. */
     static String current(Context c) { return prefs(c).getString("id", null); }
 
@@ -59,7 +69,7 @@ final class ThemeVideo {
         try {
             String data = asset(c, "themevideo/NEMESIS.data.in")
                     .replace("@ID@", packId + "-" + safe(p.version))
-                    .replace("@NAME@", p.name == null ? packId : p.name)
+                    .replace("@NAME@", desc(p.name == null ? packId : p.name, packId))
                     .replace("@VERSION@", safe(p.version));
             ZipOutputStream z = new ZipOutputStream(new FileOutputStream(zip));
             put(z, "NEMESIS.data", data.getBytes("UTF-8"));
@@ -122,9 +132,18 @@ final class ThemeVideo {
                 } catch (Throwable ignored) { }
             } });
             r.start();
+            long deadline = System.currentTimeMillis() + timeoutMs;
             r.join(timeoutMs);
-            int code;
-            try { code = p.exitValue(); } catch (IllegalThreadStateException e) { p.destroy(); return "NEMESIS didn't finish in time."; }
+            // The output can close a moment before the process exits: wait for the exit within the same deadline.
+            Integer code = null;
+            while (code == null) {
+                try { code = p.exitValue(); }
+                catch (IllegalThreadStateException e) {
+                    if (System.currentTimeMillis() >= deadline) { p.destroy(); return "NEMESIS didn't finish in time."; }
+                    Thread.sleep(100);
+                }
+            }
+            r.join(1000);
             String o;
             synchronized (out) { o = out.toString().trim(); }
             Log.i(TAG, cmd[0] + " " + args[0] + " -> " + code + "\n" + o);
@@ -137,6 +156,21 @@ final class ThemeVideo {
     }
 
     // ---- the package zip ----
+
+    /**
+     * A pack's name as descriptor text: theme.json comes from downloaded packs, so quotes, backslashes and control
+     * characters (a newline would start a new descriptor line) are dropped, and it's kept short.
+     */
+    static String desc(String name, String fallback) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < name.length() && b.length() < 60; i++) {
+            char ch = name.charAt(i);
+            b.append(Character.isISOControl(ch) || ch == '"' || ch == '\\'
+                    || Character.getType(ch) == Character.LINE_SEPARATOR || Character.getType(ch) == Character.PARAGRAPH_SEPARATOR ? ' ' : ch);
+        }
+        String s = b.toString().replaceAll("\\s+", " ").trim();
+        return s.isEmpty() ? fallback : s;
+    }
 
     private static String safe(String v) { return v == null || v.isEmpty() ? "1.0" : v.replaceAll("[^A-Za-z0-9._-]", "_"); }
 
