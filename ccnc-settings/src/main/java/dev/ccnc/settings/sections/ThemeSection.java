@@ -61,9 +61,38 @@ public final class ThemeSection extends Section {
                         return 1;
                     }
                 }, new dev.ccnc.settings.api.Fn.SetInt() {
-                    @Override public void set(int v) { homePut(ctx, "theme", ids[v], 0, false); }
+                    @Override public void set(int v) {
+                        String before = homeString(ctx, "theme", "nebula");
+                        homePut(ctx, "theme", ids[v], 0, false);
+                        // Theme Settings (a theme's own font and start-up video) comes and goes with the theme.
+                        if (!ids[v].equals(before) && (ThemePage.current(ctx, before) != null || ThemePage.current(ctx, ids[v]) != null)
+                                && ctx instanceof dev.ccnc.settings.MainActivity)
+                            ((dev.ccnc.settings.MainActivity) ctx).reopenTab("ccNC Theme");
+                    }
+                });
+                // The start-up video in use: a theme's (ccnc.theme.video) or ccNC's own; tap to go back to ccNC's.
+                p.value("Start-up Video", new dev.ccnc.settings.api.Fn.Str() {
+                    @Override public String get() {
+                        String cur = dev.ccnc.common.ThemeVideoPrompt.current(ctx);
+                        if (cur == null) return "ccNC";
+                        dev.ccnc.common.ThemePacks.Pack pk = dev.ccnc.common.ThemePacks.find(ctx, cur);
+                        return pk != null && pk.name != null ? pk.name : cur;
+                    }
+                }, new dev.ccnc.settings.api.Fn.Act() {
+                    @Override public void run(dev.ccnc.settings.api.Host h) {
+                        if (dev.ccnc.common.ThemeVideoPrompt.current(ctx) == null) {
+                            android.widget.Toast.makeText(ctx, "ccNC's start-up video is in use. Choose a theme with its own video to change it.",
+                                    android.widget.Toast.LENGTH_LONG).show();
+                        } else if (ctx instanceof android.app.Activity) {
+                            dev.ccnc.common.ThemeVideoPrompt.askRemove((android.app.Activity) ctx, null);
+                        }
+                    }
                 });
             }
+        });
+        final dev.ccnc.common.ThemePacks.Pack inUse = ThemePage.current(ctx, homeString(ctx, "theme", "nebula"));
+        if (inUse != null) c.tab(ThemePage.TAB, new dev.ccnc.settings.api.Fn.Build() {
+            @Override public void build(dev.ccnc.settings.api.Page p) { ThemePage.fill(p, inUse); }
         });
         c.tab("Theme Store", new dev.ccnc.settings.api.Fn.Build() {
             @Override public void build(dev.ccnc.settings.api.Page p) { ThemeStorePage.build(ctx, p); }

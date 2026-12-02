@@ -119,6 +119,20 @@ final class Theme {
         HomePrefs.get(c).edit().putString("theme", id).apply();
     }
 
+    /** The owner picked a theme (Home's picker): saved, and another theme's font goes (Day/Night keeps it: save). */
+    static void choose(Context c, String id) {
+        android.content.SharedPreferences p = HomePrefs.get(c);
+        android.content.SharedPreferences.Editor e = p.edit().putString("theme", id);
+        if (dropsFont(p, id)) e.remove("font");
+        e.apply();
+    }
+
+    /** A theme's font belongs to that theme: picking any other theme goes back to ccNC's font. */
+    static boolean dropsFont(android.content.SharedPreferences p, String themeId) {
+        String f = p.getString("font", "");
+        return f.length() > 0 && !("pack." + f).equals(themeId);
+    }
+
     private static final java.util.Map<dev.ccnc.common.Themes.T, Theme> packThemes = new java.util.HashMap<dev.ccnc.common.Themes.T, Theme>();
 
     /** Home's look for an installed theme pack: the light/dark base with the pack's colours and wallpaper. */

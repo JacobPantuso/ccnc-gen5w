@@ -8,8 +8,9 @@ import android.database.MatrixCursor;
 import android.net.Uri;
 
 /**
- * Tells the other ccNC apps which theme and accent the owner picked in ccNC Home
- * ({@code content://dev.ccnc.home.theme/theme}, columns "theme" and "accent"); ccNC Settings can change them.
+ * Tells the other ccNC apps which theme, accent and font the owner picked in ccNC Home
+ * ({@code content://dev.ccnc.home.theme/theme}, columns "theme", "accent" and "font": a theme pack's id or empty for
+ * ccNC's own); ccNC Settings can change them.
  * Also serves installed theme packs (files/themes/<id>/, put there by theme-pack NEMESIS packages):
  * {@code .../packs} lists them (columns "id", "json": the pack's theme.json) and {@code .../file/<id>/<path>} opens
  * one of a pack's files read-only, so every ccNC app can use a pack without reading Home's storage itself.
@@ -75,8 +76,47 @@ public final class ThemeProvider extends ContentProvider {
             work.execute(new Runnable() { @Override public void run() { ThemeStore.install(c, arg); } });
         } else if ("store_remove".equals(method) && arg != null) {
             work.execute(new Runnable() { @Override public void run() { ThemeStore.remove(c, arg); } });
+        } else if (method.startsWith("video_")) {
+            return video(c, method, arg);
         }
         return new android.os.Bundle();
+    }
+
+    /**
+     * The theme start-up video (ThemeVideo): video_info <pack> -> "has" (the pack has one) and "current" (the pack
+     * whose video is installed, or none); video_install <pack> and video_remove: run on their own thread, with a
+     * toast for the outcome (NEMESIS restarts the head unit after an install). Installing and removing restart the
+     * head unit, so only ccNC's own apps (same signature as Home) may ask.
+     */
+    private android.os.Bundle video(final Context c, String method, final String arg) {
+        android.os.Bundle b = new android.os.Bundle();
+        if ("video_info".equals(method)) {
+            b.putBoolean("has", arg != null && ThemeVideo.video(c, arg) != null);
+            b.putString("current", ThemeVideo.current(c));
+            return b;
+        }
+        int uid = android.os.Binder.getCallingUid();
+        if (c.getPackageManager().checkSignatures(uid, android.os.Process.myUid()) != android.content.pm.PackageManager.SIGNATURE_MATCH) {
+            android.util.Log.w(ThemeVideo.TAG, "refused " + method + " from uid " + uid);
+            b.putBoolean("refused", true);
+            return b;
+        }
+        final boolean install = "video_install".equals(method);
+        if (install && arg == null) return b;
+        toast(c, install ? "Installing the theme's start-up video. The head unit restarts when it's ready."
+                : "Going back to ccNC's start-up video. It's used from the next restart.");
+        new Thread(new Runnable() { @Override public void run() {
+            String r = install ? ThemeVideo.install(c, arg) : ThemeVideo.remove(c);
+            if (r != null) toast(c, (install ? "The start-up video couldn't be installed: " : "The start-up video couldn't be removed: ") + r);
+        } }, "ccncThemeVideo").start();
+        b.putBoolean("started", true);
+        return b;
+    }
+
+    private static void toast(final Context c, final String msg) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() { @Override public void run() {
+            android.widget.Toast.makeText(c, msg, android.widget.Toast.LENGTH_LONG).show();
+        } });
     }
 
     /** Read-only access to a pack's own files; anything outside files/themes is refused. */
@@ -110,10 +150,10 @@ public final class ThemeProvider extends ContentProvider {
         if (c != null && "packs".equals(uri.getLastPathSegment())) return packs(c);
         if (c != null && "store".equals(uri.getLastPathSegment())) return store(c);
         if (c != null && "store_info".equals(uri.getLastPathSegment())) return storeInfo(c);
-        MatrixCursor m = new MatrixCursor(new String[]{"theme", "accent"});
+        MatrixCursor m = new MatrixCursor(new String[]{"theme", "accent", "font"});
         if (c != null) {
             android.content.SharedPreferences p = HomePrefs.get(c);
-            m.addRow(new Object[]{p.getString("theme", "nebula"), p.getInt("accent", 0)});
+            m.addRow(new Object[]{p.getString("theme", "nebula"), p.getInt("accent", 0), p.getString("font", "")});
         }
         return m;
     }
@@ -126,11 +166,18 @@ public final class ThemeProvider extends ContentProvider {
         Context c = getContext();
         if (c == null || v == null) return 0;
         android.content.SharedPreferences.Editor e = HomePrefs.get(c).edit();
-        if (v.containsKey("theme")) e.putString("theme", v.getAsString("theme"));
+        if (v.containsKey("theme")) {
+            e.putString("theme", v.getAsString("theme"));
+            if (!v.containsKey("font") && Theme.dropsFont(HomePrefs.get(c), v.getAsString("theme"))) e.remove("font");
+        }
         if (v.containsKey("store_url") && (c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             ThemeStore.prefs(c).edit().putString("url", v.getAsString("store_url")).apply(); // test builds only
         }
         if (v.containsKey("accent")) e.putInt("accent", v.getAsInteger("accent"));
+        if (v.containsKey("font")) {   // a pack id (its theme.json "font"), or empty for ccNC's own
+            String f = v.getAsString("font");
+            if (f == null || f.length() == 0) e.remove("font"); else e.putString("font", f);
+        }
         e.apply();
         return 1;
     }

@@ -1,0 +1,48 @@
+#!/system/bin/sh
+# NEMESIS LivePatch exec tool for ccnc.theme.video: lp-themevideo <theme-id> <in> <out>. Puts a ccNC theme's
+# start-up video (files/boot.mp4) into the welcome app in place of every real brand welcome video
+# (res/raw/welcome_hyundai* / welcome_kia*, stock or ccNC's own; the 5-byte placeholders are left), and adds
+# assets/ccnc_theme_video (the theme's id), so ccNC's own start-up video step (lp-welcome) leaves it in place.
+# The manifest, resources and META-INF stay byte-for-byte. The output depends only on <in>, the theme id (args)
+# and this package's files. Exit 0: written; 10: this theme's video is already in; else: tool error.
+id="$1"; in="$2"; out="$3"
+[ -s files/patch.jar ] || { echo "lp-themevideo: missing files/patch.jar"; exit 1; }
+[ -s files/boot.mp4 ] || { echo "lp-themevideo: missing files/boot.mp4"; exit 1; }
+[ -r "$in" ] || { echo "lp-themevideo: cannot read $in"; exit 1; }
+D=$PWD/lptv-dalvik
+mkdir -p "$D/dalvik-cache" || { echo "lp-themevideo: cannot make $D"; exit 1; }
+if [ -z "$BOOTCLASSPATH" ]; then
+    while read a b c; do
+        [ "$a" = export ] && [ "$b" = BOOTCLASSPATH ] && BOOTCLASSPATH="$c"
+    done < /init.environ.rc
+fi
+[ -n "$BOOTCLASSPATH" ] || { echo "lp-themevideo: no BOOTCLASSPATH"; exit 1; }
+export BOOTCLASSPATH ANDROID_DATA="$D" ANDROID_ROOT=/system
+VM=/system/bin/dalvikvm; [ -x "$VM" ] || VM=dalvikvm
+patcher() { "$VM" -Xmx96m -cp files/patch.jar dev.ccnc.welcome.Patch "$@"; }
+# ls -l: toolbox (the car, KitKat) "mode owner group size ..."; toybox adds a link count: "mode links owner group size ..."
+size_of() { set -- $(ls -l "$1" 2>/dev/null); case "$2" in *[!0-9]*|"") echo "$4" ;; *) echo "$5" ;; esac; }
+echo "$id" > "$PWD/lptv-id.txt"
+vsize=$(size_of files/boot.mp4)
+patcher list "$in" > "$PWD/lptv.list" 2>/dev/null || { rm -rf "$D" "$PWD/lptv.list" "$PWD/lptv-id.txt"; echo "lp-themevideo: couldn't read $in"; exit 1; }
+args=""; real=0; same=0; marked=0
+while read size name val; do
+    case "$name" in
+    assets/ccnc_theme_video) [ "$val" = "$id" ] && marked=1 ;;
+    res/raw/welcome_hyundai*.mp4|res/raw/welcome_kia*.mp4)
+        [ "$size" -gt 1000 ] 2>/dev/null || continue   # a 5-byte placeholder
+        real=$((real + 1)); args="$args $name=files/boot.mp4"
+        [ "$size" = "$vsize" ] && same=$((same + 1)) ;;
+    esac
+done < "$PWD/lptv.list"
+rm -f "$PWD/lptv.list"
+if [ $real -eq 0 ]; then rm -rf "$D" "$PWD/lptv-id.txt"; echo "lp-themevideo: no brand welcome video in $in; left as it is"; exit 10; fi
+if [ $same -eq $real ] && [ $marked -eq 1 ]; then rm -rf "$D" "$PWD/lptv-id.txt"; echo "lp-themevideo: $id's video is already in"; exit 10; fi
+rm -f "$out"
+patcher "$in" "$out" $args "+assets/ccnc_theme_video=$PWD/lptv-id.txt" >/dev/null 2>&1
+rc=$?
+rm -rf "$D" "$PWD/lptv-id.txt"
+[ $rc -eq 0 ] && [ -s "$out" ] && { echo "lp-themevideo: $real video(s) -> $id"; exit 0; }
+rm -f "$out"
+echo "lp-themevideo: couldn't build the patched app (tool error $rc); nothing changed"
+exit 1

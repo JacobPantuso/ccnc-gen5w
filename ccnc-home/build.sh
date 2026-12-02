@@ -16,6 +16,12 @@ rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
 cp -R "$COMMON/fonts/." build/assets/fonts/
 cp -R "$COMMON/assets/." build/assets/
 [ -d src/main/assets ] && cp -R src/main/assets/. build/assets/
+# A theme's start-up video package is built on the car (ThemeVideo): ccNC's own LivePatch tool, patcher and
+# descriptor from ccnc-welcome (no stock files).
+WEL="$(cd ../ccnc-welcome && pwd)"
+[ -s "$WEL/build/patch.jar" ] || (cd "$WEL" && ./build-patch.sh >/dev/null)
+mkdir -p build/assets/themevideo
+cp "$WEL/build/patch.jar" "$WEL/theme/lp-themevideo" "$WEL/theme/NEMESIS.data.in" build/assets/themevideo/
 MANIFEST=src/main/AndroidManifest.xml
 if [ -n "${PREVIEW:-}" ]; then
   # Off-car preview: stand-in weather classes plus a fake weather service.

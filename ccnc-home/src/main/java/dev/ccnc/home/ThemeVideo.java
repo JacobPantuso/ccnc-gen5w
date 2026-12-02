@@ -1,0 +1,217 @@
+package dev.ccnc.home;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.util.zip.CRC32;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import dev.ccnc.common.ThemePacks;
+
+/**
+ * A theme pack's start-up video on the car (theme.json "boot_video"). The welcome app's video can only change
+ * through NEMESIS LivePatch (it checks every patched file at boot), so ccNC builds a small package here,
+ * ccnc.theme.video, from the pack's own video and ccNC's tool (assets/themevideo: lp-themevideo, patch.jar, the
+ * descriptor), and installs it through the NEMESIS daemon; NEMESIS then restarts the head unit to apply it. One
+ * at a time (fixed id): a new theme's video replaces the last one; removing it brings ccNC's own video back after
+ * the next restart. Only on the owner's say-so (ThemeVideoPrompt): automatic theme changes (Day/Night, profiles)
+ * never touch it. The welcome app has no separate goodbye video, so a pack's "shutdown_video" isn't used.
+ */
+final class ThemeVideo {
+    private ThemeVideo() {}
+
+    static final String TAG = "ccncThemeVideo";
+    static final String PKG_ID = "ccnc.theme.video";
+    private static final String NEMESIS_D = "/data/ccnc/nemesis-d";
+    private static final String PREFS = "theme_video";
+
+    /** The pack whose video is installed (as far as ccNC knows), or null for ccNC's own. */
+    static String current(Context c) { return prefs(c).getString("id", null); }
+
+    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+
+    /** The pack's start-up video file in Home's storage, or null when it has none. */
+    static File video(Context c, String packId) {
+        ThemePacks.Pack p = ThemePacks.find(c, packId);
+        if (p == null || p.bootVideo == null || p.bootVideo.isEmpty()) return null;
+        File f = new File(new File(new File(c.getFilesDir(), "themes"), packId), p.bootVideo);
+        return f.isFile() && f.length() > 1000 ? f : null;
+    }
+
+    /** Builds and installs the pack's video package (blocking: call off the UI thread). Null on success, else why. */
+    static String install(Context c, String packId) {
+        File v = video(c, packId);
+        if (v == null) return "This theme has no start-up video.";
+        ThemePacks.Pack p = ThemePacks.find(c, packId);
+        File dir = new File(c.getFilesDir(), "themevideo");
+        dir.mkdirs();
+        File zip = new File(dir, PKG_ID + ".zip");
+        try {
+            String data = asset(c, "themevideo/NEMESIS.data.in")
+                    .replace("@ID@", packId + "-" + safe(p.version))
+                    .replace("@NAME@", p.name == null ? packId : p.name)
+                    .replace("@VERSION@", safe(p.version));
+            ZipOutputStream z = new ZipOutputStream(new FileOutputStream(zip));
+            put(z, "NEMESIS.data", data.getBytes("UTF-8"));
+            put(z, "bin/lp-themevideo", bytes(c.getAssets().open("themevideo/lp-themevideo")));
+            put(z, "files/patch.jar", bytes(c.getAssets().open("themevideo/patch.jar")));
+            putFile(z, "files/boot.mp4", v);
+            z.close();
+            unixModes(zip);
+            zip.setReadable(true, false);
+            dir.setExecutable(true, false);
+        } catch (Throwable t) {
+            Log.w(TAG, "package not built", t);
+            return "The video package couldn't be made (" + t.getMessage() + ").";
+        }
+        boolean update = installed();
+        String r = nemesis(update ? new String[]{"install", "--update", zip.getPath()} : new String[]{"install", zip.getPath()}, 600000);
+        Log.i(TAG, "install " + packId + ": " + r);
+        if (r != null) return r;
+        prefs(c).edit().putString("id", packId).apply();
+        return null;
+    }
+
+    /** Removes the theme video package: ccNC's own video is back after the next restart. Null on success. */
+    static String remove(Context c) {
+        String r = installed() ? nemesis(new String[]{"uninstall", PKG_ID}, 300000) : null;
+        Log.i(TAG, "remove: " + r);
+        if (r == null) prefs(c).edit().remove("id").apply();
+        return r;
+    }
+
+    /** Whether NEMESIS lists the package (pkg-list). */
+    static boolean installed() {
+        try {
+            Process p = new ProcessBuilder(cli(), "pkg-list").redirectErrorStream(true).start();
+            BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()));
+            String l;
+            boolean found = false;
+            while ((l = in.readLine()) != null) if (l.startsWith(PKG_ID + "|")) found = true;
+            p.waitFor();
+            return found;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** The NEMESIS CLI that hands jobs to the daemon (full root), as ccNC's own installs use; else the SUID one. */
+    private static String cli() { return new File(NEMESIS_D).canExecute() ? NEMESIS_D : "/system/xbin/nemesis"; }
+
+    /** Runs a NEMESIS CLI command; null when it exited 0, else the end of its output. */
+    private static String nemesis(String[] args, long timeoutMs) {
+        try {
+            String[] cmd = new String[args.length + 1];
+            cmd[0] = cli();
+            System.arraycopy(args, 0, cmd, 1, args.length);
+            final Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+            final StringBuilder out = new StringBuilder();
+            Thread r = new Thread(new Runnable() { @Override public void run() {
+                try {
+                    BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()));
+                    String l;
+                    while ((l = in.readLine()) != null) synchronized (out) { out.append(l).append('\n'); }
+                } catch (Throwable ignored) { }
+            } });
+            r.start();
+            r.join(timeoutMs);
+            int code;
+            try { code = p.exitValue(); } catch (IllegalThreadStateException e) { p.destroy(); return "NEMESIS didn't finish in time."; }
+            String o;
+            synchronized (out) { o = out.toString().trim(); }
+            Log.i(TAG, cmd[0] + " " + args[0] + " -> " + code + "\n" + o);
+            if (code == 0) return null;
+            int nl = o.lastIndexOf('\n');
+            return o.isEmpty() ? "NEMESIS exit " + code : o.substring(nl + 1);
+        } catch (Throwable t) {
+            return "NEMESIS couldn't be run (" + t.getMessage() + ").";
+        }
+    }
+
+    // ---- the package zip ----
+
+    private static String safe(String v) { return v == null || v.isEmpty() ? "1.0" : v.replaceAll("[^A-Za-z0-9._-]", "_"); }
+
+    private static String asset(Context c, String name) throws Exception { return new String(bytes(c.getAssets().open(name)), "UTF-8"); }
+
+    private static byte[] bytes(InputStream in) throws Exception {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+        in.close();
+        return b.toByteArray();
+    }
+
+    private static void put(ZipOutputStream z, String name, byte[] data) throws Exception {
+        z.putNextEntry(new ZipEntry(name));
+        z.write(data);
+        z.closeEntry();
+    }
+
+    /** A video goes in STORED: it doesn't compress, and NEMESIS gets it back faster. */
+    private static void putFile(ZipOutputStream z, String name, File f) throws Exception {
+        CRC32 crc = new CRC32();
+        byte[] buf = new byte[65536];
+        int n;
+        InputStream in = new FileInputStream(f);
+        while ((n = in.read(buf)) > 0) crc.update(buf, 0, n);
+        in.close();
+        ZipEntry e = new ZipEntry(name);
+        e.setMethod(ZipEntry.STORED);
+        e.setSize(f.length());
+        e.setCompressedSize(f.length());
+        e.setCrc(crc.getValue());
+        z.putNextEntry(e);
+        in = new FileInputStream(f);
+        while ((n = in.read(buf)) > 0) z.write(buf, 0, n);
+        in.close();
+        z.closeEntry();
+    }
+
+    /**
+     * Java's zip writer leaves out Unix file modes, so the tool might not come out executable: the central
+     * directory gets "made by Unix" and the modes (bin/ 0755, the rest 0644) written in, as `zip` would.
+     */
+    static void unixModes(File zip) throws Exception {
+        RandomAccessFile f = new RandomAccessFile(zip, "rw");
+        try {
+            long len = f.length();
+            long eocd = -1;
+            for (long i = len - 22; i >= Math.max(0, len - 66000); i--) {
+                f.seek(i);
+                if (Integer.reverseBytes(f.readInt()) == 0x06054b50) { eocd = i; break; }
+            }
+            if (eocd < 0) throw new IllegalStateException("no end of central directory");
+            f.seek(eocd + 10);
+            int count = Short.reverseBytes(f.readShort()) & 0xffff;
+            f.seek(eocd + 16);
+            long pos = Integer.reverseBytes(f.readInt()) & 0xffffffffL;
+            for (int i = 0; i < count; i++) {
+                f.seek(pos);
+                if (Integer.reverseBytes(f.readInt()) != 0x02014b50) throw new IllegalStateException("bad central directory");
+                f.seek(pos + 28);
+                int nl = Short.reverseBytes(f.readShort()) & 0xffff, xl = Short.reverseBytes(f.readShort()) & 0xffff,
+                        cl = Short.reverseBytes(f.readShort()) & 0xffff;
+                byte[] nb = new byte[nl];
+                f.seek(pos + 46);
+                f.readFully(nb);
+                String name = new String(nb, "UTF-8");
+                int mode = name.startsWith("bin/") ? 0100755 : 0100644;
+                f.seek(pos + 4);
+                f.writeShort(Short.reverseBytes((short) 0x0314));           // made by Unix, zip 2.0
+                f.seek(pos + 38);
+                f.writeInt(Integer.reverseBytes(mode << 16));
+                pos += 46 + nl + xl + cl;
+            }
+        } finally { f.close(); }
+    }
+}

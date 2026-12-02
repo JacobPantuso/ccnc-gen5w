@@ -93,6 +93,8 @@ final class ThemeStore {
 
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9_-]{1,31}");
     private static final Pattern ICON = Pattern.compile("[a-z0-9_]{1,40}\\.png");
+    /** A pack's font files (theme.json "font"): fonts/<name>.ttf or .otf. */
+    private static final Pattern FONT = Pattern.compile("[A-Za-z0-9_.-]{1,60}\\.(ttf|otf)");
     private static final Pattern FILE = Pattern.compile("[A-Za-z0-9_.-]{1,64}");
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("store", Context.MODE_PRIVATE); }
@@ -304,12 +306,15 @@ final class ThemeStore {
         }
     }
 
-    /** Removes a pack; if it was in use, ccNC goes back to ccNC Nebula. */
+    /** Removes a pack; if it was in use, ccNC goes back to ccNC Nebula (and its font, if used, to ccNC's). */
     static void remove(Context c, String id) {
         if (!ID.matcher(id).matches()) return;
         deleteTree(new File(ThemeProvider.packsDir(c), id));
         for (SharedPreferences p : HomePrefs.all(c))
+        {
             if (("pack." + id).equals(p.getString("theme", ""))) p.edit().putString("theme", "nebula").apply();
+            if (id.equals(p.getString("font", ""))) p.edit().remove("font").apply();   // its font: back to ccNC's
+        }
         state.remove(id);
     }
 
@@ -317,7 +322,7 @@ final class ThemeStore {
     private static void unpack(byte[] zip, File stage) throws IOException {
         ZipInputStream z = new ZipInputStream(new java.io.ByteArrayInputStream(zip));
         long total = 0;
-        int icons = 0;
+        int icons = 0, fonts = 0;
         ZipEntry e;
         byte[] buf = new byte[16384];
         try {
@@ -330,8 +335,10 @@ final class ThemeStore {
                 else if (rel.startsWith("icons/") && ICON.matcher(rel.substring(6)).matches()) { max = 200 * 1024; icons++; }
                 else if (FILE.matcher(rel).matches() && (rel.endsWith(".jpg") || rel.endsWith(".jpeg"))) max = 2 * 1024 * 1024;
                 else if (FILE.matcher(rel).matches() && rel.endsWith(".mp4")) max = 30 * 1024 * 1024;
+                else if (rel.startsWith("fonts/") && FONT.matcher(rel.substring(6)).matches()) { max = 4 * 1024 * 1024; fonts++; }
                 else { Log.w(TAG, "skipping " + n); continue; }
                 if (icons > 120) throw new IOException("too many icons");
+                if (fonts > 8) throw new IOException("too many fonts");
                 File f = new File(stage, rel);
                 if (!f.getCanonicalPath().startsWith(stage.getCanonicalPath() + File.separator)) throw new IOException("bad path " + n);
                 f.getParentFile().mkdirs();
