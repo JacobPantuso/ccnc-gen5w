@@ -117,7 +117,7 @@ n=0; packs=""
 while [ $n -lt 240 ]; do
     p=$(navi_pid)
     [ -n "$p" ] && packs=$(ls -l "$R/proc/$p/fd" 2>/dev/null | while read l; do
-        case "$l" in *"-> $BIN/G4"*/oem_std5_*.npkg) echo "${l##*-> }" ;; esac; done)
+        case "$l" in (*"-> $BIN/G4"*/oem_std5_*.npkg) echo "${l##*-> }" ;; esac; done)
     [ -n "$packs" ] && break
     sleep 5; n=$((n + 1))
 done

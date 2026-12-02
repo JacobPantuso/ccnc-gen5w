@@ -21,7 +21,7 @@ cp "$G/livepatch/gen5w/template/bin/navimap.sh" "$P/bin/"; echo dex > "$P/files/
 # ps: each call takes the next line of $T/ps.seq (the last one stays): a pid = the navigation is running, - = not
 cat > "$S/ps" <<SH
 #!/bin/bash
-f=$T/ps.seq; p=\$(head -1 "\$f"); [ "\$(wc -l < "\$f")" -gt 1 ] && sed -i 1d "\$f"
+f=$T/ps.seq; p=\$(head -1 "\$f"); [ "\$(wc -l < "\$f")" -gt 1 ] && { sed 1d "\$f" > "\$f.n"; mv "\$f.n" "\$f"; }
 echo "USER PID PPID VSIZE RSS WCHAN PC NAME"
 echo "system 1189 160 0 0 0 0 S com.mnsoft.navipopupservice"
 [ "\$p" = - ] || echo "u0_a19 \$p 160 0 0 0 0 S com.mnsoft.navi"
@@ -78,7 +78,7 @@ touch "$R/data/ccnc/naviskin/off"; run - - 1139
 ! ism && [ "$(rec)" = off ] && ok "off switch: stock" || bad "off: $(rec) $(cat "$T/log")"
 rm "$R/data/ccnc/naviskin/off"
 # 7. the stock pack changed (map update): the old copy is dropped, stock this boot, a new copy is built
-touch -d '2020-01-02 03:04' "$PACK"
+touch -t 202001020304 "$PACK"
 run - - - 1139
 ! ism && grep -q "changed since the copy was built" "$T/log" && [ "$(rec)" = ready ] && [ "$(cat "$COPY.stock")" = "$(ls -l "$PACK")" ] && ok "map update: stock, then rebuilt" || bad "update: $(rec) $(cat "$T/log")"
 # 8. a copy that isn't the one that was checked is never mounted
