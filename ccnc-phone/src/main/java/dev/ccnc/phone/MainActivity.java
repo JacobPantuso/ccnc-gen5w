@@ -90,6 +90,8 @@ public final class MainActivity extends Activity {
         retries = 0;
         try { getContentResolver().registerContentObserver(Uri.parse(BT_AUTHORITY), true, btChanged); }
         catch (Throwable t) { android.util.Log.w(Dialer.TAG, "bt contacts observer: " + t); }
+        try { getContentResolver().registerContentObserver(CallLog.Calls.CONTENT_URI, true, btChanged); }
+        catch (Throwable t) { android.util.Log.w(Dialer.TAG, "call log observer: " + t); }
         loadData();
     }
 
@@ -102,7 +104,8 @@ public final class MainActivity extends Activity {
     }
 
     // The stock provider answers null while it opens or switches the phone's database (after connecting, during
-    // the PBAP download), so an empty result is retried for a while, and any change it announces reloads.
+    // the PBAP download), so an empty result is retried for a while, and any change it
+    // announces reloads. Call history is handled the same way.
     private static final String BT_AUTHORITY = "content://com.android.contacts_bt";
     private static final int MAX_RETRIES = 10, RETRY_MS = 3000;
     private boolean resumed;
@@ -161,7 +164,7 @@ public final class MainActivity extends Activity {
                     @Override public void run() {
                         recents = r; contacts = c;
                         showTab(-2);
-                        if (c.isEmpty() && resumed && retries < MAX_RETRIES) {
+                        if ((c.isEmpty() || r.isEmpty()) && resumed && retries < MAX_RETRIES) {
                             retries++;
                             h.removeCallbacks(reload);
                             h.postDelayed(reload, RETRY_MS);
@@ -179,6 +182,7 @@ public final class MainActivity extends Activity {
             c = getContentResolver().query(CallLog.Calls.CONTENT_URI,
                     new String[]{CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DURATION},
                     null, null, CallLog.Calls.DATE + " DESC");
+            if (c == null) android.util.Log.w(Dialer.TAG, "call log: no answer (null)");
             while (c != null && c.moveToNext() && out.size() < 200) {
                 Row r = new Row();
                 r.number = nz(c.getString(0));
@@ -371,16 +375,9 @@ public final class MainActivity extends Activity {
         f.setWillNotDraw(false);
         ListBox l = new ListBox(this);
         l.setAdapter(new RowAdapter(contacts, 1, 90));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1364, 448);
-        lp.leftMargin = 44; lp.topMargin = 60;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1364, CONTENT_H);
+        lp.leftMargin = 44;
         f.addView(l, lp);
-        View cnt = new View(this) {
-            final Paint p = tp(32, true, Palette.TEXT);
-            @Override protected void onDraw(Canvas c) { text(c, String.valueOf(contacts.size()), p, 0, 30, 0); }
-        };
-        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(400, 60);
-        cl.leftMargin = 44;
-        f.addView(cnt, cl);
         return f;
     }
 
