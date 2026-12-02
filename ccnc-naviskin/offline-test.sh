@@ -61,10 +61,10 @@ fi
 # $CCNC_NAVI_BIN holds oem_std5_*.npkg copies (map storage, BIN/G45; not in the repository either)
 npkg() { java -cp "$C" dev.ccnc.naviskin.Npkg "$@" >"$T/log" 2>/dev/null; echo $?; }
 python3 -I test/mkpack.py "$T/p.npkg"
-[ "$(npkg skin "$T/p.npkg" "$T/p.out")" = 0 ] && grep -q "^2 of 3 images" "$T/log" && [ ! -e "$T/p.out.tmp" ] && ok "npkg: chrome recoloured, sign kept" || bad "npkg: $(cat "$T/log")"
+[ "$(npkg skin "$T/p.npkg" "$T/p.out")" = 0 ] && grep -q "^3 of 4 images" "$T/log" && [ ! -e "$T/p.out.tmp" ] && ok "npkg: button redrawn, chrome recoloured, sign and glyph button kept" || bad "npkg: $(cat "$T/log")"
 npkg skin "$T/p.npkg" "$T/p.2" >/dev/null
 cmp -s "$T/p.out" "$T/p.2" && ok "npkg: deterministic" || bad "npkg: output differs between runs"
-python3 -I - "$T/p.npkg" "$T/p.out" >"$T/cmp" 2>&1 <<'PY' && ok "npkg: tables, scenes and the sign unchanged" || bad "npkg: $(cat "$T/cmp")"
+python3 -I - "$T/p.npkg" "$T/p.out" >"$T/cmp" 2>&1 <<'PY' && ok "npkg: tables, scenes, stretch data and the sign unchanged; shapes as designed" || bad "npkg: $(cat "$T/cmp")"
 import struct, sys
 a, b = open(sys.argv[1], 'rb').read(), open(sys.argv[2], 'rb').read()
 le = lambda d, o: struct.unpack_from('<I', d, o)[0]
@@ -79,6 +79,14 @@ img = lambda d, k: d[56 + rec(d, k)[0]: 56 + sum(rec(d, k))]
 assert img(a, 1) == img(b, 1), "sign changed"
 assert img(a, 0)[:8] == img(b, 0)[:8] and img(a, 0)[12:28] == img(b, 0)[12:28], "button header / stretch data"
 assert img(a, 0) != img(b, 0) and img(a, 2) != img(b, 2), "chrome not recoloured"
+import zlib
+px = lambda d, k: zlib.decompress(img(d, k)[len(img(d, k)) - struct.unpack_from('<I', img(d, k), 8)[0]:])
+p0, q0 = px(a, 0), px(b, 0)
+assert q0[3] == 0 and p0[3] == 0x30, "button shadow not cleared"                # corner: stock shadow, ccNC none
+m = (10 * 40 + 20) * 4
+assert q0[m:m + 3] != p0[m:m + 3] and q0[m + 2] > q0[m], "button not on the ccNC slate"
+p3, q3 = px(a, 3), px(b, 3)
+assert q3[3] == 0x30, "a button with a glyph was redrawn"                       # only recoloured: shape kept
 PY
 [ "$(npkg check "$T/p.out")" = 0 ] && ok "npkg: output checks" || bad "npkg check: $(cat "$T/log")"
 for k in nochrome badzlib; do

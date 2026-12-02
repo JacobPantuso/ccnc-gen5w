@@ -7,7 +7,7 @@
 #     dev.ccnc.naviskin.Npkg: only images are recoloured, every table, size and 9-patch is checked against stock) into
 #     /data/ccnc/naviskin, and bind-mounted over the stock path.
 #   - It is mounted only at boot, before the navigation has started, only when the stock pack is the one the copy
-#     was built from (ls -l line: size and time), and never in NEMESIS safe mode. A running engine never sees the
+#     was built from (ls -l line: size and time) by this ccNC version, and never in NEMESIS safe mode. A running engine never sees the
 #     file change under it. A map update changes the stock pack, so the copy is left out and rebuilt.
 #   - If the navigation dies twice within three minutes of a mount, the copy is unmounted while no navigation
 #     process exists, and the skin stays off ("crashed") until the record is cleared.
@@ -48,6 +48,7 @@ free_mb() {
 copy_of() { f=${1#$BIN/}; echo "$D/${f%%/*}_${f##*/}"; }
 
 mkdir -p "$D" && chmod 755 "$D"
+set -- $(md5 files/naviskin.jar 2>/dev/null); TOOL=$1   # a copy made by another ccNC version is rebuilt
 # one at a time (NEMESIS starts it at boot, the install script after an install)
 o=$(cat "$D/pid" 2>/dev/null)
 if [ -n "$o" ] && [ "$o" != $$ ] && [ -d "/proc/$o" ] && grep -q navimap "/proc/$o/cmdline" 2>/dev/null; then exit 0; fi
@@ -68,6 +69,7 @@ if [ -z "$(navi_pid)" ]; then
         mounted "$s" && continue
         [ "$(stamp "$s")" = "$(cat "$c.stock" 2>/dev/null)" ] || { log "$s changed since the copy was built; left stock"; rm -f "$c" "$c.stock"; continue; }
         [ "$(stamp "$c")" = "$(cat "$c.ours" 2>/dev/null)" ] || { log "$c isn't the copy that was checked; left stock"; rm -f "$c" "$c.stock" "$c.ours"; continue; }
+        [ "$(cat "$c.tool" 2>/dev/null)" = "$TOOL" ] || { log "$c was made by another ccNC version; stock this time, rebuilt for the next restart"; rm -f "$c" "$c.stock" "$c.ours" "$c.tool"; continue; }
         [ -n "$(navi_pid)" ] && { log "the navigation started first; left stock this time"; break; }
         set -- $(ls -Z "$s" 2>/dev/null)
         case "$4" in u:object_r:*) chcon "$4" "$c" 2>/dev/null ;; esac
@@ -133,7 +135,7 @@ for s in $packs; do
     c=$(copy_of "$s")
     mounted "$s" && continue                       # a copy is in use; its stock pack hasn't changed
     [ -s "$c" ] && [ "$(stamp "$s")" = "$(cat "$c.stock" 2>/dev/null)" ] && { built=1; continue; }
-    rm -f "$c" "$c.stock" "$c.ours"
+    rm -f "$c" "$c.stock" "$c.ours" "$c.tool"
     set -- $(stamp "$s"); size=$4
     free=$(free_mb)
     if [ -z "$free" ] || [ "$free" -lt $((size / 1048576 + 128)) ]; then log "not enough space on /data for $s (${free:-?} MB free)"; state=${state:-error}; continue; fi
@@ -147,7 +149,7 @@ for s in $packs; do
     rm -rf "$V" "$V.log"
     log "Npkg: $msg (exit $rc)"
     if [ $rc = 0 ] && [ -s "$c" ] && [ "$(stamp "$s")" = "$before" ]; then
-        chmod 644 "$c"; echo "$before" > "$c.stock"; stamp "$c" > "$c.ours"; built=1; new=1
+        chmod 644 "$c"; echo "$before" > "$c.stock"; stamp "$c" > "$c.ours"; echo "$TOOL" > "$c.tool"; built=1; new=1
     else
         rm -f "$c" "$c.tmp"
         case $rc in 10) state=${state:-unsupported} ;; *) state=error ;; esac
