@@ -8,6 +8,7 @@
 | The package won't install: *conflicts with ccnc.…* | Uninstall all ccNC 1.x packages, restart, then try again ([Install guide](INSTALL.md#updating-from-ccnc-1x)). |
 | *Android isn't up yet* | Wait for the home screen to appear, then install again. |
 | The stock home screen still shows | Press **Home** and choose **ccNC Home > Always**. If you picked *Just once*, press **Home** again and choose **Always**. |
+| Home always opens the same home screen and never asks (*Always* was tapped on the wrong one) | Open ccNC from **NEMESIS Manager > ccNC for Gen5W > Launch**, then **Settings > Screen Theme > Home Screen > Choose Home Screen**. Installing ccNC fresh (uninstall, restart, install) also clears it. |
 | Climate/seat buttons still open the stock screens | Restart the head unit after installing. Then check the [developer menu](DEVELOPER-MENU.md): *Climate buttons* should say **Active**. |
 | A system change says *Not supported on this firmware* | Your firmware's code is different; that change was skipped safely. Everything else works. |
 | A system change says *Installed, restart to apply* | Restart the head unit. If it stays, NEMESIS may be in safe mode: check NEMESIS Manager. |

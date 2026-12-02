@@ -29,4 +29,10 @@ if [ -n "$bad" ]; then
     toast "ccNC couldn't install $bad, so nothing was changed (see NEMESIS's log)."
     exit 1
 fi
+# A new install (not an update): clear any default home left from before, such as an "Always" on the stock home
+# tapped by mistake, so the Home key asks again and ccNC Home can be chosen. An update keeps the owner's choice
+# (Setup > Theme > Home Screen changes it).
+if [ -z "$before" ]; then
+    r=$(home_choice clear); log "default home: $r"
+fi
 exit 0
