@@ -51,5 +51,6 @@ See [`livepatch/gen5w/README.md`](livepatch/gen5w/README.md).
 | `livepatch/gen5w` | The ccNC for Gen5W release package (apps + LivePatch steps) |
 | `livepatch/tool` | The LivePatch dex patcher (volume, side pop-ups, climate buttons) |
 | `ccnc-welcome` | The startup-video patcher and videos |
+| `ccnc-naviskin` | ccNC art for the stock navigation's popups and loading screen, and its on-unit patcher (`build.sh`; tests with `CCNC_STOCK` = folder of the stock `HKMC_NaviPopupService.apk` / `HKMC_Navi_ExSL.apk`) |
 | `ccnc-apps`, `ccnc-volume`, `ccnc-sideosd`, `ccnc-climatebtn` | Legacy 1.x packages (kept for reference) |
 | `ccnc-themekit` | Theme-pack tools (also in [ccnc-themes](https://github.com/JacobPantuso/ccnc-themes)) |

@@ -1,6 +1,6 @@
 # ccnc.gen5w: the ccNC for Gen5W package
 
-Everything in one required NEMESIS package: the 11 ccNC apps (pm installed, /system untouched) plus four
+Everything in one required NEMESIS package: the 11 ccNC apps (pm installed, /system untouched) plus the
 LivePatch steps (NEMESIS mounts patched copies at boot; nothing is written to /system):
 
 | step | target | tool | on a firmware it doesn't fit |
@@ -9,6 +9,8 @@ LivePatch steps (NEMESIS mounts patched copies at boot; nothing is written to /s
 | patch.2 sideosd | /system/app/RightScreenHome.odex | `bin/lp-ccnc sideosd` (canShowSSOsd(), canShowSSOsd(ZZZ), WithoutVR(), WithDispOff()) | left stock |
 | patch.3 climate | /system/app/HKMC_Climate.odex | `bin/lp-ccnc climate` | left stock |
 | patch.4 welcome | /system/app/WelcomeGoodbye.apk | `bin/lp-welcome` (Kia/Hyundai video by brand; only welcome_hyundai*/welcome_kia* entries) | left as it is |
+| patch.6 navipopup | /system/app/HKMC_NaviPopupService.apk | `bin/lp-naviskin popup` (ccNC card, buttons, icons and spinners for the navigation's popups; PNG entries only) | left stock, per image group |
+| patch.7 naviscreen | /system/app/HKMC_Navi_ExSL.apk | `bin/lp-naviskin navi` (ccNC start-up loading screen, searching spinner, OSD strip; PNG entries only) | left stock, per image group |
 
 Build: `V=<version> ./mkgen5w.sh` (always a clean car build signed with keys/ccnc-apps.keystore; `NEMESIS_MIN=<x>` to change the minimum) -> dist/ (package zip, USB stick zip, .sha256, unpacked tree).
 
@@ -26,6 +28,9 @@ Build: `V=<version> ./mkgen5w.sh` (always a clean car build signed with keys/ccn
 ## Car test before a release
 
 1. Install (or update) on the car; restart.
-2. Developer menu: all four steps **Active**; HMG-API hooks on (`hmgapid engine map`).
-3. Climate and seat buttons open ccNC Climate; no Gen5W volume strip; no side popups on track change; no "Media off"
+2. Developer menu: every step **Active**; HMG-API hooks on (`hmgapid engine map`).
+3. Navigation: the loading screen at the first map open after a restart is ccNC's; a route question (for example a new
+   destination while guiding) shows the ccNC card and buttons; guidance runs as
+   before; `logcat -s NaviPopupService` shows no resource errors.
+4. Climate and seat buttons open ccNC Climate; no Gen5W volume strip; no side popups on track change; no "Media off"
    at boot; startup video; wireless CarPlay.

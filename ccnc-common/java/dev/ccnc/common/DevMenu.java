@@ -69,6 +69,8 @@ public final class DevMenu {
             {"climate", "Climate Buttons", "/system/app/HKMC_Climate.odex", "364fe54acec3998d06ad53c44e7056d7"},
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
+            {"navipopup", "Navigation Popups", "/system/app/HKMC_NaviPopupService.apk", ""},
+            {"naviscreen", "Navigation Loading Screen", "/system/app/HKMC_Navi_ExSL.apk", ""},
     };
     private static final String LP_DIR = DIR + "/livepatch";
 
