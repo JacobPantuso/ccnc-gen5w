@@ -36,6 +36,7 @@ grep -v " \$1 " "$R/proc/mounts" > "$T/m"; cp "$T/m" "$R/proc/mounts"
 SH
 printf '#!/bin/bash\necho "wrapper=1 safe=${SAFE:-0}"\n' > "$S/nemesis"
 printf '#!/bin/bash\necho "Filesystem Size Used Free Blksize"; echo "/data 5.8G 1.0G 4.8G 4096"\n' > "$S/df"
+printf '#!/bin/bash\nset -- $(md5sum "$1" 2>/dev/null) && echo "$1  x"\n' > "$S/md5"
 printf '#!/bin/bash\nexit 0\n' > "$S/sleep"; cp "$S/sleep" "$S/renice"; cp "$S/sleep" "$S/chcon"
 cat > "$R/system/bin/dalvikvm" <<SH
 #!/bin/bash
@@ -79,7 +80,11 @@ run - - - 1139
 # 8. a copy that isn't the one that was checked is never mounted
 echo x >> "$COPY"; run - - 1139
 ! ism && grep -q "isn't the copy that was checked" "$T/log" && [ "$(rec)" = ready ] && ok "changed copy: never mounted, rebuilt" || bad "tampered: $(cat "$T/log")"
-# 9. a pack Npkg doesn't support: stock, record unsupported
+# 9. a ccNC update (another naviskin.jar): the old copy isn't mounted, a new one is built
+: > "$R/proc/mounts"; run - - 1139; ism || bad "setup for the update case: $(cat "$T/log")"
+: > "$R/proc/mounts"; echo dex2 > "$P/files/naviskin.jar"; run - - - 1139
+! ism && grep -q "another ccNC version" "$T/log" && [ "$(rec)" = ready ] && [ "$(cat "$COPY.tool")" = "$(md5sum "$P/files/naviskin.jar" | cut -d' ' -f1)" ] && ok "ccNC update: rebuilt, stock until then" || bad "tool change: $(rec) $(cat "$T/log")"
+# 10. a pack Npkg doesn't support: stock, record unsupported
 : > "$R/proc/mounts"; python3 -I "$H/mkpack.py" "$PACK" nochrome; run 1139
 ! ism && [ "$(rec)" = unsupported ] && [ ! -e "$COPY" ] && ok "pack without UI art: unsupported" || bad "unsupported: $(rec) $(cat "$T/log")"
 exit $fail

@@ -27,12 +27,20 @@ engine draws it in GL from an image pack on the map storage, `/storage/navi2/nav
   the car marker have their own colours and are copied byte for byte, as are the keys, the layouts (`RSNM`), every
   image's size, kind and stretch data. On the 250807 packs: 1,492 of 8,296 images (eco) and 1,523 of 8,285 (Hyundai).
   The map colours themselves are in the layouts and stay stock.
+- **Redrawn shapes** (`Restyle.java`, before the recolour): a plain surface (map buttons, menu and list panels, list
+  rows, keyboard keys: a solid rounded rectangle, the same radius at all four corners, no glyph, picture, hole or
+  band inside, dark) is drawn again as a ccNC card: one fill from the ccNC slate tones (a lighter stock grey, such as a
+  pressed state, stays lighter), a 1 px light border, corners 1.5x the stock radius (at most 24 px or a pill), no
+  bevel and no shadow; a teal outline becomes the 2 px accent border, a teal fill the flat accent. A 9-patch's corners
+  stay inside its fixed edges, so the stretch data is unchanged. Square stock surfaces stay square. On the 250807
+  packs this redraws about 135 shapes; icons, glyph buttons, toggles and sliders are recoloured only.
 - **Safety**: the result is parsed again and compared with the stock pack before it's renamed into place. It is built
   on the unit from the unit's own pack (no map art in this repository), streamed one image at a time (runs in 48 MB).
   The service mounts it only at boot, before the navigation process exists, and only when the stock pack's `ls -l`
   line and the copy's own match what was recorded at build time; never in NEMESIS safe mode; off for good after the
   navigation dies twice within three minutes of a mount (unmounted while it's down); off with
-  `/data/ccnc/naviskin/off`. A map update changes the stock pack, so the old copy is dropped and a new one built.
+  `/data/ccnc/naviskin/off`. A map update changes the stock pack, and a ccNC update changes `naviskin.jar`: either
+  way the old copy is dropped, that start is stock, and a new copy is built for the next restart.
 
 ## How
 
@@ -70,7 +78,9 @@ sign is not, the output is the same on every run, keys, layouts and stretch data
 art, a bad zlib stream, a truncated pack or a non-pack exit 10 with nothing written; with `CCNC_NAVI_BIN`, both
 250807 packs are skinned, checked and deterministic. `test/navimap-test.sh` runs the service on a fake root with
 shims: build while the navigation runs, mount before it starts, no double mount, the crash guard, navigation-first,
-safe mode, the off switch, a map update, a changed copy and an unsupported pack.
+safe mode, the off switch, a map update, a changed copy, a ccNC update and an unsupported pack. The synthetic pack
+also checks that a plain 9-patch button is redrawn (shadow cleared, slate fill, same stretch data) and a button with a
+glyph is not.
 
 ## On the car (to do before a release)
 

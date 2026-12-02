@@ -21,7 +21,7 @@ import java.util.zip.Inflater;
  *         u8 bytes per pixel (4 RGBA / 3 RGB), u16 0, u32 zlib size, kind-specific stretch data, zlib(raw pixels).
  *   RSNM: scene (screen layout) tables; copied byte for byte (its offsets are relative to its own start).
  * </pre>
- * {@code Npkg skin in out} rewrites every image with {@link #recolour} and keeps everything else; the result is parsed
+ * {@code Npkg skin in out} redraws plain surfaces ({@link Restyle}), recolours the other UI images ({@link #recolour}) and keeps everything else; the result is parsed
  * again and checked against the input (same keys and ids, same sizes, kinds and stretch data, every image decodes to
  * the right length, RSNM identical) before it is renamed into place and exit 0. Exit 10: not a pack of this layout or
  * nothing to recolour (nothing written); 3: the written pack didn't check out (removed); 2: error. Only the tables and
@@ -181,7 +181,7 @@ public final class Npkg {
                     Image im;
                     try { im = image(r, k); } catch (Unsupported u) { System.out.println("unsupported: " + u.getMessage()); return 10; }
                     off[k] = (int) pos;
-                    if (!recolour(im.px, im.bpp)) {                 // unchanged: the stock record as it was
+                    if (!Restyle.apply(im, r) && !recolour(im.px, im.bpp)) { // unchanged: the stock record as it was
                         out.write(r, 0, r.length);
                         size[k] = r.length;
                     } else {
@@ -220,7 +220,7 @@ public final class Npkg {
             o.write(hdr);
             o.write(table);
             o.getFD().sync();
-            System.out.println(changed + " of " + p.n + " images recoloured, " + o.length() + " bytes");
+            System.out.println(changed + " of " + p.n + " images in ccNC style, " + o.length() + " bytes");
             return 0;
         } finally { o.close(); }
     }
