@@ -1,5 +1,6 @@
 #!/bin/bash
-# Offline checks of the navigation skin (dev.ccnc.naviskin.Skin) on the stock apks. Host only; changes nothing.
+# Offline checks of the navigation skin: dev.ccnc.naviskin.Skin on the stock apks, dev.ccnc.naviskin.Npkg on synthetic
+# image packs (and the unit's own with CCNC_NAVI_BIN), and the map-skin boot service. Host only; changes nothing.
 # Needs HKMC_NaviPopupService.apk and HKMC_Navi_ExSL.apk of a unit (not in the public repository: firmware belongs to
 # Hyundai) in $CCNC_STOCK (default: ../offline/unit/system/app/app next to this repository); without them it skips.
 set -uo pipefail
@@ -56,4 +57,44 @@ PY
     python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)//2])" "$a" "$T/trunc.apk"
     [ "$(skin "$ART/navi.list" "$T/trunc.apk" "$T/x")" = 2 ] && [ ! -e "$T/x" ] && ok "truncated input exits 2" || bad "truncated: $(cat "$T/log")"
 fi
+# ---- the map skin (dev.ccnc.naviskin.Npkg) on synthetic packs (test/mkpack.py), and on the unit's packs when
+# $CCNC_NAVI_BIN holds oem_std5_*.npkg copies (map storage, BIN/G45; not in the repository either)
+npkg() { java -cp "$C" dev.ccnc.naviskin.Npkg "$@" >"$T/log" 2>/dev/null; echo $?; }
+python3 -I test/mkpack.py "$T/p.npkg"
+[ "$(npkg skin "$T/p.npkg" "$T/p.out")" = 0 ] && grep -q "^2 of 3 images" "$T/log" && [ ! -e "$T/p.out.tmp" ] && ok "npkg: chrome recoloured, sign kept" || bad "npkg: $(cat "$T/log")"
+npkg skin "$T/p.npkg" "$T/p.2" >/dev/null
+cmp -s "$T/p.out" "$T/p.2" && ok "npkg: deterministic" || bad "npkg: output differs between runs"
+python3 -I - "$T/p.npkg" "$T/p.out" >"$T/cmp" 2>&1 <<'PY' && ok "npkg: tables, scenes and the sign unchanged" || bad "npkg: $(cat "$T/cmp")"
+import struct, sys
+a, b = open(sys.argv[1], 'rb').read(), open(sys.argv[2], 'rb').read()
+le = lambda d, o: struct.unpack_from('<I', d, o)[0]
+n = le(a, 56 + 28)
+assert a[:32] == b[:32] and le(a, 32) == le(b, 32), "header"
+assert a[56:56 + 32 + 24 * n] == b[56:56 + 32 + 24 * n], "keys"
+ra, rb = le(a, 40), le(b, 40)
+assert a[56 + ra:] == b[56 + rb:], "scenes"
+assert le(b, 48) == 56 + rb and len(b) == 56 + rb + le(b, 52), "block offsets"
+rec = lambda d, k: (le(d, 56 + 32 + 24 * n + 12 * k + 4), le(d, 56 + 32 + 24 * n + 12 * k + 8))
+img = lambda d, k: d[56 + rec(d, k)[0]: 56 + sum(rec(d, k))]
+assert img(a, 1) == img(b, 1), "sign changed"
+assert img(a, 0)[:8] == img(b, 0)[:8] and img(a, 0)[12:28] == img(b, 0)[12:28], "button header / stretch data"
+assert img(a, 0) != img(b, 0) and img(a, 2) != img(b, 2), "chrome not recoloured"
+PY
+[ "$(npkg check "$T/p.out")" = 0 ] && ok "npkg: output checks" || bad "npkg check: $(cat "$T/log")"
+for k in nochrome badzlib; do
+    python3 -I test/mkpack.py "$T/$k.npkg" $k
+    [ "$(npkg skin "$T/$k.npkg" "$T/$k.out")" = 10 ] && [ ! -e "$T/$k.out" ] && [ ! -e "$T/$k.out.tmp" ] && ok "npkg: $k exits 10, nothing written" || bad "npkg $k: $(cat "$T/log")"
+done
+python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)-9])" "$T/p.npkg" "$T/short.npkg"
+[ "$(npkg skin "$T/short.npkg" "$T/s.out")" = 10 ] && [ ! -e "$T/s.out" ] && ok "npkg: truncated pack exits 10" || bad "npkg truncated: $(cat "$T/log")"
+[ "$(npkg skin test/mkpack.py "$T/s.out")" = 10 ] && [ ! -e "$T/s.out" ] && ok "npkg: not a pack exits 10" || bad "npkg not a pack: $(cat "$T/log")"
+for f in "${CCNC_NAVI_BIN:-/nonexistent}"/oem_std5_*.npkg; do
+    [ -f "$f" ] || { echo "SKIP naviskin: no unit packs (set CCNC_NAVI_BIN)"; break; }
+    b=${f##*/}
+    [ "$(npkg skin "$f" "$T/u.npkg")" = 0 ] && [ "$(npkg check "$T/u.npkg")" = 0 ] && ok "npkg: $b ($(head -c 40 "$T/log"))" || bad "npkg $b: $(cat "$T/log")"
+    npkg skin "$f" "$T/u.2" >/dev/null; cmp -s "$T/u.npkg" "$T/u.2" && ok "npkg: $b deterministic" || bad "npkg $b: differs between runs"
+    rm -f "$T/u.npkg" "$T/u.2"
+done
+# ---- the boot service that builds and mounts it (fake root, shims)
+test/navimap-test.sh "$C" || fail=1
 exit $fail
