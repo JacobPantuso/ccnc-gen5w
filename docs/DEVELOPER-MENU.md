@@ -2,16 +2,16 @@
 
 [← Back to README](../README.md)
 
-Tap the clock in any ccNC top bar **7 times** within 3 seconds. Close it with **✕**, or tap outside it once it has been open for 3 seconds. The header shows the detected brand and the head unit's firmware, and the bottom of the page list shows the ccNC version.
+Tap the clock in any ccNC top bar **7 times** within 3 seconds. Close it with **✕**, or tap outside it once it has been open for 3 seconds. The header shows the detected brand and the head unit's firmware, and the bottom of the page list shows the version of the installed ccNC for Gen5W package (for example 2.0.8), not an app's version. The package writes it to `/data/ccnc/version` when it installs; apps installed on their own (over adb, say) show just "ccNC".
 
 ![Developer menu, Status page scrolled to System Patches](screenshots/dev-menu.png)
 
 | Page | What it shows |
 |---|---|
-| **Status** | Every ccNC app and its version, the theme and brand; **System Patches**, the state of each [system change](#system-patches); **Tools**: the NEMESIS CLI, ccNC's tools in `/data/ccnc` and HMG-API; **Device**: firmware, Android version, uptime, memory and storage. **Open Stock Home** opens the Gen5W's own home screen; press Home to come back |
+| **Status** | The ccNC for Gen5W package version, every ccNC app and its version, the theme and brand; **System Patches**, the state of each [system change](#system-patches); **Tools**: the NEMESIS CLI, ccNC's tools in `/data/ccnc` and HMG-API; **Device**: firmware, Android version, uptime, memory and storage. **Open Stock Home** opens the Gen5W's own home screen; press Home to come back |
 | **CPU Usage** | Total CPU, cores, load and free memory, and the busiest processes, refreshed every 2 seconds |
 | **Compatibility** | Firmware, brand and how it was detected, screen, which system changes fit this firmware, car services (climate, seats, EV, audio) and the stock apps ccNC uses |
-| **Export Logs** | Saves a summary of the car and ccNC plus the head unit's recent logs to `ccNC logs/<date-time>/` on a USB stick, for bug reports. Personal information is removed first: paired phones' names and addresses, profile names, Wi-Fi network, phone numbers, email addresses, locations, VIN, device IDs and phone book, message and call lines (`SANITIZED.txt` lists what was removed). Needs a stick (greyed out without one) and NEMESIS root. Look the files over before sharing them. **Quick Self-Check** works without root: it checks that each ccNC app is installed and opens, and that the theme provider answers |
+| **Export Logs** | Saves a summary of the car and ccNC (package version included) plus the head unit's recent logs to `ccNC logs/<date-time>/` on a USB stick, for bug reports. Personal information is removed first: paired phones' names and addresses, profile names, Wi-Fi network, phone numbers, email addresses, locations, VIN, device IDs and phone book, message and call lines (`SANITIZED.txt` lists what was removed). Needs a stick (greyed out without one) and NEMESIS root. Look the files over before sharing them. **Quick Self-Check** works without root: it checks that each ccNC app is installed and opens, and that the theme provider answers |
 | **Reboot** | Restarts the head unit, after a confirmation |
 
 ## System patches

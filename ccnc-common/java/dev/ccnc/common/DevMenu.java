@@ -168,8 +168,8 @@ public final class DevMenu {
             }
             // Footer at the bottom of the menu column: version and credit.
             menu.addView(new View(a), new LinearLayout.LayoutParams(1, 0, 1f));
-            String hv = version("dev.ccnc.home");
-            TextView credit = text("ccNC" + (hv == null ? "" : " " + hv) + "\nBuilt by Jacob Pantuso", 13, Palette.SUBTEXT, Fonts.REGULAR);
+            String pv = packageVersion();
+            TextView credit = text("ccNC" + (pv == null ? "" : " " + pv) + "\nBuilt by Jacob Pantuso", 13, Palette.SUBTEXT, Fonts.REGULAR);
             credit.setPadding(px(16), 0, px(8), px(2));
             menu.addView(credit);
             LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(-2, -1);
@@ -288,6 +288,7 @@ public final class DevMenu {
 
         void status() {
             heading("ccNC");
+            row("ccNC for Gen5W", packageVersion(), 0);
             PackageManager pm = a.getPackageManager();
             List<PackageInfo> ps = new ArrayList<PackageInfo>();
             for (PackageInfo p : pm.getInstalledPackages(0)) if (p.packageName.startsWith("dev.ccnc.")) ps.add(p);
@@ -591,6 +592,7 @@ public final class DevMenu {
         b.append("uptime = ").append(dur(SystemClock.elapsedRealtime())).append('\n');
         long[] m = meminfo();
         if (m != null) b.append("memory = ").append(m[1] / 1024).append(" MB free of ").append(m[0] / 1024).append(" MB\n");
+        b.append("ccNC package = ").append(packageVersion()).append('\n');
         b.append("theme = ").append(themeId()).append('\n');
         b.append("\n[ccNC and stock packages]\n");
         PackageManager pm = c.getPackageManager();
@@ -961,6 +963,16 @@ public final class DevMenu {
     }
 
     private static Context appCtx;
+
+    /**
+     * The installed ccNC for Gen5W package's version (NEMESIS package-version, e.g. 2.0.8), which the package's
+     * postinstall writes to /data/ccnc/version. null when it's missing (apps installed on their own, e.g. over adb).
+     */
+    static String packageVersion() {
+        String v = read(DIR + "/version");
+        v = v == null ? "" : v.trim();
+        return v.length() == 0 ? null : v;
+    }
 
     static String version(String pkg) {
         try { return appCtx.getPackageManager().getPackageInfo(pkg, 0).versionName; } catch (Throwable t) { return null; }

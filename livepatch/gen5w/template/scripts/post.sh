@@ -7,6 +7,11 @@
 listener_on && log "notification listener on"
 [ -f ./scripts/devtools.sh ] && sh ./scripts/devtools.sh
 
+# The package version for the developer menu (its footer and Status page show this, not an app's version).
+mkdir -p "$CCNC_DIR" && chmod 755 "$CCNC_DIR"
+v=; while IFS= read -r l; do case $l in package-version=*) v=${l#package-version=}; break ;; esac; done < ./NEMESIS.data
+[ -n "$v" ] && echo "$v" > "$CCNC_DIR/version" && chmod 644 "$CCNC_DIR/version" && log "package version $v"
+
 # Step records for the developer menu: a step's tool writes its own, but when NEMESIS reuses a cached result the
 # tool doesn't run. Fill in a missing one: a step turned off in ccNC Setup is off, else from LivePatch's status
 # (built or mounted = applied).
