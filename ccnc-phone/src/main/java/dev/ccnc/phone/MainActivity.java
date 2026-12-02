@@ -39,7 +39,10 @@ public final class MainActivity extends Activity {
     private static final String[] CHOSUNG = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", ""};
     private static final String[] KEYS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#", "setting", "del", "call"};
     private static final int MAX_INPUT = 32;
-    private static final String BT_CONTACTS = "content://com.android.contacts_bt/data/phones";
+    /** Stock BT phonebook (PBAP download). Its own flat schema: display_name + phone1..5_number, no data1. */
+    private static final String BT_CONTACTS = "content://com.android.contacts_bt/contacts";
+    /** Same provider, one row per number; the number column is "number" (stock dialer's pick-phone projection). */
+    private static final String BT_PHONES = "content://com.android.contacts_bt/data/phones";
 
     static final class Row { String name = "", number = "", right = ""; String icon; }
 
@@ -170,25 +173,57 @@ public final class MainActivity extends Activity {
     }
 
     private List<Row> loadContacts() {
-        List<Row> out = loadPhones(BT_CONTACTS);
+        List<Row> out = loadBtContacts();
         android.util.Log.i(Dialer.TAG, "bt contacts rows: " + out.size());
         if (out.isEmpty()) {
-            out = loadPhones(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI.toString());
+            out = loadPhones(BT_PHONES, "number");
+            android.util.Log.i(Dialer.TAG, "bt phones rows: " + out.size());
+        }
+        if (out.isEmpty()) {
+            out = loadPhones(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI.toString(), "data1");
             android.util.Log.i(Dialer.TAG, "phone contacts rows: " + out.size());
         }
         return out;
     }
 
-    private List<Row> loadPhones(String uri) {
+    /** The stock contacts list's query: one contact per row with up to five numbers, expanded to one Row per number. */
+    private List<Row> loadBtContacts() {
         List<Row> out = new ArrayList<Row>();
         Cursor c = null;
         try {
-            c = getContentResolver().query(Uri.parse(uri), new String[]{"display_name", "data1"},
+            c = getContentResolver().query(Uri.parse(BT_CONTACTS),
+                    new String[]{"display_name", "phone1_number", "phone2_number", "phone3_number", "phone4_number", "phone5_number"},
+                    null, null, "display_name COLLATE NOCASE ASC");
+            while (c != null && c.moveToNext() && out.size() < 3000) {
+                String name = nz(c.getString(0));
+                java.util.HashSet<String> seen = new java.util.HashSet<String>();
+                for (int i = 1; i <= 5; i++) {
+                    String num = nz(c.getString(i)).trim();
+                    if (num.isEmpty() || !seen.add(num)) continue;
+                    Row r = new Row();
+                    r.name = name.isEmpty() ? num : name;
+                    r.number = num;
+                    out.add(r);
+                }
+            }
+        } catch (Throwable t) {
+            android.util.Log.w(Dialer.TAG, "contacts unavailable at " + BT_CONTACTS + ": " + t);
+        } finally { if (c != null) c.close(); }
+        return out;
+    }
+
+    private List<Row> loadPhones(String uri, String numberColumn) {
+        List<Row> out = new ArrayList<Row>();
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(Uri.parse(uri), new String[]{"display_name", numberColumn},
                     null, null, "display_name COLLATE NOCASE ASC");
             while (c != null && c.moveToNext() && out.size() < 3000) {
                 Row r = new Row();
+                r.number = nz(c.getString(1)).trim();
+                if (r.number.isEmpty()) continue;
                 r.name = nz(c.getString(0));
-                r.number = nz(c.getString(1));
+                if (r.name.isEmpty()) r.name = r.number;
                 out.add(r);
             }
         } catch (Throwable t) {
