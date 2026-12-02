@@ -86,10 +86,31 @@ public final class MainActivity extends Activity {
         super.onResume();
         dialer.start();
         h.postDelayed(new Runnable() { @Override public void run() { refreshDevice(); } }, 1200);
+        resumed = true;
+        retries = 0;
+        try { getContentResolver().registerContentObserver(Uri.parse(BT_AUTHORITY), true, btChanged); }
+        catch (Throwable t) { android.util.Log.w(Dialer.TAG, "bt contacts observer: " + t); }
         loadData();
     }
 
-    @Override protected void onPause() { dialer.stop(); super.onPause(); }
+    @Override protected void onPause() {
+        resumed = false;
+        h.removeCallbacks(reload);
+        try { getContentResolver().unregisterContentObserver(btChanged); } catch (Throwable ignored) {}
+        dialer.stop();
+        super.onPause();
+    }
+
+    // The stock provider answers null while it opens or switches the phone's database (after connecting, during
+    // the PBAP download), so an empty result is retried for a while, and any change it announces reloads.
+    private static final String BT_AUTHORITY = "content://com.android.contacts_bt";
+    private static final int MAX_RETRIES = 10, RETRY_MS = 3000;
+    private boolean resumed;
+    private int retries;
+    private final Runnable reload = new Runnable() { @Override public void run() { if (resumed) loadData(); } };
+    private final android.database.ContentObserver btChanged = new android.database.ContentObserver(h) {
+        @Override public void onChange(boolean self) { h.removeCallbacks(reload); h.postDelayed(reload, 1000); }
+    };
 
     private void refreshDevice() {
         deviceName = dialer.deviceName();
@@ -140,6 +161,11 @@ public final class MainActivity extends Activity {
                     @Override public void run() {
                         recents = r; contacts = c;
                         showTab(-2);
+                        if (c.isEmpty() && resumed && retries < MAX_RETRIES) {
+                            retries++;
+                            h.removeCallbacks(reload);
+                            h.postDelayed(reload, RETRY_MS);
+                        }
                     }
                 });
             }
@@ -194,6 +220,7 @@ public final class MainActivity extends Activity {
             c = getContentResolver().query(Uri.parse(BT_CONTACTS),
                     new String[]{"display_name", "phone1_number", "phone2_number", "phone3_number", "phone4_number", "phone5_number"},
                     null, null, "display_name COLLATE NOCASE ASC");
+            if (c == null) android.util.Log.w(Dialer.TAG, "contacts: no answer (null) from " + BT_CONTACTS);
             while (c != null && c.moveToNext() && out.size() < 3000) {
                 String name = nz(c.getString(0));
                 java.util.HashSet<String> seen = new java.util.HashSet<String>();
@@ -218,6 +245,7 @@ public final class MainActivity extends Activity {
         try {
             c = getContentResolver().query(Uri.parse(uri), new String[]{"display_name", numberColumn},
                     null, null, "display_name COLLATE NOCASE ASC");
+            if (c == null) android.util.Log.w(Dialer.TAG, "contacts: no answer (null) from " + uri);
             while (c != null && c.moveToNext() && out.size() < 3000) {
                 Row r = new Row();
                 r.number = nz(c.getString(1)).trim();
