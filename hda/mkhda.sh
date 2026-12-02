@@ -16,7 +16,7 @@
 set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd)
 V=${V:?set V=<version>}
-NEMESIS_MIN=${NEMESIS_MIN:-1.17.3}
+NEMESIS_MIN=${NEMESIS_MIN:-1.17.2}
 : "${STOCK:?}" "${APK:?}" "${JAVA_LIBS:?}" "${NEMESIS:?}" "${R8:?}"
 fail() { echo "mkhda: $*" >&2; exit 1; }
 J=$JAVA_LIBS; G=$NEMESIS/porter/lib

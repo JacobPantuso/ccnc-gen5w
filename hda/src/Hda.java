@@ -42,6 +42,10 @@ public final class Hda {
 
     // last values logged per channel, so the log shows changes, not every frame
     static final int[] last = new int[8];
+    // frames seen per channel (std, v2.3, v2, scc) and the last stock road class / form of way per channel, for the
+    // heartbeat: change-only lines can all scroll out of a short logcat, the heartbeat lands in any 10 s window
+    static final int[] seen = new int[4], lastFrc = new int[4], lastFow = new int[4];
+    static long beat;
     static { for (int i = 0; i < last.length; i++) last[i] = Integer.MIN_VALUE; }
 
     static void load() {
@@ -82,6 +86,29 @@ public final class Hda {
         Log.i(TAG, msg);
     }
 
+    static int frames; // every frame message.a.e([BI)V dispatches, segment or not
+
+    static void count(int ch, int c, int w) {
+        seen[ch]++;
+        lastFrc[ch] = c;
+        lastFow[ch] = w;
+        tick();
+    }
+
+    static void tick() {
+        long now = System.currentTimeMillis();
+        if (now - beat < 10000) return;
+        beat = now;
+        String[] n = {"std", "v2.3", "v2", "scc"};
+        StringBuilder b = new StringBuilder("beat frames=").append(frames).append(" mode=").append(mode == ON ? "on" : mode == LOG ? "log" : "off")
+                .append(" frc=").append(frc).append(" fow=").append(fow).append(" v23=").append(v23);
+        for (int i = 0; i < 4; i++) {
+            b.append(' ').append(n[i]).append('=').append(seen[i]);
+            if (seen[i] > 0) b.append('(').append(lastFrc[i]).append('/').append(lastFow[i]).append(')');
+        }
+        Log.i(TAG, b.toString());
+    }
+
     static String hex(byte[] d) {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < d.length && i < 16; i++) {
@@ -98,15 +125,18 @@ public final class Hda {
      */
     public static void std(byte[] d, int fn) {
         try {
+            frames++;
             boolean v23seg = fn == V23_SEG || fn == V23_SEG_SUB;
-            if (!(fn == STD_SEG || fn == STD_SEG_SPEED5 || v23seg) || d == null || d.length < 8) return;
             load();
             if (mode == OFF) return;
+            tick();
+            if (!(fn == STD_SEG || fn == STD_SEG_SPEED5 || v23seg) || d == null || d.length < 8) return;
             int type = d[0] & 7;
             int c = (d[3] >> 2) & 7;
             int w = ((d[3] >> 5) & 7) | ((d[4] & 1) << 3);
             int built = (d[6] >> 4) & 3, div = (d[6] >> 2) & 3;
             int slot = v23seg ? 1 : 0;
+            count(slot, c, w);
             note(slot, (fn << 16) | (type << 12) | (c << 8) | (w << 4) | (built << 2) | div,
                     (v23seg ? "v2.3" : "std") + " seg fn=0x" + Integer.toHexString(fn) + " type=" + type + " frc=" + c
                             + " fow=" + w + " builtUp=" + built + " divided=" + div + " raw=" + hex(d)
@@ -126,6 +156,7 @@ public final class Hda {
             if ((type != V2_SEG && type != V2_SEG_SUB) || a == null || a.length < 8) return;
             load();
             if (mode == OFF) return;
+            count(2, a[5], a[7]);
             note(2, (type << 16) | (a[5] << 8) | a[7], "v2 seg type=0x" + Integer.toHexString(type) + " frc=" + a[5]
                     + " fow=" + a[7] + " speedLimit=" + a[6] + (mode == ON ? " -> frc=" + frc + " fow=" + fow : ""));
             if (mode != ON) return;
@@ -142,6 +173,7 @@ public final class Hda {
             load();
             if (mode == OFF) return road;
             int out = mode == ON && sccRoad >= 0 ? sccRoad : road;
+            count(3, road, link);
             note(3, (road << 8) | link, "scc roadClass=" + road + " linkClass=" + link
                     + (out != road ? " -> roadClass=" + out : ""));
             return out;
