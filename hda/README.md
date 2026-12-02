@@ -64,6 +64,12 @@ System properties, re-read every 2 seconds, so they apply without a restart (`se
 **Launching the package** in NEMESIS Manager cycles the mode: `log` -> `on` -> `off` -> `log`. Uninstalling it clears
 these properties; the stock navigation is back after the restart.
 
+## Install
+
+Extract `ccnc.hda-<V>-nemesis.zip` to the root of a FAT32 USB stick (`NEMESIS.data` at the top, `packages/ccnc.hda.zip`
+under it), insert it, and install from NEMESIS Manager's Package Store. NEMESIS restarts the unit once to mount the
+patched navigation.
+
 ## Testing on the car
 
 1. **Watch first.** Install, restart, leave the mode at `log`. Drive a highway stretch where HDA lights up, then a

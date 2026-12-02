@@ -61,6 +61,22 @@ sed -e "s/@VERSION@/$V/g" -e "s/@NEMESIS_MIN@/$NEMESIS_MIN/g" "$H/NEMESIS.data.i
 cp -R "$H/bin" "$H/scripts" "$P/"
 mkdir -p "$H/dist"; OUT=$H/dist/ccnc.hda-$V-nemesis-package.zip
 python3 -I "$NEMESIS/tools/make_nemesis_package.py" "$P" -o "$OUT"
+# USB stick: extract this zip to the root of a FAT32 stick (NEMESIS.data at the top, the package under packages/)
+S=$W/stick; mkdir -p "$S/packages"; cp "$OUT" "$S/packages/ccnc.hda.zip"
+cat > "$S/NEMESIS.data" <<EOS
+[nemesis]
+version=1.1
+type=list
+
+[package.0]
+path=packages/ccnc.hda.zip
+name=ccNC HDA road profile (experimental)
+short-desc=Experimental: HDA on regional roads and in city traffic.
+published=$(date -u +%F)
+EOS
+STICK=$H/dist/ccnc.hda-$V-nemesis.zip; rm -f "$STICK"
+(cd "$S" && zip -qrX "$STICK" .)
+echo "Wrote $STICK"
 ( cd "$H/dist" && shasum -a 256 "$(basename "$OUT")" > "$(basename "$OUT").sha256" 2>/dev/null \
     || sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256" )
 echo "Wrote $OUT"
