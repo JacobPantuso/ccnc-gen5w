@@ -89,10 +89,11 @@ if [ -n "$did" ]; then
     last=""; deaths=0; t=0
     while [ $t -lt 180 ]; do
         p=$(navi_pid)
+        # one death per exit: a live pid that disappears, or is replaced without a gap we saw
         if [ -n "$p" ]; then
-            [ -n "$last" ] && [ "$p" != "$last" ] && deaths=$((deaths + 1))
+            case $last in ""|gone) ;; *) [ "$p" != "$last" ] && deaths=$((deaths + 1)) ;; esac
             last=$p
-        elif [ -n "$last" ]; then
+        elif [ -n "$last" ] && [ "$last" != gone ]; then
             deaths=$((deaths + 1)); last=gone
         fi
         if [ $deaths -ge 2 ]; then
