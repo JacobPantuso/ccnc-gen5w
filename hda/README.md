@@ -61,8 +61,8 @@ System properties, re-read every 2 seconds, so they apply without a restart (`se
 | `persist.ccnc.hda.scc_road` | `-1` | `SCC_HU_Navi_P` curRoadClass in `on` (`-1` leave as is) |
 | `persist.ccnc.hda.scc_link` | `-1` | `SCC_HU_Navi_P` curLinkClass in `on` (`-1` leave as is) |
 
-**Launching the package** in NEMESIS Manager cycles the mode: `on` -> `off` -> `log` -> `on`. Uninstalling it clears
-these properties; the stock navigation is back after the restart.
+**Launching the package** in NEMESIS Manager cycles the mode: `on` -> `off` -> `log` -> `on`. Uninstalling or updating it sets the
+mode to `off` (the patched navigation stays mounted until the restart); after an update, set it back to `on`.
 
 ## Install
 

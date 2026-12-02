@@ -1,8 +1,8 @@
 #!/system/bin/sh
-# Clear ccNC HDA's settings. The patched navigation stays mounted until the restart, so turn it off now.
-setprop persist.ccnc.hda.mode off
-for k in mode frc fow v23 scc_road scc_link; do
+# ccNC HDA uninstall or update. The patched navigation stays mounted until the restart, and an unset mode means
+# "on", so switch it off explicitly (never clear it). The other settings go back to their defaults.
+for k in frc fow v23 scc_road scc_link; do
     setprop "persist.ccnc.hda.$k" ""
 done
-rm -f /data/property/persist.ccnc.hda.*
+setprop persist.ccnc.hda.mode off
 exit 0
