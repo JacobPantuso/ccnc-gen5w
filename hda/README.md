@@ -1,10 +1,10 @@
 # ccnc.hda: HDA road profile (experimental)
 
 A separate, optional NEMESIS package. It lets Highway Driving Assist (HDA) offer itself on regional roads and in city
-traffic by changing the **road class** the stock navigation reports to the car. It installs in **watch-only** mode:
-until you turn it on, it only logs what the navigation sends.
+traffic by changing the **road class** the stock navigation reports to the car. It is **on from install**, and it
+always logs what the navigation really sent, so the logs still show the stock values.
 
-> **Read [Safety](#safety) before turning it on.** HDA was designed and validated for controlled-access highways.
+> **Read [Safety](#safety) before driving with it.** HDA was designed and validated for controlled-access highways.
 
 ## How HDA decides it's on a highway
 
@@ -54,14 +54,14 @@ System properties, re-read every 2 seconds, so they apply without a restart (`se
 
 | Property | Default | Meaning |
 |---|---|---|
-| `persist.ccnc.hda.mode` | `log` | `log` watch only, `on` rewrite, `off` do nothing (not even log) |
+| `persist.ccnc.hda.mode` | `on` | `on` rewrite, `log` watch only, `off` do nothing (not even log) |
 | `persist.ccnc.hda.frc` | `1` | functional road class to send in `on` |
 | `persist.ccnc.hda.fow` | `1` | form of way to send in `on` |
 | `persist.ccnc.hda.v23` | `0` | `1`: also rewrite v2.3 segment frames |
 | `persist.ccnc.hda.scc_road` | `-1` | `SCC_HU_Navi_P` curRoadClass in `on` (`-1` leave as is) |
 | `persist.ccnc.hda.scc_link` | `-1` | `SCC_HU_Navi_P` curLinkClass in `on` (`-1` leave as is) |
 
-**Launching the package** in NEMESIS Manager cycles the mode: `log` -> `on` -> `off` -> `log`. Uninstalling it clears
+**Launching the package** in NEMESIS Manager cycles the mode: `on` -> `off` -> `log` -> `on`. Uninstalling it clears
 these properties; the stock navigation is back after the restart.
 
 ## Install
@@ -72,18 +72,15 @@ patched navigation.
 
 ## Testing on the car
 
-1. **Watch first.** Install, restart, leave the mode at `log`. Drive a highway stretch where HDA lights up, then a
-   regional road and some city traffic. Capture the log:
-   ```sh
-   adb logcat -v time -s ccncHDA Java_Layer | grep -E "ccncHDA|HDA"
-   ```
-   Each line is logged when a channel's values change, for example
-   `std seg fn=0x6e type=2 frc=1 fow=1 builtUp=1 divided=2 raw=...`. This shows which path the car uses and the exact
-   values it sees on the highway. If the highway values aren't `frc=1 fow=1`, set `persist.ccnc.hda.frc` / `fow` to
-   them. If only `v2.3` lines show up, check the raw bytes decode the same way before setting `persist.ccnc.hda.v23=1`.
-2. **Then on, parked.** `setprop persist.ccnc.hda.mode on` and check the log now shows `-> frc=1 fow=1`.
-3. **Then a short, quiet test** on a regional road you know: does the HDA icon become available, and does it behave?
+1. **Parked first.** After the restart, `adb logcat -v time -s ccncHDA Java_Layer | grep -E "ccncHDA|HDA"`. Each line is
+   logged when a channel's values change and shows the stock values and what was sent, for example
+   `std seg fn=0x6e type=2 frc=3 fow=3 builtUp=2 divided=1 raw=... -> frc=1 fow=1`. That shows which path the car
+   uses. If only `v2.3` lines show up, nothing is being changed yet: check the raw bytes decode the same way before
+   setting `persist.ccnc.hda.v23=1`.
+2. **Then a short, quiet test** on a regional road you know: does the HDA icon become available, and does it behave?
    Turn it off with `setprop persist.ccnc.hda.mode off` (or launch the package) as soon as anything is off.
+3. On a highway where HDA lights up stock, the log shows the car's real highway values. If they aren't `frc=1 fow=1`,
+   set `persist.ccnc.hda.frc` / `fow` to them.
 
 If HDA still won't come on with the highway values, the controller is using something else as well (for example the
 `SCC_HU_Navi_P` classes, or a check on lanes or divided road). The `log` output from step 1 is what's needed to find

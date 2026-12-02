@@ -1,10 +1,10 @@
 #!/system/bin/sh
-# ccNC HDA: launching the package cycles persist.ccnc.hda.mode log -> on -> off -> log.
+# ccNC HDA: launching the package cycles persist.ccnc.hda.mode on -> off -> log -> on (unset = on).
 # The navigation re-reads it within 2 seconds; no restart needed.
 case "$(getprop persist.ccnc.hda.mode)" in
-    on) next=off ;;
     off) next=log ;;
-    *) next=on ;;
+    log) next=on ;;
+    *) next=off ;;
 esac
 setprop persist.ccnc.hda.mode "$next"
 log -t ccncHDA "mode set to $next from NEMESIS Manager"

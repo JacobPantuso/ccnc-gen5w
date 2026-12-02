@@ -1,6 +1,6 @@
 ; ccNC HDA road profile (experimental). Lets Highway Driving Assist offer itself off the highway by changing the
-; road class the stock navigation reports to the car. Installs in watch-only mode: nothing changes until
-; persist.ccnc.hda.mode is set to "on". See hda/README.md before turning it on.
+; road class the stock navigation reports to the car. On from install; persist.ccnc.hda.mode=off or log turns it
+; off. See hda/README.md.
 [nemesis]
 version=1.3
 id=ccnc.hda
@@ -8,13 +8,13 @@ name=ccNC HDA road profile (experimental)
 type=application
 package-version=@VERSION@
 short-desc="Experimental: HDA on regional roads and in city traffic."
-detailed-desc="Changes the road class the navigation sends to the car so HDA can turn on beyond the highway. Starts watch-only; launch it to switch watch, on and off. HDA was not built for intersections, lights or pedestrians: hands on, eyes on the road."
+detailed-desc="Changes the road class the navigation sends to the car so HDA can turn on beyond the highway. On after install; launch it to switch off, watch-only, on. HDA was not built for intersections, lights or pedestrians: hands on, eyes on the road."
 os=any
 models=any
 depends=usb-handler@>=@NEMESIS_MIN@
 preuninstall=scripts/preun.sh
 
-; Launching the package cycles the mode: log (watch only) -> on -> off -> log.
+; Launching the package cycles the mode: on -> off -> log (watch only) -> on.
 [app.0]
 kind=sh
 path=bin/hda.sh

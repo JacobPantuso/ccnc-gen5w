@@ -15,7 +15,7 @@ import java.lang.reflect.Method;
  * driver's hands-on and attention checks, and every other ADAS input stay as the car and the map report them.
  *
  * Settings are system properties, re-read every 2 seconds, so they take effect without a restart:
- *   persist.ccnc.hda.mode      off | log | on       default log (watch only, change nothing)
+ *   persist.ccnc.hda.mode      off | log | on       default on (log = watch only, change nothing)
  *   persist.ccnc.hda.frc       0..7                 functional road class to send in mode on, default 1
  *   persist.ccnc.hda.fow       0..15                form of way to send in mode on, default 1
  *   persist.ccnc.hda.v23       0 | 1                also rewrite ADASIS v2.3 segment frames, default 0
@@ -37,7 +37,7 @@ public final class Hda {
     static final int V2_SEG = 0x17d5, V2_SEG_SUB = 0x17d8;
 
     static volatile long next;
-    static volatile int mode = LOG, frc = 1, fow = 1, v23 = 0, sccRoad = -1, sccLink = -1;
+    static volatile int mode = ON, frc = 1, fow = 1, v23 = 0, sccRoad = -1, sccLink = -1;
     static Method get;
 
     // last values logged per channel, so the log shows changes, not every frame
@@ -48,8 +48,8 @@ public final class Hda {
         long now = System.currentTimeMillis();
         if (now < next) return;
         next = now + 2000;
-        String m = prop("persist.ccnc.hda.mode", "log");
-        mode = "on".equals(m) ? ON : "off".equals(m) ? OFF : LOG;
+        String m = prop("persist.ccnc.hda.mode", "on");
+        mode = "log".equals(m) ? LOG : "off".equals(m) ? OFF : ON;
         frc = num("persist.ccnc.hda.frc", 1, 0, 7);
         fow = num("persist.ccnc.hda.fow", 1, 0, 15);
         v23 = num("persist.ccnc.hda.v23", 0, 0, 1);
