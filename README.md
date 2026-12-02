@@ -13,7 +13,7 @@
 
 ![ccNC Home on a Gen5W head unit](docs/screenshots/home.png)
 
-[Install](docs/INSTALL.md) · [Features](docs/FEATURES.md) · [Safety](docs/SAFETY.md) · [Themes](https://github.com/JacobPantuso/ccnc-themes) · [Developer menu](docs/DEVELOPER-MENU.md) · [Building](BUILDING.md)
+[Install](docs/INSTALL.md) · [Features](docs/FEATURES.md) · [Safety](docs/SAFETY.md) · [Themes](https://github.com/JacobPantuso/ccnc-themes) · [Developer menu](docs/DEVELOPER-MENU.md) · [Building](BUILDING.md) · [Make an app](docs/DEVELOPING-APPS.md)
 
 </div>
 
@@ -89,6 +89,7 @@ Install while parked. Don't use the screen while driving. Use at your own risk.
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Common problems and fixes |
 | [Developer menu](docs/DEVELOPER-MENU.md) | Status, CPU, compatibility and on-car checks |
 | [Building](BUILDING.md) | Building the apps and the package from source |
+| [Building apps for ccNC](docs/DEVELOPING-APPS.md) | Writing your own app in the ccNC style, with menus and user themes |
 | [ccnc-themes](https://github.com/JacobPantuso/ccnc-themes) | The theme catalog and how to make your own |
 
 ## License
