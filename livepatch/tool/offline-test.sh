@@ -51,19 +51,21 @@ fi
 # a car yet (private/systemui/DESIGN.txt has the on-car test plan).
 SUI=$UNIT/priv-app/priv-app/SystemUI.odex
 [ -f "$SUI" ] || SUI=${CCNC_STOCK:-$G/private/systemui}/SystemUI.stock.odex
-STOCK_CON=942ff036a190a058980fde2829a9e11c GOLD_CON=d5128d82a2f0dda098fb9a8893e1da4e
+STOCK_CON=942ff036a190a058980fde2829a9e11c GOLD_CON=786254847b9322f77fa4352297d4c6c4
 if [ -f "$SUI" ] && [ "$(md5f "$SUI")" = $STOCK_CON ]; then
   [ "$(run check consent "$SUI")" = 0 ] && ok "consent: stock SystemUI is patchable" || bad "consent check ($(cat $T/log))"
   [ "$(run consent "$SUI" $T/con.odex)" = 0 ] && [ "$(md5f $T/con.odex)" = $GOLD_CON ] && ok "consent output = expected bytes" || bad "consent output ($(cat $T/log))"
   [ "$(run consent $T/con.odex $T/con.2)" = 10 ] && [ ! -e $T/con.2 ] && ok "consent re-run exits 10" || bad "consent re-run"
   # exactly these bytes change (file offsets): the dex adler32, the window type, message 1's log line -> the gate,
-  # two switch targets, and the HIDE_CONSENT_SCREEN branch. Everything else, the size included, is the stock file.
-  python3 - "$SUI" $T/con.odex <<'PY' && ok "consent changes only the expected 29 bytes" || bad "consent byte diff"
+  # the HIDE_CONSENT_SCREEN branch, init's two log lines (root view invisible; the reveal timer), message 2's log line
+  # -> the reveal stub, the switch's default, and three switch targets. Everything else, the size included, is stock.
+  python3 - "$SUI" $T/con.odex <<'PY' && ok "consent changes only the expected bytes" || bad "consent byte diff"
 import sys
 a = open(sys.argv[1], 'rb').read(); b = open(sys.argv[2], 'rb').read()
 assert len(a) == len(b)
 d = [i for i in range(len(a)) if a[i] != b[i]]
-want = (list(range(0x30, 0x34)) + [0x329f0] + list(range(0x35bce, 0x35bdb)) + [0x35e68, 0x35e74]
+want = (list(range(0x30, 0x34)) + [0x329f0] + list(range(0x35038, 0x35045)) + list(range(0x35108, 0x35115))
+        + list(range(0x35bcd, 0x35bdb)) + [0x35be6] + list(range(0x35be8, 0x35bf4)) + [0x35e68, 0x35e6c, 0x35e74]
         + list(range(0x37a6e, 0x37a75)) + [0x37a76, 0x37a77])
 assert d == want, [hex(x) for x in d]
 u = lambda o: b[o] | b[o + 1] << 8
@@ -71,12 +73,23 @@ assert u(0x329f0) == 2003                                                       
 assert [u(0x35bce + 2 * i) for i in range(7)] == [0x1070, 0x09ff, 0x0009, 0x000a, 0x0038, 0xfff1, 0x0012]   # gate
 assert [u(0x35bdc + 2 * i) for i in range(3)] == [0x1070, 0x09ef, 0x0009]        # confirm(), untouched
 assert [u(0x37a6e + 2 * i) for i in range(5)] == [0x4112, 0x2071, 0x0a1b, 0x0010, 0x000e]   # const/4 v1,4; e(E,I); return-void
+# init: iget-object-quick v0, this, root; const/4 v1, 4 (INVISIBLE); invoke-virtual {v0, v1}, View.setVisibility; nop
+assert [u(0x35038 + 2 * i) for i in range(7)] == [0x60f4, 0x00bc, 0x4112, 0x206e, 0x0661, 0x0010, 0x0000]
+# init: const/4 v3, -1; const-wide/16 v1, 12000; invoke-direct {this, v3, v1, v2}, a(IJ)V; nop
+assert [u(0x35108 + 2 * i) for i in range(7)] == [0xf312, 0x0116, 12000, 0x4070, 0x09cb, 0x2136, 0x0000]
+# handleMessage: default -> goto +0x0d (the stub); stub: const/4 v0, 0; iget-object-quick v2, this, root;
+# invoke-virtual {v2, v0}, View.setVisibility; goto <return v0>
+assert u(0x35bcc) == 0x0d28
+assert [u(0x35be6 + 2 * i) for i in range(7)] == [0x0012, 0x92f4, 0x00bc, 0x206e, 0x0661, 0x0002, 0xe328]
+assert [u(0x35bf4 + 2 * i) for i in range(3)] == [0x10f8, 0x000f, 0x0009]        # message 2: enable, untouched
 PY
-  # a file with only one or two of the three edits is refused (1) and nothing is written
+  # a file with only some of the six edits is refused (1) and nothing is written
   python3 - "$SUI" $T/con.odex $T <<'PY'
 import sys
 a = bytearray(open(sys.argv[1], 'rb').read()); b = open(sys.argv[2], 'rb').read()
-parts = {'type': [(0x329f0, 0x329f2)], 'gate': [(0x35bce, 0x35bdc), (0x35e68, 0x35e78)], 'hide': [(0x37a6e, 0x37a78)]}
+parts = {'type': [(0x329f0, 0x329f2)], 'gate': [(0x35bce, 0x35bdc), (0x35e68, 0x35e6a), (0x35e74, 0x35e78)],
+         'hide': [(0x37a6e, 0x37a78)], 'invisible': [(0x35038, 0x35046)], 'timer': [(0x35108, 0x35116)],
+         'reveal': [(0x35bcc, 0x35bce), (0x35be6, 0x35bf4), (0x35e6c, 0x35e70)]}
 for name, spans in parts.items():
     c = bytearray(a)
     for s, e in spans: c[s:e] = b[s:e]
@@ -85,7 +98,7 @@ for name, spans in parts.items():
     for s, e in spans: c[s:e] = a[s:e]
     open(sys.argv[3] + '/miss-' + name + '.odex', 'wb').write(c)      # patched, this edit missing
 PY
-  for p in part-type part-gate part-hide miss-type miss-gate miss-hide; do
+  for p in part-type part-gate part-hide part-invisible part-timer part-reveal miss-type miss-gate miss-hide miss-invisible miss-timer miss-reveal; do
     [ "$(run consent $T/$p.odex $T/x)" = 1 ] && [ ! -e $T/x ] && ok "consent refuses a half-patched file ($p)" || bad "consent $p ($(cat $T/log))"
   done
   python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)//2])" "$SUI" $T/trunc2.odex

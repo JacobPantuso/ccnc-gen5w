@@ -24,12 +24,18 @@
  *            (same registers hold the same values afterwards as in stock; the intent's action is the
  *             stock class name, which ccNC Climate claims)
  *   consent  SystemUI's start-up profile screen (Lcom/android/systemui/consentscreen/, found by its log strings),
- *            so ccNC Profile's start-up chooser can sit on top of it and ask it to continue. Three edits, all or
- *            none (see consent() below and private/systemui/DESIGN.txt):
+ *            so ccNC's start-up chooser is the screen the driver sees and the stock one only works behind it. Six
+ *            edits, all or none (see consent() below and private/systemui/DESIGN.txt):
  *              1. its window type 2033 -> 2003 (TYPE_SYSTEM_ALERT): one layer lower, still under the rear camera
  *              2. handleMessage: message 1 keeps calling confirm(); unused message 4 becomes
  *                 "if (<the stock timer's gate>()) confirm()" in the room of message 1's log line
  *              3. the HIDE_CONSENT_SCREEN broadcast sends message 4 instead of calling confirm() directly
+ *              4. init(): the screen's root view starts INVISIBLE (not drawn, no taps; its logic all runs)
+ *              5. init(): posts MSG_REVEAL (-1) for REVEAL_MS later, with the screen's own delayed-message helper
+ *              6. handleMessage: a message outside its switch (only MSG_REVEAL) makes the root view VISIBLE again,
+ *                 in the room of message 2's log line. ccNC's chooser is above it by then, so the stock screen is
+ *                 only seen when the chooser isn't there (not installed, failed, closed): the car never waits
+ *                 behind an invisible screen for longer than REVEAL_MS.
  *
  * Classes and methods are found by stable names, string constants and code shape, never by the
  * obfuscated names (ClimateManager.aa/mD, RightScreenHome k/r), so one tool fits any firmware where
@@ -52,6 +58,8 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.zip.Adler32;
 
 public final class DexPatch {
@@ -347,7 +355,13 @@ public final class DexPatch {
     // ---------------------------------------------------------------- consent (SystemUI start-up profile screen)
 
     static final String CS_PKG = "Lcom/android/systemui/consentscreen/";
-    static final int TYPE_CONSENT = 2033, TYPE_SYSTEM_ALERT = 2003, MSG_GATED = 4;
+    static final int TYPE_CONSENT = 2033, TYPE_SYSTEM_ALERT = 2003, MSG_GATED = 4, MSG_ENABLE = 2;
+    /** Outside the screen's packed-switch (1..10): only the reveal timer sends it. */
+    static final int MSG_REVEAL = -1;
+    /** From init() (about 11 s after power-on) to the stock screen showing itself, unless confirmed first. ccNC's
+     *  chooser opens about 3 s after init() and is drawn above it by then, so the reveal is only ever seen when the
+     *  chooser isn't there. */
+    static final int REVEAL_MS = 12000;
 
     /**
      * SystemUI's ConsentScreen (the agreement, the three profiles and Done at start-up). After this:
@@ -424,9 +438,28 @@ public final class DexPatch {
         int[] type = consentType(params);                       // {offset of the value unit, state}
         int[] gate = consentGate(handle, mGate, mConfirm, sClose);   // {T (old case 1), S (switch), payload, R, this, ret, state}
         int[] hide = consentHide(E, sHide, mConfirmAcc, mSendAcc);   // {offset of the first changed unit, object reg, spare reg, state}
-        int st = type[1] + gate[6] + hide[3];                   // each 0 stock, 1 patched
-        if (st == 3) return DONE;
-        if (st != 0) throw new Fail("consent: partly patched file (type " + type[1] + ", gate " + gate[6] + ", hide " + hide[3] + "); left as it is");
+
+        // the screen kept out of sight (see consentInvisible): View.setVisibility(I)V and the delayed-message helper
+        int mSetVis = methodIdx("Landroid/view/View;", "setVisibility", "(I)V");
+        int mEwm = methodIdx("Landroid/view/ExtendedWindowManager;", "<init>", "(Landroid/content/Context;)V");
+        int sAddView = stringIdx("ConsentScreen addView Timing"), sListen = stringIdx("registerEnableScreenListener");
+        int sEnable = stringIdx("handleMessage : MSG_ENABLE_CONSENTSCREEN"), sQueue = stringIdx("sendEmptyMessageDelayed - Message queueing failure : ");
+        if (mSetVis < 0 || mEwm < 0 || sAddView < 0 || sListen < 0 || sEnable < 0 || sQueue < 0)
+            throw new Fail("consent: a reference the hidden screen needs is missing (setVisibility, ExtendedWindowManager, log strings)");
+        int mPost = -1;
+        for (int[] m : methods(cls)) {
+            if (m[2] == 0 || (m[1] & 0x8) != 0 || !protoStr(m[0]).equals("(IJ)V") || !refsString(m, sQueue)) continue;
+            if (mPost >= 0) throw new Fail("consent: two delayed-message helpers"); mPost = m[0];
+        }
+        if (mPost < 0) throw new Fail("consent: no delayed-message helper (\"sendEmptyMessageDelayed - ..\")");
+        int[] inv = consentInvisible(cls, params[0], mSetVis, sAddView);          // {site, A, B, pt op, pt CCCC, this, state, init code_off}
+        int[] post = consentPost(inv[7], mEwm, mPost, sListen);                  // {site, I, W, this, state}
+        int[] rev = consentReveal(handle, gate[1], gate[2], inv[3], inv[4], mSetVis, sEnable);   // {stub T2, A, R, ret, this, state}
+
+        int st = type[1] + gate[6] + hide[3] + inv[6] + post[4] + rev[5];   // each 0 stock, 1 patched
+        if (st == 6) return DONE;
+        if (st != 0) throw new Fail("consent: partly patched file (type " + type[1] + ", gate " + gate[6] + ", hide " + hide[3]
+                + ", invisible " + inv[6] + ", reveal timer " + post[4] + ", reveal " + rev[5] + "); left as it is");
         if (write) {
             p2(type[0], TYPE_SYSTEM_ALERT);
             int at = handle[2] + 16, T = gate[0], S = gate[1], pl = gate[2], R = gate[3];
@@ -440,10 +473,32 @@ public final class DexPatch {
             p2(h, 0x12 | hide[2] << 8 | MSG_GATED << 12);                                         // const/4 vK, 4
             p2(h + 2, 0x2071); p2(h + 4, mSendAcc); p2(h + 6, hide[1] | hide[2] << 4);            // invoke-static {vO, vK}, Y(E,I)V
             p2(h + 8, 0x000e);                                                                    // return-void
+            // init(): the screen's root view starts INVISIBLE (its window is added, works and takes no taps)
+            int v = inv[0], A = inv[1], B = inv[2];
+            p2(v, inv[3] | A << 8 | inv[5] << 12); p2(v + 2, inv[4]);                             // iget-object[-quick] vA, this, root
+            p2(v + 4, 0x12 | B << 8 | 4 << 12);                                                   // const/4 vB, 4 (View.INVISIBLE)
+            p2(v + 6, 0x206e); p2(v + 8, mSetVis); p2(v + 10, A | B << 4);                        // invoke-virtual {vA, vB}, setVisibility
+            p2(v + 12, 0x0000);                                                                   // nop
+            // init(): message MSG_REVEAL in REVEAL_MS (the stock screen's own delayed-message helper)
+            int q = post[0], I = post[1], W = post[2];
+            p2(q, 0x12 | I << 8 | (MSG_REVEAL & 0xf) << 12);                                      // const/4 vI, MSG_REVEAL
+            p2(q + 2, 0x16 | W << 8); p2(q + 4, REVEAL_MS);                                       // const-wide/16 vW, REVEAL_MS
+            p2(q + 6, 0x4070); p2(q + 8, mPost); p2(q + 10, post[3] | I << 4 | W << 8 | (W + 1) << 12);   // invoke-direct {this, vI, vW, vW+1}
+            p2(q + 12, 0x0000);                                                                   // nop
+            // handleMessage: any message outside the switch (only MSG_REVEAL is sent) -> show the root view again,
+            // in the room of message 2's log line; message 2 starts after it
+            int T2 = rev[0], RR = rev[2], RA = rev[1], at2 = handle[2] + 16;
+            p2(at2 + 2 * T2, 0x12 | RR << 8);                                                      // const/4 vR, 0 (View.VISIBLE; returns false as before)
+            p2(at2 + 2 * (T2 + 1), inv[3] | RA << 8 | rev[4] << 12); p2(at2 + 2 * (T2 + 2), inv[4]);   // iget-object[-quick] vA, this, root
+            p2(at2 + 2 * (T2 + 3), 0x206e); p2(at2 + 2 * (T2 + 4), mSetVis); p2(at2 + 2 * (T2 + 5), RA | RR << 4);
+            p2(at2 + 2 * (T2 + 6), 0x28 | ((rev[3] - (T2 + 6)) & 0xff) << 8);                     // goto <return vR>
+            p4(at2 + 2 * gate[2] + 8 + 4 * (MSG_ENABLE - 1), T2 + 7 - gate[1]);                   // message 2 -> after the stub
+            p2(at2 + 2 * (gate[1] + 3), 0x28 | ((T2 - (gate[1] + 3)) & 0xff) << 8);               // the switch's default -> the stub
         }
         say("consent: " + E + " window type " + TYPE_CONSENT + " -> " + TYPE_SYSTEM_ALERT + (write ? "" : " patchable"));
         say("consent: handleMessage: message " + MSG_GATED + " = if (" + methName(mGate) + "()) " + methName(mConfirm) + "(); message 1 unchanged" + (write ? "" : " (patchable)"));
         say("consent: HIDE_CONSENT_SCREEN -> message " + MSG_GATED + " instead of " + methName(mConfirm) + "()" + (write ? "" : " (patchable)"));
+        say("consent: the screen's root view starts invisible; message " + MSG_REVEAL + " shows it again after " + REVEAL_MS + " ms" + (write ? "" : " (patchable)"));
         return PATCHABLE;
     }
 
@@ -576,6 +631,238 @@ public final class DexPatch {
         }
         if (out == null) throw new Fail("consent: no HIDE_CONSENT_SCREEN branch");
         return out;
+    }
+
+    /*
+     * init(): where the screen's root view is added to the window manager.
+     *     c-12: iget-object[-quick] vX, this, wm;   if-eqz vX, :none
+     *     c-8:  iget-object[-quick] vX, this, root; if-eqz vX, :none
+     *     c-4:  iget-object[-quick] vWm, this, wm;  iget-object[-quick] vRoot, this, root
+     *     c:    invoke-direct {this}, params()LayoutParams; move-result-object vP; invoke {vWm, vRoot, vP}, addView
+     * and the 7 units just before c-12 are the log line "ConsentScreen addView Timing" (const-string vA, tag;
+     * const-string vB, ..; invoke-static {vA, vB}, log). Patched, those 7 units are
+     *     iget-object[-quick] vA, this, root; const/4 vB, 4; invoke-virtual {vA, vB}, View.setVisibility(I)V; nop
+     * so the window is added with its root view INVISIBLE: the window manager neither shows it nor gives it taps,
+     * while everything the screen does (timer, broadcasts, confirm, profile switch) runs as before. vA and vB are
+     * written again before they are read on every path (vX/vWm/vRoot, and :none starts with two const-strings).
+     */
+    int[] consentInvisible(int cls, int mParams, int mSetVis, int sAddView) {
+        int[] out = null;
+        for (int[] m : methods(cls)) {
+            if (m[2] == 0) continue;
+            int insns = m[2] + 16, n = u4(m[2] + 12), self = u2(m[2]) - u2(m[2] + 2);
+            for (int c = 0; c < n; c += width(insns, c, n)) {
+                if (u2(insns + c * 2) != 0x1070 || u2(insns + c * 2 + 2) != mParams || u2(insns + c * 2 + 4) != self) continue;
+                if (c < 19 || c + 7 > n || self > 15) continue;
+                int gW = u2(insns + (c - 4) * 2), gR = u2(insns + (c - 2) * 2);
+                if (!igetObj(gW, self) || !igetObj(gR, self) || (gW & 0xff) != (gR & 0xff)) continue;
+                int op = gR & 0xff, wmC = u2(insns + (c - 3) * 2), rootC = u2(insns + (c - 1) * 2), Rwm = (gW >> 8) & 0xf, Rroot = (gR >> 8) & 0xf;
+                int mr = u2(insns + (c + 3) * 2), ad = u2(insns + (c + 4) * 2), P = (mr >> 8) & 0xff;
+                if ((mr & 0xff) != 0x0c || ((ad & 0xff) != 0xf8 && (ad & 0xff) != 0x6e) || (ad >> 12) != 3
+                        || u2(insns + (c + 6) * 2) != (Rwm | Rroot << 4 | P << 8)) continue;
+                int x1 = u2(insns + (c - 12) * 2), x2 = u2(insns + (c - 8) * 2), X = (x1 >> 8) & 0xf;
+                if (x1 != (op | X << 8 | self << 12) || u2(insns + (c - 11) * 2) != wmC || x2 != x1 || u2(insns + (c - 7) * 2) != rootC
+                        || u2(insns + (c - 10) * 2) != (0x38 | X << 8) || u2(insns + (c - 6) * 2) != (0x38 | X << 8)) continue;
+                int none = c - 10 + (short) u2(insns + (c - 9) * 2);
+                if (c - 6 + (short) u2(insns + (c - 5) * 2) != none) continue;
+                if (out != null) throw new Fail("consent: the screen's window is added in two places");
+                int v = c - 19;
+                int[] s1 = constString(insns, v, n), s2 = constString(insns, v + 2, n);
+                int A, B, state;
+                if (s1 != null && s2 != null && s1[2] == 2 && s2[2] == 2 && s2[1] == sAddView && u2(insns + (v + 4) * 2) == 0x2071) {
+                    A = s1[0]; B = s2[0];
+                    if (A > 15 || B > 15 || u2(insns + (v + 6) * 2) != (A | B << 4)) throw new Fail("consent: init's log line has another shape");
+                    state = 0;
+                } else if ((u2(insns + v * 2) & 0xf0ff) == (op | self << 12) && u2(insns + (v + 1) * 2) == rootC
+                        && (u2(insns + (v + 2) * 2) & 0xf0ff) == (0x12 | 4 << 12) && u2(insns + (v + 3) * 2) == 0x206e
+                        && u2(insns + (v + 4) * 2) == mSetVis && u2(insns + (v + 6) * 2) == 0x0000) {
+                    A = (u2(insns + v * 2) >> 8) & 0xf; B = (u2(insns + (v + 2) * 2) >> 8) & 0xf;
+                    if (u2(insns + (v + 5) * 2) != (A | B << 4)) throw new Fail("consent: init has a setVisibility call that isn't ours");
+                    state = 1;
+                } else throw new Fail("consent: no \"ConsentScreen addView Timing\" log line before the window is added");
+                // vA and vB: overwritten on both paths before any read
+                if (A == B || A == self || B == self || !(A == X || A == Rwm || A == Rroot) || !(B == X || B == Rwm || B == Rroot))
+                    throw new Fail("consent: init's log registers stay live");
+                int[] n1 = constString(insns, none, n), n2 = n1 == null ? null : constString(insns, none + n1[2], n);
+                if (n1 == null || n2 == null || !((n1[0] == A && n2[0] == B) || (n1[0] == B && n2[0] == A)))
+                    throw new Fail("consent: init's no-window branch doesn't start by writing the log registers");
+                if (inTry(m, v, v + 7) || jumpsInto(m, v, v + 7)) throw new Fail("consent: init's log line is inside a try block or a jump target");
+                out = new int[] {insns + v * 2, A, B, op, rootC, self, state, m[2]};
+            }
+        }
+        if (out == null) throw new Fail("consent: the screen's window isn't added the way it was on 250818");
+        return out;
+    }
+
+    static boolean igetObj(int w, int self) { return ((w & 0xff) == 0xf4 || (w & 0xff) == 0x54) && (w >> 12) == self; }
+
+    /*
+     * init(), right after new ExtendedWindowManager(context): the log line "registerEnableScreenListener"
+     * (const-string vA, tag; const-string vB, ..; invoke-static {vA, vB}, log), on straight code that ends at
+     * return-void. Patched:
+     *     const/4 vI, MSG_REVEAL; const-wide/16 vA, REVEAL_MS; invoke-direct {this, vI, vA, vA+1}, post(IJ)V; nop
+     * with vB == vA+1, and vA, vB, vI never read before written in the rest of init (checked instruction by instruction).
+     */
+    int[] consentPost(int code, int mEwm, int mPost, int sListen) {
+        int insns = code + 16, n = u4(code + 12), self = u2(code) - u2(code + 2);
+        int[] out = null;
+        for (int d = 0; d < n; d += width(insns, d, n)) {
+            if ((u2(insns + d * 2) & 0xf0ff) != 0x2070 || u2(insns + d * 2 + 2) != mEwm) continue;
+            if (out != null) throw new Fail("consent: two ExtendedWindowManagers in init");
+            int q = d + 3;
+            if (q + 7 > n) throw new Fail("consent: init ends after the ExtendedWindowManager");
+            int[] s1 = constString(insns, q, n), s2 = constString(insns, q + 2, n);
+            int I, W, state;
+            if (s1 != null && s2 != null && s1[2] == 2 && s2[2] == 2 && s2[1] == sListen && u2(insns + (q + 4) * 2) == 0x2071) {
+                W = s1[0];
+                if (s2[0] != W + 1 || W + 1 >= self || u2(insns + (q + 6) * 2) != (W | (W + 1) << 4)) throw new Fail("consent: init's listener log line has another shape");
+                Set<Integer> rd = readsAhead(insns, q + 7, n);
+                if (rd.contains(W) || rd.contains(W + 1)) throw new Fail("consent: init reads the listener log's registers later");
+                I = -1;
+                for (int r = 0; r < self && I < 0; r++) if (r != W && r != W + 1 && !rd.contains(r)) I = r;
+                if (I < 0 || I > 15) throw new Fail("consent: no spare register for the reveal timer");
+                state = 0;
+            } else if ((u2(insns + q * 2) & 0xf0ff) == (0x12 | (MSG_REVEAL & 0xf) << 12) && (u2(insns + (q + 1) * 2) & 0xff) == 0x16
+                    && u2(insns + (q + 2) * 2) == (REVEAL_MS & 0xffff) && u2(insns + (q + 3) * 2) == 0x4070 && u2(insns + (q + 4) * 2) == mPost
+                    && u2(insns + (q + 6) * 2) == 0x0000) {
+                I = (u2(insns + q * 2) >> 8) & 0xf; W = u2(insns + (q + 1) * 2) >> 8;
+                if (u2(insns + (q + 5) * 2) != (self | I << 4 | W << 8 | (W + 1) << 12)) throw new Fail("consent: init posts a message that isn't ours");
+                Set<Integer> rd = readsAhead(insns, q + 7, n);
+                if (rd.contains(W) || rd.contains(W + 1) || rd.contains(I)) throw new Fail("consent: init reads the reveal timer's registers later");
+                state = 1;
+            } else throw new Fail("consent: no \"registerEnableScreenListener\" log line after the ExtendedWindowManager");
+            int[] m = {0, 0, code};
+            if (inTry(m, q, q + 7) || jumpsInto(m, q, q + 7)) throw new Fail("consent: init's listener log line is inside a try block or a jump target");
+            out = new int[] {insns + q * 2, I, W, self, state};
+        }
+        if (out == null) throw new Fail("consent: no ExtendedWindowManager in init");
+        return out;
+    }
+
+    /*
+     * Registers read before they are written from unit q to the return-void that ends straight code. Only the
+     * instructions found there on 250818 are understood; anything else (a branch included) is a Fail.
+     */
+    Set<Integer> readsAhead(int insns, int q, int n) {
+        Set<Integer> rd = new HashSet<Integer>(), wr = new HashSet<Integer>();
+        for (int pc = q; pc < n; pc += width(insns, pc, n)) {
+            int w = u2(insns + pc * 2), op = w & 0xff, A = (w >> 8) & 0xff;
+            int[] reads, writes;
+            if (op == 0x0e) return rd;                                                    // return-void
+            if (op == 0x22 || op == 0x1a || op == 0x13) { reads = new int[0]; writes = new int[] {A}; }   // new-instance, const-string, const/16
+            else if (op == 0x12) { reads = new int[0]; writes = new int[] {A & 0xf}; }
+            else if (op == 0x16) { reads = new int[0]; writes = new int[] {A, A + 1}; }
+            else if (op == 0x0a || op == 0x0c) { reads = new int[0]; writes = new int[] {A}; }
+            else if (op == 0xf4 || op == 0x54 || op == 0xf2 || op == 0x52) { reads = new int[] {w >> 12}; writes = new int[] {A & 0xf}; }
+            else if (op == 0x6e || op == 0x6f || op == 0x70 || op == 0x71 || op == 0x72 || op == 0xf8 || op == 0xf9 || op == 0xfa) {
+                int cnt = w >> 12, regs = u2(insns + pc * 2 + 4);
+                if (cnt > 4) throw new Fail("consent: unexpected 5-register call in init");
+                reads = new int[cnt];
+                for (int k = 0; k < cnt; k++) reads[k] = (regs >> (4 * k)) & 0xf;
+                writes = new int[0];
+            } else throw new Fail("consent: unexpected instruction 0x" + Integer.toHexString(op) + " at the end of init");
+            for (int r : reads) if (!wr.contains(r)) rd.add(r);
+            for (int r : writes) wr.add(r);
+        }
+        throw new Fail("consent: init doesn't end in return-void");
+    }
+
+    /*
+     * handleMessage: the switch's default (the unit after packed-switch, a goto to "return vR") and message 2:
+     *     T2:   const-string vR, tag; const-string vA, "handleMessage : MSG_ENABLE_CONSENTSCREEN"; invoke-static {vR, vA}, log
+     *     T2+7: invoke{-quick} {this}, enable; move vR, vK; goto <return vR>
+     * Patched: message 2 -> T2+7, the default -> T2, and T2 is
+     *     const/4 vR, 0; iget-object[-quick] vA, this, root; invoke-virtual {vA, vR}, View.setVisibility(I)V; goto <return vR>
+     * i.e. any message the switch doesn't know (only MSG_REVEAL is ever sent) shows the root view again and returns
+     * false, as the default did. Message 2 doesn't read vA or vR before writing vR.
+     */
+    int[] consentReveal(int[] m, int S, int pl, int rootOp, int rootC, int mSetVis, int sEnable) {
+        int insns = m[2] + 16, n = u4(m[2] + 12), self = u2(m[2]) - u2(m[2] + 2), D = S + 3;
+        if (u2(insns + pl * 2 + 2) < MSG_ENABLE) throw new Fail("consent: handleMessage has no message 2");
+        int t2 = S + u4(insns + pl * 2 + 8 + 4 * (MSG_ENABLE - 1)), dw = u2(insns + D * 2);
+        if ((dw & 0xff) != 0x28) throw new Fail("consent: handleMessage's default isn't a goto");
+        int dt = D + (byte) (dw >> 8);
+        int T2, A, R, ret, state;
+        int[] s1 = constString(insns, t2, n), s2 = constString(insns, t2 + 2, n);
+        if (s1 != null && s2 != null && s1[2] == 2 && s2[2] == 2 && s2[1] == sEnable && u2(insns + (t2 + 4) * 2) == 0x2071) {
+            T2 = t2; R = s1[0]; A = s2[0]; ret = dt;
+            if (A > 15 || R > 15 || u2(insns + (t2 + 6) * 2) != (R | A << 4)) throw new Fail("consent: message 2's log line has another shape");
+            state = 0;
+        } else if (t2 - 7 == dt) {
+            T2 = dt;
+            int w0 = u2(insns + T2 * 2), w1 = u2(insns + (T2 + 1) * 2), g = u2(insns + (T2 + 6) * 2);
+            R = (w0 >> 8) & 0xf; A = (w1 >> 8) & 0xf; ret = T2 + 6 + (byte) (g >> 8);
+            if ((w0 & 0xf0ff) != 0x0012 || (w1 & 0xf0ff) != (rootOp | self << 12) || u2(insns + (T2 + 2) * 2) != rootC
+                    || u2(insns + (T2 + 3) * 2) != 0x206e || u2(insns + (T2 + 4) * 2) != mSetVis || u2(insns + (T2 + 5) * 2) != (A | R << 4)
+                    || (g & 0xff) != 0x28) throw new Fail("consent: handleMessage's default has a case that isn't ours");
+            state = 1;
+        } else throw new Fail("consent: message 2 doesn't start with its log line");
+        if (ret < 0 || ret >= n || u2(insns + ret * 2) != (0x0f | R << 8)) throw new Fail("consent: the default doesn't end at 'return vR'");
+        if (A == R || A == self || R == self || self > 15) throw new Fail("consent: message 2's log registers clash");
+        // T2+7: invoke {this}, enable (3 units, quick or not); move vR, vK; goto <return vR>
+        int iv = u2(insns + (T2 + 7) * 2), mv = u2(insns + (T2 + 10) * 2), gt = u2(insns + (T2 + 11) * 2);
+        if ((iv >> 12) != 1 || W[iv & 0xff] != 3 || ((iv & 0xff) < 0x6e || (iv & 0xff) > 0x72) && ((iv & 0xff) < 0xf8 || (iv & 0xff) > 0xfa)
+                || (u2(insns + (T2 + 9) * 2) & 0xf) != self || mv != (0x01 | R << 8 | (mv >> 12) << 12) || (mv >> 12) == A
+                || (gt & 0xff) != 0x28 || T2 + 11 + (byte) (gt >> 8) != ret)
+            throw new Fail("consent: message 2 isn't 'enable; move; goto return'");
+        if (ret - (T2 + 6) < -128 || ret - (T2 + 6) > 127 || T2 - D > 127 || T2 - D < -128) throw new Fail("consent: the stub is too far from the default");
+        if (jumpsInto(m, T2, T2 + 7)) throw new Fail("consent: something jumps into message 2's log line");
+        // the switch: only the default may reach T2 once patched, and no key may land inside the stub
+        for (int i = 0, cnt = u2(insns + pl * 2 + 2); i < cnt; i++) {
+            int t = S + u4(insns + pl * 2 + 8 + 4 * i);
+            if (t > T2 && t < T2 + 7) throw new Fail("consent: another case jumps into message 2's log line");
+            if (state == 1 && t == T2) throw new Fail("consent: a message lands on the reveal stub");
+        }
+        return new int[] {T2, A, R, ret, self, state};
+    }
+
+    /* Is any unit in [lo, hi) covered by a try block of method m? */
+    boolean inTry(int[] m, int lo, int hi) {
+        int tries = u2(m[2] + 6), n = u4(m[2] + 12);
+        int t = m[2] + 16 + 2 * n + ((n & 1) == 1 ? 2 : 0);
+        for (int i = 0; i < tries; i++) {
+            int start = u4(t + 8 * i), cnt = u2(t + 8 * i + 4);
+            if (start < hi && start + cnt > lo) return true;
+        }
+        return false;
+    }
+
+    /* Does any branch, switch case or catch handler of method m land strictly inside (lo, hi)? */
+    boolean jumpsInto(int[] m, int lo, int hi) {
+        int insns = m[2] + 16, n = u4(m[2] + 12);
+        List<Integer> tg = new ArrayList<Integer>();
+        for (int pc = 0; pc < n; pc += width(insns, pc, n)) {
+            int w = u2(insns + pc * 2), op = w & 0xff;
+            if (op == 0x28) tg.add(pc + (byte) (w >> 8));
+            else if (op == 0x29) tg.add(pc + (short) u2(insns + pc * 2 + 2));
+            else if (op == 0x2a) tg.add(pc + u4(insns + pc * 2 + 2));
+            else if (op >= 0x32 && op <= 0x3d) tg.add(pc + (short) u2(insns + pc * 2 + 2));
+            else if (op == 0x2b || op == 0x2c) {
+                int p = pc + (u2(insns + pc * 2 + 2) | u2(insns + pc * 2 + 4) << 16), cnt = u2(insns + p * 2 + 2);
+                int first = op == 0x2b ? p + 4 : p + 2 + 2 * cnt;
+                for (int i = 0; i < cnt; i++) tg.add(pc + u4(insns + (first + 2 * i) * 2));
+            }
+        }
+        int tries = u2(m[2] + 6);
+        if (tries > 0) {
+            int t = insns + 2 * n + ((n & 1) == 1 ? 2 : 0), h = t + 8 * tries;
+            pos = h;
+            int lists = uleb();
+            for (int i = 0; i < lists; i++) {
+                int size = sleb();
+                for (int k = 0; k < Math.abs(size); k++) { uleb(); tg.add(uleb()); }
+                if (size <= 0) tg.add(uleb());
+            }
+        }
+        for (int x : tg) if (x > lo && x < hi) return true;
+        return false;
+    }
+
+    int sleb() {
+        int r = 0, s = 0, x;
+        do { x = b[base + pos++] & 0xff; r |= (x & 0x7f) << s; s += 7; } while ((x & 0x80) != 0);
+        if (s < 32 && (x & 0x40) != 0) r |= -1 << s;
+        return r;
     }
 
     void p4(int o, int v) { p2(o, v & 0xffff); p2(o + 2, v >>> 16); }

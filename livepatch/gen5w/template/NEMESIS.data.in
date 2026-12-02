@@ -65,10 +65,11 @@ tool=bin/lp-ccnc
 args=climate
 optional=1
 
-; Start-up profile screen (SystemUI's ConsentScreen): its window goes one layer lower (still under the rear camera)
-; so ccNC Profile's start-up chooser can sit on top, and HIDE_CONSENT_SCREEN only continues when the screen's own
-; 10 s timer would (no reverse / early camera, ACC and power state, no valet, no language dialog). Without ccNC's
-; chooser the car's own screen shows and works as before. See private/systemui/DESIGN.txt.
+; Start-up profile screen (SystemUI's ConsentScreen): ccNC's start-up chooser is what shows. The stock screen still
+; does the work, invisible: its window goes one layer lower (still under the rear camera), it starts hidden and only
+; shows itself after 12 s (under ccNC's chooser, or as the fallback when the chooser isn't there), and
+; HIDE_CONSENT_SCREEN only continues when the screen's own 10 s timer would (no reverse / early camera, ACC and
+; power state, no valet, no language dialog). See private/systemui/DESIGN.txt.
 [patch.5]
 target=/system/priv-app/SystemUI.odex
 engine=exec
