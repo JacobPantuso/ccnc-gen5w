@@ -116,6 +116,8 @@ final class ThemeStorePage {
                     if (dev.ccnc.common.Themes.apply(ctx) && ctx instanceof dev.ccnc.settings.MainActivity)
                         ((dev.ccnc.settings.MainActivity) ctx).themeChanged();
                     h.refresh();
+                    // Theme Settings comes and goes with the theme (its own font or start-up video).
+                    if (ctx instanceof dev.ccnc.settings.MainActivity) ((dev.ccnc.settings.MainActivity) ctx).reopenTab("Theme Store");
                 }
             });
             q.button("Remove", new Fn.Act() {

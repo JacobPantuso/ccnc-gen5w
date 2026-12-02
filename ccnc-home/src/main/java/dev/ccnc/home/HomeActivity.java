@@ -102,6 +102,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         live = new java.lang.ref.WeakReference<HomeActivity>(this);
+        dev.ccnc.common.Fonts.refresh(this);   // Setup's Font choice, before any view is made
         UninstallCleanup.run(this);   // after an uninstall + restart: removes Climate and Home (see the class)
         try { registerReceiver(popupActive, new android.content.IntentFilter(POPUP_ACTIVE)); } catch (Throwable ignored) { }
         StartupProfile.run(this);     // default profile / auto-advance on the start-up profile screen
@@ -1500,17 +1501,33 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 .setTitle("Theme")
                 .setSingleChoiceItems(names, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
-                        Theme.save(HomeActivity.this, ids[which]);
+                        Theme.choose(HomeActivity.this, ids[which]);
                         refreshTheme();
                         d.dismiss();
+                        openThemePage(ids[which]);
                     }
                 }).show();
+    }
+
+    /** A theme with its own font or start-up video: Setup's Theme Settings tab, with a choice for each. */
+    private void openThemePage(String themeId) {
+        if (themeId == null || !themeId.startsWith("pack.")) return;
+        String pack = themeId.substring(5);
+        dev.ccnc.common.ThemePacks.Pack p = dev.ccnc.common.ThemePacks.find(this, pack);
+        if (p == null || !p.extras()) return;
+        try {
+            startActivity(new Intent().setClassName("dev.ccnc.settings", "dev.ccnc.settings.MainActivity")
+                    .putExtra("open", "com.android.ThemeSettings").putExtra("tab_title", "Theme Settings")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable t) { android.util.Log.w("ccncHome", "theme page: " + t); }
     }
 
     /** Re-reads the saved theme and redraws everything if it changed. */
     private static final int R_ACCENT = 0x7f0f0001; // view tag key (any id with the app package prefix)
 
     private void refreshTheme() {
+        // Setup's Font choice changed: everything on screen was built with the old faces.
+        if (dev.ccnc.common.Fonts.refresh(this)) { if (!isFinishing()) recreate(); return; }
         Theme.loadAccent(this); // Settings may have changed it (ThemeProvider)
         Theme t = Theme.resolve(this, Theme.savedId(this));
         String iconsBefore = dev.ccnc.common.Palette.ICONS;

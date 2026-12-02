@@ -121,18 +121,24 @@ public final class Themes {
         CrashLog.install(c); // every ccNC app calls this first: from here a crash is shown on screen and saved
         String id = null;
         int accent = 0;
+        String font = null;
         android.database.Cursor cur = null;
         try {
             cur = c.getContentResolver().query(android.net.Uri.parse("content://dev.ccnc.home.theme/theme"), null, null, null, null);
             if (cur != null && cur.moveToFirst()) {
                 id = cur.getString(0);
                 accent = cur.getInt(1);
+                int fc = cur.getColumnIndex("font");
+                font = fc >= 0 ? cur.getString(fc) : null;
             }
         } catch (Throwable ignored) { // ccNC Home not installed: default theme
         } finally {
             if (cur != null) cur.close();
         }
-        return set(AUTO.equals(id) || id == null ? resolve(id) : find(c, id), accent);
+        boolean fontChanged = Fonts.use(c, font == null || font.length() == 0 ? null : font);   // Setup's Font choice
+        boolean changed = set(AUTO.equals(id) || id == null ? resolve(id) : find(c, id), accent);
+        if (fontChanged && !changed) Palette.VERSION++;   // screens are rebuilt for the new font too
+        return changed || fontChanged;
     }
 
     /** Points the Palette at a theme (with an accent override). */

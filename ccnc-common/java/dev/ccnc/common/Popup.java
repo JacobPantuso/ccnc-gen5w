@@ -107,6 +107,77 @@ public final class Popup extends Dialog {
         return this;
     }
 
+    /** Custom content under the title (e.g. a preview). */
+    public Popup view(View v) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = px(14);
+        box.addView(v, lp);
+        return this;
+    }
+
+    /** Short notes in a tinted card, each line with a small amber marker; an optional heading above them. */
+    public Popup notes(String heading, String[] lines) {
+        if (lines == null || lines.length == 0) return this;
+        LinearLayout card = new LinearLayout(a);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(px(18), px(10), px(18), px(10));
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(16 * dp);
+        g.setColor(Palette.LIGHT ? 0x1FE0A020 : 0x1FFFB43C);
+        card.setBackgroundDrawable(g);
+        if (heading != null) {
+            TextView h = text(heading, 13, Palette.SUBTEXT, Fonts.SEMIBOLD);
+            h.setPadding(0, 0, 0, px(2));
+            card.addView(h);
+        }
+        for (String l : lines) {
+            LinearLayout row = new LinearLayout(a);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, px(3), 0, px(3));
+            View dot = new View(a);
+            GradientDrawable d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(Palette.LIGHT ? 0xFFC88A10 : 0xFFFFB43C);
+            dot.setBackgroundDrawable(d);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(px(8), px(8));
+            dl.rightMargin = px(12);
+            row.addView(dot, dl);
+            row.addView(text(l, 15, Palette.TEXT, Fonts.REGULAR), new LinearLayout.LayoutParams(0, -2, 1f));
+            card.addView(row);
+        }
+        return view(card);
+    }
+
+    /**
+     * Buttons along the bottom, right-aligned, in order; the last one is the main action (accent fill), the others
+     * are quiet. The index passed to pick is the button's position in labels.
+     */
+    public Popup buttons(String[] labels, final Pick pick) {
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        row.setPadding(0, px(16), 0, 0);
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            boolean main = i == labels.length - 1;
+            // On the accent: dark text on light accents (mint, gold), white on the rest.
+            TextView b = text(labels[i], 18, !main ? Palette.TEXT : Palette.lum(Palette.ACCENT) > 0.55f ? 0xFF0B1117 : 0xFFFFFFFF, Fonts.SEMIBOLD);
+            b.setGravity(Gravity.CENTER);
+            b.setMinWidth(px(150));
+            b.setPadding(px(26), px(11), px(26), px(11));
+            b.setSingleLine(true);
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(26 * dp);
+            g.setColor(main ? Palette.ACCENT : softFill());
+            b.setBackgroundDrawable(g);
+            b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Chrome.beep(a); dismiss(); pick.onPick(idx); } });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = px(12);
+            row.addView(b, lp);
+        }
+        box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return this;
+    }
+
     /** A grid of round pictures, then optional text buttons below it (indexes after the pictures). */
     public Popup pictures(Bitmap[] pics, int selected, String[] buttons, final Pick pick) {
         GridLayout grid = new GridLayout(a);

@@ -46,7 +46,7 @@ import dev.ccnc.settings.sections.Sections;
  * a Section (sections/). No category, tab or row opens a stock Gen5W screen: what a normal app cannot change is shown
  * read-only with a note on the page.
  */
-public final class MainActivity extends Activity implements Host {
+public final class MainActivity extends Activity implements Host, dev.ccnc.common.FontPrompt.Rebuild {
 
     private static final String TAG = "ccncSetup";
     private static final int TOP = 94, BODY_H = 720 - 94 - 90;   // content ends above ccNC's bottom bar (y 630)
@@ -131,7 +131,7 @@ public final class MainActivity extends Activity implements Host {
         if (i != null && i.hasExtra("open")) { showGate(); handleOpen(i); }
     }
 
-    /** Extra "open": a category by its label or stock classId; optional int extra "tab". */
+    /** Extra "open": a category by its label or stock classId; optional int extra "tab" or string "tab_title". */
     private void handleOpen(Intent i) {
         String open = i == null ? null : i.getStringExtra("open");
         if (open != null) for (Entry e : entries) {
@@ -140,6 +140,8 @@ public final class MainActivity extends Activity implements Host {
                 openEntry(e, false);
                 int t = i.getIntExtra("tab", -1);
                 if (cat != null && t >= 0 && t < cat.tabs.size()) selectTab(t);
+                String tt = i.getStringExtra("tab_title");   // a tab by its title (Home's theme picker: Theme Settings)
+                if (tt != null) selectTabTitled(tt, -1);   // kept on the intent: a theme-change rebuild lands here again
                 break;
             }
         }
@@ -478,6 +480,43 @@ public final class MainActivity extends Activity implements Host {
     }
 
     @Override public void refresh() { renderPage(false); }
+
+    /**
+     * The font changed (Theme Settings): every view was made with the old faces, so Setup is rebuilt and reopened
+     * on the same category and tab.
+     */
+    @Override public void fontChanged() {
+        Intent i = new Intent(getIntent());
+        i.removeExtra("tab_title");
+        if (cur != null) {
+            i.putExtra("open", cur.label);
+            i.putExtra("tab", tab);
+        }
+        i.removeExtra("preview_ambient");
+        setIntent(i);
+        recreate();
+    }
+
+    /**
+     * Rebuilds the open category's tabs (e.g. Theme Settings comes and goes with the theme) and selects the tab with
+     * this title, else the same position. Runs after the tap that asked for it has finished redrawing.
+     */
+    public void reopenTab(final String title) {
+        final Entry e = cur;
+        final int was = tab;
+        if (e == null) return;
+        body.post(new Runnable() { @Override public void run() {
+            if (cur != e) return;
+            openEntry(e, false);
+            selectTabTitled(title, was);
+        } });
+    }
+
+    private void selectTabTitled(String title, int fallback) {
+        if (cat == null) return;
+        for (int k = 0; k < cat.tabs.size(); k++) if (cat.tabs.get(k).title.equals(title)) { selectTab(k); return; }
+        if (fallback >= 0 && fallback < cat.tabs.size()) selectTab(fallback);
+    }
 
     /** The shared ccNC theme changed: redraw everything with the new palette. */
     public void themeChanged() {

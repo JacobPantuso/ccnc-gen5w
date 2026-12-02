@@ -19,8 +19,10 @@ public final class Patch {
             ZipFile z = new ZipFile(a[1]);
             for (Enumeration<? extends ZipEntry> en = z.entries(); en.hasMoreElements();) {
                 ZipEntry e = en.nextElement();
-                if (e.getName().startsWith("res/raw/") && (e.getName().contains("welcome") || e.getName().contains("goodbye") || e.getSize() > 1000000))
-                    System.out.println(e.getSize() + " " + e.getName());
+                if (e.getName().startsWith("res/raw/") && (e.getName().contains("welcome") || e.getName().contains("goodbye") || e.getSize() > 1000000)
+                        || e.getName().startsWith("assets/ccnc_"))   // ccNC's markers (a theme's start-up video)
+                    System.out.println(e.getSize() + " " + e.getName() + (e.getName().startsWith("assets/ccnc_") && e.getSize() < 200
+                            ? " " + new String(read(z.getInputStream(e)), "UTF-8").trim().replaceAll("\\s+", "_") : ""));   // a marker's text
             }
             return;
         }
@@ -40,9 +42,12 @@ public final class Patch {
         }
         if (a.length < 3) { System.err.println("usage: Patch in.apk out.apk entry=file ..."); System.exit(2); }
         Map<String, File> repl = new HashMap<String, File>();
+        // "+name=file": added at the end (STORED), or replaced when the apk already has it (a marker entry).
+        Map<String, File> add = new java.util.LinkedHashMap<String, File>();
         for (int i = 2; i < a.length; i++) {
             int eq = a[i].indexOf('=');
-            repl.put(a[i].substring(0, eq), new File(a[i].substring(eq + 1)));
+            if (a[i].startsWith("+")) add.put(a[i].substring(1, eq), new File(a[i].substring(eq + 1)));
+            else repl.put(a[i].substring(0, eq), new File(a[i].substring(eq + 1)));
         }
         ZipFile in = new ZipFile(a[0]);
         ZipOutputStream out = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(a[1])));
@@ -61,6 +66,7 @@ public final class Patch {
                     if (e.getName().startsWith(part[0]) && e.getName().endsWith(part[1])) { r = w.getValue(); wildHits++; System.out.println("replacing " + e.getName() + " (" + e.getSize() + " bytes)"); break; }
                 }
             }
+            if (r == null && add.containsKey(e.getName())) { r = add.remove(e.getName()); done--; }   // replaced, not counted
             ZipEntry n = new ZipEntry(e.getName());
             n.setTime(e.getTime());
             if (r != null) {
@@ -86,6 +92,20 @@ public final class Patch {
                 out.putNextEntry(n);
                 copy(in.getInputStream(e), out);
             }
+            out.closeEntry();
+        }
+        for (Map.Entry<String, File> x : add.entrySet()) {   // new entries, after the stock ones
+            byte[] data = read(new FileInputStream(x.getValue()));
+            CRC32 crc = new CRC32();
+            crc.update(data);
+            ZipEntry n = new ZipEntry(x.getKey());
+            n.setMethod(ZipEntry.STORED);
+            n.setSize(data.length);
+            n.setCompressedSize(data.length);
+            n.setCrc(crc.getValue());
+            n.setTime(0);
+            out.putNextEntry(n);
+            out.write(data);
             out.closeEntry();
         }
         out.close();
