@@ -2,6 +2,7 @@ package com.hkmc.media.sxm65h;
 /** Compile-time stub (NOT packaged). Only the callbacks ccNC overrides. */
 public class Listener {
     public Listener() {}
+    public void onAlbumArtsReceived(int channelId, ChannelArt[] arts) {}
     public void onAllAvailableCategoriesReceived(Category[] categories, int result) {}
     public void onAllAvailableChannelsReceived(Channel[] channels, int result) {}
     public void onAllAvailableChannelsImgReceived(Channel[] channels, int result) {}

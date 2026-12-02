@@ -12,5 +12,6 @@ public class Manager {
     public int tuneDirect(int channelId, boolean override) { return 0; }
     public int requestContentDescription(int channelId) { return 0; }
     public int requestChannelArt(int channelId) { return 0; }
+    public String requestAlbumArt(int channelId) { return ""; }
     public int isChannelSubscribed(int channelId) { return 0; }
 }

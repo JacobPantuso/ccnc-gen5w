@@ -220,7 +220,9 @@ final class SxmView extends View {
     }
 
     private void drawNowPlaying(Canvas c) {
-        artOrTile(c, new RectF(X(560f), X(124f), X(800f), X(364f)), s.current, s.name);
+        RectF box = new RectF(X(560f), X(124f), X(800f), X(364f));
+        if (s.album != null && s.albumChannel == s.current) StationArt.image(c, box, s.album, bmp, 0xFF15212C);
+        else artOrTile(c, box, s.current, s.name);   // no album art: the channel's logo
 
         float x = 840f;
         boolean preview = s.current == Sxm.PREVIEW;

@@ -75,7 +75,7 @@ final class SxmHkmcBackend implements Sxm.Backend {
             if (cd == null) return;
             Sxm.Channel c = Sxm.find(s, cd.mChannelID);
             if (c != null) { c.artist = trim(cd.mArtist); c.title = trim(cd.mTitle); }
-            if (cd.mChannelID == s.current) { s.artist = trim(cd.mArtist); s.title = trim(cd.mTitle); }
+            if (cd.mChannelID == s.current) song(trim(cd.mArtist), trim(cd.mTitle));
             emit();
         }
 
@@ -85,8 +85,7 @@ final class SxmHkmcBackend implements Sxm.Backend {
             if (c.mChannelID != s.current) setCurrent(c.mChannelID);
             s.name = pick(c.mChannelLongName, c.mChannelShortName, s.name);
             s.categoryName = pick(c.mCategoryLongName, c.mCategoryShortName, s.categoryName);
-            s.artist = trim(c.mArtist);
-            s.title = trim(c.mTitle);
+            song(trim(c.mArtist), trim(c.mTitle));
             s.currentSubscribed = c.mIsSubscribed != 0;
             merge(c);
             emit();
@@ -145,6 +144,15 @@ final class SxmHkmcBackend implements Sxm.Backend {
             for (ChannelArt a : arts) if (a != null && a.mFilename != null && a.mImageType == 0) { file = a.mFilename; break; } // logo
             if (file == null) for (ChannelArt a : arts) if (a != null && a.mFilename != null) { file = a.mFilename; break; }
             if (file != null) loadArt(ch, file);
+        }
+
+        /** The song's album art, as the stock radio shows it; no file name = the song has none. */
+        @Override public void onAlbumArtsReceived(final int ch, ChannelArt[] arts) {
+            if (ch != s.current) return;   // setCurrent asks for the new channel's
+            String file = "";
+            if (arts != null) for (ChannelArt a : arts) if (a != null && !trim(a.mFilename).isEmpty()) { file = trim(a.mFilename); break; }
+            final String f = file;
+            io.execute(new Runnable() { @Override public void run() { loadAlbum(ch, f); } });
         }
 
         @Override public void onSignalQualityChanged(int state, int composite, int satellite, int terrestrial) {
@@ -257,12 +265,48 @@ final class SxmHkmcBackend implements Sxm.Backend {
         s.artist = c != null ? c.artist : "";
         s.title = c != null ? c.title : "";
         s.currentSubscribed = c == null || c.subscribed || ch == Sxm.PREVIEW;
+        s.album = null;
+        requestAlbum(ch);
         if (!s.art.containsKey(ch) && artAsked.add(ch)) {
             final Manager m = mgr();
             if (m != null) io.execute(new Runnable() { @Override public void run() {
                 try { m.requestChannelArt(ch); } catch (Throwable ignored) { }
             } });
         }
+    }
+
+    /** Artist and title of the channel playing; a new song asks for its album art. */
+    private void song(String artist, String title) {
+        boolean changed = !artist.equals(s.artist) || !title.equals(s.title);
+        s.artist = artist;
+        s.title = title;
+        if (changed) requestAlbum(s.current);
+    }
+
+    private void requestAlbum(final int ch) {
+        if (ch <= 0) return;
+        io.execute(new Runnable() { @Override public void run() {
+            Manager m = mgr();
+            if (m == null) return;
+            try { loadAlbum(ch, trim(m.requestAlbumArt(ch))); }
+            catch (Throwable t) { Log.i(TAG, "no album art: " + t); }
+        } });
+    }
+
+    /** On the worker. Always decoded again: the service may reuse a file name for the next song. */
+    private void loadAlbum(final int ch, String file) {
+        Bitmap d = null;
+        if (!file.isEmpty()) {
+            try { d = BitmapFactory.decodeFile(file); } catch (Throwable ignored) { }
+            if (d == null) Log.i(TAG, "album art not readable: " + file);
+        }
+        final Bitmap b = d;
+        ui.post(new Runnable() { @Override public void run() {
+            if (ch != s.current) return;
+            s.album = b;
+            s.albumChannel = ch;
+            emit();
+        } });
     }
 
     private void merge(Channel c) {

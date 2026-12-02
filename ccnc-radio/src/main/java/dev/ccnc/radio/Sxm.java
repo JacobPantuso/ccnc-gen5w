@@ -49,6 +49,9 @@ final class Sxm {
         int signal = -1, antenna = -1, module = -1, tuneState = -1;
         /** Channel art (logo) per channel number, as far as it has arrived. */
         final Map<Integer, Bitmap> art = new HashMap<Integer, Bitmap>();
+        /** Album art of the song on channel {@link #albumChannel}, null when the song has none (then the logo shows). */
+        Bitmap album;
+        int albumChannel;
     }
 
     interface Listener { void onSxm(State s); }
