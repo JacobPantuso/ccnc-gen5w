@@ -61,7 +61,8 @@ public final class DevMenu {
     /**
      * The ccNC system patches: LivePatch step, name, target file, md5 of the 1.x byte-patched file ("" = none).
      * LivePatch (ccnc.gen5w 2.x) adapts each step to the firmware at install, so a step that installed is
-     * supported; its tool records the result in /data/ccnc/livepatch/<step> (applied | unsupported).
+     * supported; its tool records the result in /data/ccnc/livepatch/<step> (applied | unsupported | error | off, the
+     * last when the owner turned it off in ccNC Setup: SystemChanges).
      */
     private static final String[][] PATCHES = {
             {"volume", "Volume Strip Off", "/system/framework/automotive-service.odex", "f426a78f829b935005995b4f998863ca"},
@@ -794,9 +795,16 @@ public final class DevMenu {
         if (lp.equals("applied")) return mounted ? new Object[]{"Active", GOOD} : new Object[]{"Installed, restart to apply", WARN};
         if (lp.equals("unsupported")) return new Object[]{mounted ? "Not supported here (another package patches this file)" : "Not supported on this firmware", 0};
         if (lp.equals("error")) return new Object[]{"Patch tool error (see NEMESIS's log)", BAD};
+        if (lp.equals("off")) return new Object[]{"Turned off in ccNC Setup", 0};
         if (mounted) return new Object[]{"Patched by LivePatch (no ccNC record)", WARN};
         if (PATCHES[i][3].length() > 0 && PATCHES[i][3].equals(md5(path))) return new Object[]{"Active (1.x patch)", GOOD};
         return new Object[]{"Off", 0};
+    }
+
+    /** PATCHES index of a step name, -1 if none. */
+    static int patchIndex(String step) {
+        for (int i = 0; i < PATCHES.length; i++) if (PATCHES[i][0].equals(step)) return i;
+        return -1;
     }
 
     /** The map skin's record (bin/navimap.sh writes it; the mount itself is in the navigation's own view). */
@@ -809,6 +817,7 @@ public final class DevMenu {
         if (r.equals("crashed")) return new Object[]{"Turned off: navigation restarted after applying", BAD};
         if (r.equals("unsupported")) return new Object[]{"Not supported on this map version", 0};
         if (r.equals("error")) return new Object[]{"Error (see NEMESIS's navimap log)", BAD};
+        if (r.equals("off")) return new Object[]{"Turned off in ccNC Setup", 0};
         return new Object[]{"Off", 0};
     }
 

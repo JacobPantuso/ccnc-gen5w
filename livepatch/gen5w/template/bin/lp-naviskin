@@ -13,6 +13,8 @@ mark() {
     echo "$2" > "/data/ccnc/livepatch/$1" 2>/dev/null && chmod 644 "/data/ccnc/livepatch/$1" 2>/dev/null
     return 0
 }
+# Turned off in ccNC Setup (/data/ccnc/lp-off/<step>): the apk passes through stock.
+[ -e "${CCNC_LP_OFF:-/data/ccnc/lp-off}/$step" ] && { mark $step off; echo "lp-naviskin $kind: turned off in ccNC Setup; left stock"; exit 10; }
 L=files/naviskin/$kind.list
 [ -s files/naviskin.jar ] || { echo "lp-naviskin: missing files/naviskin.jar"; exit 1; }
 [ -s "$L" ] || { echo "lp-naviskin: missing $L"; exit 1; }

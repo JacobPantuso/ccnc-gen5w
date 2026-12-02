@@ -58,6 +58,7 @@ public final class VolumeOsdService extends Service {
     private HandlerThread pollThread;
     private Handler pollH;
     private int tickN;
+    private volatile boolean barOff;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             try { poll(); } catch (Throwable t) { Log.w(TAG, "poll", t); }
@@ -109,6 +110,8 @@ public final class VolumeOsdService extends Service {
         // About once a second: the car's start-up screen state, so the start-up diary sees every screen the car
         // makes, also when ccNC got no signal for it (StartupDiary.track only writes when it changes).
         if (++tickN % 12 == 0) StartupDiary.track(this, "monitor");
+        // The volume step turned off in ccNC Setup (and rebuilt): the Gen5W strip is back, so ccNC's bar stays out.
+        if (tickN % 12 == 1) barOff = dev.ccnc.common.SystemChanges.volumeBarOff();
         // The active stream on every check: Android Auto / CarPlay guidance switches it for each prompt, and a
         // stream that only became active isn't a volume change (it showed the bar on every turn-by-turn prompt).
         if (mCur != null) {
@@ -121,7 +124,7 @@ public final class VolumeOsdService extends Service {
         boolean changed = lastStream >= 0 && stream == lastStream && (v != last || mute != lastMute);
         if (logged++ < 3 || changed) Log.i(TAG, "stream=" + stream + " vol=" + v + " mute=" + mute + " label=" + label(stream));
         last = v; lastMute = mute; lastStream = stream;
-        if (changed) {
+        if (changed && !barOff) {
             final int fv = v; final boolean fm = mute; final String fl = label(stream);
             h.post(new Runnable() { @Override public void run() { view.label = fl; view.muted = fm; show(fv); } });
         }

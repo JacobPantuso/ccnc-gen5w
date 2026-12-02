@@ -35,6 +35,8 @@ mode=background
 ; where a step doesn't fit, its tool leaves the file stock (exit 10) instead of failing the whole install;
 ; a tool error (crash, bad file) stops the install before anything is committed.
 ; No stop/restart: all five are read at boot, so they apply with NEMESIS's single restart after the queue.
+; Every step can be turned off in ccNC Setup (General > ccNC System Changes): /data/ccnc/lp-off/<step> makes its tool
+; pass the file through stock. Setup then runs `nemesis livepatch repair ccnc.gen5w` (no cache) and asks for a restart.
 
 ; Gen5W volume strip off (ccNC Home shows its own): MicomVolumePanel.onShowVolumeChanged* return at once.
 ; Also skips the system's own "AV off" OSD at boot (ModeManagerService.handleAvOff -> showNotification(1000)),

@@ -36,6 +36,12 @@ if [ -f "$VOL" ] && [ -f "$RSH" ] && [ -f "$CLI" ]; then
   # 3. a truncated file is a tool error (3), not "doesn't fit"
   python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)//2])" "$VOL" $T/trunc.odex
   [ "$(run volume $T/trunc.odex $T/x)" = 3 ] && [ ! -e $T/x ] && ok "truncated input exits 3" || bad "truncated input ($(cat $T/log))"
+  # 1b. avoff (the volume step turned off in Setup, side popups on): only handleAvOff's call goes, the strip stays;
+  # volume on top of it gives exactly the on-car volume bytes
+  [ "$(run avoff $VOL $T/avoff.odex)" = 0 ] && [ "$(run avoff $T/avoff.odex $T/x)" = 10 ] && [ ! -e $T/x ] && ok "avoff output, re-run exits 10" || bad "avoff ($(cat $T/log))"
+  [ "$(run check volume $T/avoff.odex)" = 0 ] && ok "avoff leaves the volume strip stock" || bad "avoff touched the strip"
+  [ "$(run volume $T/avoff.odex $T/av-vol.odex)" = 0 ] && [ "$(md5f $T/av-vol.odex)" = $GOLD_VOL ] && ok "volume on avoff's output = on-car bytes" || bad "volume after avoff"
+  [ "$(run avoff $RSH $T/x)" = 1 ] && [ ! -e $T/x ] && ok "avoff refuses RightScreenHome (1)" || bad "avoff wrong file"
 else
   skip "stock odex files not found (set CCNC_STOCK): file tests"
 fi
@@ -100,6 +106,26 @@ for c in "0:0:applied" "10:10:applied" "1:10:unsupported" "3:1:error" "137:1:err
   rm -rf $T/lp
   got=$(cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp sh "$OLDPWD/$LP" volume $T/in $T/out >/dev/null 2>&1; echo $?)
   [ "$got" = $want ] && [ "$(cat $T/lp/volume 2>/dev/null)" = $mark ] && ok "lp-ccnc: tool exit $rc -> $want ($mark)" || bad "lp-ccnc: tool exit $rc gave $got ($(cat $T/lp/volume 2>/dev/null))"
+done
+
+# 4a. off switches (ccNC Setup: /data/ccnc/lp-off/<step>): the file passes through (10) with an "off" record and the
+# patcher doesn't run; the volume step off with side popups on runs only avoff; consent off removes its md5 record
+printf '#!/bin/sh\necho "$5" > "%s/dvm-mode"\nfor a; do o=$a; done\necho out > "$o"\nexit 0\n' $T > $T/dvm; chmod +x $T/dvm
+lpoff() { # <off steps> <mode> -> exit code
+  rm -rf $T/lp $T/off $T/dvm-mode; mkdir -p $T/lp $T/off; echo stale > $T/lp/consent.md5
+  for s in $1; do echo off > $T/off/$s; done
+  (cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp CCNC_LP_OFF=$T/off sh "$OLDPWD/$LP" $2 $T/in $T/out >/dev/null 2>&1; echo $?)
+}
+for m in sideosd climate consent; do
+  [ "$(lpoff $m $m)" = 10 ] && [ "$(cat $T/lp/$m)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: $m off -> 10, record off, patcher not run" || bad "lp-ccnc: $m off"
+done
+[ ! -e $T/lp/consent.md5 ] && ok "lp-ccnc: consent off removes its md5 record" || bad "lp-ccnc: consent off kept consent.md5"
+[ "$(lpoff "volume sideosd" volume)" = 10 ] && [ "$(cat $T/lp/volume)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: volume and sideosd off -> 10, record off" || bad "lp-ccnc: volume+sideosd off"
+[ "$(lpoff volume volume)" = 0 ] && [ "$(cat $T/dvm-mode)" = avoff ] && [ "$(cat $T/lp/volume)" = off ] && ok "lp-ccnc: volume off, sideosd on -> avoff, record off" || bad "lp-ccnc: volume off alone ($(cat $T/dvm-mode 2>/dev/null))"
+[ "$(lpoff sideosd volume)" = 0 ] && [ "$(cat $T/dvm-mode)" = volume ] && [ "$(cat $T/lp/volume)" = applied ] && ok "lp-ccnc: another step off leaves volume on" || bad "lp-ccnc: volume with sideosd off"
+for t in lp-naviskin:popup lp-welcome:; do
+  tool=${t%%:*}; arg=${t#*:}
+  grep -q 'CCNC_LP_OFF:-/data/ccnc/lp-off' ../gen5w/template/bin/$tool && ok "$tool honours the off switch" || bad "$tool has no off switch"
 done
 
 # 4b. consent's md5 record (what ccNC compares the mounted SystemUI.odex with): written with the output's md5 on 0,

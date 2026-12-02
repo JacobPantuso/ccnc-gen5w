@@ -22,7 +22,8 @@ import dev.ccnc.settings.api.Sys;
  * Stock tab order (GeneralSettings.zn()): SW Info/Update, System Info [Utils.wD], Bluetooth Remote Lock [India],
  * Date & Time, Language [Utils.wB], Keyboard, Units [util.i], Media Options [Utils.wi], Reset [Utils.wg].
  * Feature checks are the stock app's own statics, called through its class loader ({@link GeneralStock}).
- * Everything is on ccNC pages; nothing opens the stock General screen:
+ * Everything is on ccNC pages; nothing opens the stock General screen. ccNC adds one tab of its own after System Info:
+ *   ccNC System Changes   a switch for each change ccNC makes to the car's software ({@link SystemChangesPage}).
  *   Software Info/Update  versions, read only. The USB / OTA update itself is the system updater (uid system,
  *                         REBOOT / recovery): BLOCKED for a normal app, said so on the page.
  *   System Info           storage figures (StatFs), read only like the stock page.
@@ -70,6 +71,11 @@ public final class GeneralSection extends Section {
                 @Override public void build(Page p) { systemInfo(p, x); }
             });
         }
+
+        // ccNC's own: turn off any change ccNC makes to the car's software (LivePatch steps, map skin, NAV / MEDIA keys).
+        c.tab("ccNC System Changes", new Fn.Build() {
+            @Override public void build(Page p) { SystemChangesPage.build(p); }
+        });
 
         // Date & Time: stock ClockSettingPref (date_time_prefs_common.xml + 24-hour value), always added by the stock app.
         c.tab(c.word(3013, "Date & Time"), new Fn.Build() {

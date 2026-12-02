@@ -8,12 +8,14 @@ listener_on && log "notification listener on"
 [ -f ./scripts/devtools.sh ] && sh ./scripts/devtools.sh
 
 # Step records for the developer menu: a step's tool writes its own, but when NEMESIS reuses a cached result the
-# tool doesn't run. Fill in a missing one from LivePatch's status (built or mounted = applied).
+# tool doesn't run. Fill in a missing one: a step turned off in ccNC Setup is off, else from LivePatch's status
+# (built or mounted = applied).
 st=$(nemesis livepatch status 2>/dev/null)
 mkdir -p "$CCNC_DIR/livepatch" && chmod 755 "$CCNC_DIR" "$CCNC_DIR/livepatch"
 for s in $STEPS; do
     n=${s%%:*}; t=${s#*:}
     [ -f "$CCNC_DIR/livepatch/$n" ] && continue
+    [ -e "$LP_OFF/$n" ] && { echo off > "$CCNC_DIR/livepatch/$n"; chmod 644 "$CCNC_DIR/livepatch/$n"; continue; }
     case "$st" in
         *"$t mounted"*|*"$t farmed"*) echo applied > "$CCNC_DIR/livepatch/$n" ;;
         *) echo unsupported > "$CCNC_DIR/livepatch/$n" ;;

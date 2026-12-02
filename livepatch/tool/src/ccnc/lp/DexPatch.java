@@ -9,6 +9,8 @@
  *   volume   Lcom/hkmc/micom/MicomVolumePanel; onShowVolumeChanged(..)V and onShowVolumeChangedNew(..)V
  *            -> insns[0] = return-void; and ModeManagerService.handleAvOff's AV off OSD (showNotification(1000)
  *            after "show AV off OSD") -> nops, when that shape is there (else left as it is)
+ *   avoff    only volume's ModeManagerService.handleAvOff edit (the volume step turned off in ccNC Setup while the
+ *            side-popups step is on: the strip stays stock, the boot AV off OSD sideosd causes is still skipped)
  *   sideosd  every class under Lcom/mobis/splitscreen/right/ that declares canShowSSOsd()Z,
  *            canShowSSOsd(ZZZ)Z (also the binder stub's), canShowSSOsdWithoutVR()Z or canShowSSOsdWithDispOff()Z
  *            -> "const/4 v0, 0; return v0". (ZZZ) has to go too: track-change popups ask through it. The
@@ -68,7 +70,7 @@ public final class DexPatch {
                 System.exit(d.run(a[1], false));
             }
             if (a.length != 3) {
-                System.out.println("usage: DexPatch <volume|sideosd|climate|consent> <in> <out> | check <mode> <in>");
+                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff> <in> <out> | check <mode> <in>");
                 System.exit(2);
             }
             DexPatch d = new DexPatch(read(new File(a[1])));
@@ -97,6 +99,7 @@ public final class DexPatch {
         if (mode.equals("sideosd")) return sideosd(write);
         if (mode.equals("climate")) return climate(write);
         if (mode.equals("consent")) return consent(write);
+        if (mode.equals("avoff")) return avoff(write);
         throw new Fail("unknown mode " + mode);
     }
 
@@ -122,6 +125,17 @@ public final class DexPatch {
         }
         if (osd < 0) say("volume: no AV off OSD call found on this build; left as it is");
         return done == ms.size() ? DONE : PATCHABLE;
+    }
+
+    /**
+     * The volume step turned off in ccNC Setup while the side-popups step stays on: the Gen5W volume strip stays
+     * stock, but the boot AV off OSD that sideosd causes is still skipped (only that edit of the volume mode).
+     */
+    int avoff(boolean write) {
+        if (classDef("Lcom/hkmc/micom/MicomVolumePanel;") < 0) throw new Fail("avoff: not automotive-service (no MicomVolumePanel)");
+        int osd = avOffOsd(write);
+        if (osd < 0) throw new Fail("avoff: no AV off OSD call found on this build");
+        return osd == 1 ? DONE : PATCHABLE;
     }
 
     /**

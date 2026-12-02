@@ -49,6 +49,9 @@ installed() { pm path "$1" 2>/dev/null | grep -q "^package:"; }
 # developer-menu tools (verify.sh, nemesis-d) and, between an uninstall and the restart, uninstall-pending.
 CCNC_DIR=/data/ccnc
 PENDING=$CCNC_DIR/uninstall-pending
+# Steps turned off in ccNC Setup (General > ccNC System Changes): one file per step name. The step tools leave that
+# file stock; kept over updates, removed with the rest of /data/ccnc on uninstall.
+LP_OFF=$CCNC_DIR/lp-off
 # step:target, for the developer menu's records
 STEPS="volume:/system/framework/automotive-service.odex sideosd:/system/app/RightScreenHome.odex climate:/system/app/HKMC_Climate.odex consent:/system/priv-app/SystemUI.odex welcome:/system/app/WelcomeGoodbye.apk navipopup:/system/app/HKMC_NaviPopupService.apk naviscreen:/system/app/HKMC_Navi_ExSL.apk"
 # The start-up screen step. HMG-API's maps don't list SystemUI.odex (hmgapi-src, CEEV.CAN 250818); should a map on
