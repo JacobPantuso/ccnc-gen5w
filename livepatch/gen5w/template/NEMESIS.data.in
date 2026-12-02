@@ -3,7 +3,7 @@
 version=1.2
 id=ccnc.gen5w
 name=ccNC for Gen5W
-type=application
+type=application,service
 package-version=@VERSION@
 short-desc="ccNC-style home screen and apps for Gen5W, all in one."
 detailed-desc="ccNC Home and ccNC apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Voice Memo and Profile. Also a ccNC start-up profile screen, ccNC volume and climate popups, ccNC Climate on the climate buttons and the ccNC start-up video."
@@ -18,6 +18,18 @@ preuninstall=scripts/preun.sh
 kind=sh
 path=bin/open.sh
 uid=root
+
+; ccNC colours for the stock map's own UI (map buttons, menus, search, lists, keyboard): the engine draws them from an
+; image pack on the map storage (/storage/navi2, not /system, so not a LivePatch target). bin/navimap.sh builds ccNC's
+; copy of the unit's own pack into /data/ccnc/naviskin and bind-mounts it at boot, only before the navigation starts
+; and only over the exact pack it was built from; off in NEMESIS safe mode, after two navigation crashes, or with
+; /data/ccnc/naviskin/off. The pack on the map storage and the engine are never written.
+[service.0]
+name=navimap
+kind=sh
+path=bin/navimap.sh
+uid=root
+mode=background
 
 ; Each step finds its code by stable class names / strings, not by firmware-specific names. On a firmware
 ; where a step doesn't fit, its tool leaves the file stock (exit 10) instead of failing the whole install;
@@ -67,4 +79,23 @@ optional=1
 target=/system/app/WelcomeGoodbye.apk
 engine=exec
 tool=bin/lp-welcome
+optional=1
+
+; ccNC look for the stock navigation's popups (route questions, alternative route, loading): card, buttons, icons and
+; spinners. PNG entries only (same names, sizes and 9-patch layout); a group that doesn't match the stock apk stays
+; stock. A separate process from the map: the engine keeps guiding if it misbehaves. Not in HMG-API's car map.
+[patch.6]
+target=/system/app/HKMC_NaviPopupService.apk
+engine=exec
+tool=bin/lp-naviskin
+args=popup
+optional=1
+
+; ccNC look for the stock navigation's own Android screens: the start-up loading screen, the searching spinner and the
+; OSD strip. PNG entries only; the engine's own UI is the map skin's ([service.0]).
+[patch.7]
+target=/system/app/HKMC_Navi_ExSL.apk
+engine=exec
+tool=bin/lp-naviskin
+args=navi
 optional=1
