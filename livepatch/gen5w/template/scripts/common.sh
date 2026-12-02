@@ -71,3 +71,15 @@ listener_off() {
     IFS=$old_ifs
     settings put secure enabled_notification_listeners "$new"
 }
+
+# The default home screen (the "Always" answer in Android's Home chooser). Android keeps it with the set of home apps
+# it was chosen from, and an uninstall only drops the removed app's own: an "Always" on the stock home survived
+# uninstalling and reinstalling ccNC, and the Gen5W setup has no screen to clear it. dev.ccnc.common.HomeChoice (in
+# every ccNC apk) clears it as root through the package service: home_choice status|clear, using ccNC Home's apk.
+home_choice() {
+    a=$(pm path dev.ccnc.home 2>/dev/null); a=${a#package:}
+    [ -n "$a" ] || { echo "ccNC Home isn't installed"; return 1; }
+    b=$BOOTCLASSPATH
+    [ -n "$b" ] || while read x y z; do [ "$x" = export ] && [ "$y" = BOOTCLASSPATH ] && b=$z; done < /init.environ.rc
+    BOOTCLASSPATH=$b ANDROID_ROOT=/system ANDROID_DATA=/data CLASSPATH=$a app_process /system/bin dev.ccnc.common.HomeChoice "$1" 2>&1
+}

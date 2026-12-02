@@ -13,6 +13,9 @@ case $caller in
     *) if grep -q "^id=$ID\$" "$STAGE/NEMESIS.data" 2>/dev/null; then log "update: keeping the apps"; exit 0; fi ;;
 esac
 listener_off
+# The default home screen goes too, whichever home it was (ccNC Home's would only go with Home after the restart, and
+# the stock home's would stay and stop the Home key from ever offering ccNC Home after a reinstall).
+r=$(home_choice clear); log "default home: $r"
 for a in $APPS; do
     case ${a#*:} in dev.ccnc.climate|dev.ccnc.home) ;; *) pm uninstall "${a#*:}" >/dev/null 2>&1 ;; esac
 done

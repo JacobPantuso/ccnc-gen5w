@@ -11,7 +11,7 @@ import dev.ccnc.settings.api.Section;
 /**
  * Theme / Screen Layout (stock classId com.android.ThemeSettings, app com.android.themesettings).
  *
- * ccNC's own tabs first (ccNC Theme, Theme Store, Accent Colour), then the stock menus in the stock
+ * ccNC's own tabs first (ccNC Theme, Theme Store, Accent Colour, Home Screen), then the stock menus in the stock
  * MainActivity.createTab() order, each gated by the stock app's own static check (obfuscated
  * com.android.themesettings.util.i / ClusterUtils, called through the stock class loader):
  *   i.da()                          Digital Picture Frame     NOT PORTED (note): pictures come from the Bluelink phone app
@@ -80,6 +80,10 @@ public final class ThemeSection extends Section {
                     @Override public void set(int v) { homePut(ctx, "accent", null, dev.ccnc.common.Themes.ACCENTS[v], true); }
                 });
             }
+        });
+        // Which home the Home key opens, and a way to choose again (an "Always" tapped by mistake used to stick).
+        c.tab(HomeScreenPage.TAB, new dev.ccnc.settings.api.Fn.Build() {
+            @Override public void build(dev.ccnc.settings.api.Page p) { HomeScreenPage.build(ctx, p); }
         });
     }
 

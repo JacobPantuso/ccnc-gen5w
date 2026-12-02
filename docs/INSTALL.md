@@ -44,6 +44,8 @@
 
 1. Press the **Home** button. Android asks which home screen to use: choose **ccNC Home**, then **Always**.
 2. Optional: pick a theme in **Settings > Screen Theme > ccNC Theme**, or get more from the **Theme Store**.
+3. Chose the wrong home screen, or **Always** by mistake? Go to **Settings > Screen Theme > Home Screen** and tap
+   **Choose Home Screen**: Android asks again.
 
 ## Updating
 
