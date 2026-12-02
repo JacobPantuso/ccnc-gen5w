@@ -59,8 +59,12 @@ ism && [ "$(rec)" = active ] && ok "boot: mounted before the navigation starts" 
 run - - 1139
 [ "$(grep -c " $PACK " "$R/proc/mounts")" = 1 ] && cmp -s "$COPY" "$T/copy1" && ok "already mounted: left as it is" || bad "remount: $(cat "$T/log")"
 : > "$R/proc/mounts"
-# 4. the navigation dies twice after the mount: unmounted while it's down, off from then on
-run - - 1139 - 1200 -
+# 4. the navigation restarts once (down for a few seconds): one death, the skin stays
+run - - 1139 - - - 1200
+ism && [ "$(rec)" = active ] && ok "one navigation restart: still active" || bad "one restart: $(rec) $(cat "$T/log")"
+: > "$R/proc/mounts"
+# the navigation dies twice after the mount: unmounted while it's down, off from then on
+run - - 1139 - - 1200 1300 -
 ! ism && [ "$(rec)" = crashed ] && ok "crash guard unmounts and turns the skin off" || bad "crash: $(rec) $(cat "$T/log")"
 run - - 1139
 ! ism && [ "$(rec)" = crashed ] && ok "stays off after a crash" || bad "after crash: $(cat "$T/log")"
