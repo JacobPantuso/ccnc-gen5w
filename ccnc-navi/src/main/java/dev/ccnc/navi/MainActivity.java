@@ -165,7 +165,7 @@ public final class MainActivity extends Activity {
             if (guiding() && destination != null) mapSub = "To " + destination.title();
             else if (guiding()) mapSub = "Guidance on";
             tile(c, 60f, top, 460f, 440f, "navi", "Map", mapSub,
-                    new Runnable() { @Override public void run() { StockNavi.openMap(MainActivity.this, "NAVI_SHORTCUT"); } },
+                    new Runnable() { @Override public void run() { StockNavi.openMap(MainActivity.this, StockNavi.MAP_KEY); } },
                     new Runnable() { @Override public void run() { mapMenu(); } }, true);
             if (guiding()) { // a Cancel Route pill in the Map tile's top right
                 float pw = 190, ph = 56, pl = mx(60f + 460f - pw - 24f, pw), pt = top + 32f;

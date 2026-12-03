@@ -52,6 +52,9 @@ final class StockNavi {
     /** Guidance states of Route_Guide_Status (ModeManagerService: 0 no destination, 1 on route, 2 finished; 3 route select). */
     static final int NONE = 0, GUIDING = 1, ARRIVED = 2, SELECTING = 3, UNKNOWN = -1;
 
+    /** The car's MAP key for {@link #openMap}: the map itself. NAVI_SHORTCUT is the NAV key, which opens the stock menu. */
+    static final String MAP_KEY = "MAP_SHORTCUT";
+
     private static final Handler main = new Handler(Looper.getMainLooper());
 
     static boolean installed(Context c) {
@@ -93,7 +96,7 @@ final class StockNavi {
             c.sendBroadcast(i);
         } catch (Throwable t) {
             Log.w(TAG, "route: broadcast failed (" + t + "), opening the stock map");
-            return openMap(c, "NAVI_SHORTCUT");
+            return openMap(c, MAP_KEY);
         }
         Log.i(TAG, "route: sent ACTION_ROUTE_SEARCH " + where(p));
         Places.addRecent(c, p);
@@ -167,7 +170,7 @@ final class StockNavi {
                 if (answered[0]) return;
                 if ("route".equals(what)) {
                     Log.w(TAG, "route hand-off unanswered after " + ANSWER_MS + " ms: FALLBACK, opening the stock map");
-                    openMap(app, "NAVI_SHORTCUT");
+                    openMap(app, MAP_KEY);
                 } else {
                     Log.w(TAG, what + " unanswered after " + ANSWER_MS + " ms");
                 }
