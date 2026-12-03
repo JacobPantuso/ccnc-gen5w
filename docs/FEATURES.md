@@ -100,9 +100,10 @@ If a change doesn't fit your firmware, it's skipped and that file stays stock; t
 [developer menu](DEVELOPER-MENU.md) shows which changes are active.
 
 Every change is on by default and can be turned off, and back on, in **Settings > General > ccNC System Changes**,
-along with the NAV and MEDIA keys opening ccNC Navigation and ccNC Media. Turn the switches you want, tap **Apply
-Changes** (NEMESIS rebuilds the changed files, a few minutes) and restart when asked. The NAV and MEDIA keys switch at
-once; the map skin needs only the restart.
+along with the NAV and MEDIA keys opening ccNC Navigation and ccNC Media. Turn the switches you want. When you leave
+the page, ccNC asks to apply changes that require a restart (NEMESIS rebuilds the changed files first, a few minutes);
+**Later** keeps them for next time. The NAV and MEDIA keys and the call screen switch at once; the map skin needs only
+the restart.
 
 ## Hyundai and Kia
 

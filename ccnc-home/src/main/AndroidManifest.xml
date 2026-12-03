@@ -7,6 +7,8 @@
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
+    <!-- The caller's name on ccNC's call screen, from the car's Bluetooth phonebook (CallOverlay) -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- This head unit's activity manager checks GET_TASKS even in Activity.finish(). -->
     <uses-permission android:name="android.permission.GET_TASKS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
@@ -25,6 +27,8 @@
         android:allowBackup="false">
         <!-- the unit's iAP2 interface (system shared library): needed to start the phone's now-playing feed -->
         <uses-library android:name="com.tcc.iap2" android:required="false" />
+        <!-- hands-free calls (CallOverlay) -->
+        <uses-library android:name="com.broadcom.bt" android:required="false" />
 
         <provider
             android:name=".ThemeProvider"

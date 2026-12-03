@@ -98,6 +98,7 @@ public final class VolumeOsdService extends Service {
                 Log.i(TAG, "volume OSD running");
             } catch (Throwable t) { Log.w(TAG, "volume service not reachable, OSD off", t); }
             try { startTopOsd(); } catch (Throwable t) { Log.w(TAG, "top OSD off", t); }
+            CallOverlay.install(this);
         }
         return START_STICKY;
     }
