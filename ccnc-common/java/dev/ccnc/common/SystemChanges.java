@@ -16,6 +16,7 @@ import java.io.File;
  *                     which never takes a cached result) and the head unit restarts.
  *   Map skin          not LivePatch: /data/ccnc/naviskin/off is bin/navimap.sh's own off switch, read at boot.
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
+ *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
  */
 public final class SystemChanges {
@@ -29,36 +30,53 @@ public final class SystemChanges {
     /** The steps changed since the last restart (" id id "), written when a change is applied or the map skin switched. */
     static final String RESTART = OFF_DIR + "/.restart";
     static final String HARDKEYS = "ccnc_hardkeys";
+    static final String CALLSCREEN = "ccnc_callscreen";
     static final String NEMESIS = "/system/xbin/nemesis";
 
     public static final int LIVEPATCH = 0, MAPSKIN = 1, RUNTIME = 2;
 
     public static final class Step {
-        public final String id, title, what;
+        public final String id, title;
+        /** Setup's caption while the change is on (what turning it off does), and while it's off. */
+        final String whenOn, whenOff;
         public final int kind;
-        Step(String id, int kind, String title, String what) { this.id = id; this.kind = kind; this.title = title; this.what = what; }
+        Step(String id, int kind, String title, String whenOn, String whenOff) {
+            this.id = id; this.kind = kind; this.title = title; this.whenOn = whenOn; this.whenOff = whenOff;
+        }
     }
 
     /** In the order Setup lists them. ids are the LivePatch step names (DevMenu.PATCHES, scripts/common.sh STEPS). */
     public static final Step[] STEPS = {
             new Step("climate", LIVEPATCH, "Climate Buttons Open ccNC Climate",
-                    "Off: the car's climate and seat buttons open the stock climate screens"),
+                    "Turning this off will use the stock Gen5W climate screens.",
+                    "Turn this on to open ccNC Climate with the car's climate buttons."),
             new Step("hardkeys", RUNTIME, "NAV and MEDIA Keys Open ccNC Apps",
-                    "Off: the NAV and MEDIA keys open the stock apps (at once, no restart)"),
+                    "Turning this off will open the stock Gen5W apps.",
+                    "Turn this on to open ccNC Navigation and ccNC Media."),
+            new Step("callscreen", RUNTIME, "ccNC Call Screen",
+                    "Turning this off will use the stock Gen5W call screens.",
+                    "Turn this on to use ccNC's call screens for Bluetooth calls."),
             new Step("volume", LIVEPATCH, "ccNC Volume Bar",
-                    "Off: the Gen5W volume strip comes back and ccNC's volume bar stays hidden"),
+                    "Turning this off will use the stock Gen5W volume strip.",
+                    "Turn this on to use ccNC's volume bar."),
             new Step("sideosd", LIVEPATCH, "Hide Side Popups",
-                    "Off: the Gen5W popups on the right-hand screen (track changes, Media off) show again"),
+                    "Turning this off will show the stock Gen5W popups on the right-hand screen.",
+                    "Turn this on to hide the popups on the right-hand screen."),
             new Step("consent", LIVEPATCH, "ccNC Start-Up Profile Chooser",
-                    "Off: the car's own start-up profile screen"),
+                    "Turning this off will use the stock Gen5W start-up screen.",
+                    "Turn this on to use ccNC's profile chooser."),
             new Step("welcome", LIVEPATCH, "ccNC Start-Up Video",
-                    "Off: the car's own welcome video"),
+                    "Turning this off will play the stock welcome video.",
+                    "Turn this on to play ccNC's welcome video."),
             new Step("navipopup", LIVEPATCH, "ccNC Navigation Popups",
-                    "Off: the stock look for the map's route questions and loading popups"),
+                    "Turning this off will use the stock map popups.",
+                    "Turn this on to use the ccNC look for the map's popups."),
             new Step("naviscreen", LIVEPATCH, "ccNC Navigation Loading Screen",
-                    "Off: the stock map start-up screen and searching spinner"),
+                    "Turning this off will use the stock map loading screen.",
+                    "Turn this on to use ccNC's map loading screen."),
             new Step("navimap", MAPSKIN, "ccNC Navigation Map Skin",
-                    "Off: the stock colours for the map's buttons, menus, search and keyboard"),
+                    "Turning this off will use the stock look for the map's buttons and menus.",
+                    "Turn this on to use the ccNC look for the map's buttons and menus."),
     };
 
     public static Step step(String id) {
@@ -66,10 +84,19 @@ public final class SystemChanges {
         return null;
     }
 
+    /** The Settings.Global key of a RUNTIME step: "0" = off, anything else (or nothing) = on. */
+    private static String runtimeKey(String id) { return id.equals("callscreen") ? CALLSCREEN : HARDKEYS; }
+
+    /** ccNC Home: draw ccNC's call screen. A setting that can't be read counts as off (the stock screens show). */
+    public static boolean callScreenOn(Context c) {
+        try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), CALLSCREEN)); }
+        catch (Throwable t) { return false; }
+    }
+
     /** What the owner asked for (on unless turned off). */
     public static boolean wanted(Context c, Step s) {
         if (s.kind == RUNTIME) {
-            try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), HARDKEYS)); }
+            try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), runtimeKey(s.id))); }
             catch (Throwable t) { return true; }
         }
         return !new File(s.kind == MAPSKIN ? MAP_OFF : OFF_DIR + "/" + s.id).exists();
@@ -116,22 +143,23 @@ public final class SystemChanges {
         return r == null ? null : " " + r.replace('\n', ' ') + " ";
     }
 
-    /** One line under the step's switch: what the car does now, and what's still to do. */
-    public static String status(Context c, Step s, String mounts) {
+    /** Something is waiting for a restart (a rebuild first, when {@link #anyNeedsApply}). */
+    public static boolean pending(Context c) { return anyNeedsApply(c) || restartPending(); }
+
+    /** The one line under a step's switch: what the switch does, unless the car's state needs saying instead. */
+    public static String caption(Context c, Step s, String mounts) {
+        final String later = "Takes effect after a restart.";
         boolean want = wanted(c, s);
-        if (s.kind == RUNTIME) return want ? "On" : "Off";
+        if (s.kind == RUNTIME) return want ? s.whenOn : s.whenOff;
         String r = record(s.id);
-        if (s.kind == MAPSKIN) {
-            boolean off = r.equals("off");
-            if (!want && !off) return "Turned off: restart to apply";
-            if (want && off) return "Turned on: restart to apply";
-            return (String) DevMenu.mapSkinState(r)[0];
-        }
-        if (needsApply(c, s)) return want ? "Turned on: apply to rebuild" : "Turned off: apply to rebuild";
-        if (r.equals("off")) return restartPending(s.id) ? "Off after the restart" : "Off";
-        if (r.equals("applied") && restartPending(s.id)) return "On after the restart";
+        if (s.kind == MAPSKIN ? want == r.equals("off") && !r.equals("crashed") : needsApply(c, s)) return later;
+        if (s.kind == LIVEPATCH && restartPending(s.id) && (r.equals("off") || r.equals("applied"))) return later;
+        if (r.equals("off")) return s.whenOff;
         int i = DevMenu.patchIndex(s.id);
-        return i < 0 ? r : (String) DevMenu.patchState(i, mounts)[0];
+        String st = s.kind == MAPSKIN ? (String) DevMenu.mapSkinState(r)[0] : i < 0 ? r : (String) DevMenu.patchState(i, mounts)[0];
+        if (st.startsWith("Active")) return s.whenOn;
+        if (st.endsWith("restart to apply")) return later;
+        return st.equals("Off") ? "Not installed." : st + ".";
     }
 
     /**
@@ -141,7 +169,7 @@ public final class SystemChanges {
     public static String set(Step s, boolean on) {
         String cmd;
         if (s.kind == RUNTIME) {
-            cmd = "settings put global " + HARDKEYS + " " + (on ? "1" : "0");
+            cmd = "settings put global " + runtimeKey(s.id) + " " + (on ? "1" : "0");
         } else if (s.kind == MAPSKIN) {
             // On again: clear an "off" or "crashed" record (the crash guard turns it off again if the navigation
             // keeps failing) and start the service so the copy is ready for the restart.
@@ -183,6 +211,6 @@ public final class SystemChanges {
         return DevMenu.root("setprop sys.powerctl reboot", 15000);
     }
 
-    /** /proc/mounts, for {@link #status}. */
+    /** /proc/mounts, for {@link #caption}. */
     public static String mounts() { return DevMenu.readAll("/proc/mounts"); }
 }

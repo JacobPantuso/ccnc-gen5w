@@ -34,6 +34,7 @@ import dev.ccnc.settings.api.Page;
 import dev.ccnc.settings.api.Section;
 import dev.ccnc.settings.api.Skin;
 import dev.ccnc.settings.sections.Sections;
+import dev.ccnc.settings.sections.SystemChangesPage;
 
 /**
  * ccNC Setup, laid out like ccNC's setuphmi:
@@ -163,7 +164,26 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         } });
     }
 
-    @Override public void onResume() { super.onResume(); if (cat != null && list != null) refresh(); }
+    @Override public void onResume() {
+        super.onResume();
+        if (askOnReturn) { askOnReturn = false; SystemChangesPage.left(this); }   // before the redraw: the page is open again
+        if (cat != null && list != null) refresh();
+    }
+
+    /** Left to Home or another app with changes waiting: nothing can be asked over it, so say it and ask on return. */
+    @Override protected void onStop() {
+        super.onStop();
+        if (!isFinishing() && onSystemChanges() && SystemChangesPage.pending(this)) {
+            askOnReturn = true;
+            Toast.makeText(getApplicationContext(), "Your ccNC system changes require a restart. Open Setup to finish.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private boolean askOnReturn;
+
+    private boolean onSystemChanges() {
+        return cat != null && tab >= 0 && tab < cat.tabs.size() && SystemChangesPage.TAB.equals(cat.tabs.get(tab).title);
+    }
 
     @Override public void onBackPressed() {
         if (!depthPages.isEmpty()) {
@@ -207,6 +227,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     // ---- gate --------------------------------------------------------------------------------------
 
     private void showGate() {
+        if (onSystemChanges()) body.post(new Runnable() { @Override public void run() { SystemChangesPage.left(MainActivity.this); } });
         cur = null; cat = null; tab = -1; list = null;
         depthNames.clear(); depthPages.clear();
         setTitleText(setupTitle);
@@ -410,11 +431,13 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         Category.Tab t = cat.tabs.get(i);
         if (t.activity != null) { start(t.activity); return; }
         if (t.action != null) { try { t.action.run(this); } catch (Throwable x) { Log.w(TAG, "tab action", x); } return; }
+        boolean leftChanges = onSystemChanges() && i != tab;
         tab = i;
         depthNames.clear(); depthPages.clear();
         updateCrumb();
         for (int k = 0; k < tabList.getChildCount(); k++) markTab(tabList.getChildAt(k), k == tab);
         renderPage(true);
+        if (leftChanges) SystemChangesPage.left(this);
     }
 
     private void renderPage(boolean top) {

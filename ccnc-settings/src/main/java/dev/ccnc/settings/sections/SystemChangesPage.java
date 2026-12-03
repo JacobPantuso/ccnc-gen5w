@@ -9,8 +9,8 @@ import android.util.Log;
 import java.util.HashMap;
 import java.util.Map;
 
+import dev.ccnc.common.Popup;
 import dev.ccnc.common.SystemChanges;
-import dev.ccnc.settings.api.Ask;
 import dev.ccnc.settings.api.Demo;
 import dev.ccnc.settings.api.Fn;
 import dev.ccnc.settings.api.Host;
@@ -18,20 +18,24 @@ import dev.ccnc.settings.api.Page;
 
 /**
  * General > ccNC System Changes: one switch per change ccNC makes to the car's own software (SystemChanges.STEPS),
- * all on by default. A LivePatch step's switch only marks it (/data/ccnc/lp-off); "Apply Changes" then has NEMESIS
- * rebuild ccNC's patched files (a few minutes, nemesis livepatch repair) and offers the restart that puts them in use.
- * The map skin's switch takes effect at the next restart, the NAV / MEDIA keys' at once. Writes go through NEMESIS
- * root, off the main thread; the page redraws when each one finishes.
+ * all on by default. Switches that need a restart only mark the change; leaving the page ({@link #left}, called by
+ * MainActivity) then asks to apply it: NEMESIS rebuilds ccNC's patched files where needed (a few minutes, nemesis
+ * livepatch repair) and the restart puts them in use. "Later" keeps the marks, and leaving the page asks again.
+ * Writes go through NEMESIS root, off the main thread; the page redraws when each one finishes.
  */
-final class SystemChangesPage {
+public final class SystemChangesPage {
     private SystemChangesPage() {}
 
+    /** The tab's title in General. */
+    public static final String TAB = "ccNC System Changes";
     static final String TAG = "ccncChanges";
     private static final Handler UI = new Handler(Looper.getMainLooper());
     /** Switches being written (shown as asked until the write finishes). */
     private static final Map<String, Boolean> writing = new HashMap<String, Boolean>();
     private static volatile boolean applying;
     private static volatile String problem;
+    /** The page is the one open (main thread). */
+    private static boolean open;
 
     static void build(final Page p) {
         final Context x = p.context();
@@ -40,8 +44,8 @@ final class SystemChangesPage {
             p.note("System changes can only be turned off on the car.");
             return;
         }
-        p.note("Each change ccNC makes to the car's own software can be turned off here, and back on. Changes to the "
-                + "car's files are rebuilt by NEMESIS when you apply them (a few minutes) and take effect after a restart.");
+        open = true;
+        if (applying) p.note("Applying your changes. This takes a few minutes; keep the car on.");
         if (problem != null) p.note("Didn't work: " + problem);
 
         final String mounts = SystemChanges.mounts();
@@ -50,8 +54,8 @@ final class SystemChangesPage {
             String g = groupOf(s.id);
             if (!g.equals(group)) { p.heading(g); group = g; }
             String sub;
-            synchronized (writing) { sub = writing.containsKey(s.id) ? "Saving…" : SystemChanges.status(x, s, mounts); }
-            p.toggle(s.title, sub + "\n" + s.what, new Fn.Bool() {
+            synchronized (writing) { sub = writing.containsKey(s.id) ? "Saving…" : SystemChanges.caption(x, s, mounts); }
+            p.toggle(s.title, sub, new Fn.Bool() {
                 @Override public boolean get() {
                     synchronized (writing) { Boolean w = writing.get(s.id); if (w != null) return w; }
                     return SystemChanges.wanted(x, s);
@@ -66,52 +70,57 @@ final class SystemChangesPage {
                         if (r != null) Log.w(TAG, s.id + " -> " + on + ": " + r);
                         problem = r == null ? null : firstLine(r);
                         synchronized (writing) { writing.remove(s.id); }
-                        UI.post(new Runnable() { @Override public void run() { host.refresh(); } });
+                        UI.post(new Runnable() { @Override public void run() {
+                            host.refresh();
+                            if (!open) left(host);   // left while this was being saved
+                        } });
                     } }, "ccncChange").start();
                 }
             }).enabled(!applying);
         }
 
-        p.heading("Apply");
-        if (applying) {
-            p.note("NEMESIS is rebuilding ccNC's files with your changes. This takes a few minutes; keep the car on. "
-                    + "You'll be asked to restart when it's done.");
-        } else if (SystemChanges.anyNeedsApply(x)) {
-            p.button("Apply Changes", new Fn.Act() { @Override public void run(Host h) { confirmApply(h); } });
-        } else if (SystemChanges.restartPending()) {
-            p.button("Restart Now to Finish", new Fn.Act() { @Override public void run(Host h) { confirmRestart(h); } });
-        } else {
-            p.note("Everything is as you set it.");
-        }
     }
 
-    private static void confirmApply(final Host h) {
-        Activity a = h.activity();
-        Ask.confirm(a, "Apply Changes?", "NEMESIS rebuilds ccNC's changes to the car's files (a few minutes), then the head "
-                + "unit needs a restart. Keep the car on while it works.", "Apply", new Runnable() {
-            @Override public void run() {
-                if (applying) return;
-                applying = true;
-                problem = null;
+    /** The page was left: with changes waiting for a restart, offer it. Main thread. */
+    public static void left(final Host h) {
+        open = false;
+        if (Demo.on() || applying) return;
+        synchronized (writing) { if (!writing.isEmpty()) return; }   // asked when the last switch is saved
+        final Activity a = h.activity();
+        if (a.isFinishing() || !SystemChanges.pending(a)) return;
+        if (!SystemChanges.anyNeedsApply(a)) { askRestart(h); return; }
+        ask(a, "Restart Required", "You've made changes that require a restart. ccNC's files are updated first, which takes "
+                + "a few minutes. Keep the car on.", "Apply Changes", new Runnable() { @Override public void run() { apply(h); } });
+    }
+
+    /** Anything to ask about when the page is left (without asking). */
+    public static boolean pending(Host h) {
+        synchronized (writing) { if (!writing.isEmpty()) return true; }
+        return !Demo.on() && !applying && SystemChanges.pending(h.activity());
+    }
+
+    private static void apply(final Host h) {
+        if (applying) return;
+        applying = true;
+        problem = null;
+        final Context x = h.activity().getApplicationContext();
+        android.widget.Toast.makeText(x, "Applying your changes. Keep the car on.", android.widget.Toast.LENGTH_LONG).show();
+        h.refresh();
+        new Thread(new Runnable() { @Override public void run() {
+            final String r = SystemChanges.apply(x);
+            if (r != null) Log.w(TAG, "apply: " + r);
+            problem = r == null ? null : firstLine(r);
+            applying = false;
+            UI.post(new Runnable() { @Override public void run() {
                 h.refresh();
-                final Context x = h.activity().getApplicationContext();
-                new Thread(new Runnable() { @Override public void run() {
-                    String r = SystemChanges.apply(x);
-                    if (r != null) Log.w(TAG, "apply: " + r);
-                    problem = r == null ? null : firstLine(r);
-                    applying = false;
-                    final boolean ok = r == null;
-                    UI.post(new Runnable() { @Override public void run() {
-                        h.refresh();
-                        if (ok) confirmRestart(h);
-                    } });
-                } }, "ccncApply").start();
-            }
-        });
+                if (r == null) askRestart(h);
+                else android.widget.Toast.makeText(x, "The changes couldn't be applied: " + problem, android.widget.Toast.LENGTH_LONG).show();
+            } });
+        } }, "ccncApply").start();
     }
 
-    private static void confirmRestart(Host h) {
-        Ask.confirm(h.activity(), "Restart Now?", "Your changes take effect after the head unit restarts.", "Restart", new Runnable() {
+    private static void askRestart(Host h) {
+        ask(h.activity(), "Restart Required", "You've made changes that require a restart.", "Restart Now", new Runnable() {
             @Override public void run() {
                 new Thread(new Runnable() { @Override public void run() {
                     String r = SystemChanges.restart();
@@ -121,8 +130,17 @@ final class SystemChangesPage {
         });
     }
 
+    private static void ask(Activity a, String title, String message, String action, final Runnable yes) {
+        try {
+            new Popup(a, title, message).buttons(new String[]{"Later", action}, new Popup.Pick() {
+                @Override public void onPick(int i) { if (i == 1) yes.run(); }
+            }).show();
+        } catch (Throwable t) { Log.w(TAG, "popup", t); /* activity gone */ }
+    }
+
     private static String groupOf(String id) {
         if (id.equals("climate") || id.equals("hardkeys")) return "Buttons";
+        if (id.equals("callscreen")) return "Phone";
         if (id.equals("volume") || id.equals("sideosd")) return "Volume and Popups";
         if (id.equals("consent") || id.equals("welcome")) return "Start-Up";
         return "Navigation";
