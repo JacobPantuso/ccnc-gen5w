@@ -246,7 +246,10 @@ final class ClimateNotice {
                 show(c, m != null ? m : new Match(INFO, "USB debugging connected"));
                 return;
             }
+            if (i.getStringExtra("text") != null) { show(c, new Match(i.getIntExtra("icon", INFO), i.getStringExtra("text"))); return; }
             if ("map".equals(kind)) { show(c, new Match(MAP, NaviMigration.TEXT_START)); return; }
+            if ("mapdone".equals(kind)) { show(c, new Match(MAP, NaviMigration.TEXT_DONE)); return; }
+            if ("mapfailed".equals(kind)) { show(c, new Match(MAP, NaviMigration.TEXT_FAILED)); return; }
             if ("usb".equals(kind)) { show(c, new Match(USB, "Reading USB\u2026")); return; }
             for (Object[] k : SEAT_KINDS) {
                 if (!k[0].equals(kind)) continue;

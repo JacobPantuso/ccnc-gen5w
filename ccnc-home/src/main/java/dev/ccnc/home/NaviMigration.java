@@ -25,7 +25,7 @@ final class NaviMigration {
     static final String NONE = "", STARTED = "started";
     static final String TEXT_START = "Navigation is migrating to ccNC. You'll be notified when it's done.";
     static final String TEXT_DONE = "Navigation is ready. Restart the head unit to finish.";
-    static final String TEXT_FAILED = "Navigation couldn't be migrated. It keeps its stock look.";
+    static final String TEXT_FAILED = "Navigation couldn't be migrated. Check logs.";
 
     /** {text to show or null, what to remember, "stop" when there is nothing more to wait for} */
     static String[] next(String record, String told) {

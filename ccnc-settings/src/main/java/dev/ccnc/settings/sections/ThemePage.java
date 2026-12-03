@@ -59,8 +59,8 @@ public final class ThemePage {
                 }
             });
             page.note(ThemeVideoPrompt.busy(a)
-                    ? "The start-up video is being changed. The head unit restarts when it's ready."
-                    : "Changing the start-up video restarts the head unit.");
+                    ? "The start-up video is being changed."
+                    : "Changing the video needs a restart.");
         }
     }
 

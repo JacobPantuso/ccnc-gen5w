@@ -64,6 +64,7 @@ public final class ThemeProvider extends ContentProvider {
     private Cursor store(Context c) {
         MatrixCursor m = new MatrixCursor(new String[]{"id", "name", "author", "version", "description", "size", "light",
                 "accent", "brands", "installed", "state", "github"});
+        if (!ThemeStore.refreshing) ThemeStore.news(c);   // Setup shows the list: nothing on it is news any more
         for (ThemeStore.Item i : ThemeStore.items(c)) {
             m.addRow(new Object[]{i.id, i.name, i.author, i.version, i.description, i.size, i.light ? 1 : 0, i.accent,
                     android.text.TextUtils.join(",", i.brands), ThemeStore.installedVersion(c, i.id), ThemeStore.state.get(i.id), i.github});
@@ -137,17 +138,17 @@ public final class ThemeProvider extends ContentProvider {
         final boolean install = "video_install".equals(method);
         if (install && arg == null) return b;
         if (!ThemeVideo.begin()) {   // a second tap while the first install or removal is still running
-            toast(c, "The start-up video is already being changed. The head unit restarts when it's ready.");
+            toast(c, "The start-up video is already being changed.");
             b.putBoolean("busy", true);
             return b;
         }
-        toast(c, install ? "Installing the theme's start-up video. The head unit restarts when it's ready."
-                : "Going back to ccNC's start-up video. It's used from the next restart.");
+        toast(c, install ? "Installing the theme's video\u2026"
+                : "Switching to ccNC's video\u2026");
         new Thread(new Runnable() { @Override public void run() {
             String r;
             try { r = install ? ThemeVideo.install(c, arg) : ThemeVideo.remove(c); }
             finally { ThemeVideo.done(); }
-            if (r != null) toast(c, (install ? "The start-up video couldn't be installed: " : "The start-up video couldn't be removed: ") + r);
+            if (r != null) dev.ccnc.common.Notice.warn(c, (install ? "Couldn't install the theme's video: " : "Couldn't remove the theme's video: ") + r);
         } }, "ccncThemeVideo").start();
         b.putBoolean("started", true);
         return b;
