@@ -2,7 +2,6 @@ package dev.ccnc.settings.sections;
 
 import android.app.Activity;
 import android.content.Context;
-import android.widget.Toast;
 
 import dev.ccnc.common.HomeChoice;
 import dev.ccnc.settings.api.Fn;
@@ -40,8 +39,7 @@ final class HomeScreenPage {
                 if (err == null) {
                     HomeChoice.ask(x);
                 } else {
-                    Toast.makeText(a, "Couldn't clear the default home screen (NEMESIS root didn't answer). "
-                            + "Reinstalling ccNC for Gen5W also clears it.", Toast.LENGTH_LONG).show();
+                    dev.ccnc.common.Notice.warn(a, "Couldn't clear the default home screen.");
                 }
             } });
         } }, "ccncHomeChoice").start();

@@ -10,7 +10,6 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Fonts;
@@ -66,7 +65,7 @@ public final class MainActivity extends Activity implements EvView.Actions {
             startActivity(new Intent(Intent.ACTION_MAIN).setComponent(ComponentName.unflattenFromString(STOCK))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Throwable t) {
-            Toast.makeText(this, "The stock EV app isn't available", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(this, "The stock EV app isn't available");
         }
     }
 

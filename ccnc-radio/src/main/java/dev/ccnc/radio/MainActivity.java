@@ -5,7 +5,6 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.CarMedia;
@@ -135,7 +134,7 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
     }
 
     private void toast(final String t) {
-        runOnUiThread(new Runnable() { @Override public void run() { Toast.makeText(MainActivity.this, t, Toast.LENGTH_SHORT).show(); } });
+        runOnUiThread(new Runnable() { @Override public void run() { dev.ccnc.common.Notice.show(MainActivity.this, t); } });
     }
 
     // ---- FM / AM

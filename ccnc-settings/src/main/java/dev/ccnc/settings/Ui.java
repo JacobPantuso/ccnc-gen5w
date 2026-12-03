@@ -134,7 +134,7 @@ final class Ui {
             if (id != null) i.putExtra("open", id);
             a.startActivity(i);
         } catch (Throwable t) {
-            android.widget.Toast.makeText(a, "--", android.widget.Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(a, "--");
         }
     }
 
@@ -146,11 +146,11 @@ final class Ui {
         try {
             if (a.getPackageManager().resolveActivity(i, 0) == null) {
                 i = a.getPackageManager().getLaunchIntentForPackage("com.android.launcher3");
-                if (i == null) { android.widget.Toast.makeText(a, "The stock launcher isn't available", android.widget.Toast.LENGTH_SHORT).show(); return; }
+                if (i == null) { dev.ccnc.common.Notice.warn(a, "The stock launcher isn't available"); return; }
             }
             a.startActivity(i);
         } catch (Throwable t) {
-            android.widget.Toast.makeText(a, "The stock launcher isn't available", android.widget.Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(a, "The stock launcher isn't available");
         }
     }
 }

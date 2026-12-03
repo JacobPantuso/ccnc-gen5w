@@ -41,7 +41,7 @@ public final class EvSection extends Section {
             @Override public void build(Page p) {
                 p.info(dc, pct(x, TARGET_SOC_QUICK));
                 p.info(ac, pct(x, TARGET_SOC_SLOW));
-                p.note("EV settings are not readable right now. Open this page again in a moment.");
+                p.note("Couldn't load EV settings. Try again.");
             }
         });
     }

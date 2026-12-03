@@ -9,7 +9,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,7 +49,7 @@ public final class FontPrompt {
             a.runOnUiThread(new Runnable() { @Override public void run() {
                 if (a.isFinishing()) return;
                 if (diff == null) {
-                    Toast.makeText(a, p.font.name + " can't be used: the head unit can't read its font file.", Toast.LENGTH_LONG).show();
+                    dev.ccnc.common.Notice.warn(a, p.font.name + " can't be used: the head unit can't read its font file.");
                     if (then != null) then.run();
                     return;
                 }

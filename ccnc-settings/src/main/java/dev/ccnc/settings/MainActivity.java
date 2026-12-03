@@ -18,7 +18,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -175,7 +174,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         super.onStop();
         if (!isFinishing() && onSystemChanges() && SystemChangesPage.pending(this)) {
             askOnReturn = true;
-            Toast.makeText(getApplicationContext(), "Your ccNC system changes require a restart. Open Setup to finish.", Toast.LENGTH_LONG).show();
+            dev.ccnc.common.Notice.show(getApplicationContext(), "Your ccNC system changes require a restart. Open Setup to finish.");
         }
     }
 
@@ -557,7 +556,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
 
     @Override public void start(Intent i) {
         try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-        catch (Throwable t) { Log.w(TAG, "start " + i, t); Toast.makeText(this, "--", Toast.LENGTH_SHORT).show(); }
+        catch (Throwable t) { Log.w(TAG, "start " + i, t); dev.ccnc.common.Notice.warn(this, "--"); }
     }
 
     // ---- extra entries ------------------------------------------------------------------------
@@ -569,13 +568,13 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 if (getPackageManager().resolveActivity(i, 0) == null) i = getPackageManager().getLaunchIntentForPackage("com.android.launcher3");
                 if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                else Toast.makeText(this, "--", Toast.LENGTH_SHORT).show();
+                else dev.ccnc.common.Notice.warn(this, "--");
             } else if (s.equals("nemesis")) {
                 startActivity(new Intent().setComponent(new ComponentName("com.nemesis.manager", "com.nemesis.manager.MainActivity"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }
         } catch (Throwable t) {
-            Toast.makeText(this, "--", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(this, "--");
         }
     }
 

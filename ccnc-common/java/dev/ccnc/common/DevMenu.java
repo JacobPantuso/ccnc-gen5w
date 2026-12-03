@@ -830,7 +830,7 @@ public final class DevMenu {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_MAIN)
                     .addCategory(android.content.Intent.CATEGORY_HOME).setPackage(STOCK_LAUNCHER);
             if (c.getPackageManager().resolveActivity(i, 0) == null) i = c.getPackageManager().getLaunchIntentForPackage(STOCK_LAUNCHER);
-            if (i == null) { android.widget.Toast.makeText(c, "Stock home not found", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            if (i == null) { dev.ccnc.common.Notice.warn(c, "Stock home not found"); return; }
             c.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Throwable t) { Log.w(TAG, "stock home", t); }
     }

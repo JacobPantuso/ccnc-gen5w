@@ -228,9 +228,8 @@ final class BluetoothSectionDevices {
                 q.button("Make Vehicle Visible", new Fn.Act() {
                     @Override public void run(Host h) {
                         boolean ok = makeVisible(x, adapter);
-                        android.widget.Toast.makeText(h.activity(), ok ? "Visible for 2 minutes. Pair from your phone now."
-                                : "The vehicle couldn't be made visible. Try again, or use the car's own Bluetooth settings.",
-                                android.widget.Toast.LENGTH_LONG).show();
+                        dev.ccnc.common.Notice.warn(h.activity(), ok ? "Visible for 2 minutes. Pair from your phone now."
+                                : "The vehicle couldn't be made visible. Try again, or use the car's own Bluetooth settings.");
                         h.refresh();
                     }
                 });
@@ -258,7 +257,7 @@ final class BluetoothSectionDevices {
                 q.note("Search for the vehicle name on your phone's Bluetooth menu and confirm the passkey shown.");
                 q.button("Make Vehicle Visible", new Fn.Act() {
                     @Override public void run(Host h) {
-                        android.widget.Toast.makeText(h.activity(), "Waiting for the phone", android.widget.Toast.LENGTH_SHORT).show();
+                        dev.ccnc.common.Notice.show(h.activity(), "Waiting for the phone");
                     }
                 });
             }
@@ -305,7 +304,7 @@ final class BluetoothSectionDevices {
         if (st == null) q.button("Connect", new Fn.Act() {
             @Override public void run(Host h) {
                 if (Boolean.TRUE.equals(btcmCall(x, "IbtcmIsBusy", new Class<?>[0]))) {
-                    android.widget.Toast.makeText(h.activity(), "Bluetooth Is Busy", android.widget.Toast.LENGTH_SHORT).show();
+                    dev.ccnc.common.Notice.warn(h.activity(), "Bluetooth Is Busy");
                     return;
                 }
                 btcmCall(x, "IbtcmConnect", new Class<?>[] { String.class }, d.getAddress());

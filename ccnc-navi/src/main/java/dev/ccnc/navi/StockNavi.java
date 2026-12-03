@@ -9,7 +9,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.widget.Toast;
 
 import java.util.Locale;
 
@@ -67,7 +66,7 @@ final class StockNavi {
             c.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(APP).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Throwable t) {
             Log.w(TAG, "map: NaviApp not startable (" + t + ")");
-            Toast.makeText(c, "The navigation app isn't available", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(c, "The navigation app isn't available");
             return false;
         }
         if (shortcut != null) main.postDelayed(new Runnable() {

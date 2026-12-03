@@ -127,10 +127,10 @@ final class Theme {
         e.apply();
     }
 
-    /** A theme's font belongs to that theme: picking any other theme goes back to ccNC's font. */
+    /** A theme's font belongs to that theme: picking any other theme goes back to ccNC's font (the owner's own from USB stays). */
     static boolean dropsFont(android.content.SharedPreferences p, String themeId) {
         String f = p.getString("font", "");
-        return f.length() > 0 && !("pack." + f).equals(themeId);
+        return f.length() > 0 && !dev.ccnc.common.ThemePacks.USER_FONT.equals(f) && !("pack." + f).equals(themeId);
     }
 
     private static final java.util.Map<dev.ccnc.common.Themes.T, Theme> packThemes = new java.util.HashMap<dev.ccnc.common.Themes.T, Theme>();

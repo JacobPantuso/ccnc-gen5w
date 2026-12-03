@@ -11,7 +11,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -97,7 +96,7 @@ public final class MainActivity extends Activity {
 
     private void goSaved(Place p, String label) {
         if (p != null) { StockNavi.route(this, p); return; }
-        Toast.makeText(this, label + " isn't set: hold a place and choose Set as " + label, Toast.LENGTH_LONG).show();
+        dev.ccnc.common.Notice.warn(this, label + " isn't set: hold a place and choose Set as " + label);
         search(SearchActivity.TAB_RECENT);
     }
 
@@ -135,7 +134,7 @@ public final class MainActivity extends Activity {
 
     private void cancel() {
         StockNavi.cancelRoute(this);
-        Toast.makeText(this, "Route Cancelled", Toast.LENGTH_SHORT).show();
+        dev.ccnc.common.Notice.show(this, "Route Cancelled");
     }
 
     // ---- the page ----

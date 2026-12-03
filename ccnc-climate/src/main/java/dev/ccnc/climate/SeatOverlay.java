@@ -5,7 +5,6 @@ import android.graphics.PixelFormat;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.WindowManager;
-import android.widget.Toast;
 
 /**
  * The seat heat/vent popup as a system overlay window. It is drawn over whatever is on screen, CarPlay
@@ -142,8 +141,8 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
                 datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
             } else {
                 if (vehicleState != null) state = vehicleState.copy();
-                Toast.makeText(app, control ? "This car doesn't allow climate control from the head unit"
-                        : "View only: turn on Vehicle control in Climate to change settings", Toast.LENGTH_SHORT).show();
+                dev.ccnc.common.Notice.warn(app, control ? "This car doesn't allow climate control from the head unit"
+                        : "View only: turn on Vehicle control in Climate to change settings");
             }
         } else {
             source.apply(state);

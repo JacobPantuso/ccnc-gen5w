@@ -51,7 +51,7 @@ final class ClimateNotice {
     static final int H = VolumeOsdService.H, WIN_W = VolumeOsdService.WIN_W, TIMEOUT_MS = 3000;
     static final int MIN_W = 900, MAX_W = 1700, PAD = 40, ICON = 64, GAP = 20, LIFT = H + 8;
 
-    static final int RECIRC = 0, WASHER = 1, AIR = 2, INFO = 3, SEAT = 4, WARN = 5;
+    static final int RECIRC = 0, WASHER = 1, AIR = 2, INFO = 3, SEAT = 4, WARN = 5, USB = 6;
 
     /** A stock notice ccNC shows itself: icon and message. */
     static final class Match {
@@ -81,6 +81,13 @@ final class ClimateNotice {
     };
 
     private ClimateNotice() {}
+
+    /** Android 6+ (emulator) needs the overlay permission; the car doesn't. */
+    static boolean canShow(Context c) {
+        if (android.os.Build.VERSION.SDK_INT < 23) return true;
+        try { return (Boolean) android.provider.Settings.class.getMethod("canDrawOverlays", Context.class).invoke(null, c); }
+        catch (Throwable t) { return false; }
+    }
 
     static boolean enabled(Context c) { return on(c, "ccnc_climate_notice"); }
 
@@ -175,6 +182,22 @@ final class ClimateNotice {
         return null;
     }
 
+    /** The projection apps' (CarPlay, Android Auto) "Reading USB..." notice, told apart by their own string; else null. */
+    static Match matchUsb(Context c, String pkg, Notification n) {
+        if (n == null || !on(c, SYS_KEY)) return null;
+        try {
+            Resources r = c.getPackageManager().getResourcesForApplication(pkg);
+            int id = r.getIdentifier("msg_reading_usb", "string", pkg);
+            if (id == 0) return null;
+            String want = r.getString(id).trim();
+            CharSequence ti = n.extras == null ? null : n.extras.getCharSequence(Notification.EXTRA_TITLE);
+            CharSequence tx = n.extras == null ? null : n.extras.getCharSequence(Notification.EXTRA_TEXT);
+            for (CharSequence s : new CharSequence[]{ti, tx, n.tickerText, remoteText(n.contentView)})
+                if (s != null && want.length() > 0 && want.equals(s.toString().trim())) return new Match(USB, "en".equals(Locale.getDefault().getLanguage()) ? "Reading USB\u2026" : want);
+        } catch (Throwable e) { /* not this one */ }
+        return null;
+    }
+
     /**
      * The one text a RemoteViews sets with setTextViewText (Android 4.4 keeps it as a ReflectionAction "setText" in
      * mActions), or null when there is none or more than one.
@@ -223,6 +246,7 @@ final class ClimateNotice {
                 show(c, m != null ? m : new Match(INFO, "USB debugging connected"));
                 return;
             }
+            if ("usb".equals(kind)) { show(c, new Match(USB, "Reading USB\u2026")); return; }
             for (Object[] k : SEAT_KINDS) {
                 if (!k[0].equals(kind)) continue;
                 show(c, new Match((Integer) k[1], (String) k[2]));
@@ -280,7 +304,7 @@ final class ClimateNotice {
                 .setInterpolator(new android.view.animation.DecelerateInterpolator()).setListener(null).start();
         }
         h.removeCallbacks(closer);
-        h.postDelayed(closer, TIMEOUT_MS);
+        h.postDelayed(closer, Math.max(TIMEOUT_MS, 1500 + 50 * (m.msg == null ? 0 : m.msg.length())));   // long enough to read
         Log.i(TAG, "notice: " + m.msg);
     }
 
@@ -319,7 +343,7 @@ final class ClimateNotice {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Paint white = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Bitmap[] icons = new Bitmap[6]; // by icon constant: RECIRC .. WARN
+        private final Bitmap[] icons = new Bitmap[6]; // by icon constant: RECIRC .. WARN (USB is drawn)
 
         NoticeView(Context c) {
             super(c);
@@ -355,9 +379,33 @@ final class ClimateNotice {
 
         /** The official ccNC OSD art for the notice (osd-icons.sh), fitted into the 64 px box at (l, t). */
         private void drawIcon(Canvas cv, int l, int t, int size) {
+            if (icon == USB) { usb(cv, l, t, size); return; }
             Bitmap b = icons[icon >= 0 && icon < icons.length ? icon : RECIRC];
             if (b == null || b.getWidth() < 2) return;
             cv.drawBitmap(b, null, new Rect(l, t, l + size, t + size), icon == SEAT ? white : p);
+        }
+
+        /** The USB trident, in white line art like the other notice icons. */
+        private void usb(Canvas cv, int l, int t, int size) {
+            Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+            s.setColor(0xFFFFFFFF);
+            s.setStyle(Paint.Style.STROKE);
+            s.setStrokeWidth(size * 0.055f);
+            s.setStrokeCap(Paint.Cap.ROUND);
+            s.setStrokeJoin(Paint.Join.ROUND);
+            float x = l + size / 2f, u = size / 64f;
+            android.graphics.Path q = new android.graphics.Path();
+            q.moveTo(x, t + 50 * u); q.lineTo(x, t + 14 * u);
+            q.moveTo(x, t + 42 * u); q.lineTo(x - 14 * u, t + 33 * u); q.lineTo(x - 14 * u, t + 27 * u);
+            q.moveTo(x, t + 36 * u); q.lineTo(x + 14 * u, t + 28 * u); q.lineTo(x + 14 * u, t + 24 * u);
+            cv.drawPath(q, s);
+            s.setStyle(Paint.Style.FILL);
+            cv.drawCircle(x, t + 53 * u, 5 * u, s);
+            cv.drawCircle(x - 14 * u, t + 24 * u, 4 * u, s);
+            cv.drawRect(x + 10 * u, t + 16 * u, x + 18 * u, t + 24 * u, s);
+            q = new android.graphics.Path();
+            q.moveTo(x, t + 6 * u); q.lineTo(x - 6 * u, t + 15 * u); q.lineTo(x + 6 * u, t + 15 * u); q.close();
+            cv.drawPath(q, s);
         }
 
         /** The recirculation car is a wide, low drawing in a square image: give it more room so it reads. */

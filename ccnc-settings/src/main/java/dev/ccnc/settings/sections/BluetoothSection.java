@@ -50,7 +50,7 @@ public final class BluetoothSection extends Section {
                 sc.check(p, K_MESSAGE_NOTI, p.word(7005, "Message Notification"));
             }
         });
-        c.tab(c.word(7047, "Bluetooth System Information"), new Fn.Build() {
+        if (BluetoothAdapter.getDefaultAdapter() != null || dev.ccnc.settings.api.Demo.on()) c.tab(c.word(7047, "Bluetooth System Information"), new Fn.Build() {
             @Override public void build(Page p) {
                 if (dev.ccnc.settings.api.Demo.on()) { // emulator demo: the name lives in memory
                     p.value(p.word(7048, "Vehicle Name"), new Fn.Str() {
@@ -66,7 +66,7 @@ public final class BluetoothSection extends Section {
                     return;
                 }
                 final BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
-                if (a == null) { p.note("Not available on this unit."); return; }
+                if (a == null) return; // the tab is hidden then
                 p.value(p.word(7048, "Vehicle Name"), new Fn.Str() {
                     @Override public String get() { try { return a.getName(); } catch (Throwable t) { return null; } }
                 }, new Fn.Act() {

@@ -50,7 +50,6 @@ public final class SoundActivity extends Activity {
             r.addView(sb, 1, new LinearLayout.LayoutParams(Palette.px(this, 360), -2));
             col.addView(r);
         }
-        Ui.note(this, col, "The car may apply its own volume curve on top of these.");
         Ui.section(this, col, "Car audio");
         col.addView(Ui.row(this, "Sound Settings", null, null, new android.view.View.OnClickListener() {
             @Override public void onClick(android.view.View v) { Ui.openStock(SoundActivity.this, "com.android.soundsettings", "com.android.soundsettings.SoundSetting", "Sound settings"); }

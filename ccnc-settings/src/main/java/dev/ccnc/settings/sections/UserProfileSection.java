@@ -81,8 +81,6 @@ public final class UserProfileSection extends Section {
                                 });
                             } });
                 }
-                p.heading(p.word(6002, "Security"));
-                p.note("Profile passwords, linked accounts and Digital Key are not available in ccNC Setup.");
             }
         });
     }
