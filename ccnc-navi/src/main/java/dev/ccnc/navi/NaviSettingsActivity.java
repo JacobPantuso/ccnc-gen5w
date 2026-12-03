@@ -22,10 +22,11 @@ import dev.ccnc.common.Chrome;
 import dev.ccnc.common.DevMenu;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
+import dev.ccnc.common.SystemChanges;
 
 /**
  * ccNC Navigation's settings: voice guidance (the engine's own message service, with the values its voice recognition
- * uses) and the navigation bridge. The engine's other settings stay in its own screen.
+ * uses), ccNC's map bar and the navigation bridge. The engine's other settings stay in its own screen.
  */
 public final class NaviSettingsActivity extends Activity {
     private static final String TOKEN = "com.mnsoft.navi.IInterfaceService";
@@ -100,13 +101,14 @@ public final class NaviSettingsActivity extends Activity {
     }
 
     /** A switch that needs root; done off the main thread, one at a time. */
-    private void root(final boolean on) {
+    private void root(final boolean mapBar, final boolean on) {
         if (busy) return;
         busy = true;
         rows.invalidate();
         new Thread(new Runnable() { @Override public void run() {
             final String err;
-            {
+            if (mapBar) err = SystemChanges.set(SystemChanges.step("mapbar"), on);
+            else {
                 String r = DevMenu.root(on ? "mkdir -p /data/ccnc/navibridge && chmod 755 /data/ccnc/navibridge && echo on > " + ON_FILE + " && chmod 644 " + ON_FILE
                         + " && rm -f /data/ccnc/livepatch/navibridge; nemesis service start ccnc.gen5w/navibridge >/dev/null 2>&1; true"
                         : "rm -f " + ON_FILE + "; kill $(cat /data/ccnc/navibridge/bridge.pid) 2>/dev/null; true", 20000);
@@ -127,8 +129,9 @@ public final class NaviSettingsActivity extends Activity {
         @Override protected void paint(Canvas c) {
             float t = 24;
             t = row(c, t, "Voice Guidance", guidance, guidance == null ? null : new Runnable() { @Override public void run() { setGuidance(!guidance); } });
-            final boolean bridge = new File(ON_FILE).exists();
-            t = row(c, t, "Search Results in ccNC", bridge, busy ? null : new Runnable() { @Override public void run() { root(!bridge); } });
+            final boolean bar = SystemChanges.mapBarOn(getContext()), bridge = new File(ON_FILE).exists();
+            t = row(c, t, "ccNC Map Bar", bar, busy ? null : new Runnable() { @Override public void run() { root(true, !bar); } });
+            t = row(c, t, "Search Results in ccNC", bridge, busy ? null : new Runnable() { @Override public void run() { root(false, !bridge); } });
             row(c, t, "More Map Settings", null, new Runnable() { @Override public void run() { StockNavi.openMap(NaviSettingsActivity.this, "ACTION_NAVI_SETUP"); } });
         }
 

@@ -99,6 +99,7 @@ public final class VolumeOsdService extends Service {
             } catch (Throwable t) { Log.w(TAG, "volume service not reachable, OSD off", t); }
             try { startTopOsd(); } catch (Throwable t) { Log.w(TAG, "top OSD off", t); }
             CallOverlay.install(this);
+            MapOverlay.install(this);
             UsbWatch.install(this);
         }
         return START_STICKY;
