@@ -8,11 +8,13 @@ DEST=$APP/files/themes/$ID
 
 log() { echo "ccNC theme $ID: $1"; }
 
-toast() {
-    [ "$(getprop sys.boot_completed)" = 1 ] || return 0
-    am broadcast -a com.hkmc.intent.action.TOAST -e com.hkmc.intent.extra.TOAST_MESSAGE "$1" \
-        --ez com.hkmc.intent.extra.TOAST_POPUPSHOWING true >/dev/null 2>&1
+# ccNC Home's Linux user id (owner of the pack files, so Home can serve them to the other ccNC apps).
+# Head unit: mksh + toolbox only. No cut, sed, awk, head, tail, tr or printf, so this reads Android's own package list.
+home_uid() {
+    while read -r name uid rest; do
+        [ "$name" = dev.ccnc.home ] && { echo "$uid"; return 0; }
+    done < /data/system/packages.list
 }
 
-# ccNC Home's Linux user id (owner of the pack files, so Home can serve them to the other ccNC apps).
-home_uid() { dumpsys package dev.ccnc.home 2>/dev/null | grep -m1 -o 'userId=[0-9]*' | cut -d= -f2; }
+# A failure the owner can read: NEMESIS shows it with the failed install.
+fail() { log "FAIL: $1"; nemesis ui error "$1" >/dev/null 2>&1; exit 1; }
