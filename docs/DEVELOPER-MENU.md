@@ -25,6 +25,7 @@ Status and Compatibility list these eight. Each one can be turned off, and back 
 | Climate Buttons | Climate Buttons Open ccNC Climate | The car's climate and seat buttons open ccNC Climate |
 | Start-Up Chooser | ccNC Start-Up Profile Chooser | ccNC's start-up profile screen |
 | Startup Video | ccNC Start-Up Video | ccNC's welcome video |
+| USB Messages | ccNC USB Messages | ccNC's popup for a USB stick without music or video, instead of the stock "No supported files" |
 | Navigation Popups | ccNC Navigation Popups | ccNC look for the map's route questions and loading popups |
 | Navigation Loading Screen | ccNC Navigation Loading Screen | ccNC look for the map's start-up screen and searching spinner |
 | Navigation Map Skin | ccNC Navigation Map Skin | ccNC colours and shapes for the map's buttons, menus, search and keyboard |

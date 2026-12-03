@@ -6,6 +6,8 @@
 
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- UsbWatch: the file names on a USB stick. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <!-- The caller's name on ccNC's call screen, from the car's Bluetooth phonebook (CallOverlay) -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />

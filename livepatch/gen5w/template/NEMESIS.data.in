@@ -102,3 +102,12 @@ engine=exec
 tool=bin/lp-naviskin
 args=navi
 optional=1
+
+; The stock USB Music app's "No supported files" dialog: its close step runs without the dialog; ccNC Home shows the
+; message (or "USB Connected" for a NEMESIS stick) in its own popup.
+[patch.8]
+target=/system/app/HKMC_USBMusic.odex
+engine=exec
+tool=bin/lp-ccnc
+args=usbfiles
+optional=1
