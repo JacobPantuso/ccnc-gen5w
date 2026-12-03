@@ -48,24 +48,25 @@ fi
 
 # 3b. consent (SystemUI's start-up profile screen): /system/priv-app/SystemUI.odex of CEEV.CAN 250818, from the unit
 # image ($CCNC_UNIT) or $CCNC_STOCK/SystemUI.stock.odex. GOLD_CON is the tool's output on that file; it has NOT run on
-# a car yet (private/systemui/DESIGN.txt has the on-car test plan).
+# a car yet (private/systemui/DESIGN.txt has the on-car test plan). OLD_CON is the first version's output (2.0.7 test
+# build): on the car it crashed SystemUI 12 s after start-up when the screen had already closed.
 SUI=$UNIT/priv-app/priv-app/SystemUI.odex
 [ -f "$SUI" ] || SUI=${CCNC_STOCK:-$G/private/systemui}/SystemUI.stock.odex
-STOCK_CON=942ff036a190a058980fde2829a9e11c GOLD_CON=786254847b9322f77fa4352297d4c6c4
+STOCK_CON=942ff036a190a058980fde2829a9e11c GOLD_CON=e536f115767bb979100295ce4863a5ac OLD_CON=786254847b9322f77fa4352297d4c6c4
 if [ -f "$SUI" ] && [ "$(md5f "$SUI")" = $STOCK_CON ]; then
   [ "$(run check consent "$SUI")" = 0 ] && ok "consent: stock SystemUI is patchable" || bad "consent check ($(cat $T/log))"
   [ "$(run consent "$SUI" $T/con.odex)" = 0 ] && [ "$(md5f $T/con.odex)" = $GOLD_CON ] && ok "consent output = expected bytes" || bad "consent output ($(cat $T/log))"
   [ "$(run consent $T/con.odex $T/con.2)" = 10 ] && [ ! -e $T/con.2 ] && ok "consent re-run exits 10" || bad "consent re-run"
   # exactly these bytes change (file offsets): the dex adler32, the window type, message 1's log line -> the gate,
-  # the HIDE_CONSENT_SCREEN branch, init's two log lines (root view invisible; the reveal timer), message 2's log line
-  # -> the reveal stub, the switch's default, and three switch targets. Everything else, the size included, is stock.
+  # the HIDE_CONSENT_SCREEN branch, init's two log lines (root view invisible; the reveal timer), message 1's end and
+  # message 2's log line -> the reveal stub, the switch's default, and three switch targets. Everything else, the size included, is stock.
   python3 - "$SUI" $T/con.odex <<'PY' && ok "consent changes only the expected bytes" || bad "consent byte diff"
 import sys
 a = open(sys.argv[1], 'rb').read(); b = open(sys.argv[2], 'rb').read()
 assert len(a) == len(b)
 d = [i for i in range(len(a)) if a[i] != b[i]]
 want = (list(range(0x30, 0x34)) + [0x329f0] + list(range(0x35038, 0x35045)) + list(range(0x35108, 0x35115))
-        + list(range(0x35bcd, 0x35bdb)) + [0x35be6] + list(range(0x35be8, 0x35bf4)) + [0x35e68, 0x35e6c, 0x35e74]
+        + list(range(0x35bcd, 0x35bdb)) + list(range(0x35be2, 0x35be7)) + [0x35be8] + list(range(0x35bea, 0x35bf4)) + [0x35e68, 0x35e6c, 0x35e74]
         + list(range(0x37a6e, 0x37a75)) + [0x37a76, 0x37a77])
 assert d == want, [hex(x) for x in d]
 u = lambda o: b[o] | b[o + 1] << 8
@@ -77,10 +78,11 @@ assert [u(0x37a6e + 2 * i) for i in range(5)] == [0x4112, 0x2071, 0x0a1b, 0x0010
 assert [u(0x35038 + 2 * i) for i in range(7)] == [0x60f4, 0x00bc, 0x4112, 0x206e, 0x0661, 0x0010, 0x0000]
 # init: const/4 v3, -1; const-wide/16 v1, 12000; invoke-direct {this, v3, v1, v2}, a(IJ)V; nop
 assert [u(0x35108 + 2 * i) for i in range(7)] == [0xf312, 0x0116, 12000, 0x4070, 0x09cb, 0x2136, 0x0000]
-# handleMessage: default -> goto +0x0d (the stub); stub: const/4 v0, 0; iget-object-quick v2, this, root;
-# invoke-virtual {v2, v0}, View.setVisibility; goto <return v0>
-assert u(0x35bcc) == 0x0d28
-assert [u(0x35be6 + 2 * i) for i in range(7)] == [0x0012, 0x92f4, 0x00bc, 0x206e, 0x0661, 0x0002, 0xe328]
+# handleMessage: default -> goto +0x0c (the stub); message 1's end: goto +0x0c (message 2's move + goto); stub:
+# iget-object-quick v2, this, root; if-eqz v2, <return v0>; invoke-virtual {v2, v0}, View.setVisibility; goto <return v0>
+assert u(0x35bcc) == 0x0c28
+assert [u(0x35be2 + 2 * i) for i in range(9)] == [0x0c28, 0x92f4, 0x00bc, 0x0238, 0xffe8, 0x206e, 0x0661, 0x0002, 0xe328]
+assert [u(0x35bfa + 2 * i) for i in range(2)] == [0x1001, 0xde28]                # message 2's move v0, v1; goto <return v0>, untouched
 assert [u(0x35bf4 + 2 * i) for i in range(3)] == [0x10f8, 0x000f, 0x0009]        # message 2: enable, untouched
 PY
   # a file with only some of the six edits is refused (1) and nothing is written
@@ -89,7 +91,7 @@ import sys
 a = bytearray(open(sys.argv[1], 'rb').read()); b = open(sys.argv[2], 'rb').read()
 parts = {'type': [(0x329f0, 0x329f2)], 'gate': [(0x35bce, 0x35bdc), (0x35e68, 0x35e6a), (0x35e74, 0x35e78)],
          'hide': [(0x37a6e, 0x37a78)], 'invisible': [(0x35038, 0x35046)], 'timer': [(0x35108, 0x35116)],
-         'reveal': [(0x35bcc, 0x35bce), (0x35be6, 0x35bf4), (0x35e6c, 0x35e70)]}
+         'reveal': [(0x35bcc, 0x35bce), (0x35be2, 0x35bf4), (0x35e6c, 0x35e70)]}
 for name, spans in parts.items():
     c = bytearray(a)
     for s, e in spans: c[s:e] = b[s:e]
@@ -97,9 +99,27 @@ for name, spans in parts.items():
     c = bytearray(b)
     for s, e in spans: c[s:e] = a[s:e]
     open(sys.argv[3] + '/miss-' + name + '.odex', 'wb').write(c)      # patched, this edit missing
+w = lambda name, c: open(sys.argv[3] + '/' + name + '.odex', 'wb').write(c)
+p2 = lambda c, o, v: c.__setitem__(slice(o, o + 2), v.to_bytes(2, 'little'))
+c = bytearray(b); c[0x35be2:0x35be4] = a[0x35be2:0x35be4]; w('miss-end', c)              # reveal without message 1's new end
+c = bytearray(b); p2(c, 0x35bea, 0xffe9); w('bad-branch', c)                              # the null check goes elsewhere
+c = bytearray(a); p2(c, 0x35bae, 0x1012); w('bad-zero', c)                                # v0 isn't 0 at the switch
+c = bytearray(a); c[0x35e70:0x35e74] = a[0x35e6c:0x35e70]; w('bad-case', c)               # another message shares message 2's log line
+# the first version's output, rebuilt from this one: its stub at message 2's log line, message 1's end stock
+import zlib
+c = bytearray(b)
+c[0x35be2:0x35be6] = a[0x35be2:0x35be6]; p2(c, 0x35bcc, 0x0d28)
+for i, v in enumerate([0x0012, 0x92f4, 0x00bc, 0x206e, 0x0661, 0x0002, 0xe328]): p2(c, 0x35be6 + 2 * i, v)
+base = int.from_bytes(c[8:12], 'little'); size = int.from_bytes(c[base + 32:base + 36], 'little')
+c[base + 8:base + 12] = (zlib.adler32(bytes(c[base + 12:base + size])) & 0xffffffff).to_bytes(4, 'little')
+w('old', c)
+c = bytearray(c); c[0x37a6e:0x37a78] = a[0x37a6e:0x37a78]; w('old-nohide', c)             # first version, another edit missing
 PY
-  for p in part-type part-gate part-hide part-invisible part-timer part-reveal miss-type miss-gate miss-hide miss-invisible miss-timer miss-reveal; do
-    [ "$(run consent $T/$p.odex $T/x)" = 1 ] && [ ! -e $T/x ] && ok "consent refuses a half-patched file ($p)" || bad "consent $p ($(cat $T/log))"
+  [ "$(md5f $T/old.odex)" = $OLD_CON ] && ok "consent: first version's output rebuilt byte for byte" || bad "consent: rebuilt first version is $(md5f $T/old.odex)"
+  [ "$(run check consent $T/old.odex)" = 0 ] && [ "$(run consent $T/old.odex $T/fixed.odex)" = 0 ] && [ "$(md5f $T/fixed.odex)" = $GOLD_CON ] && ok "consent: first version isn't 'done', repaired to the expected bytes" || bad "consent: first version ($(cat $T/log))"
+  python3 consent-run.py "$SUI" $T/con.odex $T/old.odex && ok "consent: handleMessage run: -1 with and without a root view, 1-10 as before" || bad "consent: handleMessage behaviour"
+  for p in part-type part-gate part-hide part-invisible part-timer part-reveal miss-type miss-gate miss-hide miss-invisible miss-timer miss-reveal miss-end bad-branch bad-zero bad-case old-nohide; do
+    [ "$(run consent $T/$p.odex $T/x)" = 1 ] && [ ! -e $T/x ] && ok "consent refuses a half-patched or different file ($p)" || bad "consent $p ($(cat $T/log))"
   done
   python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)//2])" "$SUI" $T/trunc2.odex
   [ "$(run consent $T/trunc2.odex $T/x)" = 3 ] && [ ! -e $T/x ] && ok "consent: truncated input exits 3" || bad "consent truncated ($(cat $T/log))"

@@ -35,7 +35,9 @@
  *              6. handleMessage: a message outside its switch (only MSG_REVEAL) makes the root view VISIBLE again,
  *                 in the room of message 2's log line. ccNC's chooser is above it by then, so the stock screen is
  *                 only seen when the chooser isn't there (not installed, failed, closed): the car never waits
- *                 behind an invisible screen for longer than REVEAL_MS.
+ *                 behind an invisible screen for longer than REVEAL_MS. Nothing happens when the screen has closed
+ *                 (root view null). The first version had no such check and crashed SystemUI when the driver
+ *                 continued within REVEAL_MS; its output is recognised and repaired to the same bytes as from stock.
  *
  * Classes and methods are found by stable names, string constants and code shape, never by the
  * obfuscated names (ClimateManager.aa/mD, RightScreenHome k/r), so one tool fits any firmware where
@@ -454,10 +456,15 @@ public final class DexPatch {
         if (mPost < 0) throw new Fail("consent: no delayed-message helper (\"sendEmptyMessageDelayed - ..\")");
         int[] inv = consentInvisible(cls, params[0], mSetVis, sAddView);          // {site, A, B, pt op, pt CCCC, this, state, init code_off}
         int[] post = consentPost(inv[7], mEwm, mPost, sListen);                  // {site, I, W, this, state}
-        int[] rev = consentReveal(handle, gate[1], gate[2], inv[3], inv[4], mSetVis, sEnable);   // {stub T2, A, R, ret, this, state}
+        int[] rev = consentReveal(handle, gate[0], gate[1], gate[2], inv[3], inv[4], mSetVis, sEnable);   // {stub T2, A, R, ret, this, state}
 
-        int st = type[1] + gate[6] + hide[3] + inv[6] + post[4] + rev[5];   // each 0 stock, 1 patched
-        if (st == 6) return DONE;
+        int st = type[1] + gate[6] + hide[3] + inv[6] + post[4] + (rev[5] == 0 ? 0 : 1);   // each 0 stock, 1 patched
+        if (st == 6 && rev[5] == 1) return DONE;
+        if (st == 6) {                                               // our own first version: only the reveal stub is replaced
+            if (write) writeReveal(handle, gate, inv, rev, mSetVis);
+            say("consent: " + E + " has ccNC's first version of the reveal (no null check)" + (write ? "; repaired" : ", repairable"));
+            return PATCHABLE;
+        }
         if (st != 0) throw new Fail("consent: partly patched file (type " + type[1] + ", gate " + gate[6] + ", hide " + hide[3]
                 + ", invisible " + inv[6] + ", reveal timer " + post[4] + ", reveal " + rev[5] + "); left as it is");
         if (write) {
@@ -485,21 +492,25 @@ public final class DexPatch {
             p2(q + 2, 0x16 | W << 8); p2(q + 4, REVEAL_MS);                                       // const-wide/16 vW, REVEAL_MS
             p2(q + 6, 0x4070); p2(q + 8, mPost); p2(q + 10, post[3] | I << 4 | W << 8 | (W + 1) << 12);   // invoke-direct {this, vI, vW, vW+1}
             p2(q + 12, 0x0000);                                                                   // nop
-            // handleMessage: any message outside the switch (only MSG_REVEAL is sent) -> show the root view again,
-            // in the room of message 2's log line; message 2 starts after it
-            int T2 = rev[0], RR = rev[2], RA = rev[1], at2 = handle[2] + 16;
-            p2(at2 + 2 * T2, 0x12 | RR << 8);                                                      // const/4 vR, 0 (View.VISIBLE; returns false as before)
-            p2(at2 + 2 * (T2 + 1), inv[3] | RA << 8 | rev[4] << 12); p2(at2 + 2 * (T2 + 2), inv[4]);   // iget-object[-quick] vA, this, root
-            p2(at2 + 2 * (T2 + 3), 0x206e); p2(at2 + 2 * (T2 + 4), mSetVis); p2(at2 + 2 * (T2 + 5), RA | RR << 4);
-            p2(at2 + 2 * (T2 + 6), 0x28 | ((rev[3] - (T2 + 6)) & 0xff) << 8);                     // goto <return vR>
-            p4(at2 + 2 * gate[2] + 8 + 4 * (MSG_ENABLE - 1), T2 + 7 - gate[1]);                   // message 2 -> after the stub
-            p2(at2 + 2 * (gate[1] + 3), 0x28 | ((T2 - (gate[1] + 3)) & 0xff) << 8);               // the switch's default -> the stub
+            writeReveal(handle, gate, inv, rev, mSetVis);
         }
         say("consent: " + E + " window type " + TYPE_CONSENT + " -> " + TYPE_SYSTEM_ALERT + (write ? "" : " patchable"));
         say("consent: handleMessage: message " + MSG_GATED + " = if (" + methName(mGate) + "()) " + methName(mConfirm) + "(); message 1 unchanged" + (write ? "" : " (patchable)"));
         say("consent: HIDE_CONSENT_SCREEN -> message " + MSG_GATED + " instead of " + methName(mConfirm) + "()" + (write ? "" : " (patchable)"));
         say("consent: the screen's root view starts invisible; message " + MSG_REVEAL + " shows it again after " + REVEAL_MS + " ms" + (write ? "" : " (patchable)"));
         return PATCHABLE;
+    }
+
+    /* handleMessage: any message outside the switch (only MSG_REVEAL is sent) -> show the root view if there is one (see consentReveal). */
+    private void writeReveal(int[] handle, int[] gate, int[] inv, int[] rev, int mSetVis) {
+        int at = handle[2] + 16, T2 = rev[0], A = rev[1], R = rev[2], ret = rev[3], S = gate[1], D = S + 3, q = T2 - 1;
+        p2(at + 2 * (T2 - 2), 0x28 | 12 << 8);                                                   // message 1: goto T2+10 (move vR, vK; goto <return vR>)
+        p2(at + 2 * q, inv[3] | A << 8 | rev[4] << 12); p2(at + 2 * (q + 1), inv[4]);             // iget-object[-quick] vA, this, root
+        p2(at + 2 * (q + 2), 0x38 | A << 8); p2(at + 2 * (q + 3), (ret - (q + 2)) & 0xffff);      // if-eqz vA, <return vR>
+        p2(at + 2 * (q + 4), 0x206e); p2(at + 2 * (q + 5), mSetVis); p2(at + 2 * (q + 6), A | R << 4);   // invoke-virtual {vA, vR}, setVisibility
+        p2(at + 2 * (q + 7), 0x28 | ((ret - (q + 7)) & 0xff) << 8);                              // goto <return vR>
+        p4(at + 2 * gate[2] + 8 + 4 * (MSG_ENABLE - 1), T2 + 7 - S);                              // message 2 -> after the stub
+        p2(at + 2 * D, 0x28 | ((q - D) & 0xff) << 8);                                            // the switch's default -> the stub
     }
 
     boolean refsString(int[] m, int str) {
@@ -559,9 +570,13 @@ public final class DexPatch {
         // T+7: invoke-direct {this}, confirm; move vR, vX; goto <return vR>
         if (u2(insns + (T + 7) * 2) != 0x1070 || u2(insns + (T + 8) * 2) != mConfirm || u2(insns + (T + 9) * 2) != self || self > 15)
             throw new Fail("consent: message 1 doesn't call confirm() where expected");
-        int mv = u2(insns + (T + 10) * 2), gt = u2(insns + (T + 11) * 2);
+        // (edit 6 replaces that move with a goto to message 2's identical "move vR, vX; goto <return vR>")
+        int tail = T + 10, tw = u2(insns + tail * 2);
+        if ((tw & 0xff) == 0x28) tail += (byte) (tw >> 8);
+        if (tail < 0 || tail + 2 > n) throw new Fail("consent: message 1's end is out of range");
+        int mv = u2(insns + tail * 2), gt = u2(insns + (tail + 1) * 2);
         if ((mv & 0xff) != 0x01 || (gt & 0xff) != 0x28) throw new Fail("consent: message 1 doesn't end with move + goto");
-        int R = (mv >> 8) & 0xf, ret = T + 11 + (byte) (gt >> 8);
+        int R = (mv >> 8) & 0xf, ret = tail + 1 + (byte) (gt >> 8);
         if (ret < 0 || ret >= n || u2(insns + ret * 2) != (0x0f | R << 8)) throw new Fail("consent: message 1 doesn't end at 'return vR'");
         if (R == self || R >= self) throw new Fail("consent: result register is a parameter");
         if (patched) {
@@ -768,52 +783,92 @@ public final class DexPatch {
     }
 
     /*
-     * handleMessage: the switch's default (the unit after packed-switch, a goto to "return vR") and message 2:
+     * handleMessage: the switch's default (the unit after packed-switch, a goto to "return vR"), message 1's end and
+     * message 2, which follows it:
+     *     T+10: move vR, vK; goto <return vR>                                          (message 1, after confirm())
      *     T2:   const-string vR, tag; const-string vA, "handleMessage : MSG_ENABLE_CONSENTSCREEN"; invoke-static {vR, vA}, log
-     *     T2+7: invoke{-quick} {this}, enable; move vR, vK; goto <return vR>
-     * Patched: message 2 -> T2+7, the default -> T2, and T2 is
-     *     const/4 vR, 0; iget-object[-quick] vA, this, root; invoke-virtual {vA, vR}, View.setVisibility(I)V; goto <return vR>
-     * i.e. any message the switch doesn't know (only MSG_REVEAL is ever sent) shows the root view again and returns
-     * false, as the default did. Message 2 doesn't read vA or vR before writing vR.
+     *     T2+7: invoke{-quick} {this}, enable; move vR, vK; goto <return vR>           (T2 = T+12)
+     * Patched: message 1 ends with message 2's identical last two instructions, message 2 -> T2+7, the default -> T+11:
+     *     T+10: goto T2+10
+     *     T+11: iget-object[-quick] vA, this, root; if-eqz vA, <return vR>;
+     *           invoke-virtual {vA, vR}, View.setVisibility(I)V; goto <return vR>      (8 units, up to T2+6)
+     * i.e. any message the switch doesn't know (only MSG_REVEAL is ever sent) shows the root view again, or does nothing
+     * when the screen has closed and dropped it, and returns false, as the default did. vR holds 0 there (zeroAt):
+     * View.VISIBLE and false. Nothing after the default reads vA; message 2 writes vR before reading it.
+     *
+     * state: 0 stock, 1 patched, 2 the first version of this edit: no null check, the stub at T2 and message 1's end stock:
+     *     T2:   const/4 vR, 0; iget-object[-quick] vA, this, root; invoke-virtual {vA, vR}, setVisibility; goto <return vR>
      */
-    int[] consentReveal(int[] m, int S, int pl, int rootOp, int rootC, int mSetVis, int sEnable) {
-        int insns = m[2] + 16, n = u4(m[2] + 12), self = u2(m[2]) - u2(m[2] + 2), D = S + 3;
+    int[] consentReveal(int[] m, int T, int S, int pl, int rootOp, int rootC, int mSetVis, int sEnable) {
+        int insns = m[2] + 16, n = u4(m[2] + 12), self = u2(m[2]) - u2(m[2] + 2), D = S + 3, T2 = T + 12;
         if (u2(insns + pl * 2 + 2) < MSG_ENABLE) throw new Fail("consent: handleMessage has no message 2");
+        if (T2 + 12 > n) throw new Fail("consent: message 2 is out of range");
         int t2 = S + u4(insns + pl * 2 + 8 + 4 * (MSG_ENABLE - 1)), dw = u2(insns + D * 2);
         if ((dw & 0xff) != 0x28) throw new Fail("consent: handleMessage's default isn't a goto");
         int dt = D + (byte) (dw >> 8);
-        int T2, A, R, ret, state;
-        int[] s1 = constString(insns, t2, n), s2 = constString(insns, t2 + 2, n);
-        if (s1 != null && s2 != null && s1[2] == 2 && s2[2] == 2 && s2[1] == sEnable && u2(insns + (t2 + 4) * 2) == 0x2071) {
-            T2 = t2; R = s1[0]; A = s2[0]; ret = dt;
-            if (A > 15 || R > 15 || u2(insns + (t2 + 6) * 2) != (R | A << 4)) throw new Fail("consent: message 2's log line has another shape");
-            state = 0;
-        } else if (t2 - 7 == dt) {
-            T2 = dt;
-            int w0 = u2(insns + T2 * 2), w1 = u2(insns + (T2 + 1) * 2), g = u2(insns + (T2 + 6) * 2);
-            R = (w0 >> 8) & 0xf; A = (w1 >> 8) & 0xf; ret = T2 + 6 + (byte) (g >> 8);
-            if ((w0 & 0xf0ff) != 0x0012 || (w1 & 0xf0ff) != (rootOp | self << 12) || u2(insns + (T2 + 2) * 2) != rootC
-                    || u2(insns + (T2 + 3) * 2) != 0x206e || u2(insns + (T2 + 4) * 2) != mSetVis || u2(insns + (T2 + 5) * 2) != (A | R << 4)
-                    || (g & 0xff) != 0x28) throw new Fail("consent: handleMessage's default has a case that isn't ours");
-            state = 1;
-        } else throw new Fail("consent: message 2 doesn't start with its log line");
-        if (ret < 0 || ret >= n || u2(insns + ret * 2) != (0x0f | R << 8)) throw new Fail("consent: the default doesn't end at 'return vR'");
-        if (A == R || A == self || R == self || self > 15) throw new Fail("consent: message 2's log registers clash");
-        // T2+7: invoke {this}, enable (3 units, quick or not); move vR, vK; goto <return vR>
+        // the end of message 2, the same in every state: invoke {this}, enable (3 units, quick or not); move vR, vK; goto <return vR>
         int iv = u2(insns + (T2 + 7) * 2), mv = u2(insns + (T2 + 10) * 2), gt = u2(insns + (T2 + 11) * 2);
+        int R = (mv >> 8) & 0xf, ret = T2 + 11 + (byte) (gt >> 8), A, state;
         if ((iv >> 12) != 1 || W[iv & 0xff] != 3 || ((iv & 0xff) < 0x6e || (iv & 0xff) > 0x72) && ((iv & 0xff) < 0xf8 || (iv & 0xff) > 0xfa)
-                || (u2(insns + (T2 + 9) * 2) & 0xf) != self || mv != (0x01 | R << 8 | (mv >> 12) << 12) || (mv >> 12) == A
-                || (gt & 0xff) != 0x28 || T2 + 11 + (byte) (gt >> 8) != ret)
-            throw new Fail("consent: message 2 isn't 'enable; move; goto return'");
-        if (ret - (T2 + 6) < -128 || ret - (T2 + 6) > 127 || T2 - D > 127 || T2 - D < -128) throw new Fail("consent: the stub is too far from the default");
-        if (jumpsInto(m, T2, T2 + 7)) throw new Fail("consent: something jumps into message 2's log line");
-        // the switch: only the default may reach T2 once patched, and no key may land inside the stub
-        for (int i = 0, cnt = u2(insns + pl * 2 + 2); i < cnt; i++) {
-            int t = S + u4(insns + pl * 2 + 8 + 4 * i);
-            if (t > T2 && t < T2 + 7) throw new Fail("consent: another case jumps into message 2's log line");
-            if (state == 1 && t == T2) throw new Fail("consent: a message lands on the reveal stub");
+                || (u2(insns + (T2 + 9) * 2) & 0xf) != self || (mv & 0xff) != 0x01 || (gt & 0xff) != 0x28)
+            throw new Fail("consent: message 2 isn't 'enable; move; goto return' right after message 1");
+        if (ret < 0 || ret >= n || u2(insns + ret * 2) != (0x0f | R << 8)) throw new Fail("consent: message 2 doesn't end at 'return vR'");
+        int e0 = u2(insns + (T + 10) * 2), e1 = u2(insns + (T + 11) * 2);
+        boolean ownEnd = e0 == mv && (e1 & 0xff) == 0x28 && T + 11 + (byte) (e1 >> 8) == ret;         // message 1's stock end
+        int[] s1 = constString(insns, T2, n), s2 = constString(insns, T2 + 2, n);
+        if (t2 == T2 && dt == ret && ownEnd && s1 != null && s2 != null && s1[2] == 2 && s2[2] == 2 && s2[1] == sEnable
+                && u2(insns + (T2 + 4) * 2) == 0x2071) {
+            A = s2[0];
+            if (A > 15 || s1[0] != R || u2(insns + (T2 + 6) * 2) != (R | A << 4)) throw new Fail("consent: message 2's log line has another shape");
+            state = 0;
+        } else if (t2 == T2 + 7 && dt == T + 11) {
+            int g = u2(insns + (T2 + 6) * 2);
+            A = (e1 >> 8) & 0xf;
+            if (e0 != (0x28 | 12 << 8) || (e1 & 0xf0ff) != (rootOp | self << 12) || u2(insns + T2 * 2) != rootC
+                    || u2(insns + (T2 + 1) * 2) != (0x38 | A << 8) || (short) u2(insns + (T2 + 2) * 2) != ret - (T2 + 1)
+                    || u2(insns + (T2 + 3) * 2) != 0x206e || u2(insns + (T2 + 4) * 2) != mSetVis || u2(insns + (T2 + 5) * 2) != (A | R << 4)
+                    || (g & 0xff) != 0x28 || T2 + 6 + (byte) (g >> 8) != ret) throw new Fail("consent: handleMessage's default has a case that isn't ours");
+            state = 1;
+        } else if (t2 == T2 + 7 && dt == T2 && ownEnd) {
+            int w1 = u2(insns + (T2 + 1) * 2), g = u2(insns + (T2 + 6) * 2);
+            A = (w1 >> 8) & 0xf;
+            if (u2(insns + T2 * 2) != (0x12 | R << 8) || (w1 & 0xf0ff) != (rootOp | self << 12) || u2(insns + (T2 + 2) * 2) != rootC
+                    || u2(insns + (T2 + 3) * 2) != 0x206e || u2(insns + (T2 + 4) * 2) != mSetVis || u2(insns + (T2 + 5) * 2) != (A | R << 4)
+                    || (g & 0xff) != 0x28 || T2 + 6 + (byte) (g >> 8) != ret) throw new Fail("consent: handleMessage's default has a case that isn't ours");
+            state = 2;
+        } else throw new Fail("consent: message 2 doesn't start with its log line right after message 1");
+        if (A == R || A == self || R == self || self > 15 || (mv >> 12) == A) throw new Fail("consent: message 2's log registers clash");
+        if (ret - (T2 + 6) < -128 || ret - (T2 + 6) > 127 || T + 11 - D > 127 || T + 11 - D < -128) throw new Fail("consent: the stub is too far from the default");
+        zeroAt(m, R, S, ret);
+        // T+11 .. T2+6 change: the only way in is message 2's own case (stock) or the default (patched), once
+        int in = 0, at = state == 1 ? T + 11 : T2;
+        for (int[] j : jumps(m)) {
+            if (j[1] < T + 11 || j[1] > T2 + 6) continue;
+            if (j[1] != at) throw new Fail("consent: something jumps into message 2's log line");
+            in++;
         }
+        if (in != 1) throw new Fail("consent: " + in + " ways into message 2's log line");
         return new int[] {T2, A, R, ret, self, state};
+    }
+
+    /*
+     * vR is 0 whenever the switch at S is reached: one "const/4 vR, 0" before it, no other write (only the instructions
+     * found there on 250818 are understood), no branch over it, and nothing after S jumps back except to "return vR".
+     */
+    void zeroAt(int[] m, int R, int S, int ret) {
+        int insns = m[2] + 16, n = u4(m[2] + 12), z = -1, branch = -1;
+        for (int pc = 0; pc < S; pc += width(insns, pc, n)) {
+            int w = u2(insns + pc * 2), op = w & 0xff, A = (w >> 8) & 0xff, wr = -1, wr2 = -1;
+            if (op == 0x12) { wr = A & 0xf; if (wr == R && (w >> 12) == 0 && z < 0) { z = pc; continue; } }
+            else if (op == 0x16) { wr = A; wr2 = A + 1; }
+            else if (op == 0x13 || op == 0x0a || op == 0x0c) wr = A;
+            else if (op == 0x52 || op == 0x54 || op == 0xf2 || op == 0xf4) wr = A & 0xf;
+            else if (op == 0x38 || op == 0x39 || op == 0x28) { if (branch < 0) branch = pc; }
+            else if (op != 0x0f && op != 0x71) throw new Fail("consent: unexpected instruction 0x" + Integer.toHexString(op) + " before handleMessage's switch");
+            if (wr == R || wr2 == R) throw new Fail("consent: the result register isn't 0 at handleMessage's switch");
+        }
+        if (z < 0 || branch >= 0 && branch < z) throw new Fail("consent: the result register isn't 0 at handleMessage's switch");
+        for (int[] j : jumps(m)) if (j[0] >= S && j[1] <= S && j[1] != ret) throw new Fail("consent: handleMessage loops back to its switch");
     }
 
     /* Is any unit in [lo, hi) covered by a try block of method m? */
@@ -827,20 +882,20 @@ public final class DexPatch {
         return false;
     }
 
-    /* Does any branch, switch case or catch handler of method m land strictly inside (lo, hi)? */
-    boolean jumpsInto(int[] m, int lo, int hi) {
+    /* Every branch, switch case and catch handler of method m: {from (-1 for a handler), to}. */
+    List<int[]> jumps(int[] m) {
         int insns = m[2] + 16, n = u4(m[2] + 12);
-        List<Integer> tg = new ArrayList<Integer>();
+        List<int[]> tg = new ArrayList<int[]>();
         for (int pc = 0; pc < n; pc += width(insns, pc, n)) {
             int w = u2(insns + pc * 2), op = w & 0xff;
-            if (op == 0x28) tg.add(pc + (byte) (w >> 8));
-            else if (op == 0x29) tg.add(pc + (short) u2(insns + pc * 2 + 2));
-            else if (op == 0x2a) tg.add(pc + u4(insns + pc * 2 + 2));
-            else if (op >= 0x32 && op <= 0x3d) tg.add(pc + (short) u2(insns + pc * 2 + 2));
+            if (op == 0x28) tg.add(new int[] {pc, pc + (byte) (w >> 8)});
+            else if (op == 0x29) tg.add(new int[] {pc, pc + (short) u2(insns + pc * 2 + 2)});
+            else if (op == 0x2a) tg.add(new int[] {pc, pc + u4(insns + pc * 2 + 2)});
+            else if (op >= 0x32 && op <= 0x3d) tg.add(new int[] {pc, pc + (short) u2(insns + pc * 2 + 2)});
             else if (op == 0x2b || op == 0x2c) {
                 int p = pc + (u2(insns + pc * 2 + 2) | u2(insns + pc * 2 + 4) << 16), cnt = u2(insns + p * 2 + 2);
                 int first = op == 0x2b ? p + 4 : p + 2 + 2 * cnt;
-                for (int i = 0; i < cnt; i++) tg.add(pc + u4(insns + (first + 2 * i) * 2));
+                for (int i = 0; i < cnt; i++) tg.add(new int[] {pc, pc + u4(insns + (first + 2 * i) * 2)});
             }
         }
         int tries = u2(m[2] + 6);
@@ -850,11 +905,16 @@ public final class DexPatch {
             int lists = uleb();
             for (int i = 0; i < lists; i++) {
                 int size = sleb();
-                for (int k = 0; k < Math.abs(size); k++) { uleb(); tg.add(uleb()); }
-                if (size <= 0) tg.add(uleb());
+                for (int k = 0; k < Math.abs(size); k++) { uleb(); tg.add(new int[] {-1, uleb()}); }
+                if (size <= 0) tg.add(new int[] {-1, uleb()});
             }
         }
-        for (int x : tg) if (x > lo && x < hi) return true;
+        return tg;
+    }
+
+    /* Does any of them land strictly inside (lo, hi)? */
+    boolean jumpsInto(int[] m, int lo, int hi) {
+        for (int[] j : jumps(m)) if (j[1] > lo && j[1] < hi) return true;
         return false;
     }
 
