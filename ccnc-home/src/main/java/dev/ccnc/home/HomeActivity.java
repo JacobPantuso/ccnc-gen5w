@@ -100,6 +100,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        final android.content.Context tidy = getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() { try { ThemeVideo.tidy(tidy); } catch (Throwable ignored) { } } }, "ccncThemeTidy").start();
         live = new java.lang.ref.WeakReference<HomeActivity>(this);
         dev.ccnc.common.Fonts.refresh(this);   // Setup's Font choice, before any view is made
         UninstallCleanup.run(this);   // after an uninstall + restart: removes Climate and Home (see the class)
@@ -1500,7 +1502,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 .setTitle("Theme")
                 .setSingleChoiceItems(names, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
+                        boolean other = !ids[which].equals(Theme.savedId(HomeActivity.this));
                         Theme.choose(HomeActivity.this, ids[which]);
+                        if (other) dev.ccnc.common.ThemeVideoPrompt.follow(HomeActivity.this, ids[which]);
                         refreshTheme();
                         d.dismiss();
                         openThemePage(ids[which]);

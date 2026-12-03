@@ -60,7 +60,7 @@ final class ThemeStorePage {
         final String status = refreshing ? "Checking for themes\u2026"
                 : error != null ? "Couldn't reach the store: " + error
                 : fetched == 0 ? "Connect to Wi-Fi, then check for themes"
-                : (fresh + updates == 0 ? "Everything is up to date" : (fresh > 0 ? fresh + " new" : "") + (fresh > 0 && updates > 0 ? " \u00b7 " : "")
+                : (fresh + updates == 0 ? "Everything is up to date" : (fresh > 0 ? fresh + " available" : "") + (fresh > 0 && updates > 0 ? " \u00b7 " : "")
                    + (updates > 0 ? updates + " update" + (updates == 1 ? "" : "s") : ""));
         p.value("Check for Themes", new Fn.Str() { @Override public String get() { return status; } }, new Fn.Act() {
             @Override public void run(Host h) { call(ctx, "store_refresh", null); poll(h, 600); }
@@ -112,6 +112,7 @@ final class ThemeStorePage {
                         ContentValues v = new ContentValues();
                         v.put("theme", "pack." + id);
                         ctx.getContentResolver().update(Uri.withAppendedPath(BASE, "theme"), v, null, null);
+                        dev.ccnc.common.ThemeVideoPrompt.follow(ctx, "pack." + id);
                     } catch (Throwable ignored) { }
                     if (dev.ccnc.common.Themes.apply(ctx) && ctx instanceof dev.ccnc.settings.MainActivity)
                         ((dev.ccnc.settings.MainActivity) ctx).themeChanged();

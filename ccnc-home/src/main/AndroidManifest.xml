@@ -32,6 +32,7 @@
         <!-- hands-free calls (CallOverlay) -->
         <uses-library android:name="com.broadcom.bt" android:required="false" />
 
+        <receiver android:name=".ThemeInstalledReceiver" android:exported="true" />
         <provider
             android:name=".ThemeProvider"
             android:authorities="dev.ccnc.home.theme"

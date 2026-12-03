@@ -29,13 +29,8 @@ public final class StoreCheckReceiver extends BroadcastReceiver {
             @Override public void run() {
                 try {
                     if (!ThemeStore.refresh(c)) return;
-                    int[] k = ThemeStore.counts(c);
-                    String key = k[0] + "/" + k[1] + "/" + ThemeStore.items(c).size();
-                    if (k[0] + k[1] == 0 || key.equals(ThemeStore.prefs(c).getString("told", ""))) return;
-                    ThemeStore.prefs(c).edit().putString("told", key).apply();
-                    final String msg = "ccNC Theme Store: " + (k[0] > 0 ? k[0] + " new theme" + (k[0] == 1 ? "" : "s") : "")
-                            + (k[0] > 0 && k[1] > 0 ? ", " : "") + (k[1] > 0 ? k[1] + " update" + (k[1] == 1 ? "" : "s") : "")
-                            + ". Settings > Screen Theme > Theme Store";
+                    final String msg = ThemeStore.news(c).message();
+                    if (msg == null) return;
                     new Handler(Looper.getMainLooper()).post(new Runnable() {
                         @Override public void run() { dev.ccnc.common.Notice.show(c, msg); }
                     });

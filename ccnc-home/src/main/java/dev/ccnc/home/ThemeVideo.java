@@ -24,7 +24,7 @@ import dev.ccnc.common.ThemePacks;
  * ccnc.theme.video, from the pack's own video and ccNC's tool (assets/themevideo: lp-themevideo, patch.jar, the
  * descriptor), and installs it through the NEMESIS daemon; NEMESIS then restarts the head unit to apply it. One
  * at a time (fixed id): a new theme's video replaces the last one; removing it brings ccNC's own video back after
- * the next restart. Only on the owner's say-so (ThemeVideoPrompt): automatic theme changes (Day/Night, profiles)
+ * the next restart. Only when the owner picks a theme or its video (ThemeVideoPrompt): automatic theme changes (Day/Night, profiles)
  * never touch it. The welcome app has no separate goodbye video, so a pack's "shutdown_video" isn't used.
  */
 final class ThemeVideo {
@@ -98,6 +98,17 @@ final class ThemeVideo {
         Log.i(TAG, "remove: " + r);
         if (r == null) prefs(c).edit().remove("id").apply();
         return r;
+    }
+
+    /**
+     * Forgets the video of a theme that is gone, once its package is gone too (the theme's uninstall script queues that).
+     * Never uninstalls anything: NEMESIS restarts the head unit after that, which only the owner may start. Blocking.
+     */
+    static void tidy(Context c) {
+        String id = current(c);
+        if (id == null || busy() || new File(new File(ThemeProvider.packsDir(c), id), "theme.json").isFile() || installed()) return;
+        prefs(c).edit().remove("id").apply();
+        Log.i(TAG, "theme and video package gone: record cleared");
     }
 
     /** Whether NEMESIS lists the package (pkg-list). */

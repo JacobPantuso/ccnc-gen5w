@@ -7,7 +7,8 @@ import android.util.Log;
 
 /**
  * Asks before a theme's own start-up video goes in or comes out (ccNC Home's ThemeVideo, a NEMESIS LivePatch package
- * that needs a restart). Used by the theme's own page in Setup (ThemePage), never for automatic theme changes.
+ * that needs a restart). Used by the theme's own page in Setup (ThemePage), never for automatic theme changes. The video follows a
+ * theme picked by hand without asking ({@link #follow}).
  */
 public final class ThemeVideoPrompt {
     private ThemeVideoPrompt() {}
@@ -18,8 +19,8 @@ public final class ThemeVideoPrompt {
     /** Asks before the pack's start-up video goes in (a NEMESIS package, then a restart); after runs when it closes. */
     public static void askInstall(final Activity a, final String pack, String name, final Runnable after) {
         Popup pop = new Popup(a, "Use " + name + "'s Start-up Video?",
-                "The head unit restarts once it's installed. You can go back to ccNC's video on this page.")
-                .buttons(new String[]{"Cancel", "Use Video and Restart"}, new Popup.Pick() {
+                "A restart is needed to finish.")
+                .buttons(new String[]{"Cancel", "Use Video"}, new Popup.Pick() {
                     @Override public void onPick(int i) {
                         if (i != 1) return;
                         new Thread(new Runnable() { @Override public void run() { call(a, "video_install", pack); } }).start();
@@ -31,7 +32,7 @@ public final class ThemeVideoPrompt {
 
     /** Goes back to ccNC's own start-up video, after asking; after runs when it closes. */
     public static void askRemove(final Activity a, Runnable after) {
-        Popup pop = new Popup(a, "Use ccNC's Start-up Video?", "The theme's start-up video is removed. ccNC's video plays from the next restart.")
+        Popup pop = new Popup(a, "Use ccNC's Start-up Video?", "A restart is needed to finish.")
                 .buttons(new String[]{"Cancel", "Use ccNC's Video"}, new Popup.Pick() {
                     @Override public void onPick(int i) {
                         if (i != 1) return;
@@ -46,6 +47,24 @@ public final class ThemeVideoPrompt {
         if (after != null) pop.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override public void onDismiss(android.content.DialogInterface d) { if (!a.isFinishing()) after.run(); }
         });
+    }
+
+    /**
+     * The owner picked this theme by hand: the start-up video follows it. A theme with its own video brings it along; any
+     * other theme goes back to ccNC's when a theme's video is in. NEMESIS then offers the restart, or Later. Never call
+     * this for automatic theme changes (Day/Night, profiles): it ends in a restart countdown. Any thread.
+     */
+    public static void follow(android.content.Context c, final String themeId) {
+        if (themeId == null) return;
+        final android.content.Context app = c.getApplicationContext();
+        final String pack = themeId.startsWith("pack.") ? themeId.substring(5) : null;
+        new Thread(new Runnable() { @Override public void run() {
+            Bundle b = call(app, "video_info", pack);
+            if (b == null || b.getBoolean("busy")) return;
+            String current = b.getString("current");
+            if (pack != null && b.getBoolean("has")) { if (!pack.equals(current)) call(app, "video_install", pack); }
+            else if (current != null) call(app, "video_remove", null);
+        } }, "ccncThemeFollow").start();
     }
 
     /** The installed theme video's pack id, or null for ccNC's own (blocking). */

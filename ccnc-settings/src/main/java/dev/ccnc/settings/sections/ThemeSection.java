@@ -64,6 +64,7 @@ public final class ThemeSection extends Section {
                     @Override public void set(int v) {
                         String before = homeString(ctx, "theme", "nebula");
                         homePut(ctx, "theme", ids[v], 0, false);
+                        if (!ids[v].equals(before)) dev.ccnc.common.ThemeVideoPrompt.follow(ctx, ids[v]);
                         // Theme Settings (a theme's own font and start-up video) comes and goes with the theme.
                         if (!ids[v].equals(before) && (ThemePage.current(ctx, before) != null || ThemePage.current(ctx, ids[v]) != null)
                                 && ctx instanceof dev.ccnc.settings.MainActivity)
@@ -81,7 +82,7 @@ public final class ThemeSection extends Section {
                 }, new dev.ccnc.settings.api.Fn.Act() {
                     @Override public void run(dev.ccnc.settings.api.Host h) {
                         if (dev.ccnc.common.ThemeVideoPrompt.current(ctx) == null) {
-                            dev.ccnc.common.Notice.show(ctx, "ccNC's start-up video is in use. Choose a theme with its own video to change it.");
+                            dev.ccnc.common.Notice.show(ctx, "ccNC's video is in use. To change it, choose a theme with its own video.");
                         } else if (ctx instanceof android.app.Activity) {
                             dev.ccnc.common.ThemeVideoPrompt.askRemove((android.app.Activity) ctx, null);
                         }

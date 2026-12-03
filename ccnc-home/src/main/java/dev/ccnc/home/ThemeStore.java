@@ -246,6 +246,26 @@ final class ThemeStore {
 
     private static int num(String s) { try { return Integer.parseInt(s.trim()); } catch (Throwable t) { return 0; } }
 
+    /**
+     * What's new since the last call, and remembers it (on disk before this returns: the car can cut the power any time).
+     * For an owner of an earlier ccNC, which only kept totals ("told"), what is in the store now counts as known.
+     */
+    static synchronized StoreNews news(Context c) {
+        SharedPreferences p = prefs(c);
+        java.util.Set<String> before = p.getStringSet("seen", null);
+        boolean upgrade = before == null && p.contains("told");
+        StoreNews n = new StoreNews(before == null ? new java.util.HashSet<String>() : before);
+        String brand = dev.ccnc.common.Fonts.brand(c);
+        for (Item i : items(c)) {
+            if (!i.brands.isEmpty() && !i.brands.contains(brand)) continue;
+            String v = installedVersion(c, i.id);
+            n.add(i.id, i.version, v, v != null && newer(i.version, v));
+        }
+        if (upgrade) n.themes = n.updates = 0;
+        if (before == null || !n.seen.equals(before)) p.edit().putStringSet("seen", n.seen).remove("told").commit();
+        return n;
+    }
+
     /** {not installed, updates} among the packs that fit this car's brand. */
     static int[] counts(Context c) {
         int fresh = 0, upd = 0;
@@ -309,6 +329,10 @@ final class ThemeStore {
     /** Removes a pack; if it was in use, ccNC goes back to ccNC Nebula (and its font, if used, to ccNC's). */
     static void remove(Context c, String id) {
         if (!ID.matcher(id).matches()) return;
+        // Its start-up video goes too. The owner just tapped Remove: NEMESIS then offers the restart (or Later).
+        if (id.equals(ThemeVideo.current(c)) && ThemeVideo.begin()) {
+            try { ThemeVideo.remove(c); } finally { ThemeVideo.done(); }
+        }
         deleteTree(new File(ThemeProvider.packsDir(c), id));
         for (SharedPreferences p : HomePrefs.all(c))
         {
