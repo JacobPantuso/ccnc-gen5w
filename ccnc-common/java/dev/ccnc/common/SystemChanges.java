@@ -10,11 +10,10 @@ import java.io.File;
  * The changes ccNC makes to the car's own software, each of which the owner can turn off in ccNC Setup
  * (General > ccNC System Changes). Every one defaults to on.
  *
- *   LivePatch steps   /data/ccnc/lp-off/<step> exists = off. The step's tool (bin/lp-ccnc, lp-welcome, lp-naviskin)
+ *   LivePatch steps   /data/ccnc/lp-off/<step> exists = off. The step's tool (bin/lp-ccnc, lp-welcome)
  *                     then passes the file through stock and records "off" in /data/ccnc/livepatch/<step>. A change
  *                     takes effect when NEMESIS rebuilds the package's files ({@link #apply}: nemesis livepatch repair,
  *                     which never takes a cached result) and the head unit restarts.
- *   Map skin          not LivePatch: /data/ccnc/naviskin/off is bin/navimap.sh's own off switch, read at boot.
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
@@ -26,14 +25,13 @@ public final class SystemChanges {
     static final String DIR = "/data/ccnc";
     public static final String OFF_DIR = DIR + "/lp-off";
     static final String REC_DIR = DIR + "/livepatch";
-    static final String MAP_OFF = DIR + "/naviskin/off";
-    /** The steps changed since the last restart (" id id "), written when a change is applied or the map skin switched. */
+    /** The steps changed since the last restart (" id id "), written when a change is applied. */
     static final String RESTART = OFF_DIR + "/.restart";
     static final String HARDKEYS = "ccnc_hardkeys";
     static final String CALLSCREEN = "ccnc_callscreen";
     static final String NEMESIS = "/system/xbin/nemesis";
 
-    public static final int LIVEPATCH = 0, MAPSKIN = 1, RUNTIME = 2;
+    public static final int LIVEPATCH = 0, RUNTIME = 2;
 
     public static final class Step {
         public final String id, title;
@@ -71,15 +69,6 @@ public final class SystemChanges {
             new Step("welcome", LIVEPATCH, "ccNC Start-Up Video",
                     "Turning this off will play the stock welcome video.",
                     "Turn this on to play ccNC's welcome video."),
-            new Step("navipopup", LIVEPATCH, "ccNC Navigation Popups",
-                    "Turning this off will use the stock map popups.",
-                    "Turn this on to use the ccNC look for the map's popups."),
-            new Step("naviscreen", LIVEPATCH, "ccNC Navigation Loading Screen",
-                    "Turning this off will use the stock map loading screen.",
-                    "Turn this on to use ccNC's map loading screen."),
-            new Step("navimap", MAPSKIN, "ccNC Navigation Map Skin",
-                    "Turning this off will use the stock look for the map's buttons and menus.",
-                    "Turn this on to use the ccNC look for the map's buttons and menus."),
     };
 
     public static Step step(String id) {
@@ -102,7 +91,7 @@ public final class SystemChanges {
             try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), runtimeKey(s.id))); }
             catch (Throwable t) { return true; }
         }
-        return !new File(s.kind == MAPSKIN ? MAP_OFF : OFF_DIR + "/" + s.id).exists();
+        return !new File(OFF_DIR + "/" + s.id).exists();
     }
 
     /** The step's own record (/data/ccnc/livepatch/<step>), "" when there is none. */
@@ -155,31 +144,24 @@ public final class SystemChanges {
         boolean want = wanted(c, s);
         if (s.kind == RUNTIME) return want ? s.whenOn : s.whenOff;
         String r = record(s.id);
-        if (s.kind == MAPSKIN ? want == r.equals("off") && !r.equals("crashed") : needsApply(c, s)) return later;
+        if (needsApply(c, s)) return later;
         if (s.kind == LIVEPATCH && restartPending(s.id) && (r.equals("off") || r.equals("applied"))) return later;
         if (r.equals("off")) return s.whenOff;
         int i = DevMenu.patchIndex(s.id);
-        String st = s.kind == MAPSKIN ? (String) DevMenu.mapSkinState(r)[0] : i < 0 ? r : (String) DevMenu.patchState(i, mounts)[0];
+        String st = i < 0 ? r : (String) DevMenu.patchState(i, mounts)[0];
         if (st.startsWith("Active")) return s.whenOn;
         if (st.endsWith("restart to apply")) return later;
         return st.equals("Off") ? "Not installed." : st + ".";
     }
 
     /**
-     * Turns one change on or off. A LivePatch step only writes its switch here (apply() rebuilds); the map skin's
-     * switch applies at the next boot; the NAV / MEDIA keys at once. Returns null when done, else why not.
+     * Turns one change on or off. A LivePatch step only writes its switch here (apply() rebuilds); the NAV / MEDIA
+     * keys apply at once. Returns null when done, else why not.
      */
     public static String set(Step s, boolean on) {
         String cmd;
         if (s.kind == RUNTIME) {
             cmd = "settings put global " + runtimeKey(s.id) + " " + (on ? "1" : "0");
-        } else if (s.kind == MAPSKIN) {
-            // On again: clear an "off" or "crashed" record (the crash guard turns it off again if the navigation
-            // keeps failing) and start the service so the copy is ready for the restart.
-            cmd = on ? "rm -f " + MAP_OFF + "; case \"$(cat " + REC_DIR + "/navimap 2>/dev/null)\" in off|crashed) rm -f "
-                    + REC_DIR + "/navimap ;; esac; " + NEMESIS + " service start " + PKG + "/navimap >/dev/null 2>&1; " + touchRestart(s.id)
-                    : "mkdir -p " + DIR + "/naviskin && chmod 755 " + DIR + "/naviskin && echo off > " + MAP_OFF + " && chmod 644 " + MAP_OFF
-                    + " && " + touchRestart(s.id);
         } else {
             cmd = on ? "rm -f " + OFF_DIR + "/" + s.id
                     : "mkdir -p " + OFF_DIR + " && chmod 755 " + OFF_DIR + " && echo off > " + OFF_DIR + "/" + s.id

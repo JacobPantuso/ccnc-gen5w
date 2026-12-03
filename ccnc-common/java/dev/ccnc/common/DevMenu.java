@@ -71,9 +71,6 @@ public final class DevMenu {
             {"usbfiles", "USB Messages", "/system/app/HKMC_USBMusic.odex", ""},
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
-            {"navipopup", "Navigation Popups", "/system/app/HKMC_NaviPopupService.apk", ""},
-            {"naviscreen", "Navigation Loading Screen", "/system/app/HKMC_Navi_ExSL.apk", ""},
-            {"navimap", "Navigation Map Skin", "", ""},   // not LivePatch: bin/navimap.sh, its own record only
     };
     private static final String LP_DIR = DIR + "/livepatch";
 
@@ -785,7 +782,6 @@ public final class DevMenu {
      */
     static Object[] patchState(int i, String mounts) {
         String path = PATCHES[i][2];
-        if (path.length() == 0) return mapSkinState(read(LP_DIR + "/" + PATCHES[i][0]));
         boolean mounted = false;
         if (mounts != null) for (String l : mounts.split("\n")) {
             String[] f = l.split(" ");
@@ -808,20 +804,6 @@ public final class DevMenu {
     static int patchIndex(String step) {
         for (int i = 0; i < PATCHES.length; i++) if (PATCHES[i][0].equals(step)) return i;
         return -1;
-    }
-
-    /** The map skin's record (bin/navimap.sh writes it; the mount itself is in the navigation's own view). */
-    static Object[] mapSkinState(String r) {
-        r = r == null ? "" : r.trim();
-        if (r.equals("active")) return new Object[]{"Active", GOOD};
-        if (r.equals("ready")) return new Object[]{"Ready, restart to apply", WARN};
-        if (r.equals("building")) return new Object[]{"Preparing (a few minutes)", WARN};
-        if (r.equals("late")) return new Object[]{"Not applied this start (navigation was first)", WARN};
-        if (r.equals("crashed")) return new Object[]{"Turned off: navigation restarted after applying", BAD};
-        if (r.equals("unsupported")) return new Object[]{"Not supported on this map version", 0};
-        if (r.equals("error")) return new Object[]{"Error (see NEMESIS's navimap log)", BAD};
-        if (r.equals("off")) return new Object[]{"Turned off in ccNC Setup", 0};
-        return new Object[]{"Off", 0};
     }
 
     static final String STOCK_LAUNCHER = "com.android.launcher3";

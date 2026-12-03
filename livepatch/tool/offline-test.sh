@@ -165,7 +165,7 @@ done
 [ "$(lpoff "volume sideosd" volume)" = 10 ] && [ "$(cat $T/lp/volume)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: volume and sideosd off -> 10, record off" || bad "lp-ccnc: volume+sideosd off"
 [ "$(lpoff volume volume)" = 0 ] && [ "$(cat $T/dvm-mode)" = avoff ] && [ "$(cat $T/lp/volume)" = off ] && ok "lp-ccnc: volume off, sideosd on -> avoff, record off" || bad "lp-ccnc: volume off alone ($(cat $T/dvm-mode 2>/dev/null))"
 [ "$(lpoff sideosd volume)" = 0 ] && [ "$(cat $T/dvm-mode)" = volume ] && [ "$(cat $T/lp/volume)" = applied ] && ok "lp-ccnc: another step off leaves volume on" || bad "lp-ccnc: volume with sideosd off"
-for t in lp-naviskin:popup lp-welcome:; do
+for t in lp-welcome:; do
   tool=${t%%:*}; arg=${t#*:}
   grep -q 'CCNC_LP_OFF:-/data/ccnc/lp-off' ../gen5w/template/bin/$tool && ok "$tool honours the off switch" || bad "$tool has no off switch"
 done

@@ -72,7 +72,7 @@ public final class GeneralSection extends Section {
             });
         }
 
-        // ccNC's own: turn off any change ccNC makes to the car's software (LivePatch steps, map skin, NAV / MEDIA keys).
+        // ccNC's own: turn off any change ccNC makes to the car's software (LivePatch steps, NAV / MEDIA keys).
         c.tab(SystemChangesPage.TAB, new Fn.Build() {
             @Override public void build(Page p) { SystemChangesPage.build(p); }
         });

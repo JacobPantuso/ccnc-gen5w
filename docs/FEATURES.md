@@ -92,9 +92,6 @@ Made with NEMESIS LivePatch: nothing is written to `/system`, and each one is un
 | Volume strip off | The Gen5W volume bar is hidden; ccNC shows its own |
 | Side pop-ups off | The Gen5W pop-ups on the right-hand screen are hidden |
 | Startup video | ccNC's welcome video (Hyundai or Kia) when the car starts |
-| Navigation popups | The stock map's pop-ups (route questions, alternative route, loading) use the ccNC card, buttons and spinner |
-| Navigation loading screen | The stock map's start-up screen and searching spinner are ccNC-styled |
-| Navigation map skin | The stock map's own buttons, menus, search screens, result lists and keyboard take the ccNC look: flat slate cards with a light border and rounder corners instead of the bevelled grey, the ccNC accent for focus and selection (map, road signs and guidance pictures unchanged); prepared on the car after the install and applied from the next restart |
 
 If a change doesn't fit your firmware, it's skipped and that file stays stock; the apps still install. The
 [developer menu](DEVELOPER-MENU.md) shows which changes are active.
@@ -102,8 +99,7 @@ If a change doesn't fit your firmware, it's skipped and that file stays stock; t
 Every change is on by default and can be turned off, and back on, in **Settings > General > ccNC System Changes**,
 along with the NAV and MEDIA keys opening ccNC Navigation and ccNC Media. Turn the switches you want. When you leave
 the page, ccNC asks to apply changes that require a restart (NEMESIS rebuilds the changed files first, a few minutes);
-**Later** keeps them for next time. The NAV and MEDIA keys and the call screen switch at once; the map skin needs only
-the restart.
+**Later** keeps them for next time. The NAV and MEDIA keys and the call screen switch at once.
 
 ## Hyundai and Kia
 
