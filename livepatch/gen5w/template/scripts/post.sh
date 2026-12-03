@@ -74,4 +74,6 @@ fi
 # restart below can already mount it. NEMESIS starts it at every boot.
 nemesis service start $ID/navimap >/dev/null 2>&1 && log "map skin: building in the background"
 toast "ccNC installed. Restart the head unit to finish, then press Home and choose ccNC Home."
+# The seat key reaches ccNC Climate as a broadcast, which a never-opened ("stopped") app doesn't get: wake it (flag 32 = include stopped).
+am broadcast -f 32 -n dev.ccnc.climate/.SeatKeyReceiver -a dev.ccnc.climate.WAKE >/dev/null 2>&1
 exit 0

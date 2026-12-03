@@ -11,7 +11,7 @@ RSH=${CCNC_STOCK:-$G/ccnc-sideosd/files}/RightScreenHome.stock.odex
 CLI=${CCNC_STOCK:-$G/ccnc-climatebtn/files}/HKMC_Climate.stock.odex
 UNIT=${CCNC_UNIT:-$G/../offline/unit/system}   # a unit image kept next to this repository
 # Outputs on 250818: volume and climate have run on the car (ccnc.gen5w 2.0.2); sideosd adds the right-screen AV off view skip (2.0.3)
-GOLD_VOL=601edc082cfe33c541e6f1dac452cef3 GOLD_RSH=3d2a5482c8beda0f39af8f0f1065d237 GOLD_CLI=753c509b564a44e79080c32218879843
+GOLD_VOL=601edc082cfe33c541e6f1dac452cef3 GOLD_RSH=3d2a5482c8beda0f39af8f0f1065d237 GOLD_CLI=ceb68dcc555cfe2aa7c8e0bc32870e90   # climate with the seat key as a broadcast: not on a car yet
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 J="java -cp ${CCNC_LP_CLASSES:-out/classes} ccnc.lp.DexPatch"   # CCNC_LP_CLASSES: classes compiled elsewhere (checks without a build)
 fail=0
@@ -28,7 +28,7 @@ if [ -f "$VOL" ] && [ -f "$RSH" ] && [ -f "$CLI" ]; then
     [ "$(run $1 $2 $T/$1.odex)" = 0 ] && [ "$(md5f $T/$1.odex)" = $3 ] && ok "$1 output = on-car bytes" || bad "$1 output"
     [ "$(run $1 $T/$1.odex $T/$1.2)" = 10 ] && [ ! -e $T/$1.2 ] && ok "$1 re-run exits 10" || bad "$1 re-run"
   done
-  [ "$(run climate $CLI $T/c.odex)" = 0 ] && [ "$(grep -c -- '-> implicit' $T/log)" = 2 ] && ok "climate rewrites both launch sites" || bad "climate sites"
+  [ "$(run climate $CLI $T/c.odex)" = 0 ] && [ "$(grep -c -- '-> implicit' $T/log)" = 2 ] && grep -q "seat key -> broadcast" $T/log && ok "climate rewrites both launch sites" || bad "climate sites"
   # 2. wrong file for the mode: exit 1 (doesn't fit), nothing written
   [ "$(run volume $RSH $T/x)" = 1 ] && [ ! -e $T/x ] && ok "volume refuses RightScreenHome (1)" || bad "volume wrong file"
   [ "$(run climate $VOL $T/x)" = 1 ] && [ ! -e $T/x ] && ok "climate refuses automotive-service (1)" || bad "climate wrong file"
