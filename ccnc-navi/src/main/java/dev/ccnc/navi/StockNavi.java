@@ -133,6 +133,18 @@ final class StockNavi {
         watchAnswer(c.getApplicationContext(), "cancel");
     }
 
+    /** The whole route on the stock map (the engine brings the map up itself). Only while guiding. */
+    static void overview(Context c) {
+        c.sendBroadcast(new Intent("android.intent.action.VIT_NOTI_VIEW_ROUTE_ALL").setPackage(PKG));
+        Log.i(TAG, "overview: sent VIT_NOTI_VIEW_ROUTE_ALL");
+    }
+
+    static void reroute(Context c) {
+        c.sendBroadcast(new Intent("com.mobis.intent.action.REROUTE_SHORTCUT").setPackage(PKG).putExtra(SHORTCUT_REASON, 3));
+        Log.i(TAG, "reroute: sent REROUTE_SHORTCUT reason=3");
+        watchAnswer(c.getApplicationContext(), "reroute");
+    }
+
     private static Intent point(String action, Place p) {
         Intent i = new Intent(action).setPackage(PKG).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
         i.putExtra(EX + "EXTRA_LATITUDE", String.format(Locale.US, "%.6f", p.lat));

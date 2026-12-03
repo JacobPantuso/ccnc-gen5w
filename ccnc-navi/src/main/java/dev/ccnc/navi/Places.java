@@ -61,6 +61,11 @@ final class Places {
 
     static synchronized void removeRecent(Context c, Place p) { save(c, RECENT, without(list(c, RECENT), p)); }
 
+    static synchronized boolean isRecent(Context c, Place p) {
+        for (Place o : list(c, RECENT)) if (o.near(p)) return true;
+        return false;
+    }
+
     static synchronized boolean isFavorite(Context c, Place p) {
         for (Place f : list(c, FAV)) if (f.near(p)) return true;
         return false;
