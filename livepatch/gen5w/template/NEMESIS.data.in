@@ -31,6 +31,15 @@ path=bin/navimap.sh
 uid=root
 mode=background
 
+; Read-only bridge for ccNC Navigation's search results, recents and favorites (bin/navibridge.sh). Off unless
+; /data/ccnc/navibridge/on exists.
+[service.1]
+name=navibridge
+kind=sh
+path=bin/navibridge.sh
+uid=root
+mode=background
+
 ; Each step finds its code by stable class names / strings, not by firmware-specific names. On a firmware
 ; where a step doesn't fit, its tool leaves the file stock (exit 10) instead of failing the whole install;
 ; a tool error (crash, bad file) stops the install before anything is committed.

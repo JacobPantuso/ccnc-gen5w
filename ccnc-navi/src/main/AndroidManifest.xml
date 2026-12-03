@@ -44,6 +44,19 @@
             android:screenOrientation="landscape"
             android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
 
+        <activity
+            android:name=".AddressActivity"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
+        <activity
+            android:name=".NaviSettingsActivity"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
+
         <!-- The stock engine's sticky destination broadcast: each destination it starts becomes a ccNC recent. -->
         <receiver android:name=".DestinationReceiver">
             <intent-filter>

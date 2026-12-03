@@ -8,7 +8,7 @@ import java.io.File;
 
 /**
  * The changes ccNC makes to the car's own software, each of which the owner can turn off in ccNC Setup
- * (General > ccNC System Changes). Every one defaults to on.
+ * (General > ccNC System Changes). Every one but the map bar defaults to on.
  *
  *   LivePatch steps   /data/ccnc/lp-off/<step> exists = off. The step's tool (bin/lp-ccnc, lp-welcome, lp-naviskin)
  *                     then passes the file through stock and records "off" in /data/ccnc/livepatch/<step>. A change
@@ -17,7 +17,8 @@ import java.io.File;
  *   Map skin          not LivePatch: /data/ccnc/naviskin/off is bin/navimap.sh's own off switch, read at boot.
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
- *   Map bar           not a patch: Settings.Global ccnc_mapbar = 0 (ccNC Home's MapOverlay). At once.
+ *   Map bar           not a patch: Settings.Global ccnc_mapbar = 1 turns it on (ccNC Home's MapOverlay). At once. Off by
+ *                     default: not yet checked on a car against everything the engine draws in that area.
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
  */
 public final class SystemChanges {
@@ -100,12 +101,13 @@ public final class SystemChanges {
 
     /** ccNC Home: draw ccNC's bar on the stock map. A setting that can't be read counts as off. */
     public static boolean mapBarOn(Context c) {
-        try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), MAPBAR)); }
+        try { return "1".equals(Settings.Global.getString(c.getContentResolver(), MAPBAR)); }
         catch (Throwable t) { return false; }
     }
 
     /** What the owner asked for (on unless turned off). */
     public static boolean wanted(Context c, Step s) {
+        if (s.id.equals("mapbar")) return mapBarOn(c);
         if (s.kind == RUNTIME) {
             try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), runtimeKey(s.id))); }
             catch (Throwable t) { return true; }

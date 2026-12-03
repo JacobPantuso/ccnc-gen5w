@@ -24,11 +24,14 @@ final class MapLogic {
 
     /**
      * @param inFront  the stock navigation's map activity is the one in front
+     * @param camera   the rear camera is on, or can't be read
+     * @param view     the engine's draw view state; screen: the same from its sticky Navi_Screen_Changed. Both must say map
      * @param sticky   the sticky Route_Guide_Status, or null when there is none
      */
-    boolean show(boolean enabled, boolean inFront, Integer view, Integer route, Integer sticky, long now) {
+    boolean show(boolean enabled, boolean inFront, boolean camera, Integer view, Integer screen, Integer route, Integer sticky, long now) {
         if (!inFront && route != null && route == ROUTE_NONE && sticky != null && sticky == GUIDE_NONE) routing = false;
-        boolean plain = enabled && inFront && !routing && view != null && view == VIEW_MAP
+        boolean plain = enabled && inFront && !camera && !routing && view != null && view == VIEW_MAP
+                && screen != null && screen == VIEW_MAP
                 && route != null && route == ROUTE_NONE && sticky != null && sticky == GUIDE_NONE;
         if (!plain) { since = -1; return false; }
         if (since < 0) since = now;

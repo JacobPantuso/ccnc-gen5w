@@ -9,7 +9,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.widget.Toast;
 
 import java.util.Locale;
 
@@ -70,7 +69,7 @@ final class StockNavi {
             c.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(APP).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Throwable t) {
             Log.w(TAG, "map: NaviApp not startable (" + t + ")");
-            Toast.makeText(c, "The navigation app isn't available", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(c, "The navigation app isn't available");
             return false;
         }
         if (shortcut != null) main.postDelayed(new Runnable() {
@@ -132,6 +131,18 @@ final class StockNavi {
         c.sendBroadcast(new Intent(CANCEL_ROUTE).setPackage(PKG).putExtra(SHORTCUT_REASON, 3));
         Log.i(TAG, "cancel: sent CANCEL_ROUTE_SHORTCUT reason=3");
         watchAnswer(c.getApplicationContext(), "cancel");
+    }
+
+    /** The whole route on the stock map (the engine brings the map up itself). Only while guiding. */
+    static void overview(Context c) {
+        c.sendBroadcast(new Intent("android.intent.action.VIT_NOTI_VIEW_ROUTE_ALL").setPackage(PKG));
+        Log.i(TAG, "overview: sent VIT_NOTI_VIEW_ROUTE_ALL");
+    }
+
+    static void reroute(Context c) {
+        c.sendBroadcast(new Intent("com.mobis.intent.action.REROUTE_SHORTCUT").setPackage(PKG).putExtra(SHORTCUT_REASON, 3));
+        Log.i(TAG, "reroute: sent REROUTE_SHORTCUT reason=3");
+        watchAnswer(c.getApplicationContext(), "reroute");
     }
 
     private static Intent point(String action, Place p) {

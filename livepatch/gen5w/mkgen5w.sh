@@ -30,6 +30,7 @@ for a in $APPS; do
 done
 "$R/livepatch/tool/build.sh" >/dev/null          # also runs the offline tests when the stock files are there
 "$R/ccnc-welcome/build-patch.sh" >/dev/null
+"$R/ccnc-navibridge/build.sh" >/dev/null        # read-only navigation bridge, with its row tests
 "$R/ccnc-naviskin/build.sh" >/dev/null           # navigation art + patcher; offline tests when the stock apks are there
 
 # 2. every APK must be a car build signed with the release key
@@ -50,7 +51,7 @@ cp "$R/ccnc-common/verify/verify.sh" "$R/ccnc-common/verify/devtools.sh" "$P/scr
 sed -e "s/@VERSION@/$V/g" -e "s/@NEMESIS_MIN@/$NEMESIS_MIN/g" "$H/template/NEMESIS.data.in" > "$P/NEMESIS.data"
 for f in "$P"/scripts/*.sh; do sed "s/@NEMESIS_MIN@/$NEMESIS_MIN/g" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done
 for a in $APPS; do cp "$R/ccnc-$a/build/ccnc-$a.apk" "$P/files/apks/$a.apk"; done
-cp "$R/livepatch/tool/out/ccnc-lp.jar" "$R/ccnc-welcome/build/patch.jar" "$R/ccnc-naviskin/build/naviskin.jar" "$P/files/"
+cp "$R/livepatch/tool/out/ccnc-lp.jar" "$R/ccnc-welcome/build/patch.jar" "$R/ccnc-naviskin/build/naviskin.jar" "$R/ccnc-navibridge/build/navibridge.jar" "$P/files/"
 mkdir -p "$P/files/naviskin"; cp -R "$R/ccnc-naviskin/build/art/." "$P/files/naviskin/"
 cp "$R/ccnc-welcome/video/welcome_hyundai_avnt.mp4" "$P/files/welcome_hyundai.mp4"
 cp "$R/ccnc-welcome/video/welcome_kia_avnt.mp4" "$P/files/welcome_kia.mp4"

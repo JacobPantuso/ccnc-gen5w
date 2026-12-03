@@ -11,7 +11,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -24,8 +23,8 @@ import dev.ccnc.common.Popup;
 /**
  * ccNC Navigation hub. The map and route guidance stay the unit's MnSoft engine (a native GL renderer that can't be
  * restyled); everything around it is ccNC: Search, Saved Places, Home, Work, Categories and the nearest charging
- * station, all handing the final route to the engine through {@link StockNavi}. Long press on Map: the engine's own
- * menu, current position, settings and Cancel Route. Mirrored for right-hand drive.
+ * station, all handing the final route to the engine through {@link StockNavi}. More (or a long press on Map): route
+ * overview, a new route, Cancel Route and the engine's own menu, current position and settings. Mirrored for right-hand drive.
  */
 public final class MainActivity extends Activity {
 
@@ -87,8 +86,13 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        home = Places.home(this);
-        work = Places.work(this);
+        home = SearchActivity.home(this);
+        work = SearchActivity.work(this);
+        Engine.load(new Runnable() { @Override public void run() {
+            home = SearchActivity.home(MainActivity.this);
+            work = SearchActivity.work(MainActivity.this);
+            hub.invalidate();
+        } });
         registerReceiver(chargerReceiver, new IntentFilter(StockNavi.RES_CHARGER));
         IntentFilter f = new IntentFilter(StockNavi.GUIDE_STATUS);
         f.addAction(StockNavi.DEST_INFO);
@@ -112,7 +116,7 @@ public final class MainActivity extends Activity {
 
     private void goSaved(Place p, String label) {
         if (p != null) { StockNavi.route(this, p); return; }
-        Toast.makeText(this, label + " isn't set: hold a place and choose Set as " + label, Toast.LENGTH_LONG).show();
+        dev.ccnc.common.Notice.warn(this, label + " isn't set: hold a place and choose Set as " + label);
         search(SearchActivity.TAB_RECENT);
     }
 
@@ -135,10 +139,14 @@ public final class MainActivity extends Activity {
         final List<String> labels = new ArrayList<String>();
         final List<Runnable> acts = new ArrayList<Runnable>();
         if (guiding()) { labels.add("Cancel Route"); acts.add(new Runnable() { @Override public void run() { cancel(); } }); }
+        if (guidance == StockNavi.GUIDING) {
+            labels.add("Route Overview"); acts.add(new Runnable() { @Override public void run() { StockNavi.overview(MainActivity.this); } });
+            labels.add("Find a New Route"); acts.add(new Runnable() { @Override public void run() { StockNavi.reroute(MainActivity.this); } });
+        }
         labels.add("Current Position"); acts.add(stock("ACTION_NAVI_CURRENTPOS"));
         labels.add("Navigation Menu"); acts.add(stock("ACTION_NAVI_MENU"));
-        labels.add("Map Settings"); acts.add(stock("ACTION_NAVI_SETUP"));
-        new Popup(this, "Map", "These open the navigation app's own screens")
+        labels.add("Settings"); acts.add(new Runnable() { @Override public void run() { startActivity(new Intent(MainActivity.this, NaviSettingsActivity.class)); } });
+        new Popup(this, "Map", null)
                 .options(labels.toArray(new String[labels.size()]), -1, new Popup.Pick() {
                     @Override public void onPick(int i) { acts.get(i).run(); }
                 }).show();
@@ -150,7 +158,7 @@ public final class MainActivity extends Activity {
 
     private void cancel() {
         StockNavi.cancelRoute(this);
-        Toast.makeText(this, "Route Cancelled", Toast.LENGTH_SHORT).show();
+        dev.ccnc.common.Notice.show(this, "Route Cancelled");
     }
 
     // ---- the page ----
@@ -187,6 +195,13 @@ public final class MainActivity extends Activity {
                 int i = box(pl, pt, pw, ph, new Runnable() { @Override public void run() { cancel(); } }, null);
                 card(c, pl, pt, pw, ph, ph / 2f, isDown(i), Palette.alpha(0xFFE5484D, 0x66));
                 txtMid(c, "Cancel Route", pl + pw / 2f, pt + ph / 2f, 22, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.CENTER, pw - 16);
+            }
+
+            { // everything the stock menu has that ccNC has no page for
+                float pw = 130, ph = 56, pl = mx(60f + 460f - pw - 24f, pw), pt = top + 104f;   // under Cancel Route, clear of the text
+                int i = box(pl, pt, pw, ph, new Runnable() { @Override public void run() { mapMenu(); } }, null);
+                card(c, pl, pt, pw, ph, ph / 2f, isDown(i), Palette.CARD_HIGHLIGHT);
+                txtMid(c, "More", pl + pw / 2f, pt + ph / 2f, 22, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.CENTER, pw - 16);
             }
 
             tile(c, 550f, top, 400f, 205f, "navi_search", "Search", null,

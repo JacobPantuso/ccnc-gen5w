@@ -44,6 +44,7 @@ import dev.ccnc.common.Themes;
 final class MapOverlay {
     private static final String TAG = "ccncMap", TOKEN = "com.mnsoft.navi.IInterfaceService", NAVI = "com.mnsoft.navi";
     private static final String GUIDE = "com.mnsoft.navi.action.Route_Guide_Status", GUIDE_STATE = "ROUTE_GUIDE_STATE";
+    private static final String SCREEN = "com.mnsoft.navi.action.Navi_Screen_Changed";
     private static final String SEARCH_START = "android.intent.action.VIT_START_ROUTESEARCH";
     private static final int GET_VIEW = 0x0d, GET_STATE = 0x17, ROUTE_STATE = 0x387;
     private static final int TOP = 632, HEIGHT = 720 - TOP;      // the stock bar starts at y 635
@@ -83,11 +84,12 @@ final class MapOverlay {
         if (m.widthPixels != 1920 || m.heightPixels != 720) { Log.i(TAG, "screen is " + m.widthPixels + " x " + m.heightPixels + ": map bar off"); return; }
         IntentFilter f = new IntentFilter(SEARCH_START);
         f.addAction(GUIDE);
+        f.addAction(SCREEN);
         ctx.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 if (isInitialStickyBroadcast()) return;
                 if (SEARCH_START.equals(i.getAction())) logic.searchStarted();
-                else logic.guide(i.getIntExtra(GUIDE_STATE, -1));
+                else if (GUIDE.equals(i.getAction())) logic.guide(i.getIntExtra(GUIDE_STATE, -1));
                 work.removeCallbacks(tick);
                 tick.run();
             }
@@ -108,7 +110,7 @@ final class MapOverlay {
             boolean on = SystemChanges.mapBarOn(ctx);
             if (on && front && !bound) bound = ctx.bindService(new Intent().setClassName(NAVI, NAVI + ".InterfaceService"), conn, 0);
             Integer sticky = guide();
-            show = logic.show(on, front, front ? ask(GET_VIEW) : null, ask(GET_STATE, ROUTE_STATE, 0), sticky, SystemClock.elapsedRealtime()) && !touched;
+            show = logic.show(on, front, front && on && camera(), front ? ask(GET_VIEW) : null, screen(), ask(GET_STATE, ROUTE_STATE, 0), sticky, SystemClock.elapsedRealtime()) && !touched;
         } catch (Throwable t) { Log.w(TAG, "check", t); show = false; }
         beat = SystemClock.elapsedRealtime();
         if (show != shown) { shown = show; Log.i(TAG, show ? "bar shown" : "bar hidden"); }
@@ -123,6 +125,21 @@ final class MapOverlay {
                 ((ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE)).getRunningTasks(1);
         ComponentName t = r == null || r.isEmpty() ? null : r.get(0).topActivity;
         return t != null && NAVI.equals(t.getPackageName()) && (NAVI + ".NaviApp").equals(t.getClassName());
+    }
+
+    private Object modes;   // worker thread only
+
+    /** The rear camera is on; also true when that can't be read (the stock bar shows then). */
+    private boolean camera() {
+        try {
+            if (modes == null) modes = Class.forName("com.hkmc.mode.ModeManager").getConstructor(Context.class).newInstance(ctx);
+            return (Boolean) modes.getClass().getMethod("isRearViewOn").invoke(modes);
+        } catch (Throwable t) { modes = null; return true; }
+    }
+
+    private Integer screen() {
+        Intent i = ctx.registerReceiver(null, new IntentFilter(SCREEN));
+        return i == null || !i.hasExtra("screen") ? null : (Integer) i.getIntExtra("screen", -1);
     }
 
     private Integer guide() {
