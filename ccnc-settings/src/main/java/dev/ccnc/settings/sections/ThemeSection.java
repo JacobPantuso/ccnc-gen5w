@@ -81,8 +81,7 @@ public final class ThemeSection extends Section {
                 }, new dev.ccnc.settings.api.Fn.Act() {
                     @Override public void run(dev.ccnc.settings.api.Host h) {
                         if (dev.ccnc.common.ThemeVideoPrompt.current(ctx) == null) {
-                            android.widget.Toast.makeText(ctx, "ccNC's start-up video is in use. Choose a theme with its own video to change it.",
-                                    android.widget.Toast.LENGTH_LONG).show();
+                            dev.ccnc.common.Notice.show(ctx, "ccNC's start-up video is in use. Choose a theme with its own video to change it.");
                         } else if (ctx instanceof android.app.Activity) {
                             dev.ccnc.common.ThemeVideoPrompt.askRemove((android.app.Activity) ctx, null);
                         }
@@ -93,6 +92,9 @@ public final class ThemeSection extends Section {
         final dev.ccnc.common.ThemePacks.Pack inUse = ThemePage.current(ctx, homeString(ctx, "theme", "nebula"));
         if (inUse != null) c.tab(ThemePage.TAB, new dev.ccnc.settings.api.Fn.Build() {
             @Override public void build(dev.ccnc.settings.api.Page p) { ThemePage.fill(p, inUse); }
+        });
+        c.tab(FontPage.TAB, new dev.ccnc.settings.api.Fn.Build() {
+            @Override public void build(dev.ccnc.settings.api.Page p) { FontPage.build(p); }
         });
         c.tab("Theme Store", new dev.ccnc.settings.api.Fn.Build() {
             @Override public void build(dev.ccnc.settings.api.Page p) { ThemeStorePage.build(ctx, p); }

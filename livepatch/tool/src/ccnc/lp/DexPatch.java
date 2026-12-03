@@ -38,6 +38,8 @@
  *                 behind an invisible screen for longer than REVEAL_MS. Nothing happens when the screen has closed
  *                 (root view null). The first version had no such check and crashed SystemUI when the driver
  *                 continued within REVEAL_MS; its output is recognised and repaired to the same bytes as from stock.
+ *   usbfiles the stock USB Music app's "No supported files" dialog (popup/a.show(), the branch with that string's id)
+ *            -> the dialog's own close step (its listener's onDismiss) without the dialog. ccNC Home shows the message.
  *
  * Classes and methods are found by stable names, string constants and code shape, never by the
  * obfuscated names (ClimateManager.aa/mD, RightScreenHome k/r), so one tool fits any firmware where
@@ -80,7 +82,7 @@ public final class DexPatch {
                 System.exit(d.run(a[1], false));
             }
             if (a.length != 3) {
-                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff> <in> <out> | check <mode> <in>");
+                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles> <in> <out> | check <mode> <in>");
                 System.exit(2);
             }
             DexPatch d = new DexPatch(read(new File(a[1])));
@@ -110,6 +112,7 @@ public final class DexPatch {
         if (mode.equals("climate")) return climate(write);
         if (mode.equals("consent")) return consent(write);
         if (mode.equals("avoff")) return avoff(write);
+        if (mode.equals("usbfiles")) return usbfiles(write);
         throw new Fail("unknown mode " + mode);
     }
 
@@ -256,6 +259,55 @@ public final class DexPatch {
 
     static final String CLIMATE_PKG = "com.hkmc.telematics.service.apps.climate";
     static final String[] CLIMATE_TARGETS = {CLIMATE_PKG + ".activities.NewClimateControl", CLIMATE_PKG + ".activities.SeatHeatVentPopup"};
+
+    static final String UM = "Lcom/daudio/av/app/usbmusic/ui/popup/";
+    /** string/popup_no_supported_file in HKMC_USBMusic.apk (250818). */
+    static final int NO_FILES = 0x7f07005d;
+
+    /*
+     * popup/a.show(), one branch per message:
+     *     iget[-quick] vA, this, type; const vB, NO_FILES; invoke a(type, string, 1); iget[-quick] vA, this, handler; invoke
+     *     sendEmptyMessageDelayed(1, 3000); goto end                                          (2 + 3 + 3 + 2 + 3 units, goto)
+     * becomes, in the same room (the goto stays):
+     *     invoke-static {this}, a.a(a)h; move-result-object v0; if-eqz v0, +5; invoke-interface {v0}, h.onDismiss(); nop x 4
+     * The stock close path (handler, 3 s later) does the same onDismiss, plus clearing a dialog that isn't there.
+     */
+    int usbfiles(boolean write) {
+        int cls = classDef(UM + "a;");
+        int acc = methodIdx(UM + "a;", "a", "(" + UM + "a;)" + UM + "h;"), dis = methodIdx(UM + "h;", "onDismiss", "()V");
+        if (cls < 0 || acc < 0 || dis < 0) throw new Fail("usbfiles: not the USB Music app this step knows");
+        int[] show = null;
+        for (int[] m : methods(cls)) if (methName(m[0]).equals("show") && protoStr(m[0]).equals("()V") && m[2] != 0) show = m;
+        if (show == null) throw new Fail("usbfiles: no show()");
+        int at = show[2] + 16, n = u4(show[2] + 12), self = u2(show[2]) - u2(show[2] + 2), site = -1, done = -1;
+        if (self < 1 || self > 15) throw new Fail("usbfiles: register layout");
+        int[] neu = {0x1071, acc, self, 0x000c, 0x0038, 5, 0x1072, dis, 0, 0, 0, 0, 0};
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            int w = u2(at + 2 * pc);
+            if ((w & 0xff) == 0x14 && pc + 12 <= n && u2(at + 2 * pc + 2) == (NO_FILES & 0xffff) && u2(at + 2 * pc + 4) == NO_FILES >>> 16) {
+                if (site >= 0) throw new Fail("usbfiles: the string is used twice");
+                site = pc - 2;
+            }
+            if (w == 0x1071 && pc + 13 < n && u2(at + 2 * pc + 2) == acc && u2(at + 2 * pc + 4) == self) done = pc;
+        }
+        if (site < 0) {
+            if (done >= 0) {
+                for (int i = 0; i < neu.length; i++) if (u2(at + 2 * (done + i)) != neu[i]) throw new Fail("usbfiles: partly patched");
+                return DONE;
+            }
+            throw new Fail("usbfiles: message not found");
+        }
+        if (done >= 0 || site < 0 || site + 13 >= n) throw new Fail("usbfiles: another code shape");
+        int i0 = u2(at + 2 * site), iv = u2(at + 2 * (site + 5)), i2 = u2(at + 2 * (site + 8)), se = u2(at + 2 * (site + 10)), go = u2(at + 2 * (site + 13));
+        boolean ok = iget(i0, self) && (iv & 0xff) == 0x6e | (iv & 0xff) == 0xf8 && iv >> 12 == 4 && iget(i2, self)
+                && ((se & 0xff) == 0x6e || (se & 0xff) == 0xf8) && se >> 12 == 4 && ((go & 0xff) == 0x28 || (go & 0xff) == 0x29);
+        if (!ok) throw new Fail("usbfiles: another code shape");
+        if (write) for (int i = 0; i < neu.length; i++) p2(at + 2 * (site + i), neu[i]);
+        say("usbfiles: popup/a.show @" + site + (write ? " -> no dialog, close step only" : " patchable"));
+        return PATCHABLE;
+    }
+
+    static boolean iget(int w, int self) { return ((w & 0xff) == 0xf4 || (w & 0xff) == 0x54) && w >> 12 == self; }
 
     int climate(boolean write) {
         int tIntent = typeIdx("Landroid/content/Intent;");

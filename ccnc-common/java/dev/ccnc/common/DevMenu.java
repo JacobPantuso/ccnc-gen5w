@@ -68,6 +68,7 @@ public final class DevMenu {
             {"volume", "Volume Strip Off", "/system/framework/automotive-service.odex", "f426a78f829b935005995b4f998863ca"},
             {"sideosd", "Side Popups Off", "/system/app/RightScreenHome.odex", "0b04470678194ab7e5bf626de3738001"},
             {"climate", "Climate Buttons", "/system/app/HKMC_Climate.odex", "364fe54acec3998d06ad53c44e7056d7"},
+            {"usbfiles", "USB Messages", "/system/app/HKMC_USBMusic.odex", ""},
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
             {"navipopup", "Navigation Popups", "/system/app/HKMC_NaviPopupService.apk", ""},
@@ -830,7 +831,7 @@ public final class DevMenu {
             android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_MAIN)
                     .addCategory(android.content.Intent.CATEGORY_HOME).setPackage(STOCK_LAUNCHER);
             if (c.getPackageManager().resolveActivity(i, 0) == null) i = c.getPackageManager().getLaunchIntentForPackage(STOCK_LAUNCHER);
-            if (i == null) { android.widget.Toast.makeText(c, "Stock home not found", android.widget.Toast.LENGTH_SHORT).show(); return; }
+            if (i == null) { dev.ccnc.common.Notice.warn(c, "Stock home not found"); return; }
             c.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Throwable t) { Log.w(TAG, "stock home", t); }
     }

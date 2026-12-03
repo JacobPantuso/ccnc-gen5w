@@ -8,7 +8,6 @@ import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import java.util.List;
 
@@ -37,7 +36,7 @@ public final class WifiActivity extends Activity {
         s.setOnQuiet(wifi.isWifiEnabled());
         sw.addView(s, new LinearLayout.LayoutParams(Palette.px(this, 46), Palette.px(this, 26)));
         s.setOnChanged(new Widgets.Switch.OnChanged() {
-            @Override public void onChanged(boolean on) { try { wifi.setWifiEnabled(on); } catch (Throwable t) { Toast.makeText(WifiActivity.this, "Couldn't change Wi-Fi", Toast.LENGTH_SHORT).show(); } }
+            @Override public void onChanged(boolean on) { try { wifi.setWifiEnabled(on); } catch (Throwable t) { dev.ccnc.common.Notice.warn(WifiActivity.this, "Couldn't change Wi-Fi"); } }
         });
         col.addView(sw);
 
@@ -60,8 +59,8 @@ public final class WifiActivity extends Activity {
                 final String name = n.SSID == null ? "Hidden network" : n.SSID.replace("\"", "");
                 col.addView(Ui.row(this, name, null, null, new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        try { wifi.enableNetwork(n.networkId, true); Toast.makeText(WifiActivity.this, "Connecting to " + name, Toast.LENGTH_SHORT).show(); }
-                        catch (Throwable t) { Toast.makeText(WifiActivity.this, "Couldn't connect", Toast.LENGTH_SHORT).show(); }
+                        try { wifi.enableNetwork(n.networkId, true); dev.ccnc.common.Notice.show(WifiActivity.this, "Connecting to " + name); }
+                        catch (Throwable t) { dev.ccnc.common.Notice.warn(WifiActivity.this, "Couldn't connect"); }
                     }
                 }));
             }

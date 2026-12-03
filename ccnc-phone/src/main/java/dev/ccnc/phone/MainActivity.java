@@ -19,7 +19,6 @@ import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -273,7 +272,7 @@ public final class MainActivity extends Activity {
 
     private void call(String n) {
         String err = n.isEmpty() ? "" : dialer.dial(n);
-        if (err != null && !err.isEmpty()) Toast.makeText(this, err, Toast.LENGTH_SHORT).show();
+        if (err != null && !err.isEmpty()) dev.ccnc.common.Notice.show(this, err);
     }
 
     // ---- shared pieces ----

@@ -123,8 +123,6 @@ public final class GeneralSection extends Section {
         try {
             p.info("ccNC Setup", x.getPackageManager().getPackageInfo(x.getPackageName(), 0).versionName);
         } catch (Throwable ignored) { }
-        // The update itself (USB / over the air) is done by the system updater: uid system, recovery and reboot rights.
-        p.note("Software updates are installed by the unit's system updater and cannot be started from ccNC Setup.");
     }
 
     private static void systemInfo(Page p, Context x) {
@@ -229,7 +227,7 @@ public final class GeneralSection extends Section {
                     Car.call(tm, "setCurrentTimeMillis", new Class<?>[] { Integer.class, Long.class }, Integer.valueOf(4), Long.valueOf(want));
                     new android.os.Handler().postDelayed(new Runnable() { @Override public void run() {
                         boolean ok = dev.ccnc.settings.api.Demo.on() || Math.abs(System.currentTimeMillis() - want) < 90000;
-                        android.widget.Toast.makeText(h.activity(), ok ? "Date and Time Set" : "The unit did not accept the time change", android.widget.Toast.LENGTH_LONG).show();
+                        dev.ccnc.common.Notice.warn(h.activity(), ok ? "Date and Time Set" : "The unit did not accept the time change");
                         pendingAt = 0;
                         if (ok) h.back(); else h.refresh();
                     } }, 800);
@@ -260,7 +258,6 @@ public final class GeneralSection extends Section {
                 || x.checkCallingOrSelfPermission("android.permission.CHANGE_CONFIGURATION") == android.content.pm.PackageManager.PERMISSION_GRANTED;
         if (list.isEmpty() || !granted) {
             p.info(p.word(3021, "Language"), title(cur.getDisplayName(cur)));
-            if (!granted) p.note("Changing the language here arrives with the next ccNC for Gen5W update.");
             return;
         }
         final String[] labels = new String[list.size()];

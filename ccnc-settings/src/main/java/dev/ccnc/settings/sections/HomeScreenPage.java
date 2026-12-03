@@ -2,7 +2,6 @@ package dev.ccnc.settings.sections;
 
 import android.app.Activity;
 import android.content.Context;
-import android.widget.Toast;
 
 import dev.ccnc.common.HomeChoice;
 import dev.ccnc.settings.api.Fn;
@@ -23,8 +22,6 @@ final class HomeScreenPage {
         p.button("Choose Home Screen", new Fn.Act() {
             @Override public void run(final Host h) { choose(x, h); }
         });
-        p.note("Choose Home Screen clears the current default and opens the Home chooser. Pick ccNC Home or the stock "
-                + "home, then Always to keep it, or Just once to be asked again next time.");
     }
 
     private static boolean busy;
@@ -42,8 +39,7 @@ final class HomeScreenPage {
                 if (err == null) {
                     HomeChoice.ask(x);
                 } else {
-                    Toast.makeText(a, "Couldn't clear the default home screen (NEMESIS root didn't answer). "
-                            + "Reinstalling ccNC for Gen5W also clears it.", Toast.LENGTH_LONG).show();
+                    dev.ccnc.common.Notice.warn(a, "Couldn't clear the default home screen.");
                 }
             } });
         } }, "ccncHomeChoice").start();

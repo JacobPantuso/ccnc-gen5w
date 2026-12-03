@@ -127,7 +127,9 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
             }
             if (!MEDIA.contains(sbn.getPackageName())) return;
             if ((sbn.getNotification().flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE)) != 0) return;
+            ClimateNotice.Match usb = ClimateNotice.matchUsb(this, sbn.getPackageName(), sbn.getNotification());
             cancelNotification(sbn.getPackageName(), sbn.getTag(), sbn.getId());
+            if (usb != null) ClimateNotice.show(this, usb);
             Log.i(TAG, "removed " + sbn.getPackageName() + " tag=" + sbn.getTag() + " id=" + sbn.getId());
         } catch (Throwable t) {
             Log.w(TAG, "could not remove notification", t);

@@ -41,6 +41,20 @@ public final class ThemeProvider extends ContentProvider {
         return m;
     }
 
+    /** .../userfont: the owner's own font (UserFont), same columns as .../packs; no row when there is none. */
+    private Cursor userFont(Context c) {
+        MatrixCursor m = new MatrixCursor(new String[]{"id", "json"});
+        try {
+            java.io.RandomAccessFile f = new java.io.RandomAccessFile(new java.io.File(UserFont.dir(c), "font.json"), "r");
+            try {
+                byte[] b = new byte[(int) Math.min(f.length(), 64 * 1024)];
+                f.readFully(b);
+                m.addRow(new Object[]{dev.ccnc.common.ThemePacks.USER_FONT, new String(b, "UTF-8")});
+            } finally { f.close(); }
+        } catch (Throwable ignored) { }
+        return m;
+    }
+
     // ---- Theme Store (see ThemeStore): list, refresh/install/remove, previews ----
 
     private static final java.util.concurrent.ExecutorService work = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -76,6 +90,24 @@ public final class ThemeProvider extends ContentProvider {
             work.execute(new Runnable() { @Override public void run() { ThemeStore.install(c, arg); } });
         } else if ("store_remove".equals(method) && arg != null) {
             work.execute(new Runnable() { @Override public void run() { ThemeStore.remove(c, arg); } });
+        } else if ("notice".equals(method)) {   // dev.ccnc.common.Notice: any ccNC app's status message
+            android.os.Bundle b = new android.os.Bundle();
+            String t = extras == null ? null : extras.getString("text");
+            boolean ours = c.getPackageManager().checkSignatures(android.os.Binder.getCallingUid(), android.os.Process.myUid()) == android.content.pm.PackageManager.SIGNATURE_MATCH;
+            if (ours && t != null && ClimateNotice.canShow(c)) {
+                ClimateNotice.show(c, new ClimateNotice.Match(extras.getInt("icon", ClimateNotice.INFO), t.replace('\n', ' ')));
+                b.putBoolean("shown", true);
+            }
+            return b;
+        } else if (method.startsWith("font_")) {   // Setup's Font page; ccNC's own apps only
+            android.os.Bundle b = new android.os.Bundle();
+            if (c.getPackageManager().checkSignatures(android.os.Binder.getCallingUid(), android.os.Process.myUid()) != android.content.pm.PackageManager.SIGNATURE_MATCH) {
+                b.putString("error", "not allowed");
+            } else if ("font_import".equals(method)) {
+                if (extras != null) extras.setClassLoader(android.os.ParcelFileDescriptor.class.getClassLoader());
+                b.putString("error", UserFont.save(c, extras));
+            } else if ("font_remove".equals(method)) UserFont.remove(c);
+            return b;
         } else if (method.startsWith("video_")) {
             return video(c, method, arg);
         }
@@ -123,7 +155,7 @@ public final class ThemeProvider extends ContentProvider {
 
     private static void toast(final Context c, final String msg) {
         new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() { @Override public void run() {
-            android.widget.Toast.makeText(c, msg, android.widget.Toast.LENGTH_LONG).show();
+            dev.ccnc.common.Notice.show(c, msg);
         } });
     }
 
@@ -144,8 +176,9 @@ public final class ThemeProvider extends ContentProvider {
         }
         if (c == null || !"r".equals(mode) || seg.size() < 3 || !"file".equals(seg.get(0))) throw new java.io.FileNotFoundException(uri.toString());
         try {
-            java.io.File root = packsDir(c).getCanonicalFile();
-            java.io.File f = new java.io.File(root, android.text.TextUtils.join("/", seg.subList(1, seg.size()))).getCanonicalFile();
+            boolean own = dev.ccnc.common.ThemePacks.USER_FONT.equals(seg.get(1));
+            java.io.File root = (own ? UserFont.dir(c) : packsDir(c)).getCanonicalFile();
+            java.io.File f = new java.io.File(root, android.text.TextUtils.join("/", seg.subList(own ? 2 : 1, seg.size()))).getCanonicalFile();
             if (!f.getPath().startsWith(root.getPath() + "/") || !f.isFile()) throw new java.io.FileNotFoundException(uri.toString());
             return android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (java.io.IOException e) {
@@ -156,6 +189,7 @@ public final class ThemeProvider extends ContentProvider {
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         Context c = getContext();
         if (c != null && "packs".equals(uri.getLastPathSegment())) return packs(c);
+        if (c != null && "userfont".equals(uri.getLastPathSegment())) return userFont(c);
         if (c != null && "store".equals(uri.getLastPathSegment())) return store(c);
         if (c != null && "store_info".equals(uri.getLastPathSegment())) return storeInfo(c);
         MatrixCursor m = new MatrixCursor(new String[]{"theme", "accent", "font"});

@@ -21,7 +21,6 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -185,7 +184,7 @@ public final class MainActivity extends Activity implements Profiles.Listener {
         pending = -1;
         status.setText("");
         cards.invalidate();
-        Toast.makeText(this, why, Toast.LENGTH_LONG).show();
+        dev.ccnc.common.Notice.show(this, why);
         onProfilesChanged();
     }
 
@@ -273,7 +272,7 @@ public final class MainActivity extends Activity implements Profiles.Listener {
             }
         }
         if (files.isEmpty()) {
-            Toast.makeText(this, "No pictures found. Put a .jpg or .png on a USB stick and plug it in.", Toast.LENGTH_LONG).show();
+            dev.ccnc.common.Notice.warn(this, "No pictures found. Put a .jpg or .png on a USB stick and plug it in.");
             usbOpen = false;
             if (finishAfter) finish();
             return;
@@ -288,7 +287,7 @@ public final class MainActivity extends Activity implements Profiles.Listener {
                     @Override public void onPick(int i) {
                         Bitmap b = decodeSampled(files.get(i).getPath(), 600);
                         boolean ok = ProfileStore.setCustomPhoto(MainActivity.this, id, b);
-                        Toast.makeText(MainActivity.this, ok ? "Photo updated" : "Couldn't read that picture", Toast.LENGTH_SHORT).show();
+                        dev.ccnc.common.Notice.warn(MainActivity.this, ok ? "Photo updated" : "Couldn't read that picture");
                     }
                 });
         up.show();

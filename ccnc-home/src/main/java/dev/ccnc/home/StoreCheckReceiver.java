@@ -7,7 +7,6 @@ import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.os.Handler;
 import android.os.Looper;
-import android.widget.Toast;
 
 /**
  * When the head unit joins Wi-Fi, checks the ccNC Theme Store (at most every 6 h) and, if there are new themes or
@@ -38,7 +37,7 @@ public final class StoreCheckReceiver extends BroadcastReceiver {
                             + (k[0] > 0 && k[1] > 0 ? ", " : "") + (k[1] > 0 ? k[1] + " update" + (k[1] == 1 ? "" : "s") : "")
                             + ". Settings > Screen Theme > Theme Store";
                     new Handler(Looper.getMainLooper()).post(new Runnable() {
-                        @Override public void run() { Toast.makeText(c, msg, Toast.LENGTH_LONG).show(); }
+                        @Override public void run() { dev.ccnc.common.Notice.show(c, msg); }
                     });
                 } finally {
                     pr.finish();

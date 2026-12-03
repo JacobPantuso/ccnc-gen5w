@@ -97,8 +97,28 @@ public final class ThemePacks {
         return out;
     }
 
+    /** The font id of the owner's own font from a USB stick: not a theme, so never in {@link #all}. */
+    public static final String USER_FONT = "~usb";
+
+    /** That font, as a pack with nothing but a font; null when there is none. */
+    public static synchronized Pack userFont(Context c) {
+        Cursor cur = null;
+        try {
+            cur = c.getContentResolver().query(Uri.parse(URI + "/userfont"), null, null, null, null);
+            if (cur == null || cur.getColumnIndex("json") != 1 || !cur.moveToFirst()) return null;   // an older ccNC Home answers with the theme
+            String json = cur.getString(1);
+            Pack p = byJson.get(USER_FONT + "\n" + json);
+            if (p == null) p = parse(USER_FONT, json);
+            if (p == null || p.font == null) return null;
+            byJson.put(USER_FONT + "\n" + json, p);
+            return p;
+        } catch (Throwable t) { return null; }
+        finally { if (cur != null) cur.close(); }
+    }
+
     public static Pack find(Context c, String id) {
         if (id == null) return null;
+        if (USER_FONT.equals(id)) return userFont(c);
         for (Pack p : all(c)) if (p.id.equals(id)) return p;
         return null;
     }
