@@ -23,7 +23,6 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -559,7 +558,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         } else if (kind.startsWith("app:")) {
             AppRepo.Entry e = entryFor(kind.substring(4));
             if (e != null) onOpen(e);
-            else Toast.makeText(this, "That app isn't installed. Long-press the card to choose another.", Toast.LENGTH_SHORT).show();
+            else dev.ccnc.common.Notice.warn(this, "That app isn't installed. Long-press the card to choose another.");
         } else onPhoneTapped();
     }
 
@@ -746,7 +745,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             return;
         }
         if (Projection.ANDROID_AUTO_PKG.equals(e.component.getPackageName())) {
-            if (!Projection.openAndroidAuto(this)) Toast.makeText(this, "Android Auto can't be opened right now", Toast.LENGTH_SHORT).show();
+            if (!Projection.openAndroidAuto(this)) dev.ccnc.common.Notice.warn(this, "Android Auto can't be opened right now");
             return;
         }
         // Bluetooth Audio's screen isn't exported either: the mode manager opens it, as the stock home does.
@@ -754,7 +753,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             int r = dev.ccnc.common.CarMedia.launchMode(this, dev.ccnc.common.CarMedia.MODE_BLUETOOTH);
             if (r == dev.ccnc.common.CarMedia.LAUNCHED) return;
             if (r == dev.ccnc.common.CarMedia.NOT_AVAILABLE) {
-                Toast.makeText(this, "Connect a phone over Bluetooth to use Bluetooth Audio", Toast.LENGTH_SHORT).show();
+                dev.ccnc.common.Notice.show(this, "Connect a phone over Bluetooth to use Bluetooth Audio");
                 return;
             }
             // No mode service (not on the car): the plain launch below, which reports its own failure.
@@ -975,7 +974,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         entries.add(e);
         repo.saveOrder(entries);
         orderDirty = false;
-        Toast.makeText(this, "Shown: " + e.label, Toast.LENGTH_SHORT).show();
+        dev.ccnc.common.Notice.show(this, "Shown: " + e.label);
         reload();
     }
 
@@ -1337,7 +1336,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         panel.addView(title);
 
         TextView body = new TextView(this);
-        body.setText("Hold and drag an app to rearrange it. Drag it to the screen edge, or onto the page markers below, to move it to another page.\nTap \u2212 on an app to hide it; hidden apps wait after the others, tap one to show it again.");
+        body.setText("Hold and drag an app to move it.\nTap \u2212 to hide an app. Tap a hidden app to show it again.");
         body.setTextSize(17f);
         body.setTypeface(regular);
         body.setTextColor(light ? 0xFF5B6873 : 0xFFB4BEC6);
@@ -1375,7 +1374,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         entries.remove(e);
         repo.saveOrder(entries);
         if (dragging) cancelDrag();
-        Toast.makeText(this, "Hidden: " + e.label, Toast.LENGTH_SHORT).show();
+        dev.ccnc.common.Notice.show(this, "Hidden: " + e.label);
         if (entries.isEmpty()) exitEditMode();
         reload(); // its card moves to the hidden apps after the others
     }
@@ -1565,9 +1564,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             startActivity(i);
             overridePendingTransition(0, 0);
         } catch (ActivityNotFoundException ex) {
-            Toast.makeText(this, what + " is not available", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(this, what + " is not available");
         } catch (SecurityException ex) {
-            Toast.makeText(this, what + " can't be opened from here", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(this, what + " can't be opened from here");
         }
     }
 

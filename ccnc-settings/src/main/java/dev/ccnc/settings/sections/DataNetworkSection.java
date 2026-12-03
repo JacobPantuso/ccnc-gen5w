@@ -8,7 +8,6 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.telephony.TelephonyManager;
 import android.util.Log;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -54,7 +53,7 @@ public final class DataNetworkSection extends Section {
         final Context x = c.context();
         telematics(c, x, c.word(8011, "Bluelink"));
         PackageManager pm = x.getPackageManager();
-        if (pm.hasSystemFeature("android.hardware.wifi") || dev.ccnc.settings.api.Demo.on()) {
+        if ((pm.hasSystemFeature("android.hardware.wifi") && wifi(x) != null) || dev.ccnc.settings.api.Demo.on()) {
             c.tab("Wi-Fi", new Fn.Build() {
                 @Override public void build(Page p) { wifiPage(p, x); }
             });
@@ -73,17 +72,23 @@ public final class DataNetworkSection extends Section {
     /**
      * The stock Bluelink menu on this car is "Activate Service" and "Modem Information".
      *  - Activate Service is the telematics provisioning flow (HKMC_TAppVRM talking to the Bluelink centre through the
-     *    system-uid telematics service): BLOCKED for a normal app; the page says so.
+     *    system-uid telematics service): BLOCKED for a normal app, so it isn't shown.
      *  - Modem Information: the identifiers TelephonyManager reports (READ_PHONE_STATE), read only like the stock page.
      */
     static void telematics(Category c, final Context x, String title) {
         boolean vrm = false;
         try { x.getPackageManager().getPackageInfo("com.hkmc.telematics.apps.Vrm.main", 0); vrm = true; } catch (Throwable ignored) { }
         if (!vrm && !dev.ccnc.settings.api.Demo.on()) return;
+        final TelephonyManager tm = (TelephonyManager) x.getSystemService(Context.TELEPHONY_SERVICE);
+        final String[] ids = new String[4];
+        boolean found = dev.ccnc.settings.api.Demo.on();
+        for (int i = 0; i < ids.length && tm != null; i++) {
+            ids[i] = safe(tm, i);
+            found |= ids[i] != null && ids[i].trim().length() > 0;
+        }
+        if (!found) return; // nothing to show: no tab
         c.tab(title, new Fn.Build() {
             @Override public void build(Page p) {
-                p.heading(p.word(8024, "Activate Service"));
-                p.note("Bluelink activation is carried out by the unit's telematics service and cannot be started from ccNC Setup.");
                 p.heading(p.word(8026, "Modem Information"));
                 if (dev.ccnc.settings.api.Demo.on()) { // emulator demo: invented identifiers
                     p.info("IMEI", "000000000000000");
@@ -91,15 +96,10 @@ public final class DataNetworkSection extends Section {
                     p.info("Network", "Demo Network");
                     return;
                 }
-                TelephonyManager tm = (TelephonyManager) x.getSystemService(Context.TELEPHONY_SERVICE);
-                boolean any = false;
-                if (tm != null) {
-                    any |= row(p, "IMEI", safe(tm, 0));
-                    any |= row(p, "ICCID", safe(tm, 1));
-                    any |= row(p, "Phone Number", safe(tm, 2));
-                    any |= row(p, "Network", safe(tm, 3));
-                }
-                if (!any) p.note("Not available on this unit.");
+                row(p, "IMEI", ids[0]);
+                row(p, "ICCID", ids[1]);
+                row(p, "Phone Number", ids[2]);
+                row(p, "Network", ids[3]);
             }
         });
     }
@@ -197,7 +197,7 @@ public final class DataNetworkSection extends Section {
     private static void wifiPage(final Page p, final Context x) {
         if (dev.ccnc.settings.api.Demo.on()) { demoWifi(p); return; }
         final WifiManager w = wifi(x);
-        if (w == null) { p.note("Not available on this unit."); return; }
+        if (w == null) return; // the tab is hidden then
         final boolean busy = projectionAp(x);
         if (busy) p.note("Wi-Fi is in use by wireless phone projection. Disconnect the phone to change Wi-Fi.");
         p.toggle("Wi-Fi", new Fn.Bool() {
@@ -268,7 +268,7 @@ public final class DataNetworkSection extends Section {
                 if (cf != null) { join(w, cf.networkId, h); return; }
                 if (!secure) { join(w, add(w, ssid, null), h); return; }
                 if (r.capabilities.contains("EAP") || r.capabilities.contains("WEP") && !r.capabilities.contains("WPA")) {
-                    Toast.makeText(h.activity(), "This network type is not supported", Toast.LENGTH_SHORT).show();
+                    dev.ccnc.common.Notice.warn(h.activity(), "This network type is not supported");
                     return;
                 }
                 Ask.text(h.activity(), ssid, "", true, 63, new Ask.Text() {
@@ -299,7 +299,7 @@ public final class DataNetworkSection extends Section {
     }
 
     private static void join(WifiManager w, int id, Host h) {
-        if (id < 0) { Toast.makeText(h.activity(), "--", Toast.LENGTH_SHORT).show(); return; }
+        if (id < 0) { dev.ccnc.common.Notice.warn(h.activity(), "--"); return; }
         try { w.enableNetwork(id, true); w.saveConfiguration(); } catch (Throwable t) { Log.w(TAG, "datanet: enableNetwork: " + t); }
         h.back();
         later(h, 3000); later(h, 8000);
@@ -343,7 +343,6 @@ public final class DataNetworkSection extends Section {
             p.info("SSID", "Demo Vehicle Hotspot");
             p.info("Password", "************");
             p.info("Frequency Bands", "5 GHz");
-            p.note("The hotspot name, password and band are shared with wireless phone projection and are shown read only.");
             return;
         }
         WifiConfiguration cfg = apConfig(x);
@@ -353,7 +352,6 @@ public final class DataNetworkSection extends Section {
             p.info("Password", cfg.preSharedKey == null ? null : cfg.preSharedKey.replaceAll(".", "*"));
             String b = band(cfg);
             if (b != null) p.info("Frequency Bands", b);
-            p.note("The hotspot name, password and band are shared with wireless phone projection and are shown read only.");
         }
     }
 }

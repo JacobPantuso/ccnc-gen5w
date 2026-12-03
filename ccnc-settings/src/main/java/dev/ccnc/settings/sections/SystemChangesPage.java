@@ -103,7 +103,7 @@ public final class SystemChangesPage {
         applying = true;
         problem = null;
         final Context x = h.activity().getApplicationContext();
-        android.widget.Toast.makeText(x, "Applying your changes. Keep the car on.", android.widget.Toast.LENGTH_LONG).show();
+        dev.ccnc.common.Notice.show(x, "Applying your changes. Keep the car on.");
         h.refresh();
         new Thread(new Runnable() { @Override public void run() {
             final String r = SystemChanges.apply(x);
@@ -113,7 +113,7 @@ public final class SystemChangesPage {
             UI.post(new Runnable() { @Override public void run() {
                 h.refresh();
                 if (r == null) askRestart(h);
-                else android.widget.Toast.makeText(x, "The changes couldn't be applied: " + problem, android.widget.Toast.LENGTH_LONG).show();
+                else dev.ccnc.common.Notice.warn(x, "The changes couldn't be applied: " + problem);
             } });
         } }, "ccncApply").start();
     }

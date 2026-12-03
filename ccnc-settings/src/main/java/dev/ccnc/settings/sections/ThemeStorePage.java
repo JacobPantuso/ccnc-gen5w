@@ -47,7 +47,7 @@ final class ThemeStorePage {
             }
         } catch (Throwable t) {
             p.heading("Theme Store");
-            p.value("Needs a newer ccNC Home", null, null);
+            p.value("Needs a Newer ccNC Home", null, null);
             return;
         } finally { if (c != null) c.close(); }
         if (fetched == 0 && !refreshing && !askedOnce) { askedOnce = true; call(ctx, "store_refresh", null); refreshing = true; }
@@ -62,7 +62,7 @@ final class ThemeStorePage {
                 : fetched == 0 ? "Connect to Wi-Fi, then check for themes"
                 : (fresh + updates == 0 ? "Everything is up to date" : (fresh > 0 ? fresh + " new" : "") + (fresh > 0 && updates > 0 ? " \u00b7 " : "")
                    + (updates > 0 ? updates + " update" + (updates == 1 ? "" : "s") : ""));
-        p.value("Check for themes", new Fn.Str() { @Override public String get() { return status; } }, new Fn.Act() {
+        p.value("Check for Themes", new Fn.Str() { @Override public String get() { return status; } }, new Fn.Act() {
             @Override public void run(Host h) { call(ctx, "store_refresh", null); poll(h, 600); }
         });
         String brand = dev.ccnc.common.Fonts.brand(ctx);
@@ -94,7 +94,7 @@ final class ThemeStorePage {
             return th.github == null || th.github.length() == 0 ? th.author : th.author + " (@" + th.github + ")"; } }, null);
         q.value("Version", new Fn.Str() { @Override public String get() {
             return th.installed == null ? th.version : th.installed.equals(th.version) ? th.version + " (installed)" : th.installed + " installed, " + th.version + " available"; } }, null);
-        q.value("Download size", new Fn.Str() { @Override public String get() { return mb(th.size); } }, null);
+        q.value("Download Size", new Fn.Str() { @Override public String get() { return mb(th.size); } }, null);
         if (th.state != null) {
             q.value(th.state.startsWith("error") ? "Couldn't install" : cap(th.state) + "\u2026",
                     new Fn.Str() { @Override public String get() { return th.state.startsWith("error") ? th.state.substring(7) : null; } }, null);
@@ -106,7 +106,7 @@ final class ThemeStorePage {
             });
         }
         if (th.installed != null) {
-            q.button("Use this theme", new Fn.Act() {
+            q.button("Use This Theme", new Fn.Act() {
                 @Override public void run(Host h) {
                     try {
                         ContentValues v = new ContentValues();

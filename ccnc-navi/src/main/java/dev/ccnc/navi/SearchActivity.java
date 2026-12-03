@@ -19,7 +19,6 @@ import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -274,7 +273,7 @@ public final class SearchActivity extends Activity {
             case EMPTY: break;
             default:
                 if (r.place == null) {
-                    Toast.makeText(this, "Hold a place and choose Set as " + (r.type == HOME ? "Home" : "Work"), Toast.LENGTH_LONG).show();
+                    dev.ccnc.common.Notice.show(this, "Hold a place and choose Set as " + (r.type == HOME ? "Home" : "Work"));
                     return;
                 }
                 route(r.place);
@@ -286,7 +285,7 @@ public final class SearchActivity extends Activity {
             query = "";
             finish(); // the map comes to the front; Back from it returns to the hub
         } else {
-            Toast.makeText(this, "This place has no position", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.show(this, "This place has no position");
         }
     }
 

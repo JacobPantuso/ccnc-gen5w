@@ -20,7 +20,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import java.io.InputStream;
 import java.util.HashMap;
@@ -146,7 +145,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             new Thread(new Runnable() { @Override public void run() {
                 final int r = dev.ccnc.common.CarMedia.launchMode(MainActivity.this, dev.ccnc.common.CarMedia.MODE_SXM);
                 if (r != dev.ccnc.common.CarMedia.LAUNCHED) runOnUiThread(new Runnable() { @Override public void run() {
-                    Toast.makeText(MainActivity.this, "SiriusXM isn't available right now", Toast.LENGTH_SHORT).show();
+                    dev.ccnc.common.Notice.warn(MainActivity.this, "SiriusXM isn't available right now");
                 } });
             } }, "ccncSxm").start();
             return;
@@ -156,7 +155,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             int r = dev.ccnc.common.CarMedia.launchMode(this, dev.ccnc.common.CarMedia.MODE_BLUETOOTH);
             if (r == dev.ccnc.common.CarMedia.LAUNCHED) return;
             if (r == dev.ccnc.common.CarMedia.NOT_AVAILABLE) {
-                Toast.makeText(this, "Connect a phone over Bluetooth to use Bluetooth Audio", Toast.LENGTH_SHORT).show();
+                dev.ccnc.common.Notice.show(this, "Connect a phone over Bluetooth to use Bluetooth Audio");
                 return;
             }
         }
@@ -167,7 +166,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             startActivity(i);
         } catch (ActivityNotFoundException e) {
         } catch (SecurityException e) {
-            Toast.makeText(this, src[0] + " can't be opened right now", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(this, src[0] + " can't be opened right now");
         }
     }
 

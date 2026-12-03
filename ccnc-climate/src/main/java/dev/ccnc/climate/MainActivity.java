@@ -7,7 +7,6 @@ import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
@@ -136,15 +135,14 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 hold.tapped(seats);
                 datc.sendChanges(vehicleState, seats);
                 state = seats;
-                if (frontTapped) Toast.makeText(this, "This car's climate is set with its own buttons. Seats can be changed here.",
-                        Toast.LENGTH_LONG).show();
+                if (frontTapped) dev.ccnc.common.Notice.show(this, "This car's climate is set with its own buttons. Seats can be changed here.");
             } else if (control && vehicleState != null) {
                 hold.tapped(state);
                 datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
             } else { // view only: put back what the car reports
                 if (vehicleState != null) state = vehicleState.copy();
-                Toast.makeText(this, control ? "This car doesn't allow climate control from the head unit"
-                        : "View only: turn on Vehicle control to change settings", Toast.LENGTH_SHORT).show();
+                dev.ccnc.common.Notice.warn(this, control ? "This car doesn't allow climate control from the head unit"
+                        : "View only: turn on Vehicle control to change settings");
             }
         } else {
             source.apply(state);
@@ -164,7 +162,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     private void toggleControl() {
         if (control) { setControl(false); return; }
         if (!datc.supportsControl()) {
-            Toast.makeText(this, "This car doesn't allow climate control from the head unit", Toast.LENGTH_LONG).show();
+            dev.ccnc.common.Notice.warn(this, "This car doesn't allow climate control from the head unit");
             return;
         }
         new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_HOLO_DARK)

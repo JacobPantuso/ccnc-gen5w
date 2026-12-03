@@ -10,7 +10,6 @@ import android.os.Looper;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Toast;
 
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Palette;
@@ -106,7 +105,7 @@ public final class MainActivity extends Activity implements PhevView.Actions {
             startActivity(new Intent(Intent.ACTION_MAIN).setComponent(ComponentName.unflattenFromString(STOCK))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Throwable t) {
-            Toast.makeText(this, "The stock PHEV app isn't available.", Toast.LENGTH_SHORT).show();
+            dev.ccnc.common.Notice.warn(this, "The stock PHEV app isn't available.");
         }
     }
 
@@ -114,7 +113,7 @@ public final class MainActivity extends Activity implements PhevView.Actions {
         new Popup(this, "Reset the Fuel Economy Graph?", null).options(new String[]{"Yes", "No"}, -1, new Popup.Pick() {
             @Override public void onPick(int i) {
                 if (i != 0) return;
-                if (demo) { Toast.makeText(MainActivity.this, "Preview: nothing was reset.", Toast.LENGTH_SHORT).show(); return; }
+                if (demo) { dev.ccnc.common.Notice.show(MainActivity.this, "Preview: nothing was reset."); return; }
                 worker.post(new Runnable() { @Override public void run() {
                     data.resetFuelEconomyGraph();
                     Handler w = worker; // refresh now, keeping a single poll loop
@@ -129,9 +128,9 @@ public final class MainActivity extends Activity implements PhevView.Actions {
                 .options(new String[]{"Delete", "Cancel"}, -1, new Popup.Pick() {
                     @Override public void onPick(int i) {
                         if (i != 0) return;
-                        if (demo) { Toast.makeText(MainActivity.this, "Preview: nothing was deleted.", Toast.LENGTH_SHORT).show(); return; }
+                        if (demo) { dev.ccnc.common.Notice.show(MainActivity.this, "Preview: nothing was deleted."); return; }
                         worker.post(new Runnable() { @Override public void run() { data.deleteTrips(); } });
-                        Toast.makeText(MainActivity.this, "Deleted.", Toast.LENGTH_SHORT).show();
+                        dev.ccnc.common.Notice.show(MainActivity.this, "Deleted.");
                     }
                 }).show();
     }
