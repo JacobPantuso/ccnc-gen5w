@@ -89,8 +89,7 @@ public final class SystemChangesPage {
         final Activity a = h.activity();
         if (a.isFinishing() || !SystemChanges.pending(a)) return;
         if (!SystemChanges.anyNeedsApply(a)) { askRestart(h); return; }
-        ask(a, "Restart Required", "You've made changes that require a restart. ccNC's files are updated first, which takes "
-                + "a few minutes. Keep the car on.", "Apply Changes", new Runnable() { @Override public void run() { apply(h); } });
+        ask(a, "Restart Required", "You've made changes that require a restart. This takes a few minutes; keep the car on.", "Apply Changes", new Runnable() { @Override public void run() { apply(h); } });
     }
 
     /** Anything to ask about when the page is left (without asking). */
