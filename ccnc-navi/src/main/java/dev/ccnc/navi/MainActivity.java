@@ -71,6 +71,20 @@ public final class MainActivity extends Activity {
         setContentView(root);
     }
 
+    /** From ccNC's bar on the stock map (Home's MapOverlay): extra "page" = menu, search, home, work, saved or charger. */
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); }
+
+    private void openPage() {
+        String p = getIntent() == null ? null : getIntent().getStringExtra("page");
+        if (p == null) return;
+        getIntent().removeExtra("page");
+        if (p.equals("search")) search(SearchActivity.TAB_RECENT);
+        else if (p.equals("saved")) search(SearchActivity.TAB_FAVORITES);
+        else if (p.equals("home")) goSaved(home, "Home");
+        else if (p.equals("work")) goSaved(work, "Work");
+        else if (p.equals("charger")) findCharger();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         home = Places.home(this);
@@ -80,6 +94,7 @@ public final class MainActivity extends Activity {
         f.addAction(StockNavi.DEST_INFO);
         registerReceiver(stateReceiver, f);
         hub.invalidate();
+        openPage();
     }
 
     @Override protected void onPause() {

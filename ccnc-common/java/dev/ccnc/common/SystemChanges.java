@@ -17,6 +17,7 @@ import java.io.File;
  *   Map skin          not LivePatch: /data/ccnc/naviskin/off is bin/navimap.sh's own off switch, read at boot.
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
+ *   Map bar           not a patch: Settings.Global ccnc_mapbar = 0 (ccNC Home's MapOverlay). At once.
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
  */
 public final class SystemChanges {
@@ -31,6 +32,7 @@ public final class SystemChanges {
     static final String RESTART = OFF_DIR + "/.restart";
     static final String HARDKEYS = "ccnc_hardkeys";
     static final String CALLSCREEN = "ccnc_callscreen";
+    static final String MAPBAR = "ccnc_mapbar";
     static final String NEMESIS = "/system/xbin/nemesis";
 
     public static final int LIVEPATCH = 0, MAPSKIN = 1, RUNTIME = 2;
@@ -74,6 +76,9 @@ public final class SystemChanges {
             new Step("naviscreen", LIVEPATCH, "ccNC Navigation Loading Screen",
                     "Turning this off will use the stock map loading screen.",
                     "Turn this on to use ccNC's map loading screen."),
+            new Step("mapbar", RUNTIME, "ccNC Map Bar",
+                    "Turning this off will use the stock Gen5W bar at the bottom of the map.",
+                    "Turn this on to use ccNC's bar at the bottom of the map."),
             new Step("navimap", MAPSKIN, "ccNC Navigation Map Skin",
                     "Turning this off will use the stock look for the map's buttons and menus.",
                     "Turn this on to use the ccNC look for the map's buttons and menus."),
@@ -85,11 +90,17 @@ public final class SystemChanges {
     }
 
     /** The Settings.Global key of a RUNTIME step: "0" = off, anything else (or nothing) = on. */
-    private static String runtimeKey(String id) { return id.equals("callscreen") ? CALLSCREEN : HARDKEYS; }
+    private static String runtimeKey(String id) { return id.equals("callscreen") ? CALLSCREEN : id.equals("mapbar") ? MAPBAR : HARDKEYS; }
 
     /** ccNC Home: draw ccNC's call screen. A setting that can't be read counts as off (the stock screens show). */
     public static boolean callScreenOn(Context c) {
         try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), CALLSCREEN)); }
+        catch (Throwable t) { return false; }
+    }
+
+    /** ccNC Home: draw ccNC's bar on the stock map. A setting that can't be read counts as off. */
+    public static boolean mapBarOn(Context c) {
+        try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), MAPBAR)); }
         catch (Throwable t) { return false; }
     }
 
