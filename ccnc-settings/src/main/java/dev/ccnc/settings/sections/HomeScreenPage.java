@@ -23,8 +23,6 @@ final class HomeScreenPage {
         p.button("Choose Home Screen", new Fn.Act() {
             @Override public void run(final Host h) { choose(x, h); }
         });
-        p.note("Choose Home Screen clears the current default and opens the Home chooser. Pick ccNC Home or the stock "
-                + "home, then Always to keep it, or Just once to be asked again next time.");
     }
 
     private static boolean busy;
