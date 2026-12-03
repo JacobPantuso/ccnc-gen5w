@@ -55,5 +55,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- The same key with ccNC's newer patch: a broadcast, so nothing is started and CarPlay stays on screen. -->
+        <receiver android:name=".SeatKeyReceiver">
+            <intent-filter>
+                <action android:name="com.hkmc.telematics.service.apps.climate.activities.SeatHeatVentPopup" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

@@ -28,7 +28,7 @@ public final class SeatOverlayActivity extends Activity {
         super.onCreate(savedInstanceState);
         boolean ok = false;
         try {
-            ok = SeatOverlay.toggle(this);
+            ok = SeatOverlay.toggle(this, true);
         } catch (Throwable t) {
             Log.w(SeatOverlay.TAG, "toggle failed", t);
         }

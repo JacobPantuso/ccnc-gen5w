@@ -33,6 +33,8 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
     private Climate.State vehicleState;
     private boolean control;
     private boolean attached;
+    /** Opened by the activity: the stock app told CarPlay to give up its screen, so closing has to hand it back. */
+    private boolean carPlayLent;
 
     private SeatOverlay(Context app) {
         this.app = app;
@@ -45,19 +47,21 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
     }
 
     /** Opens the popup, or closes it when it is already up. False only if it could not be shown. */
-    static boolean toggle(Context c) {
+    static boolean toggle(Context c, boolean launched) {
         long now = android.os.SystemClock.uptimeMillis();
         if (shown != null) {
             // Over CarPlay one press of the seat button arrives twice (the car's own event, then again as CarPlay
             // hands the screen back): the popup opened and shut at once and only Home was left. A toggle this soon
             // after opening is that echo, not a second press.
-            if (now - openedAt < 1000) { Log.i(TAG, "seat button again " + (now - openedAt) + " ms after opening: kept open"); return true; }
+            if (now - openedAt < (launched ? 1000 : 300)) { Log.i(TAG, "seat button again " + (now - openedAt) + " ms after opening: kept open"); return true; }
             shown.hide();
             return true;
         }
         openedAt = now;
         Log.i(TAG, "seat button: opening");
-        return new SeatOverlay(c.getApplicationContext()).show();
+        SeatOverlay o = new SeatOverlay(c.getApplicationContext());
+        o.carPlayLent = launched;
+        return o.show();
     }
 
     private static long openedAt;
@@ -117,7 +121,7 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         // back if the popup is still in front, if the app in front is the STOCK launcher (it checks the class name
         // com.android.launcher3.view.Launcher), or if the DISMISS says isSSOSDType. With ccNC Home in front the first
         // two never match and CarPlay keeps the screen for the car; isSSOSDType makes it give the screen back.
-        SeatOverlayActivity.dismissCarPlay(app);
+        if (carPlayLent) SeatOverlayActivity.dismissCarPlay(app);
     }
 
     private final Climate.Hold hold = new Climate.Hold();

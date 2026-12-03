@@ -291,7 +291,59 @@ public final class DexPatch {
         // Both launchers or none: one alone would leave one button on the stock screen.
         for (int k = 0; k < seen.length; k++)
             if (seen[k] == 0) throw new Fail("climate: no launch of " + CLIMATE_TARGETS[k] + " found; left stock");
+        todo += climateSeat(write, sCls[1]);
         return todo == 0 ? DONE : PATCHABLE;
+    }
+
+    static final String DIPO_ACTIVE = "com.daudio.app.dipo.setoempopupstatus.ACTIVE";
+
+    /*
+     * The seat key over CarPlay. Stock: np() tells CarPlay a car popup is opening (it gives up its screen and starts Home),
+     * 100 ms later mD() starts the popup; Home's start could drop ccNC's. Patched, both or neither (else the launch stays):
+     *     mD:  const/high16 vF, 0x54010000 -> 0x10000000 (FLAG_RECEIVER_FOREGROUND); startActivity -> np's sendBroadcast
+     *     np:  return-void at its start
+     * so the intent mD built reaches ccNC Climate's SeatKeyReceiver, which draws its overlay over CarPlay. Both methods end in
+     * "iget-object[-quick] vB, this, ctx; invoke {vB, vA}; return-void" with the same field. Returns the edits still to do.
+     */
+    int climateSeat(boolean write, int sSeat) {
+        int sAct = stringIdx(DIPO_ACTIVE);
+        int[] np = null, md = null;
+        for (int c = 0; sAct >= 0 && c < cdefN; c++) {
+            if (!typeName(u4(cdefOff + c * 32)).equals("Lcom/hkmc/telematics/service/apps/climate/ClimateManager;")) continue;
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !protoStr(m[0]).equals("()V")) continue;
+                if (refsString(m, sAct)) { if (np != null) { say("climate: seat key left as a launch (two CarPlay messages)"); return 0; } np = m; }
+                if (refsString(m, sSeat)) { if (md != null) { say("climate: seat key left as a launch (two launchers)"); return 0; } md = m; }
+            }
+        }
+        int a = np == null ? -1 : tail(np), b = md == null ? -1 : tail(md);
+        if (a < 0 || b < 0 || (u2(a) & 0xfff) != (u2(b) & 0xfff) || u2(a + 2) != u2(b + 2) || u2(a + 4) != u2(b + 4) || u2(a + 8) != u2(b + 8)) {
+            say("climate: seat key left as a launch (another code shape)");
+            return 0;
+        }
+        int at = md[2] + 16, n = u4(md[2] + 12), fl = -1, s = np[2] + 16, sn = u4(np[2] + 12);
+        boolean off = u2(s) == 0x000e && u2(s + 2) == 0;
+        int[] first = off ? null : constString(s, 0, sn);
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            int w = u2(at + 2 * pc), v = u2(at + 2 * pc + 2);
+            if ((w & 0xff) == 0x15 && (v == 0x5401 || v == 0x1000)) { if (fl >= 0) return 0; fl = at + 2 * pc + 2; }
+        }
+        if (fl < 0 || !off && (first == null || first[2] != 2)) { say("climate: seat key left as a launch (flags or log line not found)"); return 0; }
+        boolean flags = u2(fl) == 0x1000, call = u2(a + 6) == u2(b + 6);
+        if (off && flags && call) return 0;
+        if (off || flags || call) throw new Fail("climate: the seat key is partly patched; left as it is");
+        if (write) { p2(fl, 0x1000); p2(b + 6, u2(a + 6)); p2(s, 0x000e); p2(s + 2, 0x0000); }
+        say("climate: seat key -> broadcast, CarPlay keeps its screen" + (write ? "" : " (patchable)"));
+        return 1;
+    }
+
+    /* File offset of "iget-object[-quick]; invoke-virtual[-quick] {2 regs}; return-void" at the end of method m, else -1. */
+    int tail(int[] m) {
+        int at = m[2] + 16, n = u4(m[2] + 12), q = n - 6;
+        if (q < 0 || u2(m[2] + 6) != 0 || u2(at + 2 * (n - 1)) != 0x000e) return -1;
+        int ig = u2(at + 2 * q), iv = u2(at + 2 * (q + 2));
+        if ((ig & 0xff) != 0x54 && (ig & 0xff) != 0xf4 || iv != 0x206e && iv != 0x20f8 || ig >> 12 != u2(m[2]) - u2(m[2] + 2)) return -1;   // of this
+        return at + 2 * q;
     }
 
     /* index of the matched target | 0x100 when the site is already rewritten; -1 no match */
