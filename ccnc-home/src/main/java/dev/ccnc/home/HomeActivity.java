@@ -100,6 +100,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        NaviMigration.start(this);
         live = new java.lang.ref.WeakReference<HomeActivity>(this);
         dev.ccnc.common.Fonts.refresh(this);   // Setup's Font choice, before any view is made
         UninstallCleanup.run(this);   // after an uninstall + restart: removes Climate and Home (see the class)

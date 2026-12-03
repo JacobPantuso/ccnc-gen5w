@@ -1,10 +1,10 @@
 #!/system/bin/sh
-# NEMESIS LivePatch exec tool: lp-ccnc <mode> <in> <out>   (mode: volume | sideosd | climate | consent)
+# NEMESIS LivePatch exec tool: lp-ccnc <mode> <in> <out>   (mode: volume | sideosd | climate | consent | usbfiles)
 # LivePatch runs it as root from the package folder while it prepares the install (before any hook).
 # Exit 0: <out> written; 10: leave <in> as it is (already patched, or this firmware doesn't fit: the apps still
 # install and that file stays stock); anything else stops the install (a tool error), nothing is committed.
 # The output depends only on <in> and <mode>. Head-unit shell rules: mksh + toolbox, no sed/awk/head/tail/cut/tr/printf.
-# Patcher revision 3 (climate: the seat key sends a broadcast; 2: consent, the reveal does nothing once the screen has closed). NEMESIS's cache key has this
+# Patcher revision 4 (4: usbfiles; 3: climate: the seat key sends a broadcast; 2: consent, the reveal does nothing once the screen has closed). NEMESIS's cache key has this
 # script's md5 but not files/ccnc-lp.jar's: raise the number whenever DexPatch's output changes, or a reinstall of the
 # same package version reuses the old patched file.
 mode="$1"; in="$2"; out="$3"
@@ -28,7 +28,7 @@ keep_md5() {
     [ ${#s} = 32 ] && echo "$s" > "$LPD/consent.md5" 2>/dev/null && chmod 644 "$LPD/consent.md5" 2>/dev/null
     return 0
 }
-case "$mode" in volume|sideosd|climate|consent) ;; *) echo "lp-ccnc: unknown mode '$mode'"; exit 1 ;; esac
+case "$mode" in volume|sideosd|climate|consent|usbfiles) ;; *) echo "lp-ccnc: unknown mode '$mode'"; exit 1 ;; esac
 # Turned off in ccNC Setup (General > ccNC System Changes): /data/ccnc/lp-off/<step> exists. The file passes through
 # stock (exit 10) and the record says "off". Setup rebuilds the package's files (nemesis livepatch repair) after a
 # change, which never takes a cached result. One exception: with the volume step off but the side-popups step on, the

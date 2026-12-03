@@ -51,7 +51,7 @@ final class ClimateNotice {
     static final int H = VolumeOsdService.H, WIN_W = VolumeOsdService.WIN_W, TIMEOUT_MS = 3000;
     static final int MIN_W = 900, MAX_W = 1700, PAD = 40, ICON = 64, GAP = 20, LIFT = H + 8;
 
-    static final int RECIRC = 0, WASHER = 1, AIR = 2, INFO = 3, SEAT = 4, WARN = 5, USB = 6;
+    static final int RECIRC = 0, WASHER = 1, AIR = 2, INFO = 3, SEAT = 4, WARN = 5, USB = 6, MAP = 7;
 
     /** A stock notice ccNC shows itself: icon and message. */
     static final class Match {
@@ -246,6 +246,7 @@ final class ClimateNotice {
                 show(c, m != null ? m : new Match(INFO, "USB debugging connected"));
                 return;
             }
+            if ("map".equals(kind)) { show(c, new Match(MAP, NaviMigration.TEXT_START)); return; }
             if ("usb".equals(kind)) { show(c, new Match(USB, "Reading USB\u2026")); return; }
             for (Object[] k : SEAT_KINDS) {
                 if (!k[0].equals(kind)) continue;
@@ -343,7 +344,7 @@ final class ClimateNotice {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Paint white = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Bitmap[] icons = new Bitmap[6]; // by icon constant: RECIRC .. WARN (USB is drawn)
+        private final Bitmap[] icons = new Bitmap[6]; // by icon constant: RECIRC .. WARN (USB and MAP are drawn)
 
         NoticeView(Context c) {
             super(c);
@@ -380,9 +381,27 @@ final class ClimateNotice {
         /** The official ccNC OSD art for the notice (osd-icons.sh), fitted into the 64 px box at (l, t). */
         private void drawIcon(Canvas cv, int l, int t, int size) {
             if (icon == USB) { usb(cv, l, t, size); return; }
+            if (icon == MAP) { map(cv, l, t, size); return; }
             Bitmap b = icons[icon >= 0 && icon < icons.length ? icon : RECIRC];
             if (b == null || b.getWidth() < 2) return;
             cv.drawBitmap(b, null, new Rect(l, t, l + size, t + size), icon == SEAT ? white : p);
+        }
+
+        /** A folded map, in the same line art. */
+        private void map(Canvas cv, int l, int t, int size) {
+            Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
+            s.setColor(0xFFFFFFFF);
+            s.setStyle(Paint.Style.STROKE);
+            s.setStrokeWidth(size * 0.055f);
+            s.setStrokeJoin(Paint.Join.ROUND);
+            s.setStrokeCap(Paint.Cap.ROUND);
+            float u = size / 64f;
+            android.graphics.Path q = new android.graphics.Path();
+            q.moveTo(l + 8 * u, t + 18 * u); q.lineTo(l + 24 * u, t + 11 * u); q.lineTo(l + 40 * u, t + 18 * u); q.lineTo(l + 56 * u, t + 11 * u);
+            q.lineTo(l + 56 * u, t + 46 * u); q.lineTo(l + 40 * u, t + 53 * u); q.lineTo(l + 24 * u, t + 46 * u); q.lineTo(l + 8 * u, t + 53 * u); q.close();
+            q.moveTo(l + 24 * u, t + 11 * u); q.lineTo(l + 24 * u, t + 46 * u);
+            q.moveTo(l + 40 * u, t + 18 * u); q.lineTo(l + 40 * u, t + 53 * u);
+            cv.drawPath(q, s);
         }
 
         /** The USB trident, in white line art like the other notice icons. */

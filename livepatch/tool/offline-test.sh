@@ -46,6 +46,15 @@ else
   skip "stock odex files not found (set CCNC_STOCK): file tests"
 fi
 
+# 3a. usbfiles (the USB Music app's "No supported files" dialog), on CEEV.CAN 250818's file. GOLD_USB has NOT run on a car yet.
+USB=$UNIT/app/app/HKMC_USBMusic.odex STOCK_USB=50ec95c501653d54376b024d5c4b1220 GOLD_USB=a161675a79d8e71bdf5712d92e1895ca
+if [ -f "$USB" ] && [ "$(md5f "$USB")" = $STOCK_USB ]; then
+  [ "$(run usbfiles "$USB" $T/usb.odex)" = 0 ] && [ "$(md5f $T/usb.odex)" = $GOLD_USB ] && ok "usbfiles output = expected bytes" || bad "usbfiles output ($(cat $T/log))"
+  [ "$(run usbfiles $T/usb.odex $T/usb.2)" = 10 ] && [ ! -e $T/usb.2 ] && ok "usbfiles re-run exits 10" || bad "usbfiles re-run"
+else
+  skip "HKMC_USBMusic.odex of 250818 not found: usbfiles tests"
+fi
+
 # 3b. consent (SystemUI's start-up profile screen): /system/priv-app/SystemUI.odex of CEEV.CAN 250818, from the unit
 # image ($CCNC_UNIT) or $CCNC_STOCK/SystemUI.stock.odex. GOLD_CON is the tool's output on that file; it has NOT run on
 # a car yet (private/systemui/DESIGN.txt has the on-car test plan). OLD_CON is the first version's output (2.0.7 test
@@ -149,7 +158,7 @@ lpoff() { # <off steps> <mode> -> exit code
   for s in $1; do echo off > $T/off/$s; done
   (cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp CCNC_LP_OFF=$T/off sh "$OLDPWD/$LP" $2 $T/in $T/out >/dev/null 2>&1; echo $?)
 }
-for m in sideosd climate consent; do
+for m in sideosd climate usbfiles consent; do
   [ "$(lpoff $m $m)" = 10 ] && [ "$(cat $T/lp/$m)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: $m off -> 10, record off, patcher not run" || bad "lp-ccnc: $m off"
 done
 [ ! -e $T/lp/consent.md5 ] && ok "lp-ccnc: consent off removes its md5 record" || bad "lp-ccnc: consent off kept consent.md5"
@@ -183,9 +192,9 @@ if [ -d "$UNIT" ]; then
   for f in "$UNIT"/app/app/*.odex "$UNIT"/priv-app/priv-app/*.odex; do
     [ -f "$f" ] || continue
     b=$(basename "$f" .odex)
-    for m in volume sideosd climate consent; do
+    for m in volume sideosd climate consent usbfiles; do
       r=$(run $m "$f" $T/y); rm -f $T/y
-      case "$m:$b:$r" in consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
+      case "$m:$b:$r" in usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
     done
     n=$((n+1))
   done

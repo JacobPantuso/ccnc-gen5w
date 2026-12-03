@@ -11,6 +11,7 @@ LivePatch steps (NEMESIS mounts patched copies at boot; nothing is written to /s
 | patch.4 welcome | /system/app/WelcomeGoodbye.apk | `bin/lp-welcome` (Kia/Hyundai video by brand; only welcome_hyundai*/welcome_kia* entries) | left as it is |
 | patch.6 navipopup | /system/app/HKMC_NaviPopupService.apk | `bin/lp-naviskin popup` (ccNC card, buttons, icons and spinners for the navigation's popups; PNG entries only) | left stock, per image group |
 | patch.7 naviscreen | /system/app/HKMC_Navi_ExSL.apk | `bin/lp-naviskin navi` (ccNC start-up loading screen, searching spinner, OSD strip; PNG entries only) | left stock, per image group |
+| patch.8 usbfiles | /system/app/HKMC_USBMusic.odex | `bin/lp-ccnc usbfiles` ("No supported files" dialog off; ccNC Home shows the message) | left stock |
 
 One service, for a file LivePatch can't take (it is on the map storage, not /system):
 

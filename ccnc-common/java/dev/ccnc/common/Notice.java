@@ -16,7 +16,7 @@ public final class Notice {
     private Notice() {}
 
     /** Icons, as ClimateNotice numbers them. */
-    public static final int INFO = 3, WARN = 5, USB = 6;
+    public static final int INFO = 3, WARN = 5, USB = 6, MAP = 7;
 
     private static final Uri HOME = Uri.parse("content://dev.ccnc.home.theme");
 
