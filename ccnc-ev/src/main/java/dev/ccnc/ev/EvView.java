@@ -335,9 +335,19 @@ final class EvView extends View {
                 c.drawRoundRect(r, X(20f), X(20f), p);
                 String t = soc + "%";
                 float tw = width(t, 28f, Fonts.REGULAR);
-                // On the highlight fill when it is wide enough (light text there in every theme), else on the track.
-                int tc = Palette.LIGHT && cw < tw + 30f ? Palette.TEXT : NORMAL;
-                txt(c, t, x + Math.max(10f, cw - tw - 20f), by + 30f, 28f, tc, Fonts.REGULAR, Paint.Align.LEFT);
+                float lx = Math.max(10f, cw - tw - 20f); // label's left edge, from the bar's start
+                if (target[i] >= 0) {
+                    // Keep the label clear of the target handle (a 94 px circle): when the two are close, the
+                    // label moves beside the handle, to the left while the battery is below the limit, else right.
+                    float hc = 860f * target[i] / 100f, gap = 12f;
+                    if (lx < hc + 47f + gap && lx + tw > hc - 47f - gap) {
+                        float left = hc - 47f - gap - tw, right = hc + 47f + gap;
+                        lx = soc <= target[i] && left >= 10f ? left : right + tw <= 850f ? right : Math.max(10f, left);
+                    }
+                }
+                // On the highlight fill (light text there in every theme) when it fits inside it, else on the track.
+                int tc = Palette.LIGHT && lx + tw > cw - 10f ? Palette.TEXT : NORMAL;
+                txt(c, t, x + lx, by + 30f, 28f, tc, Fonts.REGULAR, Paint.Align.LEFT);
             } else {
                 txt(c, "--%", x + 10f, by + 30f, 28f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
             }

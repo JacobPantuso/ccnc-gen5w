@@ -258,15 +258,19 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     /** SETUP.Gate card: set_bg_black + co_bg_list_grid n/p, name at (30,30) 232 wide, icon 80x80 bottom-right (15). */
     private View card(final Entry e) {
         FrameLayout c = new FrameLayout(this);
-        Drawable black = Skin.nine(this, "set_bg_black");
-        if (black != null) c.setBackground(black);
-        View grid = new View(this);
-        grid.setBackground(Skin.bg(this, "co_bg_list_grid", false));
-        grid.setDuplicateParentStateEnabled(true);
-        c.addView(grid, new FrameLayout.LayoutParams(-1, -1));
-        // The cards stay ccNC's dark tiles (with their coloured icons) in every theme, so the name stays light.
-        TextView t = Skin.text(this, e.label, 32, Skin.TEXT, true, 40, 4);
-        if (lines(t, e.label, 232) > 3) t = Skin.text(this, e.label, 26, Skin.TEXT, true, 30, 4);
+        if (Palette.LIGHT) {
+            // Light themes: the theme's light card (same 20 px corners as set_bg_black), a little darker pressed.
+            c.setBackground(lightTile());
+        } else {
+            Drawable black = Skin.nine(this, "set_bg_black");
+            if (black != null) c.setBackground(black);
+            View grid = new View(this);
+            grid.setBackground(Skin.bg(this, "co_bg_list_grid", false));
+            grid.setDuplicateParentStateEnabled(true);
+            c.addView(grid, new FrameLayout.LayoutParams(-1, -1));
+        }
+        TextView t = Skin.text(this, e.label, 32, Skin.fg(), true, 40, 4);
+        if (lines(t, e.label, 232) > 3) t = Skin.text(this, e.label, 26, Skin.fg(), true, 30, 4);
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(232, -2);
         tl.leftMargin = 30; tl.topMargin = 30;
         c.addView(t, tl);
@@ -274,7 +278,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         if (ic == null) ic = Art.icon(this, "launcher".equals(e.special) ? "general" : "nemesis".equals(e.special) ? "customization_frs" : null);
         if (ic != null) {
             ImageView iv = new ImageView(this);
-            iv.setImageBitmap(ic);
+            iv.setImageBitmap(Art.ink(ic)); // light themes: white line icons in the text ink, coloured ones kept
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(80, 80, Gravity.RIGHT | Gravity.BOTTOM);
             il.rightMargin = 15; il.bottomMargin = 15;
@@ -285,6 +289,22 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
             @Override public void onClick(View v) { openEntry(e, true); }
         });
         return c;
+    }
+
+    /** Setup card in a light theme: the theme's card colour, darkened while pressed. */
+    private static Drawable lightTile() {
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, tileShape(0xFFE2E2E2));
+        s.addState(new int[]{}, tileShape(Palette.CARD | 0xFF000000));
+        return s;
+    }
+
+    private static Drawable tileShape(int fill) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(20);
+        g.setStroke(1, 0x14000000);
+        return g;
     }
 
     private static int lines(TextView t, String s, int w) {
