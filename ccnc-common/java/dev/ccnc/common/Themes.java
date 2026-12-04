@@ -75,8 +75,9 @@ public final class Themes {
             0x60C8501E, 0x40803214, 0x80080302, 0x703A2018, 0xFFD9B8A8, 0xFFFF6B35, null);
     public static final T MONO = new T("mono", "Mono", false, new int[]{0xFF000000, 0xFF0A0A0A, 0xFF121212, 0xFF000000},
             0, 0, 0x99000000, 0x66222222, 0xFFC8C8C8, 0xFFFFFFFF, null);
-    public static final T DAY = new T("day", "Day (light)", true, new int[]{0xFFDDE4EA, 0xFFEEF2F5, 0xFFE3EAF0, 0xFFCFD8E0},
-            0x80FFFFFF, 0x60FFFFFF, 0x30708090, 0xD0FFFFFF, 0xFF5B6873, 0xFFE07A3C, null);
+    /** Flat #F0F0F0: the stock Gen5W launcher's day background (Launcher_WP3 drawable-hdpi/home_bg), as on the cluster. */
+    public static final T DAY = new T("day", "Day (light)", true, new int[]{0xFFF0F0F0, 0xFFF0F0F0, 0xFFF0F0F0, 0xFFF0F0F0},
+            0, 0, 0, 0xD0FFFFFF, 0xFF5B6873, 0xFFE07A3C, null);
 
     public static final T[] ALL = {NEBULA, STARFIELD, HYUNDAI, MIDNIGHT, GRAPHITE, OCEAN, SUNSET, FOREST, EMBER, MONO, DAY};
 

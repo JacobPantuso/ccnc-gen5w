@@ -231,6 +231,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
 
     /** Art (or default) cropped to square dst, dimmed, corner-masked, stroked, with the source icon over it. */
     private void thumb(Canvas cv, float x, float y, float sz, Bitmap art, String icon, int cornerC) {
+        if (Palette.LIGHT && art == null) { lightThumb(cv, x, y, sz, icon); return; }
         Bitmap art0 = art != null ? art : asset("me_bg_default_01.png");
         cv.saveLayer(x, y, x + sz, y + sz, null, Canvas.ALL_SAVE_FLAG);
         if (art0 != null) {
@@ -251,6 +252,21 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         if (ic != null) cv.drawBitmap(ic, null, new RectF(x + (sz - 148) / 2, y + (sz - 148) / 2, x + (sz + 148) / 2, y + (sz + 148) / 2), p);
     }
 
+    /** Light themes, no album art: a light tile with the source icon in the text ink instead of the dark default art. */
+    private void lightThumb(Canvas cv, float x, float y, float sz, String icon) {
+        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        f.setColor(LIGHT_TILE);
+        RectF r = new RectF(x, y, x + sz, y + sz);
+        cv.drawRoundRect(r, 20, 20, f);
+        f.setStyle(Paint.Style.STROKE); f.setStrokeWidth(1); f.setColor(0x14000000);
+        cv.drawRoundRect(r, 20, 20, f);
+        Bitmap ic = icon == null ? null : inkAsset(icon);
+        if (ic != null) cv.drawBitmap(ic, null, new RectF(x + (sz - 148) / 2, y + (sz - 148) / 2, x + (sz + 148) / 2, y + (sz + 148) / 2), p);
+    }
+
+    /** Light-theme tile behind a source icon: a step darker than the card, so it still reads as a tile on it. */
+    private static final int LIGHT_TILE = 0xFFE8E8E8;
+
     private String[] cur() {
         for (String[] s : sources) if (s[0].equals(current)) return s;
         return null;
@@ -269,18 +285,26 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             // now-playing card (index 0)
             float cx = 44, cw = 584;
             hit[0] = new RectF(cx, top, cx + cw, top + ch);
-            android.graphics.drawable.Drawable cardBg = dev.ccnc.common.NinePatchArt.patch(getContext(), "me_bg_home_thumbnail_bg.9");
-            if (cardBg != null) { cardBg.setBounds((int) cx, (int) top, (int) (cx + cw), (int) (top + ch)); cardBg.draw(cv); }
+            if (Palette.LIGHT) { // the art is a dark slate card: the theme's light card instead (same 20 px corners)
+                Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+                f.setColor(Palette.CARD | 0xFF000000);
+                cv.drawRoundRect(hit[0], 20, 20, f);
+                f.setStyle(Paint.Style.STROKE); f.setStrokeWidth(1); f.setColor(0x14000000);
+                cv.drawRoundRect(hit[0], 20, 20, f);
+            } else {
+                android.graphics.drawable.Drawable cardBg = dev.ccnc.common.NinePatchArt.patch(getContext(), "me_bg_home_thumbnail_bg.9");
+                if (cardBg != null) { cardBg.setBounds((int) cx, (int) top, (int) (cx + cw), (int) (top + ch)); cardBg.draw(cv); }
+            }
             String[] cs = cur();
             boolean valid = now.valid && has(now.title);
             thumb(cv, cx + 50, top + 44, 192, valid ? now.art : null, cs == null ? null : cs[3], 30);
             String title = valid ? now.title : (cs == null ? null : cs[0]);
-            text(cv, title, cx + 50, top + 310, 484, 50, Fonts.REGULAR, 0xFFFFFFFF);
+            text(cv, title, cx + 50, top + 310, 484, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
             if (valid) {
-                text(cv, now.artist, cx + 50, top + 360, 484, 32, Fonts.REGULAR, 0xFFFFFFFF);
-                text(cv, now.album, cx + 50, top + 402, 484, 32, Fonts.REGULAR, 0xFFFFFFFF);
+                text(cv, now.artist, cx + 50, top + 360, 484, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+                text(cv, now.album, cx + 50, top + 402, 484, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.SUBTEXT));
             }
-            if (down == 0) { Paint d = new Paint(); d.setColor(0x26FFFFFF); cv.drawRoundRect(hit[0], 30, 30, d); }
+            if (down == 0) { Paint d = new Paint(); d.setColor(ink(0x26FFFFFF, 0x14000000)); cv.drawRoundRect(hit[0], 30, 30, d); }
             // one tile per source
             float x = cx + cw + 40;
             int n = sources.length;
@@ -297,7 +321,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
                     text(cv, k.title, x + 11, top + tw + 32 + 38 + 26, (tw - 22), 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
                     text(cv, k.artist, x + 11, top + tw + 32 + 38 + 34 + 8 + 26, (tw - 22), 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
                 }
-                if (down == i + 1) { Paint d = new Paint(); d.setColor(0x26FFFFFF); cv.drawRoundRect(new RectF(x, top, x + tw, top + tw), 30, 30, d); }
+                if (down == i + 1) { Paint d = new Paint(); d.setColor(ink(0x26FFFFFF, 0x14000000)); cv.drawRoundRect(new RectF(x, top, x + tw, top + tw), 30, 30, d); }
                 x += tw + 40;
             }
         }
