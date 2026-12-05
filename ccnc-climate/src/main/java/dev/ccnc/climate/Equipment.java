@@ -17,7 +17,8 @@ import java.util.Locale;
  *     Stock SeatHeatVentPopup: 1 or 2 = heating, 3 or 4 = ventilation, 5 or 6 = both; odd = 2 levels, even = 3 levels;
  *     anything else = no button. When the options aren't valid (ignition off) the front seats fall back to the
  *     property the stock apps keep, {@code persist.sys.showSWRCFrontSeat} ("110" = heat, vent, wheel).</li>
- * <li>Steering-wheel heat: USM {@code getSWRC_SteeringwheelHeatingOpt == 1 && ...HeatingSWInf == 1} (stock mV()).</li>
+ * <li>Steering-wheel heat: USM {@code getSWRC_SteeringwheelHeatingOpt == 1 && ...HeatingSWInf == 1} (stock mV()), or
+ *     both unanswered on a unit whose front seats came from the BCM ({@link Usm#wheelAvailable}).</li>
  * <li>Second temperature and SYNC: DATC {@code getClimateType()}; 1 and 5 are single zone (stock lB()).</li>
  * <li>AUTO and the fan range: DATC {@code isFrontMTCType()} = manual climate: no AUTO, 6 fan levels instead of 8.</li>
  * </ul>
