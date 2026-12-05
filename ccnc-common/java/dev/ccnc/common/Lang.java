@@ -31,6 +31,7 @@ public final class Lang {
                 // Home: welcome-page cards and their chooser
                 {"Phone & Now Playing", "전화 및 재생 정보"}, {"EV Battery", "EV 배터리"}, {"Battery", "배터리"},
                 {"Left Card", "왼쪽 카드"}, {"Right Card", "오른쪽 카드"},
+                {"Dynamic", "다이내믹"}, {"Trip", "주행 정보"}, {"Charging", "충전 중"}, {"Apps", "앱"},
                 {"Choose what this card on the welcome page shows.", "웰컴 화면의 이 카드에 표시할 항목을 선택하세요."},
                 // Setup: hub and Vehicle menus
                 {"Vehicle", "차량"}, {"Driver Assistance", "운전자 보조"}, {"Drive Mode", "주행 모드"},

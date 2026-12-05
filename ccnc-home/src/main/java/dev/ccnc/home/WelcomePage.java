@@ -27,7 +27,10 @@ import java.util.regex.Pattern;
  * left, and two cards on the right. Each card shows what the owner chose (long-press a card):
  *   weather       the weather
  *   phone         the connected phone and what it is playing (CarPlay / Android Auto / Bluetooth)
- *   ev            battery level and range
+ *   ev            battery level and range; while charging, time to the charge limit
+ *   trip          distance, drive time and battery used since the car was started
+ *   dynamic       whichever of those matters now ({@link #shown}): charging, then the phone's music, then the
+ *                 weather, the trip, the battery. Never what the other card already shows; one per page.
  *   app:<key>     any app: its icon and name
  * Default: weather, phone. Tapping a card opens it; the app cards follow on the next pages.
  */
@@ -43,6 +46,14 @@ final class WelcomePage extends View {
     // EV card
     private int evSoc = -1, evRange = -1;
     private boolean evKm = true;
+    /** Charging now, minutes left (-1 unknown) and the charge limit in % (-1 unknown). */
+    private boolean evCharging;
+    private int evRemMin = -1, evLimit = -1;
+    // Trip card: since the car was started. Distance in the car's unit (-1 unknown), drive minutes, battery % used (-1 unknown).
+    private int tripDist = -1, tripMin = -1, tripSocUsed = -1;
+    private boolean tripKm = true;
+    /** The phone's track is playing (not only paused on screen): the Dynamic card shows it. */
+    private boolean npPlaying;
     // App cards
     private final Bitmap[] appArt = new Bitmap[2];
     private final Drawable[] appIcon = new Drawable[2];
@@ -122,16 +133,56 @@ final class WelcomePage extends View {
         invalidate();
     }
 
-    /** The track the connected phone is playing, or title == null for none. */
-    void setNowPlaying(String title, String artist, Bitmap art) {
+    /** The track the connected phone is playing, or title == null for none; {@code playing}: not paused. */
+    void setNowPlaying(String title, String artist, Bitmap art, boolean playing) {
         if (art != npArt) { npArt = art; npShader = null; }
         npTitle = title;
         npArtist = artist;
+        npPlaying = title != null && playing;
         invalidate();
     }
 
-    /** Battery % and range for the EV card (-1 = unknown). */
-    void setEv(int soc, int range, boolean km) { evSoc = soc; evRange = range; evKm = km; invalidate(); }
+    /** Battery % and range for the EV card (-1 = unknown); while charging, minutes left and the limit (-1 = unknown). */
+    void setEv(int soc, int range, boolean km, boolean charging, int remMin, int limit) {
+        evSoc = soc; evRange = range; evKm = km; evCharging = charging; evRemMin = remMin; evLimit = limit; invalidate();
+    }
+
+    /** The trip so far (see {@link #tripDist}). */
+    void setTrip(int dist, boolean km, int minutes, int socUsed) {
+        tripDist = dist; tripKm = km; tripMin = minutes; tripSocUsed = socUsed; invalidate();
+    }
+
+    /**
+     * What card {@code i} draws now: its own kind, or for "dynamic" the first of charging, the phone's music, the
+     * weather, the trip, the battery and the phone that has something to show and isn't on the other card already.
+     */
+    String shown(int i) {
+        String k = slots[i];
+        if (!k.equals("dynamic")) return k;
+        String other = slots[1 - i];
+        if (other.equals("dynamic")) other = i == 1 ? shown(0) : "";   // never both: the second avoids the first's pick
+        boolean otherEv = other.equals("ev") || other.equals("charging"), otherPhone = other.equals("phone") || other.equals("music");
+        if (evCharging && evSoc >= 0 && !otherEv) return "charging";
+        if (npPlaying && !otherPhone) return "music";
+        if (!temp.isEmpty() && !other.equals("weather")) return "weather";
+        if (tripMin > 0 && !other.equals("trip")) return "trip";
+        if (evSoc >= 0 && !otherEv) return "ev";
+        if (!otherPhone) return "phone";
+        return other.equals("weather") ? "trip" : "weather";
+    }
+
+    /** What card {@code slot} would show if it were Dynamic (the chooser's preview). */
+    String previewDynamic(int slot) {
+        String was = slots[slot];
+        slots[slot] = "dynamic";
+        try { return shown(slot); } finally { slots[slot] = was; }
+    }
+
+    /** The kind a tap on card {@code i} opens: Dynamic opens what it shows. */
+    String tapKind(int i) {
+        String k = shown(i);
+        return k.equals("charging") ? "ev" : k.equals("music") ? "phone" : k;
+    }
 
     /** An app card's picture (ccNC art, else the app's own icon) and name. */
     void setApp(int slot, Bitmap art, Drawable icon, String label) {
@@ -171,7 +222,7 @@ final class WelcomePage extends View {
                 int p = pressed;
                 pressed = 0;
                 invalidate();
-                if (!longFired && p != 0 && boxes[p - 1].contains(x, y)) listener.onSlotTapped(p - 1, slots[p - 1]);
+                if (!longFired && p != 0 && boxes[p - 1].contains(x, y)) listener.onSlotTapped(p - 1, tapKind(p - 1));
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(longPress);
@@ -236,14 +287,43 @@ final class WelcomePage extends View {
         String d = new SimpleDateFormat("EEEE, MMMM d", loc).format(now);
         c.drawText(TextUtils.ellipsize(d, date, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.82f, date);
 
-        for (int i = 0; i < 2; i++) {
-            drawBox(c, boxes[i], pressed == i + 1, "welcome:" + slots[i]);
-            String k = slots[i];
-            if (k.equals("weather")) drawWeather(c, boxes[i]);
-            else if (k.equals("ev")) drawEv(c, boxes[i]);
-            else if (k.startsWith("app:")) drawApp(c, boxes[i], i);
-            else drawPhone(c, boxes[i]);
-        }
+        for (int i = 0; i < 2; i++) drawCard(c, boxes[i], shown(i), i, pressed == i + 1);
+    }
+
+    /** One card: its box and what {@code kind} shows ({@link #shown}); {@code slot} picks an app card's app. */
+    void drawCard(Canvas c, RectF b, String kind, int slot, boolean down) {
+        drawBox(c, b, down, "welcome:" + kind);
+        if (kind.equals("weather")) drawWeather(c, b);
+        else if (kind.equals("ev") || kind.equals("charging")) drawEv(c, b);
+        else if (kind.equals("trip")) drawTrip(c, b);
+        else if (kind.startsWith("app:")) drawApp(c, b, slot);
+        else drawPhone(c, b);
+    }
+
+    /** Size of a welcome card, for the card chooser's previews (0 x 0 before the first layout). */
+    float cardWidth() { return boxes[0].width(); }
+    float cardHeight() { return boxes[0].height(); }
+
+    /** Distance, drive time and battery used since the car was started. */
+    private void drawTrip(Canvas c, RectF b) {
+        float pad = 26f * dp, avail = b.width() - 2 * pad, icon = iconSize(b);
+        Bitmap ic = dev.ccnc.common.Art.icon(getContext(), "navi");
+        if (ic != null && !boxPicture) { tmp.set(b.left + pad, b.top + pad, b.left + pad + icon, b.top + pad + icon); c.drawBitmap(ic, null, tmp, bmp); }
+        title.setTextSize(22f * dp);
+        c.drawText(dev.ccnc.common.Lang.t("Trip"), b.left + pad, b.top + pad + icon + 34f * dp, title);
+        big.setTextSize(64f * dp);
+        String dv = tripDist < 0 ? duration(tripMin) : tripDist + (tripKm ? " km" : " mi");
+        fit(big, dv, avail);
+        c.drawText(dv, b.left + pad, b.bottom - pad - 52f * dp, big);
+        sub.setTextSize(18f * dp);
+        if (tripDist >= 0) line(c, duration(tripMin), b.left + pad, b.bottom - pad - 26f * dp, avail);
+        if (tripSocUsed >= 0) line(c, tripSocUsed + "% battery used", b.left + pad, b.bottom - pad, avail);
+    }
+
+    /** "1 h 05 min", "12 min", "--". */
+    static String duration(int min) {
+        if (min < 0) return "--";
+        return min >= 60 ? (min / 60) + " h " + String.format(Locale.US, "%02d", min % 60) + " min" : min + " min";
     }
 
     private float iconSize(RectF b) { return Math.min(b.width() * 0.34f, 90f * dp); }
@@ -271,7 +351,8 @@ final class WelcomePage extends View {
         Bitmap ic = dev.ccnc.common.Art.icon(getContext(), "ev");
         if (ic != null && !boxPicture) { tmp.set(b.left + pad, b.top + pad, b.left + pad + icon, b.top + pad + icon); c.drawBitmap(ic, null, tmp, bmp); }
         title.setTextSize(22f * dp);
-        c.drawText(dev.ccnc.common.Lang.t("Battery"), b.left + pad, b.top + pad + icon + 34f * dp, title);
+        boolean chg = evCharging && evSoc >= 0;
+        c.drawText(dev.ccnc.common.Lang.t(chg ? "Charging" : "Battery"), b.left + pad, b.top + pad + icon + 34f * dp, title);
         big.setTextSize(64f * dp);
         String sv = evSoc < 0 ? "--" : evSoc + "%";
         fit(big, sv, avail);
@@ -286,8 +367,16 @@ final class WelcomePage extends View {
             tmp.set(b.left + pad, by, b.left + pad + (b.width() - 2 * pad) * Math.min(100, evSoc) / 100f, by + 6f * dp);
             c.drawRoundRect(tmp, 3f * dp, 3f * dp, f);
         }
+        if (chg && evLimit > 0 && evLimit < 100) {   // the charge limit: a tick on the bar
+            float lx = b.left + pad + (b.width() - 2 * pad) * evLimit / 100f;
+            tmp.set(lx - 1.5f * dp, by - 4f * dp, lx + 1.5f * dp, by + 10f * dp);
+            c.drawRoundRect(tmp, 1.5f * dp, 1.5f * dp, title);
+        }
         sub.setTextSize(18f * dp);
-        line(c, evRange < 0 ? "Range --" : "Range " + evRange + (evKm ? " km" : " mi"), b.left + pad, b.bottom - pad, avail);
+        String bottom;
+        if (chg) bottom = evRemMin > 0 ? duration(evRemMin) + (evLimit > 0 ? " to " + evLimit + "%" : " left") : evLimit > 0 ? "Limit " + evLimit + "%" : "Charging";
+        else bottom = evRange < 0 ? "Range --" : "Range " + evRange + (evKm ? " km" : " mi");
+        line(c, bottom, b.left + pad, b.bottom - pad, avail);
     }
 
     /** Any app: its picture and name. */

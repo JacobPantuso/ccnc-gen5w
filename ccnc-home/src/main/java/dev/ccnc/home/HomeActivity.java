@@ -447,7 +447,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     /** The welcome page's phone widget shows what the connected phone is playing. */
     private void applyNowPlaying(NowPlaying n) {
         boolean show = n.valid && n.title != null && n.fromPhone();
-        welcome.setNowPlaying(show ? n.title : null, show ? n.artist : null, show ? n.art : null);
+        welcome.setNowPlaying(show ? n.title : null, show ? n.artist : null, show ? n.art : null, n.playing());
     }
 
     private void updatePhone() {
@@ -505,7 +505,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         boolean ev = false;
         for (int i = 0; i < 2; i++) {
             String k = welcome.slots[i];
-            if (k.equals("ev")) ev = true;
+            if (k.equals("ev") || k.equals("trip") || k.equals("dynamic")) ev = true;
             if (k.startsWith("app:")) {
                 AppRepo.Entry e = entryFor(k.substring(4));
                 if (e != null) welcome.setApp(i, e.art, e.appIcon, e.label);
@@ -524,10 +524,14 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         return null;
     }
 
-    /** Battery and range for the EV card, read the way ccNC EV does (HEVManager; 0.5 % steps), every 30 s. */
+    /**
+     * The EV card (battery, range, and while charging the time left and the limit) and the Trip card, read the way
+     * ccNC EV does (HEVManager; 0.5 % steps), every 30 s. The trip counts from the car's last start ({@link Trip}).
+     */
     private final Runnable evTick = new Runnable() { @Override public void run() {
         new Thread(new Runnable() { @Override public void run() {
-            int soc = -1, range = -1, unit = -1;
+            int soc = -1, range = -1, unit = -1, remMin = -1, limit = -1, odo = -1;
+            boolean charging = false;
             try {
                 Class<?> c = Class.forName("com.hkmc.hev.HEVManager");
                 Object m = c.getConstructor(android.content.Context.class).newInstance(getApplicationContext());
@@ -537,18 +541,35 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 int e = ((Number) g.invoke(m, 0x9)).intValue(), t = ((Number) g.invoke(m, 0xb)).intValue();
                 range = e >= 0 ? e : t;
                 unit = ((Number) g.invoke(m, 0xc)).intValue();
+                // Charging as ccNC EV reads it: FAST_CHARGING 0x28 or STD_CHA 0x1c; time left 0x15 (min); the limit
+                // for that kind of charging, TARGET_SOC_QUICK 0x23 / _SLOW 0x22 (0.5 % steps).
+                int fast = ((Number) g.invoke(m, 0x28)).intValue(), std = ((Number) g.invoke(m, 0x1c)).intValue();
+                charging = fast > 0 || std > 0;
+                if (charging) {
+                    remMin = ((Number) g.invoke(m, 0x15)).intValue();
+                    int lim = ((Number) g.invoke(m, fast > 0 ? 0x23 : 0x22)).intValue();
+                    limit = lim > 0 && lim <= 200 ? lim / 2 : -1;
+                    if (remMin > 6000) remMin = -1;
+                }
+                odo = ((Number) g.invoke(m, 0x1f)).intValue();
             } catch (Throwable ignored) { }
-            final int fs = soc, fr = range;
-            final boolean km = unit != 2;
-            runOnUiThread(new Runnable() { @Override public void run() { welcome.setEv(fs, fr, km); } });
+            int[] trip = Trip.now(getApplicationContext(), odo, soc);
+            final int dist = trip[0], mins = trip[1], used = trip[2];
+            final int fs = soc, fr = range, frm = remMin, fl = limit;
+            final boolean km = unit != 2, fc = charging;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                welcome.setEv(fs, fr, km, fc, frm, fl);
+                welcome.setTrip(dist, km, mins, used);
+            } });
         } }, "ccncHomeEv").start();
         evHandler.postDelayed(this, 30000);
     } };
+
     private final Handler evHandler = new Handler();   // its own: drag-and-drop clears `handler`
 
     @Override public void onSlotTapped(int slot, String kind) {
         if (kind.equals("weather")) onWeatherTapped();
-        else if (kind.equals("ev")) {
+        else if (kind.equals("ev") || kind.equals("trip")) {
             // A PHEV (its firmware has the stock PHEV app) gets ccNC Plug-in Hybrid; other cars ccNC EV.
             Intent i = null;
             try {
@@ -564,22 +585,23 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         } else onPhoneTapped();
     }
 
-    /** ccNC-style chooser: Weather, Phone & Now Playing, EV Battery, or any app. */
+    /**
+     * Card chooser (CardChooser): the cards as previews to scroll through, then the apps. Dynamic only when the
+     * other card on the page isn't Dynamic already.
+     */
     @Override public void onSlotLongPressed(final int slot) {
         dev.ccnc.common.Chrome.beep(this);
-        final List<String> keys = new ArrayList<String>();
-        final List<String> labels = new ArrayList<String>();
-        keys.add("weather"); labels.add(dev.ccnc.common.Lang.t("Weather"));
-        keys.add("phone"); labels.add(dev.ccnc.common.Lang.t("Phone & Now Playing"));
-        keys.add("ev"); labels.add(dev.ccnc.common.Lang.t("EV Battery"));
-        for (AppRepo.Entry e : repo.load(false)) { keys.add("app:" + e.key()); labels.add(e.label); }
-        int sel = keys.indexOf(welcome.slots[slot]);
-        new dev.ccnc.common.Popup(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"),
-                dev.ccnc.common.Lang.t("Choose what this card on the welcome page shows."))
-                .options(labels.toArray(new String[0]), sel, new dev.ccnc.common.Popup.Pick() {
-                    @Override public void onPick(int i) {
-                        welcome.slots[slot] = keys.get(i);
-                        HomePrefs.get(HomeActivity.this).edit().putString("welcome_slot" + slot, keys.get(i)).apply();
+        java.util.List<String[]> cards = new ArrayList<String[]>();
+        if (!welcome.slots[1 - slot].equals("dynamic")) cards.add(new String[]{"dynamic", dev.ccnc.common.Lang.t("Dynamic")});
+        cards.add(new String[]{"weather", dev.ccnc.common.Lang.t("Weather")});
+        cards.add(new String[]{"phone", dev.ccnc.common.Lang.t("Phone & Now Playing")});
+        cards.add(new String[]{"ev", dev.ccnc.common.Lang.t("EV Battery")});
+        cards.add(new String[]{"trip", dev.ccnc.common.Lang.t("Trip")});
+        new CardChooser(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"), welcome, slot,
+                cards.toArray(new String[0][]), repo.load(false), welcome.slots[slot], new CardChooser.Pick() {
+                    @Override public void onPick(String key) {
+                        welcome.slots[slot] = key;
+                        HomePrefs.get(HomeActivity.this).edit().putString("welcome_slot" + slot, key).apply();
                         refreshSlots();
                         welcome.invalidate();
                     }
