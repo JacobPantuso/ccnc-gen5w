@@ -27,7 +27,9 @@ for f in $HMG_FILES $CONSENT_FILE; do
 done
 rm -rf "$CCNC_DIR/livepatch" "$LP_OFF" "$HS_MARKS" "$CCNC_DIR/verify.sh"
 # nemesis-d stays: Home uses it to finish the job after the restart, then deletes /data/ccnc.
-mkdir -p "$CCNC_DIR" && echo "dev.ccnc.climate dev.ccnc.home" > "$PENDING" && chmod 644 "$PENDING"
+# Second line: this boot's id. Home finishes the job once the id differs (the unit has restarted), even when another
+# package still patches one of the same files (issue 31: Climate and Home were then never removed).
+mkdir -p "$CCNC_DIR" && { echo "dev.ccnc.climate dev.ccnc.home"; echo "boot $(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"; } > "$PENDING" && chmod 644 "$PENDING"
 if ! installed dev.ccnc.home; then rm -rf "$CCNC_DIR"; fi
 log "removed; restart the head unit: the stock files come back and ccNC Climate and Home are removed then"
 toast "ccNC removed. Restart the head unit now to finish (the climate buttons need the restart)."
