@@ -41,7 +41,7 @@ public final class ThemeSection extends Section {
         final Context ctx = c.context();
         // Built-in themes, then installed theme packs made for this car's brand ("Name \u00b7 by Author").
         java.util.List<String> idl = new java.util.ArrayList<String>(), nl = new java.util.ArrayList<String>();
-        idl.add("auto"); nl.add("Auto (Day 7:00\u201319:00, ccNC Nebula at night)");
+        idl.add("auto"); nl.add("Auto (Night with Headlights)");
         for (dev.ccnc.common.Themes.T t : dev.ccnc.common.Themes.ALL) {
             if (t == dev.ccnc.common.Themes.HYUNDAI && dev.ccnc.common.Fonts.kia()) continue; // brand theme
             idl.add(t.id); nl.add(t.name);

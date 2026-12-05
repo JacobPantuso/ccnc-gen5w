@@ -113,7 +113,10 @@ final class Curated {
      * where it doesn't work, and opening it there froze the screen (Sportage PHEV, Canada; issue #6).
      */
     static final Set<String> HIDDEN_UNLESS_SHOWN = new HashSet<String>(Arrays.asList(
-            "com.SoundHound/.page.SoundHoundActivity"));
+            "com.SoundHound/.page.SoundHoundActivity",
+            // the welcome page's cards on the app pages: added from edit mode
+            "dev.ccnc.home/card.dynamic", "dev.ccnc.home/card.weather", "dev.ccnc.home/card.phone",
+            "dev.ccnc.home/card.ev", "dev.ccnc.home/card.trip"));
 
     static final Set<String> DEFAULT_HIDDEN = new HashSet<String>(Arrays.asList(
             // Stock settings apps replaced by the ccnc-settings hub.

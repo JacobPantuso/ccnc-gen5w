@@ -183,6 +183,13 @@ final class CardView extends View {
             title.setColor(t.title);
             sub.setColor(t.subtitle);
         }
+        if (entry.widget != null && widgets != null) {   // a welcome-page card on the app pages
+            widgets.draw(c, rect, this, isPressed());
+            if (editMode && !lifted) editOutline(c, r, t);
+            c.restore();
+            drawBadges(c, w, r, t);
+            return;
+        }
         c.drawRoundRect(rect, r, r, body);
         // Theme pack card picture (dev.ccnc.common.Art.card): fills the card; the round icon isn't drawn over it.
         android.graphics.Bitmap pic = entry.hiddenApp ? null : dev.ccnc.common.Art.card(getContext(), entry.key());
@@ -263,16 +270,29 @@ final class CardView extends View {
         if (dim) {
             title.setAlpha(titleA);
             sub.setAlpha(subA);
-            Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
-            outline.setStyle(Paint.Style.STROKE);
-            outline.setStrokeWidth(2f * dp);
-            outline.setColor(t.light ? 0x66000000 : 0x8CFFFFFF);
-            RectF o = new RectF(rect);
-            o.inset(dp, dp);
-            c.drawRoundRect(o, r - dp, r - dp, outline);
+            editOutline(c, r, t);
         }
 
         c.restore();
+        drawBadges(c, w, r, t);
+    }
+
+    /** Draws a welcome-page card (entry.widget) in {@code r}: set by HomeActivity. */
+    interface WidgetDrawer { void draw(Canvas c, RectF r, CardView v, boolean down); }
+    static WidgetDrawer widgets;
+
+    private void editOutline(Canvas c, float r, Theme t) {
+        Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG);
+        outline.setStyle(Paint.Style.STROKE);
+        outline.setStrokeWidth(2f * dp);
+        outline.setColor(t.light ? 0x66000000 : 0x8CFFFFFF);
+        RectF o = new RectF(rect);
+        o.inset(dp, dp);
+        c.drawRoundRect(o, r - dp, r - dp, outline);
+    }
+
+    /** Hidden veil, or in edit mode the remove badge and the stack target. */
+    private void drawBadges(Canvas c, float w, float r, Theme t) {
         if (entry.hiddenApp) { drawHiddenVeil(c, w, getHeight(), r, t); return; }
         if (editMode) {
             // ccNC-style remove badge: dark disc, pale ring, white minus.
@@ -320,6 +340,11 @@ final class CardView extends View {
         hint.setTypeface(title.getTypeface());
         String s = "Tap to Show";
         c.drawText(s, cx - hint.measureText(s) / 2f, h * 0.93f, hint);
+        if (entry.widget != null) {   // a card: its name at the top, as its preview may show something else (Dynamic)
+            hint.setTextSize(Math.min(19f * dp, w * 0.1f));
+            String n = TextUtils.ellipsize(entry.label, hint, w - 24f * dp, TextUtils.TruncateAt.END).toString();
+            c.drawText(n, cx - hint.measureText(n) / 2f, h * 0.12f, hint);
+        }
     }
 
     private final Paint picPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), picShade = new Paint();

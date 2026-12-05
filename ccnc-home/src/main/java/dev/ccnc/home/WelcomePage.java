@@ -120,7 +120,15 @@ final class WelcomePage extends View {
         this.condition = nz(condition);
         this.temp = nz(temp);
         this.place = nz(place);
+        changed();
+    }
+
+    /** Called when a card's data changes: the same cards on the app pages redraw too. */
+    Runnable onData;
+
+    private void changed() {
         invalidate();
+        if (onData != null) onData.run();
     }
 
     /** {@code logo} (real CarPlay/AA logo) or {@code art} (ccNC icon) is drawn; name may be null. */
@@ -130,7 +138,7 @@ final class WelcomePage extends View {
         phoneTitle = nz(title);
         phoneLine = nz(line);
         phoneName = name;
-        invalidate();
+        changed();
     }
 
     /** The track the connected phone is playing, or title == null for none; {@code playing}: not paused. */
@@ -139,17 +147,17 @@ final class WelcomePage extends View {
         npTitle = title;
         npArtist = artist;
         npPlaying = title != null && playing;
-        invalidate();
+        changed();
     }
 
     /** Battery % and range for the EV card (-1 = unknown); while charging, minutes left and the limit (-1 = unknown). */
     void setEv(int soc, int range, boolean km, boolean charging, int remMin, int limit) {
-        evSoc = soc; evRange = range; evKm = km; evCharging = charging; evRemMin = remMin; evLimit = limit; invalidate();
+        evSoc = soc; evRange = range; evKm = km; evCharging = charging; evRemMin = remMin; evLimit = limit; changed();
     }
 
     /** The trip so far (see {@link #tripDist}). */
     void setTrip(int dist, boolean km, int minutes, int socUsed) {
-        tripDist = dist; tripKm = km; tripMin = minutes; tripSocUsed = socUsed; invalidate();
+        tripDist = dist; tripKm = km; tripMin = minutes; tripSocUsed = socUsed; changed();
     }
 
     /**
@@ -161,14 +169,27 @@ final class WelcomePage extends View {
         if (!k.equals("dynamic")) return k;
         String other = slots[1 - i];
         if (other.equals("dynamic")) other = i == 1 ? shown(0) : "";   // never both: the second avoids the first's pick
-        boolean otherEv = other.equals("ev") || other.equals("charging"), otherPhone = other.equals("phone") || other.equals("music");
+        return dynamic(java.util.Collections.singleton(other));
+    }
+
+    /**
+     * Dynamic's pick, leaving out what the other cards on its page show ({@code others}): charging, the phone's
+     * music, the weather, the trip, the battery, the phone.
+     */
+    String dynamic(java.util.Collection<String> others) {
+        boolean otherEv = others.contains("ev") || others.contains("charging"), otherPhone = others.contains("phone") || others.contains("music");
         if (evCharging && evSoc >= 0 && !otherEv) return "charging";
         if (npPlaying && !otherPhone) return "music";
-        if (!temp.isEmpty() && !other.equals("weather")) return "weather";
-        if (tripMin > 0 && !other.equals("trip")) return "trip";
+        if (!temp.isEmpty() && !others.contains("weather")) return "weather";
+        if (tripMin > 0 && !others.contains("trip")) return "trip";
         if (evSoc >= 0 && !otherEv) return "ev";
         if (!otherPhone) return "phone";
-        return other.equals("weather") ? "trip" : "weather";
+        return others.contains("weather") ? "trip" : "weather";
+    }
+
+    /** What a tap on a card showing {@code shown} opens. */
+    static String opens(String shown) {
+        return shown.equals("charging") ? "ev" : shown.equals("music") ? "phone" : shown;
     }
 
     /** What card {@code slot} would show if it were Dynamic (the chooser's preview). */
@@ -180,8 +201,7 @@ final class WelcomePage extends View {
 
     /** The kind a tap on card {@code i} opens: Dynamic opens what it shows. */
     String tapKind(int i) {
-        String k = shown(i);
-        return k.equals("charging") ? "ev" : k.equals("music") ? "phone" : k;
+        return opens(shown(i));
     }
 
     /** An app card's picture (ccNC art, else the app's own icon) and name. */

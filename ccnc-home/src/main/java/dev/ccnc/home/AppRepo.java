@@ -40,6 +40,8 @@ final class AppRepo {
         Intent broadcast;
         /** A hidden app, shown greyed with a crossed-out eye after the other apps in edit mode; a tap shows it again. */
         boolean hiddenApp;
+        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip"); null for an app. */
+        String widget;
 
         Entry(ComponentName component, String label, Icons.Kind kind, Drawable appIcon) {
             this.component = component;
@@ -138,6 +140,7 @@ final class AppRepo {
         }
         addHiddenLaunchers(pm, hidden, withHidden, out);
         addWeather(pm, hidden, withHidden, out);
+        addCards(hidden, withHidden, out);
         if (proj.none()) addProjectionPlaceholder(pm, hidden, withHidden, out);
         sort(out);
         return out;
@@ -241,6 +244,24 @@ final class AppRepo {
         e.art = dev.ccnc.common.Art.icon(ctx, "weather");
         e.broadcast = new Intent(Curated.WEATHER_SHORTCUT);
         out.add(e);
+    }
+
+    /** The welcome page's cards, for the app pages too: hidden until the owner shows one (edit mode). */
+    static final String[][] CARDS = {
+            {"dynamic", "Dynamic"}, {"weather", "Weather"}, {"phone", "Phone & Now Playing"}, {"ev", "EV Battery"}, {"trip", "Trip"}};
+
+    static String cardKey(String kind) { return "dev.ccnc.home/card." + kind; }
+
+    private void addCards(Set<String> hidden, boolean withHidden, List<Entry> out) {
+        boolean ev = installed(STOCK_EV_PKG) || installed(STOCK_PHEV_PKG);
+        for (String[] k : CARDS) {
+            if (k[0].equals("ev") && !ev) continue;   // battery: EVs and PHEVs only
+            String key = cardKey(k[0]);
+            if (!withHidden && hidden.contains(key)) continue;
+            Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + k[0]), k[1], Icons.Kind.APP, null);
+            e.widget = k[0];
+            out.add(e);
+        }
     }
 
     static Icons.Kind classify(String pkg, String cls, String label) {

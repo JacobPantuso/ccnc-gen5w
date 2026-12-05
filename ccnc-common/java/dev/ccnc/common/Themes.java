@@ -106,12 +106,9 @@ public final class Themes {
         return NEBULA;
     }
 
-    /** Auto: Day from 07:00 to 19:00, ccNC Nebula otherwise. */
+    /** Auto: Day, or ccNC Nebula at night (the car's display mode and headlights: DayNight). */
     public static T resolve(String id) {
-        if (AUTO.equals(id)) {
-            int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-            return h >= 7 && h < 19 ? DAY : NEBULA;
-        }
+        if (AUTO.equals(id)) return DayNight.night() ? NEBULA : DAY;
         return find(id);
     }
 
@@ -120,6 +117,7 @@ public final class Themes {
     /** Reads the owner's choice from ccNC Home's theme provider and points the Palette at it. Returns true if the palette changed. */
     public static boolean apply(Context c) {
         CrashLog.install(c); // every ccNC app calls this first: from here a crash is shown on screen and saved
+        DayNight.init(c);
         String id = null;
         int accent = 0;
         String font = null;

@@ -89,7 +89,7 @@ final class Theme {
             0xD0FFFFFF, 0xB8F2F5F8, 0x0A10202A, 0x26203040, 0x1A203040,
             0xFF16212A, 0xFF5B6873, 0xFFE07A3C, 0xFF16212A, 0x8016212A, 0xFF16212A, 0x4016212A);
 
-    /** Pseudo-theme: Day from 07:00 to 19:00, ccNC Nebula otherwise. */
+    /** Pseudo-theme: Day, or ccNC Nebula at night (the car's display mode and headlights: DayNight). */
     static final String AUTO = "auto";
 
     static final Theme[] ALL = {NEBULA, STARFIELD, HYUNDAI, MIDNIGHT, GRAPHITE, OCEAN, SUNSET, FOREST, EMBER, MONO, DAY};
@@ -174,10 +174,7 @@ final class Theme {
 
     /** Resolves the saved choice (including Auto) to a theme. */
     static Theme resolve(String id) {
-        if (AUTO.equals(id)) {
-            int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-            return h >= 7 && h < 19 ? DAY : NEBULA;
-        }
+        if (AUTO.equals(id)) return dev.ccnc.common.DayNight.night() ? NEBULA : DAY;
         for (Theme t : ALL) if (t.id.equals(id)) return t;
         return NEBULA;
     }

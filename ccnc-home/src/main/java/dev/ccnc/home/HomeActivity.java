@@ -82,7 +82,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         @Override public void onReceive(Context c, Intent i) {
             topBar.invalidate();
             if (welcome != null) welcome.invalidate();
-            refreshTheme(); // Auto switches between Day and Midnight on the hour.
+            refreshTheme(); // Auto: the clock decides where the car can't (DayNight)
         }
     };
 
@@ -104,6 +104,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         new Thread(new Runnable() { @Override public void run() { try { ThemeVideo.tidy(tidy); } catch (Throwable ignored) { } } }, "ccncThemeTidy").start();
         live = new java.lang.ref.WeakReference<HomeActivity>(this);
         dev.ccnc.common.Fonts.refresh(this);   // Setup's Font choice, before any view is made
+        dev.ccnc.common.DayNight.init(this);   // the Auto theme asks the car for day or night
         UninstallCleanup.run(this);   // after an uninstall + restart: removes Climate and Home (see the class)
         try { registerReceiver(popupActive, new android.content.IntentFilter(POPUP_ACTIVE)); } catch (Throwable ignored) { }
         StartupProfile.run(this);     // default profile / auto-advance on the start-up profile screen
@@ -126,6 +127,15 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         });
         loadFonts();
         welcome = new WelcomePage(this, bold, regular, this);
+        // The welcome page's cards on the app pages: drawn by the welcome page, redrawn with its data.
+        welcome.onData = new Runnable() { @Override public void run() {
+            for (CardView v : cardByKey.values()) if (v.entry.widget != null) v.invalidate();
+        } };
+        CardView.widgets = new CardView.WidgetDrawer() {
+            @Override public void draw(android.graphics.Canvas c, android.graphics.RectF r, CardView v, boolean down) {
+                welcome.drawCard(c, r, widgetShown(v.entry), -1, down);
+            }
+        };
         loadSlots();
 
         root = new FrameLayout(this);
@@ -334,6 +344,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         registerReceiver(clock, f);
         topBar.invalidate();
         refreshTheme();
+        handler.removeCallbacks(dayNightTick);
+        handler.postDelayed(dayNightTick, DAY_NIGHT_MS);
         welcome.setDriver(demo ? "Jacob" : driverName());
         refreshSlots();
         if (profileWatch == null) profileWatch = dev.ccnc.common.Profiles.watch(this, new dev.ccnc.common.Profiles.Listener() {
@@ -359,6 +371,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         super.onPause();
         if (dragging) onDragEnd(false); // the rest of the gesture may never arrive: put the card down and save
         evHandler.removeCallbacks(evTick);
+        handler.removeCallbacks(dayNightTick);
         if (nowPlaying != null) nowPlaying.stop();
         resumed = false;
         unregisterReceiver(clock);
@@ -402,6 +415,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         updatePhone();
         builtW = -1;
         buildPages();
+        refreshSlots();   // a battery or trip card on the app pages needs the car's data too
     }
 
     private boolean welcomeEnabled() {
@@ -512,6 +526,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 else welcome.setApp(i, null, null, "Not Installed");
             }
         }
+        for (AppRepo.Entry e : entries)
+            if ("ev".equals(e.widget) || "trip".equals(e.widget) || "dynamic".equals(e.widget)) ev = true;
         evHandler.removeCallbacks(evTick);
         if (ev) dev.ccnc.common.StartupHold.run("ev", new Runnable() { @Override public void run() {
             evHandler.removeCallbacks(evTick);
@@ -764,7 +780,26 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     // ---- CardView.Listener ----
 
+    /**
+     * What a card on the app pages draws: its kind, or for Dynamic a pick that leaves out the other cards on its
+     * page (only one Dynamic exists, so a page never has two).
+     */
+    private String widgetShown(AppRepo.Entry e) {
+        if (!"dynamic".equals(e.widget)) return e.widget;
+        java.util.Set<String> others = new java.util.HashSet<String>();
+        int idx = entries.indexOf(e), per = Math.max(1, cardsPerPage);
+        if (idx >= 0) {
+            int from = idx / per * per, to = Math.min(entries.size(), from + per);
+            for (int i = from; i < to; i++) {
+                String w = entries.get(i).widget;
+                if (w != null && i != idx) others.add(w);
+            }
+        }
+        return welcome.dynamic(others);
+    }
+
     @Override public void onOpen(AppRepo.Entry e) {
+        if (e.widget != null) { onSlotTapped(-1, WelcomePage.opens(widgetShown(e))); return; }
         if (e.broadcast != null) {
             sendBroadcast(new Intent(e.broadcast));
             return;
@@ -1222,6 +1257,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             if (!dragging || aimIndex < 0 || aimIndex >= entries.size()) return;
             CardView c = cardByKey.get(entries.get(aimIndex).key());
             if (c == null) return;
+            if (c.entry.widget != null || (dragCard != null && dragCard.entry.widget != null)) return;   // cards don't stack
             groupTarget = c;
             c.setStackTarget(true);
         }
@@ -1515,7 +1551,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         final String[] ids = new String[all.size() + 1];
         String[] names = new String[ids.length];
         ids[0] = Theme.AUTO;
-        names[0] = "Auto (Day 7:00–19:00, ccNC Nebula at night)";
+        names[0] = "Auto (Night with Headlights)";
         for (int i = 0; i < all.size(); i++) {
             ids[i + 1] = all.get(i).id;
             names[i + 1] = all.get(i).name;
@@ -1550,6 +1586,14 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     /** Re-reads the saved theme and redraws everything if it changed. */
     private static final int R_ACCENT = 0x7f0f0001; // view tag key (any id with the app package prefix)
+
+    /** Auto theme: Day or Night as the car's display mode and headlights change, within a few seconds. */
+    private static final long DAY_NIGHT_MS = 3000;
+    private final Runnable dayNightTick = new Runnable() { @Override public void run() {
+        if (!resumed) return;
+        if (Theme.AUTO.equals(Theme.savedId(HomeActivity.this)) && Theme.resolve(Theme.AUTO) != Theme.current) refreshTheme();
+        handler.postDelayed(this, DAY_NIGHT_MS);
+    } };
 
     private void refreshTheme() {
         // Setup's Font choice changed: everything on screen was built with the old faces.
