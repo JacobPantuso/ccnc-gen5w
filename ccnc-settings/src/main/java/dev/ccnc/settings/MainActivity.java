@@ -269,8 +269,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
             grid.setDuplicateParentStateEnabled(true);
             c.addView(grid, new FrameLayout.LayoutParams(-1, -1));
         }
-        TextView t = Skin.text(this, e.label, 32, Skin.fg(), true, 40, 4);
-        if (lines(t, e.label, 232) > 3) t = Skin.text(this, e.label, 26, Skin.fg(), true, 30, 4);
+        String shown = dev.ccnc.common.Lang.t(e.label);   // Korean units (#27); e.label stays the key
+        TextView t = Skin.text(this, shown, 32, Skin.fg(), true, 40, 4);
+        if (lines(t, shown, 232) > 3) t = Skin.text(this, shown, 26, Skin.fg(), true, 30, 4);
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(232, -2);
         tl.leftMargin = 30; tl.topMargin = 30;
         c.addView(t, tl);
@@ -423,7 +424,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         FrameLayout b = new FrameLayout(this);
         b.setBackground(Skin.bg(this, "co_bg_tabbar_list", true));
         b.setMinimumHeight(96);
-        TextView t = Skin.text(this, cat.tabs.get(i).title, 42, Skin.fg(), false, 48, 3);
+        TextView t = Skin.text(this, dev.ccnc.common.Lang.t(cat.tabs.get(i).title), 42, Skin.fg(), false, 48, 3);
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL);
         tl.leftMargin = 50; tl.rightMargin = 12; tl.topMargin = 24; tl.bottomMargin = 24;
         b.addView(t, tl);
@@ -482,7 +483,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
 
     // ---- top bar title / depth text ----------------------------------------------------------------
 
-    private void setTitleText(String s) { if (titleView != null) titleView.setText(s); }
+    private void setTitleText(String s) { if (titleView != null) titleView.setText(dev.ccnc.common.Lang.t(s)); }
 
     /** ccNC InternalBackButton: depth names in the top bar, "a > b", or "a > ... > last" when deeper. */
     private void updateCrumb() {

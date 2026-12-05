@@ -43,7 +43,7 @@ final class AppRepo {
 
         Entry(ComponentName component, String label, Icons.Kind kind, Drawable appIcon) {
             this.component = component;
-            this.label = label;
+            this.label = dev.ccnc.common.Lang.t(label);   // shown only; keys are the component names
             this.kind = kind;
             this.appIcon = appIcon;
         }

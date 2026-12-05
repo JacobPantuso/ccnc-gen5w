@@ -255,7 +255,7 @@ final class WelcomePage extends View {
             c.drawBitmap(weatherIcon, null, tmp, bmp);
         }
         title.setTextSize(22f * dp);
-        c.drawText("Weather", b.left + pad, b.top + pad + icon + 34f * dp, title);
+        c.drawText(dev.ccnc.common.Lang.t("Weather"), b.left + pad, b.top + pad + icon + 34f * dp, title);
         big.setTextSize(64f * dp);
         String tv = temp.isEmpty() ? "--" : temp;
         fit(big, tv, avail);
@@ -271,7 +271,7 @@ final class WelcomePage extends View {
         Bitmap ic = dev.ccnc.common.Art.icon(getContext(), "ev");
         if (ic != null && !boxPicture) { tmp.set(b.left + pad, b.top + pad, b.left + pad + icon, b.top + pad + icon); c.drawBitmap(ic, null, tmp, bmp); }
         title.setTextSize(22f * dp);
-        c.drawText("Battery", b.left + pad, b.top + pad + icon + 34f * dp, title);
+        c.drawText(dev.ccnc.common.Lang.t("Battery"), b.left + pad, b.top + pad + icon + 34f * dp, title);
         big.setTextSize(64f * dp);
         String sv = evSoc < 0 ? "--" : evSoc + "%";
         fit(big, sv, avail);

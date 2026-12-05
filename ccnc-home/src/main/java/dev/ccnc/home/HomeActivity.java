@@ -569,12 +569,13 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         dev.ccnc.common.Chrome.beep(this);
         final List<String> keys = new ArrayList<String>();
         final List<String> labels = new ArrayList<String>();
-        keys.add("weather"); labels.add("Weather");
-        keys.add("phone"); labels.add("Phone & Now Playing");
-        keys.add("ev"); labels.add("EV Battery");
+        keys.add("weather"); labels.add(dev.ccnc.common.Lang.t("Weather"));
+        keys.add("phone"); labels.add(dev.ccnc.common.Lang.t("Phone & Now Playing"));
+        keys.add("ev"); labels.add(dev.ccnc.common.Lang.t("EV Battery"));
         for (AppRepo.Entry e : repo.load(false)) { keys.add("app:" + e.key()); labels.add(e.label); }
         int sel = keys.indexOf(welcome.slots[slot]);
-        new dev.ccnc.common.Popup(this, (slot == 0 ? "Left" : "Right") + " Card", "Choose what this card on the welcome page shows.")
+        new dev.ccnc.common.Popup(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"),
+                dev.ccnc.common.Lang.t("Choose what this card on the welcome page shows."))
                 .options(labels.toArray(new String[0]), sel, new dev.ccnc.common.Popup.Pick() {
                     @Override public void onPick(int i) {
                         welcome.slots[slot] = keys.get(i);
