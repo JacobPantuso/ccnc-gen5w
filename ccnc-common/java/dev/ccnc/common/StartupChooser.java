@@ -187,7 +187,7 @@ public final class StartupChooser {
 
     /**
      * Hand-over: the background window goes with the system's own fade (the window manager animates it; this app
-     * draws nothing for it). Called at the start of the hand-over to set the fade, then again to remove the window.
+     * draws nothing for it). Called when the chooser shows to set the fade, then at the hand-over to remove the window.
      */
     private void fadeBackground(boolean remove) {
         if (bgWin == null) return;
@@ -199,7 +199,7 @@ public final class StartupChooser {
                 bgLp.windowAnimations = android.R.style.Animation_Toast;   // fade out (about 0.5 s)
                 wm.updateViewLayout(bgWin, bgLp);
             } else {
-                wm.removeView(bgWin);
+                wm.removeViewImmediate(bgWin);   // now, not on a later message: before the glide gets going
                 bgWin = null;
             }
         } catch (Throwable t) {
@@ -267,12 +267,14 @@ public final class StartupChooser {
             status = text("Starting…", 18, Palette.SUBTEXT, Fonts.REGULAR);
             row.addView(status, new LinearLayout.LayoutParams(-1, Palette.px(ctx, 30)));
             col.addView(row, new LinearLayout.LayoutParams(-1, -2));
-            // The chosen profile's glide to the chip is drawn here, over the whole window: inside the row's own view it
-            // would be cropped as soon as it left the row.
+            // The chosen profile's glide to the chip: its own small view over the whole window (inside the row's view it
+            // would be cropped as soon as it left the row). Drawn once into a GPU layer, then only moved, scaled and
+            // faded (view properties): no frame of the glide redraws the photo or the window.
             glide = new View(ctx) {
-                @Override protected void onDraw(Canvas c) { if (cards != null) cards.drawGlide(c, this); }
+                @Override protected void onDraw(Canvas c) { if (cards != null) cards.drawGlidePhoto(c, getWidth()); }
             };
-            f.addView(glide, new FrameLayout.LayoutParams(-1, -1));
+            glide.setVisibility(View.GONE);
+            f.addView(glide, new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.LEFT));
             shownAt = SystemClock.uptimeMillis();
             chosen = pick();
             for (int i = 0; i < 3; i++) { slotFrom[i] = slotTo[i] = slot(i, chosen); }
@@ -285,6 +287,9 @@ public final class StartupChooser {
             row.animate().alpha(1f).setDuration(FADE_MS).withEndAction(new Runnable() {
                 @Override public void run() { row.setLayerType(View.LAYER_TYPE_NONE, null); }
             }).start();
+            // The background window's way out (the system's fade) is set now, so it has reached the window manager by
+            // the hand-over: a window's attributes go over on its next layout pass, too late if set as it's removed.
+            fadeBackground(false);
             Log.i(TAG, "start-up chooser shown: car profile " + start + ", default " + def + ", countdown " + secs + " s");
             next();
         } catch (Throwable t) {
@@ -314,13 +319,17 @@ public final class StartupChooser {
 
     private long realExitAt;
 
-    /** Greeting and status fade first; the background fades over the rest so Home shows through as the profile lands. */
+    /**
+     * Greeting and status fade first. The background window goes at the start (the window manager fades it, about
+     * 0.5 s): removing a window blocks this thread for a moment, which is invisible while the glide has barely moved
+     * but was a hitch in its fastest stretch (a third of the way, as before). As one window, the background fades over
+     * the rest so Home shows through as the profile lands.
+     */
     private void applyExitFades(long e) {
         float f = 1 - clamp01(e / (float) EXIT_FADE_MS);
         if (title != null) title.setAlpha(f);
         if (status != null) status.setAlpha(f);
-        if (bgWin != null) { if (e >= EXIT_MS / 3) fadeBackground(true); }
-        else if (bgView != null) bgView.setAlpha(1 - clamp01((e - EXIT_MS / 3f) / (EXIT_MS * 2 / 3f)));   // one window
+        if (bgWin == null && bgView != null && bgView.getParent() == frame) bgView.setAlpha(1 - clamp01((e - EXIT_MS / 3f) / (EXIT_MS * 2 / 3f)));   // one window
     }
 
     /** Ticks run once per display frame (Choreographer), so every frame moves by its own frame time: no judder. */
@@ -433,8 +442,8 @@ public final class StartupChooser {
                 long e = motionNow() - exitAt;
                 applyExitFades(e);
                 if (e >= EXIT_MS || now - realExitAt > 4000) { leave("the car continued" + (chosen >= 0 ? " (asked for profile " + chosen + ")" : "")); return; }
-                cards.invalidate();
-                if (glide != null) glide.invalidate();
+                if (e <= EXIT_FADE_MS + 50) cards.invalidate();   // the other profiles fading; nothing left after
+                placeGlide();
                 next();
                 return;
             }
@@ -442,8 +451,9 @@ public final class StartupChooser {
                 exitAt = motionNow();
                 realExitAt = now;
                 // Faded as cached layers (cheap on the head unit's GPU), driven by the motion clock in applyExitFades.
-                fadeBackground(false);
+                fadeBackground(true);   // its fade was set in show(): it reached the window manager long ago
                 for (View v : new View[]{title, status, bgWin == null ? bgView : null}) if (v != null) v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                startGlide();
                 cards.invalidate();
                 next();
                 return;
@@ -549,6 +559,29 @@ public final class StartupChooser {
         return v;
     }
 
+    /** The glide view at the chosen profile's full size, in a GPU layer, placed where the profile is. */
+    private void startGlide() {
+        if (glide == null || cards == null || chosen < 0 || chosen > 2) return;
+        int size = Math.max(8, Math.round(220f * cards.k()));
+        glide.setLayoutParams(new FrameLayout.LayoutParams(size, size, Gravity.TOP | Gravity.LEFT));
+        glide.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        glide.setVisibility(View.VISIBLE);
+        placeGlide();
+    }
+
+    private final float[] glidePos = new float[4];
+
+    private void placeGlide() {
+        if (glide == null || cards == null || glide.getVisibility() != View.VISIBLE) return;
+        if (!cards.glidePlace(glide, glidePos)) { glide.setAlpha(0f); return; }
+        int size = glide.getLayoutParams().width;
+        glide.setTranslationX(glidePos[0] - size / 2f);
+        glide.setTranslationY(glidePos[1] - size / 2f);
+        glide.setScaleX(glidePos[2]);
+        glide.setScaleY(glidePos[2]);
+        glide.setAlpha(glidePos[3]);
+    }
+
     /** Three round profiles; the one that will be asked for is large, with the countdown ring (or a turning ring once asked). */
     private final class Cards extends View {
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG), img = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG),
@@ -611,7 +644,7 @@ public final class StartupChooser {
             for (int i = 0; i < 3; i++) if (photos[i] != null) shaders[i] = new BitmapShader(photos[i], Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
         }
 
-        private float k() { return Math.min(getWidth() / 1920f, getHeight() / 400f); }
+        float k() { return Math.min(getWidth() / 1920f, getHeight() / 400f); }
         private float my() { return getHeight() * 0.40f; }
 
         private int hit(float x, float y) {
@@ -635,13 +668,22 @@ public final class StartupChooser {
             return true;
         }
 
-        /** The chosen profile on its way to the chip, drawn on the full-window layer {@code on}. */
-        void drawGlide(Canvas c, View on) {
-            if (exitAt < 0 || chosen < 0 || chosen > 2) return;
+        /** The chosen profile's photo filling the glide view (drawn once, into its layer). */
+        void drawGlidePhoto(Canvas c, int size) {
+            if (chosen >= 0 && chosen <= 2) photo(c, chosen, size / 2f, size / 2f, size, 1f);
+        }
+
+        /**
+         * Where the chosen profile is on its way to the chip: centre x and y in the coordinates of {@code on}'s parent
+         * (the window), scale and alpha into {@code out}. False when there's nothing to show.
+         */
+        boolean glidePlace(View on, float[] out) {
+            if (exitAt < 0 || chosen < 0 || chosen > 2) return false;
+            View parent = (View) on.getParent();
             long now = motionNow();
             float exit = inOutExpo(clamp01((now - exitAt) / (float) EXIT_MS));
             int[] a = new int[2], b = new int[2];
-            getLocationInWindow(a); on.getLocationInWindow(b);
+            getLocationInWindow(a); parent.getLocationInWindow(b);
             float k = k(), ox = a[0] - b[0], oy = a[1] - b[1];
             float x0 = ox + getWidth() / 2f + 240f * slotNow(chosen) * k, y0 = oy + my();
             // ccNC Home's profile chip, in screen pixels: left margin 20dp, photo 36dp wide starting 4dp in, in a
@@ -651,9 +693,9 @@ public final class StartupChooser {
             float x = x0 + (tx - x0) * exit, y = y0 + (ty - y0) * exit;
             float scale = 1f + (endScale - 1f) * exit;
             float alpha = 1f - Math.max(0f, exit - 0.92f) / 0.08f;   // lands, then hands over to the chip
-            if (alpha <= 0.01f || scale <= 0.01f) return;
-            float d = 220f * k * scale;
-            photo(c, chosen, x, y, d, alpha);
+            if (alpha <= 0.01f || scale <= 0.01f) return false;
+            out[0] = x; out[1] = y; out[2] = scale; out[3] = alpha;
+            return true;
         }
 
         @Override protected void onDraw(Canvas c) {
