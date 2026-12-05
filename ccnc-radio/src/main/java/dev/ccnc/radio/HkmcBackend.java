@@ -33,6 +33,16 @@ final class HkmcBackend implements Radio.Backend {
 
     private final MicomRadioListener listener = new MicomRadioListener() {
         @Override public void onMicomRadioStatusChanged(MicomRadioStatus s) {
+            // Both bands' status is asked for at start. On some firmwares (a Korean Grandeur IG, 260902) the band
+            // not playing answers too (band 0, 531 kHz: the bottom of the AM dial) and, arriving last, replaced the
+            // FM station on screen with "53.1" (#16). Once the car's own feed says which band plays, the other
+            // band's status is ignored.
+            boolean am = statusAm(s.mBand, s.mFrequency);
+            if (feedAm != null && am != feedAm) {
+                Log.i(TAG, "status band=" + s.mBand + " freq=" + s.mFrequency + " ignored: " + (feedAm ? "AM" : "FM") + " is playing");
+                return;
+            }
+            if (!Radio.isAm(s.mBand) && am) s.mBand = Radio.AM1;   // an AM status with a band id this code didn't know
             boolean moved = s.mFrequency != state.frequency || s.mBand != state.band;
             state.live = true;
             state.band = s.mBand;
@@ -81,6 +91,19 @@ final class HkmcBackend implements Radio.Backend {
 
     HkmcBackend(Context ctx, StationArt art) { this.ctx = ctx; this.art = art; }
 
+    /** AM or FM as the car's own now-playing feed last said; null until it has. */
+    private Boolean feedAm;
+
+    /**
+     * Whether a status is the AM tuner's: by its band id where that's one of the known ones, else by the frequency
+     * (FM is reported in 0.1 / 0.01 / 0.001 MHz, so 7000 and up is FM; an unknown band id with 520..1710 is AM).
+     */
+    static boolean statusAm(int band, int freq) {
+        if (Radio.isAm(band)) return true;
+        if (band == Radio.FM1 || band == Radio.FM2 || band == Radio.KIND_FM) return false;
+        return freq >= 520 && freq <= 1710;
+    }
+
     /** The car's own now-playing feed: the station name when the tuner sends no RDS name (this unit often doesn't). */
     private final android.content.BroadcastReceiver feed = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context c, android.content.Intent i) {
@@ -93,6 +116,15 @@ final class HkmcBackend implements Radio.Backend {
                 boolean am = mode != null && mode.toUpperCase(java.util.Locale.US).startsWith("AM");
                 state.feedFreq = am || v > 2000 ? Math.round(v) : Math.round(v * 100);
                 state.feedName = name.trim();
+                if (mode != null) {
+                    boolean was = feedAm != null && feedAm;
+                    feedAm = am;
+                    // The screen still shows the other band's status: ask for the one playing.
+                    if (mgr != null && state.live && statusAm(state.band, state.frequency) != am) {
+                        try { mgr.requestRadioStatus(am ? Radio.AM1 : Radio.FM1, true); } catch (Throwable ignored) { }
+                    }
+                    if (was != am) Log.i(TAG, "feed: " + (am ? "AM" : "FM") + " is playing");
+                }
                 emit();
             } catch (NumberFormatException ignored) { }
         }
@@ -104,8 +136,10 @@ final class HkmcBackend implements Radio.Backend {
             mgr = new MicomRadioManager(ctx);
             mgr.addListener(listener);
             try { ctx.registerReceiver(feed, new android.content.IntentFilter("com.hkmc.radio.widgetupdate")); } catch (Throwable ignored) { }
-            mgr.requestRadioStatus(Radio.FM1, true);
+            // AM first: where both bands answer, FM (what most people listen to) is the last word until the feed
+            // says which band is playing.
             mgr.requestRadioStatus(Radio.AM1, true);
+            mgr.requestRadioStatus(Radio.FM1, true);
         } catch (Throwable t) {
             Log.w(TAG, "tuner service unavailable", t);
             state.error = "The radio service didn't accept this app. Use the stock Radio.";
