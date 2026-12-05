@@ -53,6 +53,11 @@ public final class StartupProfile extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent i) {
         String a = i == null ? null : i.getAction();
+        if (dev.ccnc.common.WelcomeVideo.ACTION.equals(a)) {
+            String s = dev.ccnc.common.WelcomeVideo.note(i);
+            if (s != null) StartupDiary.note(c, s);
+            return;
+        }
         StartupDiary.note(c, "signal " + (a == null ? "?" : a.substring(a.lastIndexOf('.') + 1))
                 + (ACC.equals(a) && i.getExtras() != null ? " " + i.getExtras().toString().replace("Bundle", "") : ""));
         // A new start (cold boot, or waking from sleep): the Trip card counts from here.

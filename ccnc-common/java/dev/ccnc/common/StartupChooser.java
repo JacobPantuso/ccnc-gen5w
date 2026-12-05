@@ -128,6 +128,9 @@ public final class StartupChooser {
         // The cover (background + greeting) goes up at once, so the car's own start-up screen isn't seen while the
         // profiles load; the profiles and the countdown follow in show().
         if (preview || StartupScreen.pending()) cover();
+        // The car's welcome video is drawn above this window: the countdown waits for it (Home's receiver hears it
+        // too; this one is for ccNC Profile's process, and costs nothing twice).
+        try { ctx.registerReceiver(video, new android.content.IntentFilter(WelcomeVideo.ACTION), null, ui); } catch (Throwable ignored) { }
         new Thread(new Runnable() { @Override public void run() { prepare(); } }, "ccncStartupLoad").start();
     }
 
@@ -461,12 +464,13 @@ public final class StartupChooser {
             if (now - shownAt > MAX_SHOWN_MS) { leave("still waiting after " + MAX_SHOWN_MS / 1000 + " s"); return; }
             if (state == WAITING) {
                 if (enabledAt == 0 && (preview || StartupScreen.enabled())) enabledAt = now;
-                if (enabledAt != 0 && now - enabledAt >= SETTLE_MS) {
+                if (enabledAt != 0 && now - enabledAt >= SETTLE_MS && !WelcomeVideo.playing()) {
                     if (chosen != start) StartupScreen.select(ctx, chosen);
                     countFrom = now;
                     state = COUNTING;
                 }
             } else if (state == COUNTING) {
+                if (WelcomeVideo.playing()) countFrom = now;   // under the video: starts again after it
                 long left = secs * 1000L - (now - countFrom);
                 if (left <= 0) ask(chosen, false);
                 else say("Continuing as " + names[chosen] + " in " + ((left + 999) / 1000) + "s. Tap a profile to choose.");
@@ -518,9 +522,14 @@ public final class StartupChooser {
         status.setText(s);
     }
 
+    private final android.content.BroadcastReceiver video = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, android.content.Intent i) { WelcomeVideo.note(i); }
+    };
+
     private void leave(String why) {
         if (state == GONE && root == null) return;   // (on the chooser's own thread, like everything here)
         state = GONE;
+        try { ctx.unregisterReceiver(video); } catch (Throwable ignored) { }
         Log.i(TAG, "start-up chooser closed: " + why);
         ui.removeCallbacks(tick);
         try { Choreographer.getInstance().removeFrameCallback(frameCb); } catch (Throwable ignored) { }

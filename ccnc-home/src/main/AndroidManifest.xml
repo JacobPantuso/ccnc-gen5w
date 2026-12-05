@@ -79,6 +79,8 @@
                 <action android:name="com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED" />
                 <action android:name="com.mobis.user_profile.intent.action.SHOW_CONSENT" />
                 <action android:name="com.hkmc.intent.action.SYSTEM_POWERON" />
+                <!-- the car's welcome video playing / stopped: the chooser's countdown waits for it (WelcomeVideo) -->
+                <action android:name="com.mobis.action.WELCOME_GOODBYE_STATUS" />
             </intent-filter>
         </receiver>
         <!-- The car's NAV key -> ccNC Navigation, the MEDIA key's source list -> ccNC Media, the MEDIA key on radio -> ccNC Radio (HardKeyReceiver).
