@@ -305,7 +305,7 @@ final class DatcSource implements Climate.Source {
         if (from.rearRightHeat != to.rearRightHeat || from.rearRightVent != to.rearRightVent)
             usm.setRearRight(to.rearRightHeat > 0 ? Usm.stateOf(true, to.rearRightHeat) : Usm.stateOf(false, to.rearRightVent));
         if (from.wheelHeat != to.wheelHeat) {
-            usm.pressWheel(); // a toggle: press 1, release 0 (on the worker thread, like every write)
+            usm.setWheel(to.wheelHeat); // on the worker thread, like every write
         }
         if (seatsChanged(from, to)) rereadSeats();
         if (!frontControl) return;

@@ -265,6 +265,47 @@ final class Usm {
         return ok;
     }
 
+    /**
+     * Turns the wheel heater on or off. Normally the stock button's press and release ({@link #pressWheel}, a toggle).
+     * On a Kia Sportage (NQ5) whose USM doesn't answer the wheel getters, the voice command's call instead
+     * (IVRService.set_StrgWhlHeated_Cmd_AVN, 1 on / 0 off): the owner of one reports it switches the wheel there
+     * (#30). On the Ioniq 6 that call left the heater's signal latched and the car switched it off after ~9 s
+     * (cp-climate, 2026-11-18), so no other car uses it.
+     */
+    boolean setWheel(boolean on) {
+        if (vrWheel() && vrWheelSet(on ? 1 : 0)) { wheelPressedOn = on; return true; }
+        return pressWheel();
+    }
+
+    /** A Sportage (onebindir nq5..., e.g. nq5hev_us) with no wheel answer from USM. */
+    private boolean vrWheel() {
+        if (swOpt != -1 || swInf != -1 || !frontFromBcm) return false;
+        String dir = null;
+        try { dir = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "ro.mobis.onebindir"); }
+        catch (Throwable ignored) { }
+        return dir != null && dir.trim().toLowerCase(java.util.Locale.US).startsWith("nq5");
+    }
+
+    private boolean vrWheelSet(int v) {
+        try {
+            String name = "com.hkmc.micom.vr";
+            try {
+                Object n = Class.forName("com.hkmc.Service").getField("VR_SERVICE").get(null);
+                if (n instanceof String) name = (String) n;
+            } catch (Throwable ignored) { }
+            IBinder b = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, name);
+            if (b == null) { Log.w(TAG, "vr service " + name + " missing: wheel by USM press"); return false; }
+            Object vr = Class.forName("com.hkmc.vr.IVRService$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
+            lastWrite = System.currentTimeMillis();
+            vr.getClass().getMethod("set_StrgWhlHeated_Cmd_AVN", int.class).invoke(vr, v);
+            Log.i(TAG, "SENT vr set_StrgWhlHeated_Cmd_AVN(" + v + ")");
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "vr wheel refused: wheel by USM press", t);
+            return false;
+        }
+    }
+
     /** The front seats came from the BCM this read, because USM answered neither front seat option. */
     private boolean frontFromBcm;
     /** Wheel on/off as ccNC's own presses left it, for a car whose USM doesn't report the indicator. */
