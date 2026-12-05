@@ -270,6 +270,31 @@ final class DatcSource implements Climate.Source {
         if (w != null) w.postAtFrontOfQueue(new Runnable() { @Override public void run() { send(from, to); } });
     }
 
+    private static boolean seatsChanged(Climate.State a, Climate.State b) {
+        return a.driverSeatHeat != b.driverSeatHeat || a.driverSeatVent != b.driverSeatVent
+                || a.passengerSeatHeat != b.passengerSeatHeat || a.passengerSeatVent != b.passengerSeatVent
+                || a.rearLeftHeat != b.rearLeftHeat || a.rearLeftVent != b.rearLeftVent
+                || a.rearRightHeat != b.rearRightHeat || a.rearRightVent != b.rearRightVent || a.wheelHeat != b.wheelHeat;
+    }
+
+    /** One extra seat read, outside the 1.5 s poll. */
+    private final Runnable reread = new Runnable() {
+        @Override public void run() { if (connected && listenerCb != null && worker != null) readState(); }
+    };
+
+    /**
+     * Seat levels are only read by the 1.5 s poll, so the car's confirmation of a tap could reach the screen up to
+     * 1.5 s after the car applied it; past Climate.Hold's 2.5 s the old level came back for a moment. The car applies a
+     * seat change in 0.4-0.8 s: read again then instead of waiting for the poll.
+     */
+    private void rereadSeats() {
+        android.os.Handler w = worker;
+        if (w == null) return;
+        w.removeCallbacks(reread);
+        w.postDelayed(reread, 450);
+        w.postDelayed(reread, 1000);
+    }
+
     private void send(Climate.State from, Climate.State to) {
         if (from.driverSeatHeat != to.driverSeatHeat || from.driverSeatVent != to.driverSeatVent)
             usm.setDriver(to.driverSeatHeat > 0 ? Usm.stateOf(true, to.driverSeatHeat) : Usm.stateOf(false, to.driverSeatVent));
@@ -282,6 +307,7 @@ final class DatcSource implements Climate.Source {
         if (from.wheelHeat != to.wheelHeat) {
             usm.pressWheel(); // a toggle: press 1, release 0 (on the worker thread, like every write)
         }
+        if (seatsChanged(from, to)) rereadSeats();
         if (!frontControl) return;
         // Climate off (OFF, or the fan stepped down from 1): the stock OFF button's own request (NewClimateControl
         // onClickBlowerOffButton: setFrontClimateControl(0x33, 1)) and nothing else. A fan level of 0 can't be sent

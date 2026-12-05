@@ -83,6 +83,36 @@ final class ClimateView extends View {
         if (overlay) seatPopup = true;
         line.setStyle(Paint.Style.STROKE);
         setClickable(true);
+        warmSeatArt(c.getApplicationContext());
+    }
+
+    /** Theme the seat art was last warmed for (null = not yet). */
+    private static Boolean warmed;
+
+    /**
+     * Decodes the seat popup's art on a background thread as soon as a climate screen is made. Each seat level has its
+     * own seat picture, and the first time one was drawn it was decoded from PNG (and recoloured for light themes) on
+     * the UI thread, inside onDraw: the first tap to each level stalled until that was done, so the popup felt slow
+     * to answer. Art.load and Art.ink are synchronized, and so is {@link #lightSeat}.
+     */
+    private static void warmSeatArt(final Context app) {
+        final boolean light = Palette.LIGHT;
+        if (warmed != null && warmed == light) return;
+        warmed = light;
+        new Thread(new Runnable() { @Override public void run() {
+            long t0 = android.os.SystemClock.uptimeMillis();
+            String[] who = {"driver", "passenger"};
+            for (String w : who) {
+                artFor(app, "set_bg_" + w + "_seat");
+                for (int i = 1; i <= 3; i++) { artFor(app, "set_bg_" + w + "_heat_0" + i); artFor(app, "set_bg_" + w + "_vent_0" + i); }
+            }
+            for (String n : new String[] {"set_btn_bg_seat_n", "set_btn_bg_seat_s", "set_btn_bg_seat_p",
+                    "clm_ic_seat_heat_l", "clm_ic_seat_heat_r", "clm_ic_seat_vent_l", "clm_ic_seat_vent_r",
+                    "clm_ic_toggle_01", "clm_ic_toggle_01_s", "clm_ic_toggle_02", "clm_ic_toggle_02_s",
+                    "clm_ic_toggle_03", "clm_ic_toggle_03_s", "clm_ic_toggle_02_r", "clm_ic_toggle_02_r_s",
+                    "clm_ic_toggle_03_r", "clm_ic_toggle_03_r_s", "cli_bg_seat"}) artFor(app, n);
+            android.util.Log.i("ccncSeats", "seat art ready in " + (android.os.SystemClock.uptimeMillis() - t0) + " ms");
+        } }, "ccncSeatArt").start();
     }
 
     void setState(Climate.State s, boolean readOnly) {
@@ -147,8 +177,10 @@ final class ClimateView extends View {
      * ({@link Art#ink}), and the filled seat renders (dark seat, light outline) turned light ({@link #lightSeat}). The
      * fan pill (a faint white wash, fine on light) and the coloured temperature arrows stay as they are.
      */
-    private Bitmap art(String name) {
-        Bitmap b = Art.climate(getContext(), name);
+    private Bitmap art(String name) { return artFor(getContext(), name); }
+
+    private static Bitmap artFor(Context c, String name) {
+        Bitmap b = Art.climate(c, name);
         if (b == null || !Palette.LIGHT) return b;
         if (name.equals("clm_bg_pop_fan") || name.equals("clm_bg_set_polygon")) return b;
         if (name.equals("cli_bg_seat") || name.startsWith("set_bg_")) return lightSeat(b);
@@ -159,6 +191,10 @@ final class ClimateView extends View {
 
     /** A seat render with its grey pixels' brightness inverted (dark fill -> light, light outline -> dark); heat/vent glow kept. */
     private static Bitmap lightSeat(Bitmap b) {
+        synchronized (lightSeats) { return lightSeatLocked(b); }
+    }
+
+    private static Bitmap lightSeatLocked(Bitmap b) {
         Bitmap done = lightSeats.get(b);
         if (done != null) return done;
         int w = b.getWidth(), h = b.getHeight();
