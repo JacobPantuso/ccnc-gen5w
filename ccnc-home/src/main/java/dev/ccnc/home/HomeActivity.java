@@ -399,9 +399,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         }
     }
 
+    /** Preview: --ez projection false shows the phone as not connected. */
+    private boolean demoConnected() { return getIntent().getBooleanExtra("projection", true); }
+
     private void reload() {
         if (orderDirty) { repo.saveOrder(entries); orderDirty = false; } // mid-drag (package change): keep the order so far
-        entries = demo ? AppRepo.demo(this) : repo.load(false);
+        entries = demo ? AppRepo.demo(this, demoConnected()) : repo.load(false);
         repo.applyStacks(entries);
         hiddenEntries = new ArrayList<AppRepo.Entry>();
         if (!demo) {
@@ -409,7 +412,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             for (AppRepo.Entry e : entries) { shown.add(e.key()); if (e.stackBack != null) shown.add(e.stackBack.key()); }
             for (AppRepo.Entry e : repo.load(true)) if (!shown.contains(e.key())) { e.hiddenApp = true; hiddenEntries.add(e); }
         }
-        proj = demo ? new Projection.State(true, true, false) : Projection.read(this);
+        proj = demo ? new Projection.State(true, demoConnected(), false) : Projection.read(this);
         setWeatherSubtitle(weather.cached());
         updateWelcomeWeather();
         updatePhone();

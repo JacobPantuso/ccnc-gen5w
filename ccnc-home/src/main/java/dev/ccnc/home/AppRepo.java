@@ -64,9 +64,10 @@ final class AppRepo {
     }
 
     /** Head-unit app list for previewing off the car ({@code am start ... --ez demo true}). */
-    static List<Entry> demo(Context ctx) {
+    /** Preview cards; {@code connected} false shows the Phone Projection card in CarPlay's place. */
+    static List<Entry> demo(Context ctx, boolean connected) {
         String[][] d = {
-                {"com.hkmc.phoneprojection", "Android Auto", ""},
+                connected ? new String[]{"com.daudio.app.dipo", "Apple CarPlay", ""} : new String[]{"com.daudio.app.phoneprojection", "Phone Projection", "Not Connected"},
                 {"com.hkmc.bluetooth.phone", "Phone", "Fold 7"},
                 {"com.hkmc.voicememo", "Voice Memo", ""},
                 {"com.hkmc.telematics.weather", "Weather", "Few Clouds\n54\u00b0F"},
@@ -80,7 +81,10 @@ final class AppRepo {
         };
         List<Entry> out = new ArrayList<Entry>();
         for (String[] r : d) {
-            Entry e = new Entry(new ComponentName(r[0], r[0] + ".Main"), r[1], classify(r[0], "", r[1]), null);
+            ComponentName cn = r[0].equals(Projection.CARPLAY_PKG) ? ComponentName.unflattenFromString(PROJECTION_KEYS[0])
+                    : r[0].equals("com.daudio.app.phoneprojection") ? ComponentName.unflattenFromString(Curated.PROJECTION_SETTINGS)
+                    : new ComponentName(r[0], r[0] + ".Main");
+            Entry e = new Entry(cn, r[1], classify(r[0], "", r[1]), null);
             e.art = dev.ccnc.common.Art.icon(ctx, e.kind == Icons.Kind.PROJECTION ? "pp" : Curated.iconFor(e.kind));
             e.subtitle = r[2].replace("\\n", "\n");
             out.add(e);
