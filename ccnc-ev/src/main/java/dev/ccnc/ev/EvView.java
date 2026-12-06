@@ -266,47 +266,91 @@ final class EvView extends View {
         return "AC " + a + "  \u00b7  DC " + d;
     }
 
-    private static final int[] DOT = {0xFF48AEC3, 0xFFC6784D, 0xFFE1BB31, 0xFF2BBB46};
-    private static final String[] TITLE = {"Drivetrain", "Electronics", "Climate", "Battery Care"};
+    /** Drivetrain, Climate, Electronics (the stock widget's order), Regeneration; battery care is the grey part of the bar. */
+    private static final int[] DOT = {0xFF48AEC3, 0xFFE1BB31, 0xFFC6784D, 0xFF2BBB46};
+    private static final String[] TITLE = {"Drivetrain", "Climate", "Electronics", "Regeneration"};
 
-    /** EV_Energy_Info / Electricity Use (q040 + q051): ratio bar and four 293 x 240 cards. Trip energy sums from the HEV service. */
+    private static String kwh(int wh) {
+        return wh < 0 ? "--" : String.format(Locale.US, wh < 10000 ? "%.2f" : "%.1f", Math.max(0, wh) / 1000f);
+    }
+
+    private static String kw(float v, boolean whole) {
+        return Float.isNaN(v) ? "-- kW" : String.format(Locale.US, whole ? "%.0f kW" : "%.2f kW", v) ;
+    }
+
+    /** Energy Info: total used, a ratio bar and four cards (energy, share, power right now). Values as the stock EV app scales them (EvData.energy). */
     private void energy(Canvas c) {
-        int[] wh = {s.whDrive, s.whElec, s.whClimate, s.whBatt};
+        int[] wh = {s.whDrive, s.whClimate, s.whElec};
         long total = 0;
         for (int w : wh) if (w > 0) total += w;
-        // HRatioGraph: 40 px bar at (62, 40); no-data = empty track.
-        r.set(X(62f), X(40f), X(1857f), X(80f));
-        p.setColor(track());
-        c.drawRoundRect(r, X(20f), X(20f), p);
-        if (total > 0) {
-            float x = 62f, wAll = 1795f;
-            c.save();
-            c.clipRect(r);
+        if (s.whBatt > 0) total += s.whBatt;
+        float L = 62f, W = 1795f;
+
+        // Total used, with battery care on the right when it used anything.
+        txt(c, "Energy Used", L, 62f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        String t = total > 0 || s.whDrive >= 0 ? kwh((int) total) : "--";
+        txt(c, t, L, 122f, 56f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, "kWh", L + width(t, 56f, Fonts.SEMIBOLD) + 10f, 122f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        if (s.whBatt > 0) {
+            String b = "Battery Care  " + kwh(s.whBatt) + " kWh";
+            txt(c, b, L + W, 122f, 28f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
+        }
+
+        // Ratio bar: one segment per use, 4 px apart; battery care in grey.
+        float by = 146f, bh = 26f;
+        r.set(X(L), X(by), X(L + W), X(by + bh));
+        if (total <= 0) { p.setColor(track()); c.drawRoundRect(r, X(bh / 2f), X(bh / 2f), p); }
+        else {
+            int sv = c.save();
             Path clip = new Path();
-            clip.addRoundRect(r, X(20f), X(20f), Path.Direction.CW);
+            clip.addRoundRect(r, X(bh / 2f), X(bh / 2f), Path.Direction.CW);
             c.clipPath(clip);
+            float x = L;
+            int[] parts = {s.whDrive, s.whClimate, s.whElec, s.whBatt};
             for (int i = 0; i < 4; i++) {
-                if (wh[i] <= 0) continue;
-                float w = wAll * wh[i] / total;
-                p.setColor(DOT[i]);
-                c.drawRect(X(x), X(40f), X(x + w), X(80f), p);
+                if (parts[i] <= 0) continue;
+                float w = W * parts[i] / total;
+                boolean last = x + w >= L + W - 1f;
+                p.setColor(i < 3 ? DOT[i] : dim());
+                c.drawRect(X(x), X(by), X(last ? x + w : Math.max(x, x + w - 4f)), X(by + bh), p);
                 x += w;
             }
-            c.restore();
+            c.restoreToCount(sv);
         }
+
+        // Cards.
+        boolean regen = !Float.isNaN(s.kwDrive) && s.kwDrive < 0;
+        float[] now = {regen ? 0f : s.kwDrive, s.kwClimate, s.kwElec, Float.isNaN(s.kwDrive) ? Float.NaN : regen ? -s.kwDrive : 0f};
+        int[] amt = {s.whDrive, s.whClimate, s.whElec, s.whRegen};
+        float cw = (W - 3 * 24f) / 4f, cy = 204f, ch = 296f;
         for (int i = 0; i < 4; i++) {
-            float x = 62f + i * 306f, y = 140f;
-            card(c, x, y, 293f, 240f);
-            if (Palette.LIGHT) { p.setColor(DOT[i]); c.drawCircle(X(x + 28f), X(y + 28f), X(7f), p); } // dot art is pale on a light card
-            else img(c, "ev_ic_widget_dot_0" + (i + 1), x + 20f, y + 20f, 16f, 16f, false);
-            txt(c, TITLE[i], x + 44f, y + 38f, 28f, ink(DOT[i]), Fonts.SEMIBOLD, Paint.Align.LEFT);
-            String amt = wh[i] < 0 ? "--" : String.format(Locale.US, "%.1f", wh[i] / 1000f);
-            txt(c, amt, x + 20f, y + 130f, 48f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
-            txt(c, "kWh", x + 30f + width(amt, 48f, Fonts.SEMIBOLD), y + 130f, 30f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
-            line(c, x + 20f, y + 164f, 253f);
-            String pc = total > 0 && wh[i] >= 0 ? String.valueOf(Math.round(100f * wh[i] / total)) : "--";
-            txt(c, pc, x + 20f, y + 218f, 48f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
-            txt(c, "%", x + 30f + width(pc, 48f, Fonts.SEMIBOLD), y + 218f, 30f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
+            float x = L + i * (cw + 24f);
+            card(c, x, cy, cw, ch);
+            if (Palette.LIGHT) { p.setColor(DOT[i]); c.drawCircle(X(x + 36f), X(cy + 42f), X(8f), p); }
+            else img(c, "ev_ic_widget_dot_0" + (new int[]{1, 3, 2, 4})[i], x + 28f, cy + 34f, 16f, 16f, false);
+            txt(c, TITLE[i], x + 56f, cy + 53f, 30f, ink(DOT[i]), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            txt(c, kw(now[i], i == 0 || i == 3), x + cw - 28f, cy + 53f, 26f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
+
+            String a = kwh(amt[i]);
+            txt(c, a, x + 28f, cy + 150f, 64f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            txt(c, "kWh", x + 38f + width(a, 64f, Fonts.SEMIBOLD), cy + 150f, 32f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+
+            // Share of the total used; for regeneration, how much came back compared with what was used.
+            float share = total > 0 && amt[i] >= 0 ? Math.max(0f, amt[i]) / total : -1f;
+            float mx = x + 28f, mw = cw - 56f, my = cy + 186f;
+            r.set(X(mx), X(my), X(mx + mw), X(my + 8f));
+            p.setColor(track());
+            c.drawRoundRect(r, X(4f), X(4f), p);
+            if (share > 0) {
+                r.set(X(mx), X(my), X(mx + mw * Math.min(1f, share)), X(my + 8f));
+                p.setColor(DOT[i]);
+                c.drawRoundRect(r, X(4f), X(4f), p);
+            }
+            String pc = share < 0 ? "--" : String.valueOf(Math.round(100f * share));
+            txt(c, pc, x + 28f, cy + 262f, 44f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            float px = x + 34f + width(pc, 44f, Fonts.SEMIBOLD);
+            txt(c, "%", px, cy + 262f, 28f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
+            if (i == 3) txt(c, "recovered", px + width("%", 28f, Fonts.REGULAR) + 12f, cy + 262f, 26f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         }
     }
 

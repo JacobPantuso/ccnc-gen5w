@@ -23,7 +23,11 @@ final class EvData {
         boolean live;
         int soc = -1, dte = -1, tripUnit = -1, chargeState = -1, remMin = -1, targetSlow = -1, targetQuick = -1,
                 fast = -1, std = -1, odo = -1, eco = -1;
-        int dteSlow = -1, dteQuick = -1, whDrive = -1, whElec = -1, whClimate = -1, whBatt = -1;
+        int dteSlow = -1, dteQuick = -1;
+        /** Energy used since the trip started (Wh), as the stock EV app scales it; -1 = not reported. Drive can be negative (net of regen). */
+        int whDrive = -1, whElec = -1, whClimate = -1, whBatt = -1, whRegen = -1;
+        /** Power right now (kW); NaN = not reported. Drive is negative while regenerating. */
+        float kwDrive = Float.NaN, kwElec = Float.NaN, kwClimate = Float.NaN, kwBatt = Float.NaN;
         String error;
         /** HEVManager.getLastDepartTimeNClimateSet() (28 ints) and getLastEconomicChargeTime() (12 ints), or null. */
         int[] depart, offPeak;
@@ -87,7 +91,8 @@ final class EvData {
         Snapshot s = new Snapshot();
         s.soc = 76; s.dte = 351; s.tripUnit = 1; s.chargeState = charging ? 1 : 0; s.remMin = charging ? 95 : 0;
         s.targetSlow = 90; s.targetQuick = 80; s.fast = 0; s.std = charging ? 1 : 0; s.dteSlow = 412; s.dteQuick = 366;
-        s.whDrive = 8400; s.whElec = 1300; s.whClimate = 2100; s.whBatt = 600;
+        s.whDrive = 8400; s.whElec = 1300; s.whClimate = 2100; s.whBatt = 0; s.whRegen = 1700;
+        s.kwDrive = -6f; s.kwClimate = 0.38f; s.kwElec = 0.62f; s.kwBatt = 0f;
         s.depart = new int[28];
         int[] d1 = {7, 3, 0, 1, 1, 1, 1, 1, 0, 1}; // 7:30, weekdays, set
         System.arraycopy(d1, 0, s.depart, 0, 10);
@@ -102,10 +107,43 @@ final class EvData {
         catch (Throwable t) { return null; }
     }
 
-    private int wh(int flag) { int v = read(flag); return v < 0 || v == 255 || v >= 65535 ? -1 : v; }
+    /** Unsigned reading, or -1 when the car hasn't reported it or it is out of range. */
+    private int raw(int flag, int max) { int v = read(flag); return v < 0 || v > max ? -1 : v; }
+
+    /** Two's complement of a {@code bits}-wide reading (the stock app's f.j), or null when not reported. */
+    private Integer signed(int flag, int bits) {
+        int v = raw(flag, (1 << bits) - 1);
+        if (v < 0) return null;
+        return v >= 1 << (bits - 1) ? v - (1 << bits) : v;
+    }
 
     private int read(int flag) {
         try { return ((Number) get.invoke(mgr, flag)).intValue(); } catch (Throwable t) { return -1; }
+    }
+
+    /**
+     * Energy use, scaled as the stock EV app does it (EV3 a/f.cu(), CAN DB generation 2+):
+     * drive = signed 16-bit motor sums 0x47 + 0x48 (Wh); climate = 0x42 (Wh); electronics = LDC load 0x49 x 10 (Wh);
+     * battery care = heater sum 0x44 x 100 + DATC battery sum 0x34 (Wh). Right now: drive = signed 10-bit 0x45 + 0x46 (kW),
+     * climate = 0x4f x 2 / 100, electronics = 0x24 / 100, battery = (0x33 x 2 + 0x43 x 10) / 100 (kW).
+     * Regeneration = motor generating sums 0x59 + 0x5a (Wh); the stock app doesn't show it.
+     */
+    private void energy(Snapshot s) {
+        Integer m1 = signed(0x47, 16), m2 = signed(0x48, 16);
+        s.whDrive = m1 != null && m2 != null ? m1 + m2 : -1;
+        s.whClimate = raw(0x42, 0xffff);
+        int ldc = raw(0x49, 0xffff);
+        s.whElec = ldc < 0 ? -1 : ldc * 10;
+        int heat = raw(0x44, 0xffff), datc = raw(0x34, 0xffff);
+        s.whBatt = heat < 0 && datc < 0 ? -1 : Math.max(0, heat) * 100 + Math.max(0, datc);
+        int g1 = raw(0x59, 0xffff), g2 = raw(0x5a, 0xffff);
+        s.whRegen = g1 < 0 && g2 < 0 ? -1 : Math.max(0, g1) + Math.max(0, g2);
+        Integer p1 = signed(0x45, 10), p2 = signed(0x46, 10);
+        s.kwDrive = p1 != null && p2 != null ? p1 + p2 : Float.NaN;
+        int cl = raw(0x4f, 0xffff), el = raw(0x24, 0xffff), b1 = raw(0x33, 0xffff), b2 = raw(0x43, 0xffff);
+        s.kwClimate = cl < 0 ? Float.NaN : cl * 2 / 100f;
+        s.kwElec = el < 0 ? Float.NaN : el / 100f;
+        s.kwBatt = b1 < 0 && b2 < 0 ? Float.NaN : (Math.max(0, b1) * 2 + Math.max(0, b2) * 10) / 100f;
     }
 
     Snapshot snapshot() {
@@ -125,15 +163,12 @@ final class EvData {
         s.eco = read(ECO_LEVEL);
         s.dteSlow = read(0x20);
         s.dteQuick = read(0x21);
-        // Trip energy sums (Wh): motors 0x47/0x48, LDC load 0x49, climate 0x42, battery heating 0x44. 255/65535 = signal invalid.
-        int m1 = wh(0x47), m2 = wh(0x48);
-        s.whDrive = m1 >= 0 && m2 >= 0 ? m1 + m2 : -1;
-        s.whElec = wh(0x49);
-        s.whClimate = wh(0x42);
-        s.whBatt = wh(0x44);
+        energy(s);
         s.depart = arr("getLastDepartTimeNClimateSet");
         s.offPeak = arr("getLastEconomicChargeTime");
         s.live = s.soc >= 0 || s.dte >= 0;
+        Log.i(TAG, "wh drive=" + s.whDrive + " climate=" + s.whClimate + " elec=" + s.whElec + " batt=" + s.whBatt + " regen=" + s.whRegen
+                + " kw drive=" + s.kwDrive + " climate=" + s.kwClimate + " elec=" + s.kwElec + " batt=" + s.kwBatt);
         Log.i(TAG, "soc=" + s.soc + " dte=" + s.dte + " unit=" + s.tripUnit + " chg=" + s.chargeState + " rem=" + s.remMin
                 + " tgt=" + s.targetSlow + "/" + s.targetQuick + " fast=" + s.fast + " std=" + s.std + " odo=" + s.odo + " eco=" + s.eco
                 + " depart=" + java.util.Arrays.toString(s.depart) + " offpeak=" + java.util.Arrays.toString(s.offPeak));
