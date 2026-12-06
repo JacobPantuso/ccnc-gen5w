@@ -167,8 +167,8 @@ final class EvView extends View {
 
     private void home(Canvas c, int soc) {
         boolean chg = s.charging();
-        // CarBatteryGraph (524 x 230) at left 107, top 136; EVHomeBattery 254 x 48 at (144, 128) inside it.
-        float gx = 107f, gy = 136f;
+        // Left: CarBatteryGraph (524 x 230) centred in the left half, EVHomeBattery 254 x 48 at (144, 128) inside it.
+        float gx = 62f + (860f - 524f) / 2f, gy = 132f;
         img(c, "ev_etc_electricityuse_sedan", gx, gy, 524f, 230f, false);
         img(c, "ev_etc_battery_bg", gx + 144f, gy + 128f, 254f, 48f, false);
         if (soc >= 0) {
@@ -185,26 +185,71 @@ final class EvView extends View {
         if (chg) { img(c, "ev_ic_main_charging", x, gy + 50f, 32f, 62f, false); x += 54f; postInvalidateDelayed(40); }
         txt(c, rate, x, base, 78f, NORMAL, Fonts.SEMIBOLD, Paint.Align.LEFT);
         txt(c, "%", x + width(rate, 78f, Fonts.SEMIBOLD) + 8f, base, 56f, NORMAL, Fonts.REGULAR, Paint.Align.LEFT);
-        // Range (DTE) on the right, in the unit the car reports.
-        String d = s.dte < 0 ? "--" : String.valueOf(s.dte);
-        String u = s.km() ? "km" : "mi";
-        float dw = width(d, 78f, Fonts.SEMIBOLD) + 10f + width(u, 40f, Fonts.REGULAR);
-        float dx = 1920f - 178f - dw;
-        txt(c, d, dx, 38f + 110f, 78f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
-        txt(c, u, dx + width(d, 78f, Fonts.SEMIBOLD) + 10f, 38f + 110f, 40f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         if (chg) {
-            // q037 realTimeChargingInfo: 40 px icon + "AC Charging" 32 px SemiBold dim, below the battery graph.
+            // q037 realTimeChargingInfo: 40 px icon + "AC Charging" 32 px SemiBold, below the battery graph.
             String t = s.fast > 0 ? "DC Charging" : "AC Charging";
-            float tw = width(t, 32f, Fonts.SEMIBOLD) + 49f, tx = gx + 262f - tw / 2f, ty = gy + 230f + 20f;
+            float tw = width(t, 32f, Fonts.SEMIBOLD) + 49f, tx = gx + 262f - tw / 2f, ty = gy + 230f + 28f;
             icon(c, "ev_ic_main_charging_s", tx, ty, 40f, 40f);
-            txt(c, t, tx + 49f, ty + 31f, 32f, dim(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            txt(c, t, tx + 49f, ty + 31f, 32f, ink(HIGHLIGHT), Fonts.SEMIBOLD, Paint.Align.LEFT);
         }
+
+        // Right: range card with the battery bar, then three tiles.
+        float rx = 946f, rw = 1857f - rx, ry = 40f, rh = 250f;
+        card(c, rx, ry, rw, rh);
+        String u = s.km() ? "km" : "mi";
+        txt(c, "Range", rx + 36f, ry + 58f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        String d = s.dte < 0 ? "--" : String.valueOf(s.dte);
+        txt(c, d, rx + 36f, ry + 168f, 104f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, u, rx + 50f + width(d, 104f, Fonts.SEMIBOLD), ry + 168f, 44f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        // Range at each charge limit, on the right (the car's estimate for a full AC / DC charge to its limit).
+        if (okRange(s.dteSlow) || okRange(s.dteQuick)) {
+            float vx = rx + rw - 36f;
+            txt(c, "At Max. Charge", vx, ry + 58f, 28f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
+            txt(c, "AC  " + (okRange(s.dteSlow) ? s.dteSlow + " " + u : "--"), vx, ry + 112f, 34f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
+            txt(c, "DC  " + (okRange(s.dteQuick) ? s.dteQuick + " " + u : "--"), vx, ry + 162f, 34f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
+        }
+        // Battery bar: level now, the AC limit as a tick.
+        float bx = rx + 36f, bw = rw - 72f, by = ry + 200f;
+        r.set(X(bx), X(by), X(bx + bw), X(by + 12f));
+        p.setColor(track());
+        c.drawRoundRect(r, X(6f), X(6f), p);
+        if (soc > 0) {
+            r.set(X(bx), X(by), X(bx + bw * Math.min(100, soc) / 100f), X(by + 12f));
+            p.setColor(chg ? HIGHLIGHT : soc <= 10 ? 0xFFE5484D : soc <= 20 ? 0xFFF08A24 : 0xFF2BBB46);
+            c.drawRoundRect(r, X(6f), X(6f), p);
+        }
+        if (s.targetSlow > 0 && s.targetSlow < 100) {
+            float tx = bx + bw * s.targetSlow / 100f;
+            p.setColor(normal());
+            c.drawRect(X(tx - 1.5f), X(by - 6f), X(tx + 1.5f), X(by + 18f), p);
+        }
+
         String nd = nextDeparture();
-        String[][] rows = chg && s.remMin > 0
-                ? new String[][]{{"Charging Time", (s.remMin / 60) + " h " + (s.remMin % 60) + " m"}, {"Max. % Charge", limits()}, {"Next Departure", s.depart == null ? "--" : nd == null ? "None" : nd}}
-                : new String[][]{{"Max. % Charge", limits()}, {"Next Departure", s.depart == null ? "--" : nd == null ? "None" : nd}, {"Off-peak Hours", offPeakText()}};
-        infoRows(c, 1060f, 196f, 1742f - 1060f, rows);
+        String[][] tiles = new String[3][];
+        int n = 0;
+        if (chg && s.remMin > 0) tiles[n++] = new String[]{"Charging Time", (s.remMin / 60) + " h " + (s.remMin % 60) + " m", chgTo()};
+        tiles[n++] = new String[]{"Max. % Charge", "AC " + (s.targetSlow < 0 ? "--" : s.targetSlow + "%"), "DC " + (s.targetQuick < 0 ? "--" : s.targetQuick + "%")};
+        String[] dep = s.depart == null ? new String[]{"--", ""} : nd == null ? new String[]{"None", ""} : nd.split(" ", 2);
+        tiles[n++] = new String[]{"Next Departure", dep.length > 1 ? dep[1] : dep[0], dep.length > 1 ? dep[0] : ""};
+        if (n < 3) {
+            boolean set = s.offPeakKnown() && s.offMode() != 0;
+            tiles[n++] = new String[]{"Off-peak Hours", s.offPeak == null ? "--" : set ? time(s.offStartH(), s.offStartM()) : "Not set",
+                    set ? "to " + time(s.offEndH(), s.offEndM()) + (s.offMode() == 2 ? " (only)" : "") : ""};
+        }
+        float tw = (rw - 2 * 24f) / 3f, ty = ry + rh + 24f, th = 500f - ty;
+        for (int i = 0; i < 3; i++) {
+            float tx = rx + i * (tw + 24f);
+            card(c, tx, ty, tw, th);
+            txt(c, tiles[i][0], tx + 28f, ty + 48f, 26f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            txt(c, tiles[i][1], tx + 28f, ty + 112f, 44f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            if (!tiles[i][2].isEmpty()) txt(c, tiles[i][2], tx + 28f, ty + 158f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        }
     }
+
+    /** "to 90%": the limit of the charger in use, or "" when unknown. */
+    private String chgTo() { int t = s.fast > 0 ? s.targetQuick : s.targetSlow; return t > 0 ? "to " + t + "%" : ""; }
+
+    private static boolean okRange(int v) { return v > 0 && v < 1023; }
 
     /** Home info list under the range (ccNC Home.Main widgets: charge limit, schedule): label left, value right. */
     private void infoRows(Canvas c, float x, float y, float w, String[][] rows) {
