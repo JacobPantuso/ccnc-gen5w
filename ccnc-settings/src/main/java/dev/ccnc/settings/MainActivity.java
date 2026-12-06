@@ -166,6 +166,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     @Override public void onResume() {
         super.onResume();
         if (askOnReturn) { askOnReturn = false; SystemChangesPage.left(this); }   // before the redraw: the page is open again
+        else if (dev.ccnc.common.ThemeVideoPrompt.changed && !onThemeSettings()) dev.ccnc.settings.sections.ThemePage.left(this);
         if (cat != null && list != null) refresh();
     }
 
@@ -179,6 +180,10 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     }
 
     private boolean askOnReturn;
+
+    private boolean onThemeSettings() {
+        return cat != null && tab >= 0 && tab < cat.tabs.size() && dev.ccnc.settings.sections.ThemePage.TAB.equals(cat.tabs.get(tab).title);
+    }
 
     private boolean onSystemChanges() {
         return cat != null && tab >= 0 && tab < cat.tabs.size() && SystemChangesPage.TAB.equals(cat.tabs.get(tab).title);
@@ -227,6 +232,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
 
     private void showGate() {
         if (onSystemChanges()) body.post(new Runnable() { @Override public void run() { SystemChangesPage.left(MainActivity.this); } });
+        body.post(new Runnable() { @Override public void run() { dev.ccnc.settings.sections.ThemePage.left(MainActivity.this); } });
         cur = null; cat = null; tab = -1; list = null;
         depthNames.clear(); depthPages.clear();
         setTitleText(setupTitle);
@@ -458,6 +464,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         for (int k = 0; k < tabList.getChildCount(); k++) markTab(tabList.getChildAt(k), k == tab);
         renderPage(true);
         if (leftChanges) SystemChangesPage.left(this);
+        if (!onThemeSettings()) dev.ccnc.settings.sections.ThemePage.left(this);
     }
 
     private void renderPage(boolean top) {

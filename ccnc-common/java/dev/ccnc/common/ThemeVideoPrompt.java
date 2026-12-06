@@ -16,6 +16,9 @@ public final class ThemeVideoPrompt {
     private static final String TAG = "ccncThemeVideo";
     private static final Uri URI = Uri.parse("content://dev.ccnc.home.theme");
 
+    /** The owner started a video change in this process; Setup offers the restart when the page is left. */
+    public static volatile boolean changed;
+
     /** Asks before the pack's start-up video goes in (a NEMESIS package, then a restart); after runs when it closes. */
     public static void askInstall(final Activity a, final String pack, String name, final Runnable after) {
         Popup pop = new Popup(a, "Use " + name + "'s Start-up Video?",
@@ -24,6 +27,7 @@ public final class ThemeVideoPrompt {
                     @Override public void onPick(int i) {
                         if (i != 1) return;
                         new Thread(new Runnable() { @Override public void run() { call(a, "video_install", pack); } }).start();
+                        changed = true;
                     }
                 });
         dismissed(a, pop, after);
@@ -37,6 +41,7 @@ public final class ThemeVideoPrompt {
                     @Override public void onPick(int i) {
                         if (i != 1) return;
                         new Thread(new Runnable() { @Override public void run() { call(a, "video_remove", null); } }).start();
+                        changed = true;
                     }
                 });
         dismissed(a, pop, after);
@@ -62,8 +67,8 @@ public final class ThemeVideoPrompt {
             Bundle b = call(app, "video_info", pack);
             if (b == null || b.getBoolean("busy")) return;
             String current = b.getString("current");
-            if (pack != null && b.getBoolean("has")) { if (!pack.equals(current)) call(app, "video_install", pack); }
-            else if (current != null) call(app, "video_remove", null);
+            if (pack != null && b.getBoolean("has")) { if (!pack.equals(current)) { changed = true; call(app, "video_install", pack); } }
+            else if (current != null) { changed = true; call(app, "video_remove", null); }
         } }, "ccncThemeFollow").start();
     }
 

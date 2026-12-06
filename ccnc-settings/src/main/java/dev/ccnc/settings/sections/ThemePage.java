@@ -50,7 +50,8 @@ public final class ThemePage {
                 @Override public int get() { return p.id.equals(ThemeVideoPrompt.chosen(a)) ? 1 : 0; }
             }, new Fn.SetInt() {
                 @Override public void set(int v) {
-                    if (ThemeVideoPrompt.busy(a)) {   // one change at a time; the page says it's under way
+                    if (ThemeVideoPrompt.busy(a)) {   // one change at a time
+                        dev.ccnc.common.Notice.show(a.getApplicationContext(), "The start-up video is still being changed.");
                         h.refresh();
                         return;
                     }
@@ -59,14 +60,44 @@ public final class ThemePage {
                     else if (v == 0 && mine) ThemeVideoPrompt.askRemove(a, refresh(h));
                 }
             });
-            boolean busy = ThemeVideoPrompt.busy(a);
-            page.note(busy ? "Changing the start-up video\u2026"
-                    : ThemeVideoPrompt.restartNeeded(a) ? "The new video plays after a restart."
-                    : "Changing the video needs a restart.");
-            if (busy) a.getWindow().getDecorView().postDelayed(new Runnable() {   // until it's in
-                @Override public void run() { if (!a.isFinishing()) h.refresh(); }
-            }, 2000);
         }
+    }
+
+    private static final android.os.Handler UI = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static boolean waiting;
+
+    /**
+     * A Screen Theme page was left (or Setup was): after a start-up video change made here, offer the restart once the
+     * video is in. Main thread.
+     */
+    public static void left(final Host h) {
+        if (!ThemeVideoPrompt.changed || waiting) return;
+        waiting = true;
+        final long until = android.os.SystemClock.uptimeMillis() + 15 * 60 * 1000L;
+        new Thread(new Runnable() { @Override public void run() {
+            Activity a = h.activity();
+            while (ThemeVideoPrompt.busy(a) && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(1000);
+            final boolean restart = ThemeVideoPrompt.restartNeeded(a);
+            UI.post(new Runnable() { @Override public void run() {
+                waiting = false;
+                Activity a = h.activity();
+                if (!restart || a.isFinishing()) { if (!restart) ThemeVideoPrompt.changed = false; return; }
+                ThemeVideoPrompt.changed = false;
+                try {
+                    new dev.ccnc.common.Popup(a, "Start-up Video Changed",
+                            "Restart now to see it the next time you start the car, or it changes at the next restart.")
+                            .buttons(new String[]{"Later", "Restart Now"}, new dev.ccnc.common.Popup.Pick() {
+                                @Override public void onPick(int i) {
+                                    if (i != 1) return;
+                                    new Thread(new Runnable() { @Override public void run() {
+                                        String r = dev.ccnc.common.SystemChanges.restart();
+                                        android.util.Log.w("ccncThemeVideo", "restart didn't happen: " + r);
+                                    } }, "ccncRestart").start();
+                                }
+                            }).show();
+                } catch (Throwable t) { ThemeVideoPrompt.changed = true; /* not in front: asked on the next leave */ }
+            } });
+        } }, "ccncThemeVideoWait").start();
     }
 
     private static Runnable refresh(final Host h) {
