@@ -51,6 +51,11 @@ import android.widget.TextView;
 public final class StartupChooser {
     private static final String TAG = "ccncStartup";
     private static final long MAX_SHOWN_MS = 600000;        // never over the car's screen longer than this
+    /**
+     * Just after boot the car's "playing" comes before ccNC Home starts, so only "stopped" is heard, 2 to 5 s after
+     * the chooser opens: until then (at most this long) the countdown waits, as the video may still be on screen.
+     */
+    private static final long BOOT_VIDEO_WAIT_MS = 6000, BOOT_MS = 60000;
     private static final long SETTLE_MS = 600;              // the stock screen lays out its buttons after it is enabled
     private static final long ANSWER_MS = 4000, ANSWER_SWITCH_MS = 20000;   // the car changes profile before it continues
     private static final long RETRY_MS = 2000;              // asking again while the car says no (not ready yet)
@@ -464,13 +469,17 @@ public final class StartupChooser {
             if (now - shownAt > MAX_SHOWN_MS) { leave("still waiting after " + MAX_SHOWN_MS / 1000 + " s"); return; }
             if (state == WAITING) {
                 if (enabledAt == 0 && (preview || StartupScreen.enabled())) enabledAt = now;
-                if (enabledAt != 0 && now - enabledAt >= SETTLE_MS && !WelcomeVideo.playing()) {
+                boolean bootVideo = !preview && !WelcomeVideo.heard() && android.os.SystemClock.uptimeMillis() < BOOT_MS
+                        && now - enabledAt < BOOT_VIDEO_WAIT_MS;
+                if (enabledAt != 0 && now - enabledAt >= SETTLE_MS && !WelcomeVideo.playing() && !bootVideo) {
                     if (chosen != start) StartupScreen.select(ctx, chosen);
                     countFrom = now;
                     state = COUNTING;
                 }
             } else if (state == COUNTING) {
-                if (WelcomeVideo.playing()) countFrom = now;   // under the video: starts again after it
+                // A video that starts under the countdown: starts again after it. Not on a late "stopped" (the count
+                // was already showing, and going back from 2 s to 3 s looked broken).
+                if (WelcomeVideo.playingNow()) countFrom = now;
                 long left = secs * 1000L - (now - countFrom);
                 if (left <= 0) ask(chosen, false);
                 else say("Continuing as " + names[chosen] + " in " + ((left + 999) / 1000) + "s. Tap a profile to choose.");

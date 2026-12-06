@@ -34,6 +34,14 @@ public final class WelcomeVideo {
         return s;
     }
 
+    /** True while a "playing" is in force (not the moment after a stop). */
+    public static synchronized boolean playingNow() {
+        return playing && SystemClock.uptimeMillis() - changedAt < MAX_PLAY_MS;
+    }
+
+    /** Whether this process has heard any status yet. At boot the car sends "playing" before ccNC Home starts. */
+    public static synchronized boolean heard() { return changedAt != 0; }
+
     /** True while the video is on screen, and for a moment after it stopped. */
     public static synchronized boolean playing() {
         long since = SystemClock.uptimeMillis() - changedAt;
