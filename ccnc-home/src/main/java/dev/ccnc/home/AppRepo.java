@@ -214,11 +214,12 @@ final class AppRepo {
         ComponentName cn = ComponentName.unflattenFromString(Curated.PROJECTION_SETTINGS);
         Intent i = new Intent(Intent.ACTION_MAIN).setComponent(cn);
         if (pm.resolveActivity(i, 0) == null) return;
-        if (!withHidden && hidden.contains(Curated.PROJECTION_SETTINGS)) return;
+        if (!withHidden && (hidden.contains(Curated.PROJECTION_SETTINGS)
+                || hidden.contains(PROJECTION_KEYS[0]) && hidden.contains(PROJECTION_KEYS[1]))) return;
         Entry e = new Entry(cn, "Phone Projection", Icons.Kind.PROJECTION,
                 Projection.logo(ctx, Curated.PROJECTION_SETTINGS));
         e.art = dev.ccnc.common.Art.icon(ctx, "pp");
-
+        e.subtitle = "Not Connected";
         out.add(e);
     }
 
@@ -294,7 +295,7 @@ final class AppRepo {
         final List<String> order = order();
         Collections.sort(list, new Comparator<Entry>() {
             @Override public int compare(Entry a, Entry b) {
-                int ia = order.indexOf(a.key()), ib = order.indexOf(b.key());
+                int ia = slot(order, a.key()), ib = slot(order, b.key());
                 if (ia >= 0 && ib >= 0) return ia - ib;
                 if (ia >= 0) return -1;
                 if (ib >= 0) return 1;
@@ -316,10 +317,40 @@ final class AppRepo {
         return out;
     }
 
+    /**
+     * CarPlay, Android Auto and the Phone Projection card (shown while neither is connected) are one place on the
+     * pages: whichever is showing sits where the owner put any of them.
+     */
+    static boolean projectionSlot(String key) {
+        return key != null && (key.equals(Curated.PROJECTION_SETTINGS) || key.startsWith(Projection.CARPLAY_PKG + "/")
+                || key.startsWith(Projection.ANDROID_AUTO_PKG + "/"));
+    }
+
+    static final String[] PROJECTION_KEYS = {
+            "com.daudio.app.dipo/.ui.DipoActivity", "com.google.android.projection.sink/.ui.MainActivity", Curated.PROJECTION_SETTINGS};
+
+    /** Saved place of a card, the projection cards sharing the first place any of them has. */
+    private static int slot(List<String> order, String key) {
+        if (!projectionSlot(key)) return order.indexOf(key);
+        for (int i = 0; i < order.size(); i++) if (projectionSlot(order.get(i))) return i;
+        return -1;
+    }
+
+    /** Same card for stacks: a projection card stands in for the other projection cards. */
+    private static boolean same(String a, String b) {
+        return a.equals(b) || projectionSlot(a) && projectionSlot(b);
+    }
+
     void saveOrder(List<Entry> visible) {
         // Keep hidden entries' places so un-hiding puts them back where they were.
         List<String> keys = new ArrayList<String>();
-        for (Entry e : visible) keys.add(e.key());
+        for (Entry e : visible) {
+            if (!projectionSlot(e.key())) { keys.add(e.key()); continue; }
+            // The projection place: every projection card goes here, so the one shown later takes it.
+            if (keys.contains(e.key())) continue;
+            keys.add(e.key());
+            for (String k : PROJECTION_KEYS) if (!keys.contains(k)) keys.add(k);
+        }
         for (String old : order()) if (!keys.contains(old)) keys.add(old);
         prefs().edit().putString("order", TextUtils.join("|", keys)).apply();
     }
@@ -393,7 +424,7 @@ final class AppRepo {
     void applyStacks(List<Entry> list) {
         for (String[] k : stacks()) {
             Entry f = null, b = null;
-            for (Entry e : list) { if (e.key().equals(k[0])) f = e; if (e.key().equals(k[1])) b = e; }
+            for (Entry e : list) { if (f == null && same(e.key(), k[0])) f = e; else if (b == null && same(e.key(), k[1])) b = e; }
             if (f != null && b != null && f != b && f.stackBack == null && b.stackBack == null) {
                 f.stackBack = b;
                 list.remove(b);
