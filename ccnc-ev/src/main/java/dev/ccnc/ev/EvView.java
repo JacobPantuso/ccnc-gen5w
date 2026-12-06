@@ -201,15 +201,8 @@ final class EvView extends View {
         String d = s.dte < 0 ? "--" : String.valueOf(s.dte);
         txt(c, d, rx + 36f, ry + 168f, 104f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
         txt(c, u, rx + 50f + width(d, 104f, Fonts.SEMIBOLD), ry + 168f, 44f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-        // Range at each charge limit, on the right (the car's estimate for a full AC / DC charge to its limit).
-        if (okRange(s.dteSlow) || okRange(s.dteQuick)) {
-            float vx = rx + rw - 36f;
-            txt(c, "At Max. Charge", vx, ry + 58f, 28f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
-            txt(c, "AC  " + (okRange(s.dteSlow) ? s.dteSlow + " " + u : "--"), vx, ry + 112f, 34f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
-            txt(c, "DC  " + (okRange(s.dteQuick) ? s.dteQuick + " " + u : "--"), vx, ry + 162f, 34f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
-        }
-        // Battery bar: level now, the AC limit as a tick.
-        float bx = rx + 36f, bw = rw - 72f, by = ry + 200f;
+        // Battery bar: level now, with the AC and DC charge limits as labelled ticks.
+        float bx = rx + 36f, bw = rw - 72f, by = ry + 190f;
         r.set(X(bx), X(by), X(bx + bw), X(by + 12f));
         p.setColor(track());
         c.drawRoundRect(r, X(6f), X(6f), p);
@@ -218,10 +211,18 @@ final class EvView extends View {
             p.setColor(chg ? HIGHLIGHT : soc <= 10 ? 0xFFE5484D : soc <= 20 ? 0xFFF08A24 : 0xFF2BBB46);
             c.drawRoundRect(r, X(6f), X(6f), p);
         }
-        if (s.targetSlow > 0 && s.targetSlow < 100) {
-            float tx = bx + bw * s.targetSlow / 100f;
+        int[] lim = {s.targetSlow, s.targetQuick};
+        String[] name = {"AC", "DC"};
+        for (int i = 0; i < 2; i++) {
+            if (lim[i] <= 0 || lim[i] > 100) continue;
+            float tx = bx + bw * lim[i] / 100f;
             p.setColor(normal());
             c.drawRect(X(tx - 1.5f), X(by - 6f), X(tx + 1.5f), X(by + 18f), p);
+            boolean same = lim[0] == lim[1];
+            if (same && i == 1) continue;
+            String t = same ? "AC/DC" : name[i];
+            Paint.Align al = tx > bx + bw - 40f ? Paint.Align.RIGHT : Paint.Align.CENTER;
+            txt(c, t, al == Paint.Align.RIGHT ? Math.min(tx + 4f, bx + bw) : tx, by + 46f, 22f, dim(), Fonts.SEMIBOLD, al);
         }
 
         String nd = nextDeparture();
@@ -249,7 +250,6 @@ final class EvView extends View {
     /** "to 90%": the limit of the charger in use, or "" when unknown. */
     private String chgTo() { int t = s.fast > 0 ? s.targetQuick : s.targetSlow; return t > 0 ? "to " + t + "%" : ""; }
 
-    private static boolean okRange(int v) { return v > 0 && v < 1023; }
 
     /** Home info list under the range (ccNC Home.Main widgets: charge limit, schedule): label left, value right. */
     private void infoRows(Canvas c, float x, float y, float w, String[][] rows) {
