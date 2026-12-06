@@ -46,21 +46,26 @@ public final class ThemePage {
         if (p.bootVideo != null && p.bootVideo.length() > 0) {
             page.heading("Start-up Video");
             page.radios(new String[]{"ccNC", p.name + "'s Video"}, new Fn.Int() {
-                @Override public int get() { return p.id.equals(ThemeVideoPrompt.current(a)) ? 1 : 0; }
+                // The choice shows at once, while NEMESIS is still putting it in and before the restart.
+                @Override public int get() { return p.id.equals(ThemeVideoPrompt.chosen(a)) ? 1 : 0; }
             }, new Fn.SetInt() {
                 @Override public void set(int v) {
                     if (ThemeVideoPrompt.busy(a)) {   // one change at a time; the page says it's under way
                         h.refresh();
                         return;
                     }
-                    boolean mine = p.id.equals(ThemeVideoPrompt.current(a));
+                    boolean mine = p.id.equals(ThemeVideoPrompt.chosen(a));
                     if (v == 1 && !mine) ThemeVideoPrompt.askInstall(a, p.id, p.name, refresh(h));
                     else if (v == 0 && mine) ThemeVideoPrompt.askRemove(a, refresh(h));
                 }
             });
-            page.note(ThemeVideoPrompt.busy(a)
-                    ? "The start-up video is being changed."
+            boolean busy = ThemeVideoPrompt.busy(a);
+            page.note(busy ? "Changing the start-up video\u2026"
+                    : ThemeVideoPrompt.restartNeeded(a) ? "The new video plays after a restart."
                     : "Changing the video needs a restart.");
+            if (busy) a.getWindow().getDecorView().postDelayed(new Runnable() {   // until it's in
+                @Override public void run() { if (!a.isFinishing()) h.refresh(); }
+            }, 2000);
         }
     }
 

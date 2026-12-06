@@ -126,6 +126,8 @@ public final class ThemeProvider extends ContentProvider {
         if ("video_info".equals(method)) {
             b.putBoolean("has", arg != null && ThemeVideo.video(c, arg) != null);
             b.putString("current", ThemeVideo.current(c));
+            b.putString("chosen", ThemeVideo.chosen(c));
+            b.putBoolean("restart", ThemeVideo.restartNeeded(c));
             b.putBoolean("busy", ThemeVideo.busy());
             return b;
         }
@@ -137,7 +139,7 @@ public final class ThemeProvider extends ContentProvider {
         }
         final boolean install = "video_install".equals(method);
         if (install && arg == null) return b;
-        if (!ThemeVideo.begin()) {   // a second tap while the first install or removal is still running
+        if (!ThemeVideo.begin(install ? arg : null)) {   // a second tap while the first install or removal is still running
             toast(c, "The start-up video is already being changed.");
             b.putBoolean("busy", true);
             return b;

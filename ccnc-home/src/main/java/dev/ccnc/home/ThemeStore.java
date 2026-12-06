@@ -330,7 +330,7 @@ final class ThemeStore {
     static void remove(Context c, String id) {
         if (!ID.matcher(id).matches()) return;
         // Its start-up video goes too. The owner just tapped Remove: NEMESIS then offers the restart (or Later).
-        if (id.equals(ThemeVideo.current(c)) && ThemeVideo.begin()) {
+        if (id.equals(ThemeVideo.current(c)) && ThemeVideo.begin(null)) {
             try { ThemeVideo.remove(c); } finally { ThemeVideo.done(); }
         }
         deleteTree(new File(ThemeProvider.packsDir(c), id));

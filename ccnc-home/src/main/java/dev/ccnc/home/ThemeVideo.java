@@ -40,10 +40,40 @@ final class ThemeVideo {
 
     static boolean busy() { return BUSY.get(); }
 
-    /** Claims the one install/removal slot; false when another is still running. Release with {@link #done()}. */
-    static boolean begin() { return BUSY.compareAndSet(false, true); }
+    /** While busy: the pack whose video is going in, or "" when ccNC's own is coming back. */
+    private static volatile String target;
 
-    static void done() { BUSY.set(false); }
+    /** Claims the one install/removal slot; false when another is still running. Release with {@link #done()}. */
+    static boolean begin(String packId) {
+        if (!BUSY.compareAndSet(false, true)) return false;
+        target = packId == null ? "" : packId;
+        return true;
+    }
+
+    static void done() { target = null; BUSY.set(false); }
+
+    /** The video the owner chose: the one going in while busy, else the installed one (null for ccNC's own). */
+    static String chosen(Context c) {
+        String t = target;
+        if (t != null && busy()) return t.isEmpty() ? null : t;
+        return current(c);
+    }
+
+    /** The video was changed since this start: the new one plays after a restart. */
+    static boolean restartNeeded(Context c) {
+        String b = prefs(c).getString("boot", null);
+        return b != null && b.equals(bootId());
+    }
+
+    /** Marks a change made in this start (Linux's id for this boot; empty if it can't be read). */
+    private static void changed(Context c) { prefs(c).edit().putString("boot", bootId()).apply(); }
+
+    private static String bootId() {
+        try {
+            BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream("/proc/sys/kernel/random/boot_id")));
+            try { String s = r.readLine(); return s == null ? "" : s.trim(); } finally { r.close(); }
+        } catch (Throwable t) { return ""; }
+    }
 
     /** The pack whose video is installed (as far as ccNC knows), or null for ccNC's own. */
     static String current(Context c) { return prefs(c).getString("id", null); }
@@ -89,6 +119,7 @@ final class ThemeVideo {
         Log.i(TAG, "install " + packId + ": " + r);
         if (r != null) return r;
         prefs(c).edit().putString("id", packId).apply();
+        changed(c);
         return null;
     }
 
@@ -96,7 +127,7 @@ final class ThemeVideo {
     static String remove(Context c) {
         String r = installed() ? nemesis(new String[]{"uninstall", PKG_ID}, 300000) : null;
         Log.i(TAG, "remove: " + r);
-        if (r == null) prefs(c).edit().remove("id").apply();
+        if (r == null) { prefs(c).edit().remove("id").apply(); changed(c); }
         return r;
     }
 

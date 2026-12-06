@@ -73,6 +73,18 @@ public final class ThemeVideoPrompt {
         return b == null ? null : b.getString("current");
     }
 
+    /** The video the owner chose, also while it is still going in: a pack id, or null for ccNC's own (blocking). */
+    public static String chosen(android.content.Context c) {
+        Bundle b = call(c, "video_info", null);
+        return b == null ? null : b.containsKey("chosen") ? b.getString("chosen") : b.getString("current");
+    }
+
+    /** The video was changed since this start, so the new one plays after a restart (blocking). */
+    public static boolean restartNeeded(android.content.Context c) {
+        Bundle b = call(c, "video_info", null);
+        return b != null && b.getBoolean("restart", false);
+    }
+
     /** True while a theme video install or removal is still running (blocking). */
     public static boolean busy(android.content.Context c) {
         Bundle b = call(c, "video_info", null);
