@@ -64,6 +64,9 @@ final class LogScrub {
     private static final Pattern UDID = Pattern.compile("\\b[0-9A-Fa-f]{8}-?[0-9A-Fa-f]{16}\\b");
     /** Bare 10-digit numbers are only phone numbers on lines about phones (else view IDs, indexes ...). */
     private static final Pattern PHONE_CONTEXT = Pattern.compile("(?i)phone|number|call|tel|dial|contact|sms|hfp|pbap|incoming|outgoing|ring");
+    /** Korean numbers: 010-1234-5678, 02-123-4567, 031 123 4567 (separated, always), 01012345678 (bare, phone lines only). */
+    private static final Pattern PHONE_KR = Pattern.compile("(?<![\\w.:/-])0(?:1[016789]|2|[3-6]\\d)[- ]\\d{3,4}[- ]\\d{4}(?![\\w.:/-])");
+    private static final Pattern PHONE_KR_BARE = Pattern.compile("(?<![\\w.:/-])01[016789]\\d{7,8}(?![\\w.:/-])");
     private static final Pattern PHONE_BARE = Pattern.compile("(?<![\\w.:/-])(?:1[2-9]\\d{9}|[2-9]\\d{9})(?![\\w.:/-])");
     private static final Pattern LONG_ID = Pattern.compile("(?<![\\w.:/-])(?:89\\d{16,18}|\\d{15})(?![\\w.:/-])");
     private static final Pattern VIN = Pattern.compile("\\b(?=[A-HJ-NPR-Z0-9]*\\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\\b");
@@ -167,7 +170,11 @@ final class LogScrub {
         l = replaceKeyVal(l);
         l = replace(PHONE_INTL, l, "phone numbers", "[phone-number]");
         l = replace(PHONE_NANP, l, "phone numbers", "[phone-number]");
-        if (PHONE_CONTEXT.matcher(l).find()) l = replace(PHONE_BARE, l, "phone numbers", "[phone-number]");
+        l = replace(PHONE_KR, l, "phone numbers", "[phone-number]");
+        if (PHONE_CONTEXT.matcher(l).find()) {
+            l = replace(PHONE_BARE, l, "phone numbers", "[phone-number]");
+            l = replace(PHONE_KR_BARE, l, "phone numbers", "[phone-number]");
+        }
         l = replace(UDID, l, "phone serial numbers (UDID)", "[udid]");
         l = replace(LONG_ID, l, "device IDs (IMEI / SIM)", "[id]");
         l = replace(VIN, l, "VIN", "[VIN]");

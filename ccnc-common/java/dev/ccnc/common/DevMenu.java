@@ -611,6 +611,9 @@ public final class DevMenu {
         b.append("DATC = ").append(service("DATC_SERVICE", "com.hkmc.micom.datc")).append('\n');
         b.append("USM = ").append(service("USM_SERVICE", "com.hkmc.micom.usm")).append('\n');
         b.append("HEVManager = ").append(cls("com.hkmc.hev.HEVManager")).append('\n');
+        b.append("\n[Media]\n");
+        int mode = CarMedia.currentMode(c);
+        b.append("audio mode = ").append(mode < 0 ? "unknown" : "0x" + Integer.toHexString(mode)).append('\n');
         b.append("\n[Profiles]\n");
         try {
             b.append("active = ").append(Profiles.active(c)).append(", key = ").append(Profiles.keyProfile(c)).append('\n');
@@ -648,6 +651,7 @@ public final class DevMenu {
                     + "cat /proc/mounts > \"$R/mounts.txt\" 2>&1\n"
                     + "df > \"$R/df.txt\" 2>&1\n"
                     + "dumpsys activity activities > \"$R/activities.txt\" 2>&1\n"
+                    + "dumpsys activity broadcasts > \"$R/broadcasts.txt\" 2>&1\n"
                     + "dumpsys meminfo > \"$R/meminfo.txt\" 2>&1\n"
                     + "pm list packages -f -i > \"$R/packages.txt\" 2>&1\n"
                     + "nemesis livepatch status > \"$R/livepatch.txt\" 2>&1\n"
@@ -678,9 +682,13 @@ public final class DevMenu {
             if (!clean.mkdirs()) return "Couldn't make " + clean;
             LogScrub scrub = new LogScrub(c);
             write(new File(raw, "summary.txt"), summary);
+            File bc = new File(raw, "broadcasts.txt");
+            String bcText = bc.isFile() ? readAll(bc.getPath()) : null;
+            if (bcText != null) write(bc, broadcastsOnly(bcText));
+            write(new File(raw, "media-apps.txt"), mediaApps(c));
             File[] files = raw.listFiles();
             if (files == null || files.length == 0) return "The collected logs couldn't be read (" + raw + ").";
-            for (File f : files) if (f.isFile()) scrub.harvest(f);     // names first, so every file loses them
+            for (File f : files) if (f.isFile() && !f.getName().equals("media-apps.txt")) scrub.harvest(f);   // names first, so every file loses them (media-apps.txt holds only code names)
             for (File f : files) {
                 if (f.isFile()) scrub.file(f, new File(clean, f.getName()));
             }
@@ -698,6 +706,99 @@ public final class DevMenu {
             deleteTree(raw);
             deleteTree(clean);
         }
+    }
+
+    /** Lines of the broadcast dump that are kept: actions, senders, receivers and section headers, never extras. */
+    private static final java.util.regex.Pattern BROADCAST_LINE = java.util.regex.Pattern.compile(
+            "^(?:#\\d+:|\\* (?:ReceiverList|Sticky action)|Filter #|Historical|Sticky|Registered|Receiver|ReceiverList|BroadcastFilter|BroadcastRecord|Action:|Category:|"
+            + "Scheme:|caller=|Active|Pending|ACTIVITY MANAGER|Full MIME|Base MIME|Wild MIME|Schemes:|Non-Data Actions:|"
+            + "MIME Typed Actions:|[A-Za-z0-9_.$]+:$)");
+
+    /** The broadcast dump with only the lines that name actions, senders and receivers (extras carry Wi-Fi names and the like). */
+    static String broadcastsOnly(String dump) {
+        StringBuilder b = new StringBuilder();
+        for (String l : dump.split("\n")) {
+            String t = l.trim();
+            String low = t.toLowerCase(Locale.US);
+            if (low.contains("ssid") || low.contains("resultdata=") || low.contains("resultextras=")) continue;
+            if (t.contains("act=") || BROADCAST_LINE.matcher(t).find()) b.append(l).append('\n');
+        }
+        return b.toString();
+    }
+
+    private static final java.util.regex.Pattern MEDIA_APP = java.util.regex.Pattern.compile("(?i)melon|stream|멜론|스트리밍");
+    private static final java.util.regex.Pattern ACTION_LIKE =
+            java.util.regex.Pattern.compile("(?:com|kr|net)\\.[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_$]+)+");
+
+    /**
+     * Streaming apps (Melon and the like): their components and the intent-like names and car classes in their code, so a
+     * now-playing feed ccNC doesn't listen to yet can be found even when nothing on the unit receives it.
+     */
+    static String mediaApps(Context c) {
+        StringBuilder b = new StringBuilder();
+        PackageManager pm = c.getPackageManager();
+        for (android.content.pm.ApplicationInfo ai : pm.getInstalledApplications(0)) {
+            try {
+                if (ai.packageName.startsWith("dev.ccnc.")) continue;
+                String label = null;
+                if (!MEDIA_APP.matcher(ai.packageName + " " + ai.sourceDir).find()) {
+                    label = String.valueOf(ai.loadLabel(pm));
+                    if (!MEDIA_APP.matcher(label).find()) continue;
+                }
+                if (label == null) label = String.valueOf(ai.loadLabel(pm));
+                b.append("== ").append(ai.packageName).append(" (").append(label).append(") ").append(ai.sourceDir).append('\n');
+                PackageInfo pi = pm.getPackageInfo(ai.packageName, PackageManager.GET_RECEIVERS | PackageManager.GET_SERVICES
+                        | PackageManager.GET_PROVIDERS | PackageManager.GET_ACTIVITIES);
+                if (pi.activities != null) for (android.content.pm.ActivityInfo x : pi.activities) b.append("activity ").append(x.name).append('\n');
+                if (pi.receivers != null) for (android.content.pm.ActivityInfo x : pi.receivers) b.append("receiver ").append(x.name).append('\n');
+                if (pi.services != null) for (android.content.pm.ServiceInfo x : pi.services) b.append("service ").append(x.name).append('\n');
+                if (pi.providers != null) for (android.content.pm.ProviderInfo x : pi.providers) b.append("provider ").append(x.name)
+                        .append(" ").append(x.authority).append('\n');
+                java.util.TreeSet<String> names = new java.util.TreeSet<String>();
+                if (!codeNames(ai.sourceDir, names)) b.append("no code readable\n");
+                for (String n : names) b.append("name ").append(n).append('\n');
+            } catch (Throwable t) { b.append(ai.packageName).append(": ").append(t).append('\n'); }
+        }
+        if (b.length() == 0) b.append("No streaming app found.\n");
+        return b.toString();
+    }
+
+    /** Adds the dotted names and car classes in the app's code (.odex next to a system apk, else classes.dex in it). */
+    private static boolean codeNames(String apk, java.util.Set<String> out) {
+        if (apk == null) return false;
+        try {
+            File odex = new File(apk.replaceAll("\\.apk$", ".odex"));
+            if (odex.isFile()) { scanNames(new FileInputStream(odex), out); return true; }
+            java.util.zip.ZipFile z = new java.util.zip.ZipFile(apk);
+            try {
+                java.util.zip.ZipEntry e = z.getEntry("classes.dex");
+                if (e == null) return false;
+                scanNames(z.getInputStream(e), out);
+                return true;
+            } finally { z.close(); }
+        } catch (Throwable t) { return false; }
+    }
+
+    /** Streams the bytes, keeping runs of name characters that look like an intent name or a com/hkmc class (3000 at most). */
+    private static void scanNames(InputStream in, java.util.Set<String> out) throws java.io.IOException {
+        try {
+            in = new java.io.BufferedInputStream(in, 65536);
+            StringBuilder run = new StringBuilder();
+            int ch;
+            while ((ch = in.read()) >= 0 && out.size() < 3000) {
+                boolean name = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
+                        || ch == '_' || ch == '.' || ch == '$' || ch == '/' || ch == ';';
+                if (name && run.length() < 200) { run.append((char) ch); continue; }
+                if (run.length() > 6) {
+                    String r = run.toString();   // may start with the string's length byte, so search inside it
+                    int k = r.indexOf("Lcom/hkmc/");
+                    if (k < 0) k = r.indexOf("Lcom/daudio/");
+                    if (k >= 0) out.add(r.substring(k));
+                    else for (java.util.regex.Matcher m = ACTION_LIKE.matcher(r); m.find(); ) out.add(m.group());
+                }
+                run.setLength(0);
+            }
+        } finally { in.close(); }
     }
 
     static void deleteTree(File f) {
