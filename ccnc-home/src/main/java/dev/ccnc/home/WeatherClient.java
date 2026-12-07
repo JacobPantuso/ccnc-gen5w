@@ -69,6 +69,20 @@ final class WeatherClient {
     /** Last weather we showed (kept across restarts), or null. */
     String cached() { return prefs.getString("weather", null); }
 
+    /**
+     * Artwork for the last weather: the condition's ccNC icon, night variant when the service says it's night
+     * (else by the clock, 19:00-06:00). Null when no condition is known yet.
+     */
+    android.graphics.Bitmap icon() {
+        String n = dev.ccnc.common.WeatherFeed.iconName(prefs.getInt("weather_code", 0));
+        if (n == null) return null;
+        int dn = prefs.getInt("weather_daynight", -1);
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        boolean night = dn >= 0 ? dn == 1 : (h < 6 || h >= 19);
+        android.graphics.Bitmap b = dev.ccnc.common.Art.weather(ctx, n + (night ? "_night" : "_day"));
+        return b != null ? b : dev.ccnc.common.Art.weather(ctx, n + "_day");
+    }
+
     /** Last weather as {condition, temperature, place}; empty strings for parts not known. */
     String[] details() {
         return new String[]{prefs.getString("weather_cond", ""), prefs.getString("weather_temp", ""),
@@ -118,10 +132,12 @@ final class WeatherClient {
             }
             double celsius = ((Number) call(present, "getValue")).doubleValue();
             int code = ((Number) call(present, "getIcon")).intValue();
+            int dayNight = -1; // 0 day, 1 night; -1 when the service doesn't say
+            try { dayNight = ((Number) call(present, "getDayNight")).intValue(); } catch (Throwable ignored) {}
             String place = info == null ? null : (String) call(info, "getCurrentLocTitle");
             String condition = conditionText(code);
             String temp = formatTemp(celsius);
-            Log.i(TAG, "weather: code=" + code + " (" + condition + ") value=" + celsius + "C place=" + place);
+            Log.i(TAG, "weather: code=" + code + " (" + condition + ") dayNight=" + dayNight + " value=" + celsius + "C place=" + place);
 
             StringBuilder sb = new StringBuilder();
             if (condition != null && !condition.isEmpty()) sb.append(condition);
@@ -135,6 +151,8 @@ final class WeatherClient {
                     .putString("weather_cond", condition == null ? "" : condition)
                     .putString("weather_temp", temp == null ? "" : temp)
                     .putString("weather_place", place == null ? "" : place.trim())
+                    .putInt("weather_code", code)
+                    .putInt("weather_daynight", dayNight)
                     .apply();
             listener.onWeather(subtitle);
         } catch (Throwable t) {

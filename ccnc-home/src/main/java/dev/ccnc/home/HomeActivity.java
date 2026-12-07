@@ -427,8 +427,14 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     private void updateWelcomeWeather() {
         String[] d = weather.details();
-        if (demo && d[1].isEmpty()) d = new String[]{"Few Clouds", "12\u00b0C", "Seoul"};
-        welcome.setWeather(dev.ccnc.common.Art.icon(this, "weather"), d[0], d[1], d[2]);
+        android.graphics.Bitmap icon = weather.icon();
+        if (demo && d[1].isEmpty()) {
+            d = new String[]{"Few Clouds", "12\u00b0C", "Seoul"};
+            icon = dev.ccnc.common.Art.weather(this, "few_clouds_day");
+        }
+        if (icon == null) icon = dev.ccnc.common.Art.icon(this, "weather"); // no condition yet: the app icon
+        else icon = dev.ccnc.common.Art.ink(icon); // light themes: white line art in dark ink, like the Weather app
+        welcome.setWeather(icon, d[0], d[1], d[2]);
     }
 
     /**
@@ -1606,6 +1612,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         String iconsBefore = dev.ccnc.common.Palette.ICONS;
         applySharedPalette();
         String iconsNow = dev.ccnc.common.Palette.ICONS;
+        updateWelcomeWeather(); // its art is inked for light or dark (and by the clock, day or night may have changed)
         if (!entries.isEmpty() && (iconsBefore == null ? iconsNow != null : !iconsBefore.equals(iconsNow))) {
             reload(); // the cards' icons come from the new theme pack (or back to the built-in set)
         }

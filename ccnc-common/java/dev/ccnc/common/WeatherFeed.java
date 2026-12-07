@@ -199,6 +199,21 @@ public final class WeatherFeed {
         return l.isEmpty() ? null : l.get(0);
     }
 
+    /** ccNC weather artwork per service condition code 1..40 (index 0 unused). */
+    private static final String[] CODE_ICON = {"", "clear", "few_clouds", "broken_clouds", "overcast", "cloudy_clearing_later",
+            "clear_cloudy_later", "showers", "showers", "showers", "showers", "showers", "showers",
+            "getting_cloudy_rain_later", "getting_cloudy_rain_later", "rain_clear_later", "rain_clear_later", "rain_clear_later",
+            "cloudy_snow_later", "cloudy_snow_later", "cloudy_snow_later", "getting_cloudy_snow_later", "getting_cloudy_snow_later",
+            "snow_clear_later", "snow_clear_later", "snow_clear_later", "rain_snow", "rain_snow", "rain_snow",
+            "getting_cloudy_rain_snow_later", "getting_cloudy_rain_snow_later", "snow_rain", "snow_rain", "snow_rain",
+            "getting_cloudy_snow_rain_later", "getting_cloudy_snow_rain_later", "rain_snow_clear_later", "rain_snow_clear_later",
+            "rain_snow_clear_later", "thunderstorms", "misty"};
+
+    /** ccNC icon name for a service condition code (1..40); null when the code is unknown. */
+    public static String iconName(int code) {
+        return code >= 1 && code < CODE_ICON.length ? CODE_ICON[code] : null;
+    }
+
     /**
      * ccNC icon name for a condition, matched on the (English) text the stock home shows.
      * Unknown text falls back to the generic overcast cloud.

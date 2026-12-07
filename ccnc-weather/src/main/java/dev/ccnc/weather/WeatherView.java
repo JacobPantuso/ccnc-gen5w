@@ -28,14 +28,6 @@ final class WeatherView extends View {
     private static int white() { return dev.ccnc.common.Palette.LIGHT ? dev.ccnc.common.Palette.TEXT : 0xFFFFFFFF; }
     /** Secondary values: the vendor's translucent white in dark themes, the theme's subtext in light ones. */
     private static int dim() { return dev.ccnc.common.Palette.LIGHT ? dev.ccnc.common.Palette.SUBTEXT : DIM_DARK; }
-    private static final String[] ICON = {"", "clear", "few_clouds", "broken_clouds", "overcast", "cloudy_clearing_later",
-            "clear_cloudy_later", "showers", "showers", "showers", "showers", "showers", "showers",
-            "getting_cloudy_rain_later", "getting_cloudy_rain_later", "rain_clear_later", "rain_clear_later", "rain_clear_later",
-            "cloudy_snow_later", "cloudy_snow_later", "cloudy_snow_later", "getting_cloudy_snow_later", "getting_cloudy_snow_later",
-            "snow_clear_later", "snow_clear_later", "snow_clear_later", "rain_snow", "rain_snow", "rain_snow",
-            "getting_cloudy_rain_snow_later", "getting_cloudy_rain_snow_later", "snow_rain", "snow_rain", "snow_rain",
-            "getting_cloudy_snow_rain_later", "getting_cloudy_snow_rain_later", "rain_snow_clear_later", "rain_snow_clear_later",
-            "rain_snow_clear_later", "thunderstorms", "misty"};
     private static final String[] TEXT = {"", "Clear", "Few Clouds", "Broken Clouds", "Overcast", "Cloudy, Clearing Later",
             "Clear, Cloudy Later", "Showers", "Showers", "Showers", "Rain", "Rain", "Rain", "Rain", "Rain",
             "Rain, Clear Later", "Rain, Clear Later", "Rain, Clear Later", "Snow", "Snow", "Snow", "Snow", "Snow",
@@ -80,9 +72,10 @@ final class WeatherView extends View {
     }
 
     private Bitmap wx(int icon, boolean night) {
-        if (icon < 1 || icon >= ICON.length) return null;
-        Bitmap b = Art.weather(getContext(), ICON[icon] + (night ? "_night" : "_day"));
-        return b != null ? b : Art.weather(getContext(), ICON[icon] + "_day");
+        String n = dev.ccnc.common.WeatherFeed.iconName(icon);
+        if (n == null) return null;
+        Bitmap b = Art.weather(getContext(), n + (night ? "_night" : "_day"));
+        return b != null ? b : Art.weather(getContext(), n + "_day");
     }
 
     private String temp(double c) {
