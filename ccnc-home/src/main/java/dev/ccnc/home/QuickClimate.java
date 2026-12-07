@@ -30,6 +30,8 @@ final class QuickClimate {
     volatile float driverC = Float.NaN, passengerC = Float.NaN;
     volatile boolean known, power = true, auto, driverOnly, synced, celsius = true;
     volatile int fan;
+    /** The setpoints this car accepts: LO below, HI above (as ccNC Climate and the stock screen show them). */
+    volatile dev.ccnc.common.TempRange range = dev.ccnc.common.TempRange.SAFE;
 
     private final Listener cb;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -69,7 +71,7 @@ final class QuickClimate {
                         synced = s[32] == 1;
                         fan = s[14] >= 2 && s[14] <= 9 ? s[14] - 1 : 0;
                         final int unit = s[4];
-                        if (work != null) work.post(new Runnable() { @Override public void run() { celsius = isCelsius(unit); changed(); } });
+                        if (work != null) work.post(new Runnable() { @Override public void run() { celsius = isCelsius(unit); readRange(); changed(); } });
                     }
                     changed();
                     return true;
@@ -97,6 +99,8 @@ final class QuickClimate {
             if (service == null) { demo(); return; }
             registered = tx(1);
             if (!registered) Log.i(TAG, "climate readout: register failed");
+            readRange();
+            changed();
         } });
     }
 
@@ -127,6 +131,16 @@ final class QuickClimate {
         } finally { d.recycle(); r.recycle(); }
     }
 
+    private long rangeAt;
+
+    /** The car's range, at most every 15 s (worker thread): the DATC variant can arrive after boot, as in Climate. */
+    private void readRange() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (rangeAt != 0 && now - rangeAt < 15000) return;
+        rangeAt = now;
+        range = dev.ccnc.common.DatcRange.read(service, null);
+    }
+
     private boolean isCelsius(int unit) {
         Parcel d = Parcel.obtain(), r = Parcel.obtain();
         try {
@@ -151,8 +165,7 @@ final class QuickClimate {
         if (!driver && driverOnly && power) return "OFF";
         float v = driver ? driverC : (synced ? driverC : passengerC);
         if (Float.isNaN(v)) return "--";
-        if (v <= 15.5f) return "LO";
-        if (v >= 29f) return "HI";
-        return celsius ? String.format(Locale.US, "%.1f°", v) : Math.round(v * 9f / 5f + 32f) + "°";
+        String t = range.text(v, celsius);
+        return t.equals("LO") || t.equals("HI") ? t : t + "°";
     }
 }

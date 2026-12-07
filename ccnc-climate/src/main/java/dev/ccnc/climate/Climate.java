@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import dev.ccnc.common.TempRange;
+
 /**
  * Climate state plus the source that feeds it. {@link DemoSource} simulates the
  * car off-unit; {@link DatcSource} talks to the HKMC DATC service on the bench unit.
@@ -34,7 +36,10 @@ final class Climate {
     static final class State implements Cloneable {
         /** The settings a tap can change: equal means the car now shows what the driver chose. */
         boolean sameControls(State o) {
-            return o != null && Math.abs(driverTemp - o.driverTemp) < 0.01f && Math.abs(passengerTemp - o.passengerTemp) < 0.01f
+            // Temperatures compare as shown (on the car's step, any LO the same LO): the car's echo of a tap to LO
+            // may carry a different number for LO, and it still confirms the tap.
+            return o != null && celsius == o.celsius && range.same(driverTemp, o.driverTemp, celsius)
+                    && range.same(passengerTemp, o.passengerTemp, celsius)
                     && dual == o.dual && power == o.power && auto == o.auto && blower == o.blower && mode == o.mode
                     && ac == o.ac && recirculated == o.recirculated && frontDefrost == o.frontDefrost && rearDefrost == o.rearDefrost
                     && driverSeatHeat == o.driverSeatHeat && passengerSeatHeat == o.passengerSeatHeat
@@ -44,11 +49,14 @@ final class Climate {
                     && driverOnly == o.driverOnly;   // (the AUTO level isn't held: ccNC never guesses the car's next one)
         }
 
-                State copy() {
+        State copy() {
             try { return (State) clone(); } catch (CloneNotSupportedException e) { throw new AssertionError(e); }
         }
+        /** Setpoints in Celsius, as the car reports them (a value outside {@link #range} is LO or HI). */
         float driverTemp = 21.5f;
         float passengerTemp = 21.5f;
+        /** The setpoints this car accepts (DatcSource reads it; the narrow default until then). */
+        TempRange range = TempRange.SAFE;
         boolean dual;
         boolean power = true;
         boolean auto;

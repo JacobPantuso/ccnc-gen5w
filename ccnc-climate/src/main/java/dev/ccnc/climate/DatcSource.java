@@ -7,6 +7,9 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 
+import dev.ccnc.common.DatcRange;
+import dev.ccnc.common.TempRange;
+
 /**
  * Vehicle bridge to the HKMC climate service. The framework service lives in
  * ServiceManager as "com.hkmc.micom.datc" and speaks the AIDL interface
@@ -160,7 +163,15 @@ final class DatcSource implements Climate.Source {
         state.frontMtc = ask("isFrontMTCType", T_IS_FRONT_MTC, null);
         state.modeType = ask("getClimateInfo", T_GET_CLIMATE_INFO, F_CLIMATE_MODE_TYPE);
         state.canSupport = ask("getClimateInfo", T_GET_CLIMATE_INFO, F_CLIMATE_CAN_SUPPORT);
+        // The setpoints the car accepts (stock ClimateInfoView.updateLowHighTemperature, see TempRange).
+        StringBuilder why = new StringBuilder();
+        TempRange r = DatcRange.read(service, why);
+        if (r != state.range || !rangeLogged) Log.i(TAG, "temperature range " + r + " (" + why + ")");
+        rangeLogged = true;
+        state.range = r;
     }
+
+    private boolean rangeLogged;
 
     /** One int or boolean query, with an optional int argument; -1 when it can't be asked. */
     private int ask(String name, int code, Integer arg) {
@@ -344,13 +355,34 @@ final class DatcSource implements Climate.Source {
             }
         }
         // Temperature: one up/down request per step of the car's own scale, 0.5 C or 1 F (a Fahrenheit car moves
-        // 1 F per request; counting it in 0.5 C steps drifted the screen a degree from the car).
-        float stepC = to.celsius ? 0.5f : 5f / 9f;
-        int dr = Math.round((to.driverTemp - from.driverTemp) / stepC);
-        for (int i = 0; i < Math.min(Math.abs(dr), 8); i++) control(C_TEMP_DR_UPDN, dr > 0 ? 1 : 2);
-        int ps = Math.round((to.passengerTemp - from.passengerTemp) / stepC);
-        if (to.dual) for (int i = 0; i < Math.min(Math.abs(ps), 8); i++) control(C_TEMP_PS_UPDN, ps > 0 ? 1 : 2);
+        // 1 F per request; counting it in 0.5 C steps drifted the screen a degree from the car). Counted between LO
+        // and HI (TempRange), so a car that reports LO as some far-off number gets one request, not eight. Counted
+        // from what was last asked for while the car hasn't confirmed it yet: two quick taps are two steps.
+        long now = android.os.SystemClock.uptimeMillis();
+        TempRange r = to.range;
+        boolean c = to.celsius;
+        // (Else from this thread's own latest reading: the screen's copy can be one message behind it.)
+        float drFrom = pending(drSent, drSentAt, now) ? drSent : state.driverTemp;
+        int dr = clampSteps(r.steps(drFrom, to.driverTemp, c));
+        for (int i = 0; i < Math.abs(dr); i++) control(C_TEMP_DR_UPDN, dr > 0 ? 1 : 2);
+        if (dr != 0) { drSent = r.moved(drFrom, dr, c); drSentAt = now; }
+        if (to.dual) {
+            float psFrom = pending(psSent, psSentAt, now) ? psSent : state.passengerTemp;
+            int ps = clampSteps(r.steps(psFrom, to.passengerTemp, c));
+            for (int i = 0; i < Math.abs(ps); i++) control(C_TEMP_PS_UPDN, ps > 0 ? 1 : 2);
+            if (ps != 0) { psSent = r.moved(psFrom, ps, c); psSentAt = now; }
+        }
     }
+
+    /** The last temperature asked for and when; NaN once the car has reported it. Worker thread only. */
+    private float drSent = Float.NaN, psSent = Float.NaN;
+    private long drSentAt, psSentAt;
+
+    private static boolean pending(float sent, long at, long now) {
+        return !Float.isNaN(sent) && now - at < Climate.Hold.HOLD_MS;
+    }
+
+    private static int clampSteps(int n) { return Math.max(-8, Math.min(8, n)); }
 
     /** Windshield-only air flow (status values 5 and 10; ccNC's popup uses 10). */
     static boolean isDefrost(int mode) { return mode == 5 || mode == 10; }
@@ -448,6 +480,9 @@ final class DatcSource implements Climate.Source {
         float dr = c ? f[0] : (f[1] - 32f) * 5f / 9f, ps = c ? f[2] : (f[3] - 32f) * 5f / 9f;
         if (dr > -40f && dr < 60f) state.driverTemp = dr;
         if (ps > -40f && ps < 60f) state.passengerTemp = ps;
+        // The car has reached what was asked for: count the next tap from its reading again.
+        if (!Float.isNaN(drSent) && state.range.same(drSent, state.driverTemp, c)) drSent = Float.NaN;
+        if (!Float.isNaN(psSent) && state.range.same(psSent, state.passengerTemp, c)) psSent = Float.NaN;
         Log.i(TAG, "temps=" + java.util.Arrays.toString(f));
         emit();
     }

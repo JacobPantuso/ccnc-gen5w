@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import dev.ccnc.common.TempRange;
+
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -10,7 +12,6 @@ import android.view.View;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
@@ -36,7 +37,6 @@ final class ClimateView extends View {
     interface Callback { void onChanged(); void onBack(); }
 
     private static final float DW = 1920f, DH = 720f;
-    private static final float[] TEMP_RANGE = {15.5f, 29f};
     /** Popup choices, ccNC mode numbers: 1 vent, 2 vent+floor, 3 floor, 4 defog+floor, 10 defog. */
     private static final int[] POPUP_MODES = {1, 2, 3, 4, 10};
 
@@ -347,24 +347,19 @@ final class ClimateView extends View {
         img(c, "clm_ic_down_blue", l + 28f, t + 356f, 64f, a);
         String txt;
         if (!driver && s.driverOnly && s.power) txt = "OFF";   // Driver Only: the passenger side is off
-        else if (v <= TEMP_RANGE[0]) txt = "LO";
-        else if (v >= TEMP_RANGE[1]) txt = "HI";
-        else if (s.celsius) txt = String.format(Locale.US, "%.1f", v);
-        else txt = String.format(Locale.US, "%d", Math.round(v * 9f / 5f + 32f));
+        else txt = s.range.text(v, s.celsius);   // LO / HI past the setpoints this car accepts (TempRange)
         label(c, txt, l + 60f, t + 171f + 39f, 48f, enabled ? Palette.TEXT : Palette.HINT, Fonts.REGULAR);
-        // One step of the car's own scale: 0.5 C, or 1 F on a Fahrenheit car (kept in C here).
-        final float stepC = s.celsius ? 0.5f : 5f / 9f;
-        hit(grow(box(l + 28f, t, 64f, 64f), 16f), true, new Runnable() { @Override public void run() { step(driver, stepC); } });
-        hit(grow(box(l + 28f, t + 356f, 64f, 64f), 17f), true, new Runnable() { @Override public void run() { step(driver, -stepC); } });
+        // One step of the car's own scale (0.5 C, or 1 F on a Fahrenheit car), never past LO or HI.
+        hit(grow(box(l + 28f, t, 64f, 64f), 16f), true, new Runnable() { @Override public void run() { step(driver, 1); } });
+        hit(grow(box(l + 28f, t + 356f, 64f, 64f), 17f), true, new Runnable() { @Override public void run() { step(driver, -1); } });
     }
 
-    private void step(boolean driver, float d) {
+    private void step(boolean driver, int dir) {
         if (!driver && !s.dual) s.dual = true; // touching the passenger side unlinks it
         // The passenger's temperature ends Driver Only: the car does that itself (the stock screen sends no Driver
         // Only request for it), so it's only shown here.
         if (!driver && s.driverOnly) s.driverOnly = false;
-        float v = driver ? s.driverTemp : s.passengerTemp;
-        v = Math.max(TEMP_RANGE[0], Math.min(TEMP_RANGE[1], v + d));
+        float v = s.range.next(driver ? s.driverTemp : s.passengerTemp, s.celsius, dir);
         if (driver) { s.driverTemp = v; if (!s.dual) s.passengerTemp = v; }
         else s.passengerTemp = v;
     }
