@@ -46,7 +46,7 @@ final class Climate {
                     && driverSeatVent == o.driverSeatVent && passengerSeatVent == o.passengerSeatVent
                     && rearLeftHeat == o.rearLeftHeat && rearLeftVent == o.rearLeftVent
                     && rearRightHeat == o.rearRightHeat && rearRightVent == o.rearRightVent && wheelHeat == o.wheelHeat
-                    && driverOnly == o.driverOnly;   // (the AUTO level isn't held: ccNC never guesses the car's next one)
+                    && driverOnly == o.driverOnly && heat == o.heat;   // (the AUTO level isn't held: ccNC never guesses the car's next one)
         }
 
         State copy() {
@@ -71,6 +71,8 @@ final class Climate {
         boolean autoCycle;
         /** Driver Only (DatcStatus DriverOnly), and whether this car has it (the stock screen's rule). */
         boolean driverOnly, driverOnlyAvail;
+        /** HEAT (DatcStatus HeatOnOff), and whether this car shows the button (the stock screen's rule, DatcSource). */
+        boolean heat, heatAvail;
         int blower = 3; // 1..8 (0 = off when not AUTO)
         static final int MODE_FACE = 0, MODE_FACE_FEET = 1, MODE_FEET = 2, MODE_FEET_DEFOG = 3, MODE_DEFOG = 4;
         int mode = MODE_FACE;
@@ -127,7 +129,7 @@ final class Climate {
         final State state = new State();
         { state.drvOpt = 6; state.astOpt = 6; state.rlOpt = 1; state.rrOpt = 1; state.wheelAvail = true; // like the car
           state.swOpt = 1; state.swInf = 1; state.equipRead = true;
-          state.driverOnlyAvail = true; state.autoLevels = true; }   // the demo car has Driver Only and three AUTO levels
+          state.driverOnlyAvail = true; state.autoLevels = true; state.heatAvail = true; }   // the demo car: Driver Only, three AUTO levels, HEAT
         private Listener listener;
 
         @Override public void start(Listener l) {

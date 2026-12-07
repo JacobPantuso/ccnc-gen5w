@@ -36,11 +36,10 @@ final class DatcSource implements Climate.Source {
     static final int F_CLIMATE_MODE_TYPE = 0x18, F_CLIMATE_CAN_SUPPORT = 0xe0;
     static final int T_SET_FRONT_CONTROL = 0x41;
 
-    // DATCFlag$DATCControl / DATCConstants ids (KVT49L smali), used for getClimateInfo(id) and
-    // setFrontClimateControl(id, value).
+    // DATCFlag$DATCControl ids (KVT49L smali) for setFrontClimateControl(id, value). (getClimateInfo takes the other
+    // namespace, DATCConstants: there 6 is DRV_HEAT_CHECK, not the blower mode.)
     static final int C_BLOWER_UP_DN = 0x4, C_BLOWER_LEVEL = 0x5, C_BLOWER_MODE = 0x6, C_AUTO = 0x8, C_AC = 0x9,
-            C_FRONT_DEFOG = 0xa, C_INTAKE = 0xb, C_SYNC = 0x16, C_DRV_ONLY = 0x18, C_TEMP_PS_UPDN = 0x31, C_TEMP_DR_UPDN = 0x32, C_OFF_REQ = 0x33;
-    private static final int[] READ_IDS = {C_AUTO, C_AC, C_BLOWER_LEVEL, C_BLOWER_MODE, C_INTAKE, C_FRONT_DEFOG, C_SYNC};
+            C_FRONT_DEFOG = 0xa, C_INTAKE = 0xb, C_SYNC = 0x16, C_DRV_ONLY = 0x18, C_HEAT = 0x30, C_TEMP_PS_UPDN = 0x31, C_TEMP_DR_UPDN = 0x32, C_OFF_REQ = 0x33;
 
     // IDATCListener transaction codes.
     static final int L_TEMP_INFO = 0x1;
@@ -169,6 +168,29 @@ final class DatcSource implements Climate.Source {
         if (r != state.range || !rangeLogged) Log.i(TAG, "temperature range " + r + " (" + why + ")");
         rangeLogged = true;
         state.range = r;
+        decideHeat();
+    }
+
+    /** getClimateInfo(DRV_HEAT_CHECK) on cars where the stock screen asks it (spec step 45+, EV): 1 Driver Only, 3 HEAT, 2 both; else 0. */
+    private int drvHeat = 0;
+    private String heatLogged;
+
+    /**
+     * Whether this car shows HEAT, as the stock screen decides it (InteriorClimateNew.eo / a()): on EVs, unless the
+     * unit's spec step is 45 or more (ro.product.opt.stepofspec, ClimateManager.mt) and getClimateInfo(DRV_HEAT_CHECK)
+     * reads 1, Driver Only alone (ClimateManager.lq, "BUTTON_ID_HEAT - DRV_SUPPORT - do not add HEATButton"). Asked at
+     * every equipment read: the DATC can answer only once it has the car's data.
+     */
+    private void decideHeat() {
+        int ev = TempRange.isEv();
+        int step = -1;
+        try { step = Integer.parseInt(prop("ro.product.opt.stepofspec")); } catch (Throwable ignored) { }
+        int drv = step >= 0x2d && ev == 1 ? ask("getClimateInfo", T_GET_CLIMATE_INFO, 6) : 0;
+        drvHeat = drv;
+        state.heatAvail = ev == 1 && !(step >= 0x2d && drv == 1);
+        if (drv == 3) state.driverOnlyAvail = false;   // HEAT only: as decodeStatus decides from now on
+        String why = (state.heatAvail ? "shown" : "hidden") + " (ev=" + ev + " stepofspec=" + step + " info6=" + drv + ")";
+        if (!why.equals(heatLogged)) { heatLogged = why; Log.i(TAG, "HEAT button " + why); }
     }
 
     private boolean rangeLogged;
@@ -335,6 +357,8 @@ final class DatcSource implements Climate.Source {
         // Stock (NewClimateControl.onClickDriverOnlyButton): 1 turns Driver Only on, 0 turns it off.
         if (from.driverOnly != to.driverOnly && !byPassengerTemp) control(C_DRV_ONLY, to.driverOnly ? 1 : 0);
         if (from.ac != to.ac) control(C_AC, to.ac ? 1 : 0);
+        // HEAT: the stock button's request (InteriorClimateNew.iu: 0x30, 1 when off, 0 when on).
+        if (from.heat != to.heat) control(C_HEAT, to.heat ? 1 : 0);
         if (from.recirculated != to.recirculated) control(C_INTAKE, to.recirculated ? 1 : 0);
         if (from.frontDefrost != to.frontDefrost) control(C_FRONT_DEFOG, to.frontDefrost ? 1 : 0);
         // Stock onClickSyncButton (NewClimateControl.dD): 2 turns SYNC on, 1 turns it off; 0 is ignored.
@@ -530,8 +554,11 @@ final class DatcSource implements Climate.Source {
         state.dual = s[32] != 1;
         // 22 DriverOnly: the stock screen leaves the button out when it reads 3, or on these hybrid/EV units.
         String prod = android.os.Build.PRODUCT == null ? "" : android.os.Build.PRODUCT;
-        state.driverOnlyAvail = s[22] >= 0 && s[22] != 3 && !prod.contains("hrev") && !prod.contains("puev") && !prod.contains("cn7hev");
+        // And on an EV whose DATC says HEAT only (DRV_HEAT_CHECK 3), the stock screen puts HEAT where Driver Only would go.
+        state.driverOnlyAvail = s[22] >= 0 && s[22] != 3 && !prod.contains("hrev") && !prod.contains("puev") && !prod.contains("cn7hev")
+                && drvHeat != 3;
         state.driverOnly = s[22] == 1;
+        state.heat = s[60] == 1;   // HeatOnOff (stock ClimateManager.isHeat: lit when 1)
         // 72 AutoStep (deodexed DatcStatus parcel order), lit as on the stock screen: 2 = 3 bars, 3 = 2, 4 = 1, 1 = none.
         int step = s.length > 72 ? s[72] : 0;
         if (step >= 2 && step <= 4) autoLevelsSeen = true;
