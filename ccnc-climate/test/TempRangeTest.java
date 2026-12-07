@@ -26,7 +26,7 @@ public final class TempRangeTest {
     }
 
     public static void main(String[] a) {
-        // Which range: the stock order (new range, EV, region), and the narrow one when anything is unanswered.
+        // Which range: the stock order (new range, EV, region), SAFE when an answer it needs is missing (a new-range car with no EV answer gets NEW).
         eq("new range", TempRange.NEW, TempRange.pick(1, 0, 0));
         eq("new range on an EV", TempRange.NEW_EV, TempRange.pick(1, 1, 1));
         eq("new range, EV not answered", TempRange.NEW, TempRange.pick(1, -1, 0));
