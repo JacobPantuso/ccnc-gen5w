@@ -188,6 +188,7 @@ final class DatcSource implements Climate.Source {
         int drv = step >= 0x2d && ev == 1 ? ask("getClimateInfo", T_GET_CLIMATE_INFO, 6) : 0;
         drvHeat = drv;
         state.heatAvail = ev == 1 && !(step >= 0x2d && drv == 1);
+        if (drv == 3) state.driverOnlyAvail = false;   // HEAT only: as decodeStatus decides from now on
         String why = (state.heatAvail ? "shown" : "hidden") + " (ev=" + ev + " stepofspec=" + step + " info6=" + drv + ")";
         if (!why.equals(heatLogged)) { heatLogged = why; Log.i(TAG, "HEAT button " + why); }
     }
