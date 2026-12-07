@@ -5,16 +5,17 @@ package dev.ccnc.common;
  * them (HKMC_Climate.odex ClimateInfoView.updateLowHighTemperature(), the same table as ClimateManager's OSD and the
  * framework's DATCService.checkVCRMTypeTemp()):
  * <ul>
- * <li>DATC {@code isNewTempRange()} true: 17-27 C, 62-82 F.</li>
+ * <li>DATC {@code isNewTempRange()} true: 17-27 C, 62-82 F. On an EV the stock screen shows LO at 17 / 62 and HI at
+ * 27 / 82 already (ClimateInfoView A()/B() compare with &lt;= and &gt;= there), so the setpoints are 17.5-26.5 C,
+ * 63-81 F; the owner's Ioniq 6 is this case (isNewTempRange true, isEV true; it reports 17.0 C at LO).</li>
  * <li>Else an EV (feature com.hkmc.hardware.ev / ev2): the stock app sets no range and shows the car's value.</li>
  * <li>Else Europe (BuildInfo.REGION 3 or 10, or a "pdenpe" product in region 5): 15.5-29.5 C, 59-86 F.</li>
  * <li>Else: 17.5-31.5 C, 63-89 F.</li>
  * </ul>
  * The stock screen shows LO for a reading below the lowest setpoint and HI above the highest. Steps are 0.5 C or 1 F.
  *
- * <p>The EV case keeps ccNC's earlier Celsius range (16-28.5 C, which works on the owner's Ioniq 6) and uses
- * 62-82 F. When the car's answers are missing the range is 17.5-27 C / 63-82 F, inside every range above: on the
- * "other" cars 17 C / 62 F is LO. The car clamps its own up/down requests, so a range narrower than the car's only
+ * <p>An EV off the new range keeps ccNC's earlier Celsius range (16-28.5 C) and uses 62-82 F. When the car's answers
+ * are missing the range is 17.5-26.5 C / 63-81 F, inside every range above. The car clamps its own up/down requests, so a range narrower than the car's only
  * hides an end value; it never offers a bad one.
  *
  * <p>Values here are in the display unit: Celsius in 0.5 steps, Fahrenheit in whole degrees. The models keep Celsius.
@@ -32,18 +33,20 @@ public final class TempRange {
     }
 
     public static final TempRange NEW = new TempRange("new", 17f, 27f, 62, 82);
+    /** The new range on an EV: 17 / 62 is LO and 27 / 82 is HI on the stock screen. */
+    public static final TempRange NEW_EV = new TempRange("new-ev", 17.5f, 26.5f, 63, 81);
     public static final TempRange EU = new TempRange("eu", 15.5f, 29.5f, 59, 86);
     public static final TempRange OTHER = new TempRange("other", 17.5f, 31.5f, 63, 89);
     public static final TempRange EV = new TempRange("ev", 16f, 28.5f, 62, 82);
     /** Nothing answered yet (or the demo): inside every range above. */
-    public static final TempRange SAFE = new TempRange("safe", 17.5f, 27f, 63, 82);
+    public static final TempRange SAFE = new TempRange("safe", 17.5f, 26.5f, 63, 81);
 
     /**
      * Stock order: new range, then EV, then region. Each argument is 1 yes, 0 no, anything else = not answered.
      * EV and region only count once the car has said it isn't on the new range.
      */
     public static TempRange pick(int newRange, int ev, int eu) {
-        if (newRange == 1) return NEW;
+        if (newRange == 1) return ev == 0 ? NEW : NEW_EV;   // EV not answered: the narrower one
         if (newRange != 0) return SAFE;
         if (ev == 1) return EV;
         if (ev != 0) return SAFE;
