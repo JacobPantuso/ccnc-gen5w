@@ -682,6 +682,10 @@ public final class DevMenu {
             if (!clean.mkdirs()) return "Couldn't make " + clean;
             LogScrub scrub = new LogScrub(c);
             write(new File(raw, "summary.txt"), summary);
+            File bc = new File(raw, "broadcasts.txt");
+            String bcText = bc.isFile() ? readAll(bc.getPath()) : null;
+            if (bcText != null) write(bc, broadcastsOnly(bcText));
+            write(new File(raw, "media-apps.txt"), mediaApps(c));
             File[] files = raw.listFiles();
             if (files == null || files.length == 0) return "The collected logs couldn't be read (" + raw + ").";
             for (File f : files) if (f.isFile()) scrub.harvest(f);     // names first, so every file loses them
@@ -702,6 +706,78 @@ public final class DevMenu {
             deleteTree(raw);
             deleteTree(clean);
         }
+    }
+
+    /** The broadcast dump without extras (Wi-Fi names and other values ride in them): actions and receivers only. */
+    static String broadcastsOnly(String dump) {
+        StringBuilder b = new StringBuilder();
+        for (String l : dump.split("\n")) {
+            String t = l.toLowerCase(Locale.US);
+            if (t.contains("extras") || t.contains("bundle[") || t.contains("extra:") || t.contains("ssid")
+                    || t.contains("resultdata")) continue;
+            b.append(l).append('\n');
+        }
+        return b.toString();
+    }
+
+    private static final java.util.regex.Pattern MEDIA_APP = java.util.regex.Pattern.compile("(?i)melon|stream|멜론|스트리밍");
+    private static final java.util.regex.Pattern ACTION_LIKE =
+            java.util.regex.Pattern.compile("(?:com|kr|net)\\.[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+");
+
+    /**
+     * Streaming apps (Melon and the like): their components and the intent-like names in their code, so a now-playing
+     * feed ccNC doesn't listen to yet can be found even when nothing on the unit receives it.
+     */
+    static String mediaApps(Context c) {
+        StringBuilder b = new StringBuilder();
+        PackageManager pm = c.getPackageManager();
+        for (android.content.pm.ApplicationInfo ai : pm.getInstalledApplications(0)) {
+            String label = String.valueOf(ai.loadLabel(pm));
+            if (ai.packageName.startsWith("dev.ccnc.")
+                    || !MEDIA_APP.matcher(ai.packageName + " " + label + " " + ai.sourceDir).find()) continue;
+            b.append("== ").append(ai.packageName).append(" (").append(label).append(") ").append(ai.sourceDir).append('\n');
+            try {
+                PackageInfo pi = pm.getPackageInfo(ai.packageName, PackageManager.GET_RECEIVERS | PackageManager.GET_SERVICES
+                        | PackageManager.GET_PROVIDERS | PackageManager.GET_ACTIVITIES);
+                if (pi.activities != null) for (android.content.pm.ActivityInfo x : pi.activities) b.append("activity ").append(x.name).append('\n');
+                if (pi.receivers != null) for (android.content.pm.ActivityInfo x : pi.receivers) b.append("receiver ").append(x.name).append('\n');
+                if (pi.services != null) for (android.content.pm.ServiceInfo x : pi.services) b.append("service ").append(x.name).append('\n');
+                if (pi.providers != null) for (android.content.pm.ProviderInfo x : pi.providers) b.append("provider ").append(x.name)
+                        .append(" ").append(x.authority).append('\n');
+            } catch (Throwable t) { b.append(t).append('\n'); }
+            java.util.TreeSet<String> names = new java.util.TreeSet<String>();
+            byte[] code = dex(ai.sourceDir);
+            if (code == null) { b.append("no code readable\n"); continue; }
+            java.util.regex.Matcher m = ACTION_LIKE.matcher(new String(code, java.nio.charset.Charset.forName("ISO-8859-1")));
+            while (m.find() && names.size() < 3000) names.add(m.group());
+            for (String n : names) b.append("name ").append(n).append('\n');
+        }
+        if (b.length() == 0) b.append("No streaming app found.\n");
+        return b.toString();
+    }
+
+    /** The app's code: the .odex next to a system apk, else classes.dex inside it. Null when neither can be read. */
+    private static byte[] dex(String apk) {
+        if (apk == null) return null;
+        try {
+            File odex = new File(apk.replaceAll("\\.apk$", ".odex"));
+            if (odex.isFile() && odex.length() < 24L << 20) return bytes(new FileInputStream(odex));
+            java.util.zip.ZipFile z = new java.util.zip.ZipFile(apk);
+            try {
+                java.util.zip.ZipEntry e = z.getEntry("classes.dex");
+                return e == null ? null : bytes(z.getInputStream(e));
+            } finally { z.close(); }
+        } catch (Throwable t) { return null; }
+    }
+
+    private static byte[] bytes(InputStream in) throws java.io.IOException {
+        try {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+            return o.toByteArray();
+        } finally { in.close(); }
     }
 
     static void deleteTree(File f) {
