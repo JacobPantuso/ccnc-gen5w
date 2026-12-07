@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import dev.ccnc.common.TempRange;
+
 /**
  * Climate state plus the source that feeds it. {@link DemoSource} simulates the
  * car off-unit; {@link DatcSource} talks to the HKMC DATC service on the bench unit.

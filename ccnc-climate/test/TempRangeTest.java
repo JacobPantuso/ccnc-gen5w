@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import dev.ccnc.common.TempRange;
+
 /** Off-car test of TempRange. See temp-range-test.sh. */
 public final class TempRangeTest {
     static int n, bad;
@@ -75,7 +77,17 @@ public final class TempRangeTest {
         eq("other F top", "88 89 HI", walk(TempRange.OTHER, f(88), F, 1));
         eq("EV C (ccNC's earlier range)", "16.5 16.0 LO", walk(TempRange.EV, 16.5f, C, -1));
         eq("EV F", "63 62 LO", walk(TempRange.EV, f(63), F, -1));
-        eq("safe F", "63 62 LO", walk(TempRange.SAFE, f(63), F, -1));
+        // Unanswered: inside every range, so on an "other" car (63-89 F, 17.5-31.5 C) 62 F / 17 C is LO, never offered.
+        eq("safe F", "64 63 LO", walk(TempRange.SAFE, f(64), F, -1));
+        eq("safe C", "18.0 17.5 LO", walk(TempRange.SAFE, 18f, C, -1));
+        eq("safe F top", "81 82 HI", walk(TempRange.SAFE, f(81), F, 1));
+        for (TempRange x : new TempRange[] {TempRange.NEW, TempRange.EU, TempRange.OTHER, TempRange.EV}) {
+            eq("safe inside " + x.name + " C", true, TempRange.SAFE.minC >= x.minC && TempRange.SAFE.maxC <= x.maxC);
+            eq("safe inside " + x.name + " F", true, TempRange.SAFE.minF >= x.minF && TempRange.SAFE.maxF <= x.maxF);
+        }
+        // Off the car (no HKMC classes) the EV and region checks say "can't tell".
+        eq("isEv off car", -1, TempRange.isEv());
+        eq("isEu off car", -1, TempRange.isEu());
 
         System.out.println(bad == 0 ? "PASS " + n + " checks" : bad + " of " + n + " checks failed");
         if (bad != 0) System.exit(1);

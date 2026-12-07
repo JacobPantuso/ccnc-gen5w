@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import dev.ccnc.common.TempRange;
+
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;

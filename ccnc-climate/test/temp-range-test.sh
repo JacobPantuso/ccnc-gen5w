@@ -3,5 +3,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-javac -source 8 -target 8 -Xlint:-options -d "$T" src/main/java/dev/ccnc/climate/TempRange.java test/TempRangeTest.java
+javac -source 8 -target 8 -Xlint:-options -d "$T" ../ccnc-common/java/dev/ccnc/common/TempRange.java test/TempRangeTest.java
 java -cp "$T" dev.ccnc.climate.TempRangeTest

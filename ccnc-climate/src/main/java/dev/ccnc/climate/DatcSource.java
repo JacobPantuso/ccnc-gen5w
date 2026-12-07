@@ -7,6 +7,9 @@ import android.util.Log;
 
 import java.lang.reflect.Method;
 
+import dev.ccnc.common.DatcRange;
+import dev.ccnc.common.TempRange;
+
 /**
  * Vehicle bridge to the HKMC climate service. The framework service lives in
  * ServiceManager as "com.hkmc.micom.datc" and speaks the AIDL interface
@@ -29,8 +32,6 @@ final class DatcSource implements Climate.Source {
     static final int T_IS_UNIT_CELSIUS = 0x6;
     static final int T_SUPPORT_FRONT_CONTROL = 0x40;
     static final int T_IS_FRONT_MTC = 0x24;
-    /** isNewTempRange() (IDATCService$Stub TRANSACTION_isNewTempRange): the 17-27 C / 62-82 F setpoints. */
-    static final int T_IS_NEW_TEMP_RANGE = 0x21;
     /** getClimateInfo flags (DATCFlag$DATCConstants; not the control ids below). */
     static final int F_CLIMATE_MODE_TYPE = 0x18, F_CLIMATE_CAN_SUPPORT = 0xe0;
     static final int T_SET_FRONT_CONTROL = 0x41;
@@ -162,33 +163,15 @@ final class DatcSource implements Climate.Source {
         state.frontMtc = ask("isFrontMTCType", T_IS_FRONT_MTC, null);
         state.modeType = ask("getClimateInfo", T_GET_CLIMATE_INFO, F_CLIMATE_MODE_TYPE);
         state.canSupport = ask("getClimateInfo", T_GET_CLIMATE_INFO, F_CLIMATE_CAN_SUPPORT);
-        int newRange = ask("isNewTempRange", T_IS_NEW_TEMP_RANGE, null);
-        int ev = isEv(), eu = isEu();
-        TempRange r = TempRange.pick(newRange, ev, eu);
-        if (r != state.range) Log.i(TAG, "temperature range " + r + " (isNewTempRange=" + newRange + " ev=" + ev + " eu=" + eu + ")");
+        // The setpoints the car accepts (stock ClimateInfoView.updateLowHighTemperature, see TempRange).
+        StringBuilder why = new StringBuilder();
+        TempRange r = DatcRange.read(service, why);
+        if (r != state.range || !rangeLogged) Log.i(TAG, "temperature range " + r + " (" + why + ")");
+        rangeLogged = true;
         state.range = r;
     }
 
-    /** The stock app's isEV() (ClimateManager): feature com.hkmc.hardware.ev2 or ev. 1 / 0, -1 when it can't be asked. */
-    private static int isEv() {
-        try {
-            Method has = Class.forName("com.hkmc.Feature").getMethod("hasFeature", String.class);
-            return (Boolean) has.invoke(null, "com.hkmc.hardware.ev2") || (Boolean) has.invoke(null, "com.hkmc.hardware.ev") ? 1 : 0;
-        } catch (Throwable t) {
-            return -1;
-        }
-    }
-
-    /** The stock app's isEU() (climate.an): BuildInfo.REGION 3 or 10, or a "pdenpe" product in region 5. -1 unknown. */
-    private static int isEu() {
-        try {
-            int region = Class.forName("com.hkmc.BuildInfo").getField("REGION").getInt(null);
-            String prod = android.os.Build.PRODUCT == null ? "" : android.os.Build.PRODUCT;
-            return region == 3 || region == 10 || (prod.contains("pdenpe") && region == 5) ? 1 : 0;
-        } catch (Throwable t) {
-            return -1;
-        }
-    }
+    private boolean rangeLogged;
 
     /** One int or boolean query, with an optional int argument; -1 when it can't be asked. */
     private int ask(String name, int code, Integer arg) {
@@ -378,12 +361,13 @@ final class DatcSource implements Climate.Source {
         long now = android.os.SystemClock.uptimeMillis();
         TempRange r = to.range;
         boolean c = to.celsius;
-        float drFrom = pending(drSent, drSentAt, now) ? drSent : from.driverTemp;
+        // (Else from this thread's own latest reading: the screen's copy can be one message behind it.)
+        float drFrom = pending(drSent, drSentAt, now) ? drSent : state.driverTemp;
         int dr = clampSteps(r.steps(drFrom, to.driverTemp, c));
         for (int i = 0; i < Math.abs(dr); i++) control(C_TEMP_DR_UPDN, dr > 0 ? 1 : 2);
         if (dr != 0) { drSent = r.moved(drFrom, dr, c); drSentAt = now; }
         if (to.dual) {
-            float psFrom = pending(psSent, psSentAt, now) ? psSent : from.passengerTemp;
+            float psFrom = pending(psSent, psSentAt, now) ? psSent : state.passengerTemp;
             int ps = clampSteps(r.steps(psFrom, to.passengerTemp, c));
             for (int i = 0; i < Math.abs(ps); i++) control(C_TEMP_PS_UPDN, ps > 0 ? 1 : 2);
             if (ps != 0) { psSent = r.moved(psFrom, ps, c); psSentAt = now; }
