@@ -29,6 +29,8 @@ final class DatcSource implements Climate.Source {
     static final int T_IS_UNIT_CELSIUS = 0x6;
     static final int T_SUPPORT_FRONT_CONTROL = 0x40;
     static final int T_IS_FRONT_MTC = 0x24;
+    /** isNewTempRange() (IDATCService$Stub TRANSACTION_isNewTempRange): the 17-27 C / 62-82 F setpoints. */
+    static final int T_IS_NEW_TEMP_RANGE = 0x21;
     /** getClimateInfo flags (DATCFlag$DATCConstants; not the control ids below). */
     static final int F_CLIMATE_MODE_TYPE = 0x18, F_CLIMATE_CAN_SUPPORT = 0xe0;
     static final int T_SET_FRONT_CONTROL = 0x41;
@@ -160,6 +162,32 @@ final class DatcSource implements Climate.Source {
         state.frontMtc = ask("isFrontMTCType", T_IS_FRONT_MTC, null);
         state.modeType = ask("getClimateInfo", T_GET_CLIMATE_INFO, F_CLIMATE_MODE_TYPE);
         state.canSupport = ask("getClimateInfo", T_GET_CLIMATE_INFO, F_CLIMATE_CAN_SUPPORT);
+        int newRange = ask("isNewTempRange", T_IS_NEW_TEMP_RANGE, null);
+        int ev = isEv(), eu = isEu();
+        TempRange r = TempRange.pick(newRange, ev, eu);
+        if (r != state.range) Log.i(TAG, "temperature range " + r + " (isNewTempRange=" + newRange + " ev=" + ev + " eu=" + eu + ")");
+        state.range = r;
+    }
+
+    /** The stock app's isEV() (ClimateManager): feature com.hkmc.hardware.ev2 or ev. 1 / 0, -1 when it can't be asked. */
+    private static int isEv() {
+        try {
+            Method has = Class.forName("com.hkmc.Feature").getMethod("hasFeature", String.class);
+            return (Boolean) has.invoke(null, "com.hkmc.hardware.ev2") || (Boolean) has.invoke(null, "com.hkmc.hardware.ev") ? 1 : 0;
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** The stock app's isEU() (climate.an): BuildInfo.REGION 3 or 10, or a "pdenpe" product in region 5. -1 unknown. */
+    private static int isEu() {
+        try {
+            int region = Class.forName("com.hkmc.BuildInfo").getField("REGION").getInt(null);
+            String prod = android.os.Build.PRODUCT == null ? "" : android.os.Build.PRODUCT;
+            return region == 3 || region == 10 || (prod.contains("pdenpe") && region == 5) ? 1 : 0;
+        } catch (Throwable t) {
+            return -1;
+        }
     }
 
     /** One int or boolean query, with an optional int argument; -1 when it can't be asked. */
@@ -344,13 +372,33 @@ final class DatcSource implements Climate.Source {
             }
         }
         // Temperature: one up/down request per step of the car's own scale, 0.5 C or 1 F (a Fahrenheit car moves
-        // 1 F per request; counting it in 0.5 C steps drifted the screen a degree from the car).
-        float stepC = to.celsius ? 0.5f : 5f / 9f;
-        int dr = Math.round((to.driverTemp - from.driverTemp) / stepC);
-        for (int i = 0; i < Math.min(Math.abs(dr), 8); i++) control(C_TEMP_DR_UPDN, dr > 0 ? 1 : 2);
-        int ps = Math.round((to.passengerTemp - from.passengerTemp) / stepC);
-        if (to.dual) for (int i = 0; i < Math.min(Math.abs(ps), 8); i++) control(C_TEMP_PS_UPDN, ps > 0 ? 1 : 2);
+        // 1 F per request; counting it in 0.5 C steps drifted the screen a degree from the car). Counted between LO
+        // and HI (TempRange), so a car that reports LO as some far-off number gets one request, not eight. Counted
+        // from what was last asked for while the car hasn't confirmed it yet: two quick taps are two steps.
+        long now = android.os.SystemClock.uptimeMillis();
+        TempRange r = to.range;
+        boolean c = to.celsius;
+        float drFrom = pending(drSent, drSentAt, now) ? drSent : from.driverTemp;
+        int dr = clampSteps(r.steps(drFrom, to.driverTemp, c));
+        for (int i = 0; i < Math.abs(dr); i++) control(C_TEMP_DR_UPDN, dr > 0 ? 1 : 2);
+        if (dr != 0) { drSent = r.moved(drFrom, dr, c); drSentAt = now; }
+        if (to.dual) {
+            float psFrom = pending(psSent, psSentAt, now) ? psSent : from.passengerTemp;
+            int ps = clampSteps(r.steps(psFrom, to.passengerTemp, c));
+            for (int i = 0; i < Math.abs(ps); i++) control(C_TEMP_PS_UPDN, ps > 0 ? 1 : 2);
+            if (ps != 0) { psSent = r.moved(psFrom, ps, c); psSentAt = now; }
+        }
     }
+
+    /** The last temperature asked for and when; NaN once the car has reported it. Worker thread only. */
+    private float drSent = Float.NaN, psSent = Float.NaN;
+    private long drSentAt, psSentAt;
+
+    private static boolean pending(float sent, long at, long now) {
+        return !Float.isNaN(sent) && now - at < Climate.Hold.HOLD_MS;
+    }
+
+    private static int clampSteps(int n) { return Math.max(-8, Math.min(8, n)); }
 
     /** Windshield-only air flow (status values 5 and 10; ccNC's popup uses 10). */
     static boolean isDefrost(int mode) { return mode == 5 || mode == 10; }
@@ -448,6 +496,9 @@ final class DatcSource implements Climate.Source {
         float dr = c ? f[0] : (f[1] - 32f) * 5f / 9f, ps = c ? f[2] : (f[3] - 32f) * 5f / 9f;
         if (dr > -40f && dr < 60f) state.driverTemp = dr;
         if (ps > -40f && ps < 60f) state.passengerTemp = ps;
+        // The car has reached what was asked for: count the next tap from its reading again.
+        if (!Float.isNaN(drSent) && state.range.same(drSent, state.driverTemp, c)) drSent = Float.NaN;
+        if (!Float.isNaN(psSent) && state.range.same(psSent, state.passengerTemp, c)) psSent = Float.NaN;
         Log.i(TAG, "temps=" + java.util.Arrays.toString(f));
         emit();
     }

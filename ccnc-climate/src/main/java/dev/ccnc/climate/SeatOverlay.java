@@ -106,6 +106,7 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
 
     private void hide() {
         ui.removeCallbacks(idle);
+        ui.removeCallbacks(resync);
         if (!attached) return;
         attached = false;
         if (shown == this) shown = null;
@@ -125,6 +126,16 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
 
     private final Climate.Hold hold = new Climate.Hold();
 
+    /** As in MainActivity: when the hold runs out, the car's last reading goes back on screen without waiting. */
+    private final Runnable resync = new Runnable() {
+        @Override public void run() {
+            if (vehicleState != null && source.isVehicle() && hold.accept(vehicleState)) {
+                state = vehicleState.copy();
+                view.setState(state, true);
+            }
+        }
+    };
+
     @Override public void onClimate(Climate.State s) {
         if (source.isVehicle()) vehicleState = s.copy();
         if (source.isVehicle() && !hold.accept(s)) return;   // a tap the car hasn't applied yet stays on screen
@@ -138,6 +149,8 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         if (source.isVehicle()) {
             if (control && vehicleState != null) {
                 hold.tapped(state);
+                ui.removeCallbacks(resync);
+                ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
                 datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
             } else {
                 if (vehicleState != null) state = vehicleState.copy();

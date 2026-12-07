@@ -5,9 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.view.Gravity;
 import android.view.View;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.ccnc.common.Fonts;
@@ -173,78 +171,6 @@ final class Controls {
             float seg = (getWidth() - (n - 1) * gap) / n;
             int idx = Math.round(x / (seg + gap));
             return Math.max(0, Math.min(n - 1, idx)) + 1;
-        }
-    }
-
-    /** Big temperature stepper: − value + with LO/HI at the ends. */
-    static final class TempStepper extends LinearLayout {
-        interface OnTemp { void onTemp(float celsius); }
-
-        private final TextView value;
-        private float celsius;
-        private boolean celsiusUnit = true;
-        private OnTemp cb;
-
-        TempStepper(Context c) {
-            super(c);
-            setOrientation(HORIZONTAL);
-            setGravity(Gravity.CENTER_VERTICAL);
-
-            value = new TextView(c);
-            value.setTextColor(Palette.TEXT);
-            value.setTextSize(52f);
-            value.setTypeface(Fonts.get(c, Fonts.SEMIBOLD)); // the numeric subset has no degree sign or LO/HI
-            value.setGravity(Gravity.CENTER);
-            addView(value, new LayoutParams(0, -2, 1f));
-
-            LinearLayout buttons = new LinearLayout(c);
-            buttons.setOrientation(VERTICAL);
-            addView(buttons, new LayoutParams(Palette.px(c, 48), -2));
-
-            android.widget.Button minus = stepButton(c, "\u2212");
-            android.widget.Button plus = stepButton(c, "+");
-            buttons.addView(minus);
-            buttons.addView(plus);
-
-            minus.setOnClickListener(new OnClickListener() {
-                @Override public void onClick(View v) { step(-0.5f); }
-            });
-            plus.setOnClickListener(new OnClickListener() {
-                @Override public void onClick(View v) { step(0.5f); }
-            });
-        }
-
-        private static android.widget.Button stepButton(Context c, String glyph) {
-            android.widget.Button b = new android.widget.Button(c);
-            b.setText(glyph);
-            b.setTextSize(22f);
-            b.setTypeface(Fonts.get(c, Fonts.SEMIBOLD));
-            b.setTextColor(Palette.TEXT);
-            b.setBackgroundColor(Palette.CARD);
-            b.setMinHeight(0);
-            b.setMinimumHeight(0);
-            b.setPadding(0, 0, 0, 0);
-            return b;
-        }
-
-        void setOnTemp(OnTemp cb) { this.cb = cb; }
-
-        void setTemp(float celsius, boolean celsiusUnit) {
-            this.celsius = celsius;
-            this.celsiusUnit = celsiusUnit;
-            render();
-        }
-
-        private void step(float d) {
-            float t = Math.max(15.5f, Math.min(29f, celsius + d));
-            if (cb != null) cb.onTemp(t);
-        }
-
-        private void render() {
-            if (celsius <= 15.5f) value.setText("LO");
-            else if (celsius >= 29f) value.setText("HI");
-            else if (celsiusUnit) value.setText(String.format(java.util.Locale.US, "%.1f\u00b0", celsius));
-            else value.setText(String.format(java.util.Locale.US, "%d\u00b0", Math.round(celsius * 9f / 5f + 32f)));
         }
     }
 

@@ -99,11 +99,29 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     }
 
     @Override protected void onDestroy() {
+        ui.removeCallbacks(resync);
         source.stop();
         super.onDestroy();
     }
 
     private final Climate.Hold hold = new Climate.Hold();
+    private final android.os.Handler ui = new android.os.Handler();
+
+    /**
+     * When the hold runs out, the car's last reading goes back on screen even if no new reading comes in: a setting
+     * the car refused or never echoed (a temperature it doesn't accept, say) can't leave the screen stuck on it.
+     */
+    private final Runnable resync = new Runnable() {
+        @Override public void run() {
+            if (vehicleState != null && source.isVehicle() && hold.accept(vehicleState)) { state = vehicleState.copy(); render(); }
+        }
+    };
+
+    private void held(Climate.State s) {
+        hold.tapped(s);
+        ui.removeCallbacks(resync);
+        ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
+    }
 
     @Override public void onClimate(Climate.State s) {
         if (source.isVehicle()) vehicleState = s.copy();
@@ -132,12 +150,12 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 seats.rearRightHeat = state.rearRightHeat; seats.rearRightVent = state.rearRightVent;
                 seats.wheelHeat = state.wheelHeat;
                 boolean frontTapped = !state.sameControls(seats);
-                hold.tapped(seats);
+                held(seats);
                 datc.sendChanges(vehicleState, seats);
                 state = seats;
                 if (frontTapped) dev.ccnc.common.Notice.show(this, "This car's climate is set with its own buttons. Seats can be changed here.");
             } else if (control && vehicleState != null) {
-                hold.tapped(state);
+                held(state);
                 datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
             } else { // view only: put back what the car reports
                 if (vehicleState != null) state = vehicleState.copy();
