@@ -587,7 +587,8 @@ final class ClimateView extends View {
     }
 
     /**
-     * Below the divider at y620: back, AUTO, OFF, air-flow preview, A/C, SYNC. Right-hand drive: the row is mirrored
+     * Below the divider at y620: back, AUTO, OFF, seats, air-flow preview, A/C, HEAT, SYNC, DRIVER ONLY (each where the
+     * car has it; eight narrow to fit). Right-hand drive: the row is mirrored
      * (mx), so back sits at the right, next to the driver.
      */
     private float mx(float x, float w) { return rhd ? 1920f - x - w : x; }
@@ -595,18 +596,18 @@ final class ClimateView extends View {
     /**
      * Left edge of bottom-bar item {@code i} of {@code n} (after the back button), {@code w} wide. With all six
      * (AUTO, OFF, seats, air flow, A/C, SYNC) each sits at its ccNC position, centre {@code ccncCx}; when the car
-     * lacks some, what is left is spread evenly over the same stretch (x172 to x1878). Mirrored for right-hand drive.
+     * lacks some or has others (HEAT, DRIVER ONLY), the buttons are spread evenly over the same stretch (x172 to x1878).
+     * Mirrored for right-hand drive.
      */
-    /** The bar holds exactly ccNC's own six (AUTO, OFF, seats, air flow, A/C, SYNC): their fixed places; else spread evenly. */
-    private boolean ccncSix;
-
-    private float slot(int i, int n, float ccncCx, float w) {
+    private float slot(int i, int n, float ccncCx, float w) {   // ccncSix: exactly those six
         float cx = ccncSix ? ccncCx : 172f + 1706f * (i + 0.5f) / n;
         return mx(cx - w / 2f, w);
     }
 
     /** Centre of the air-flow preview in the bottom bar: the mode popup points at it. */
     private float flowCx = 1247f;
+    /** The bar holds exactly ccNC's own six (AUTO, OFF, seats, air flow, A/C, SYNC), set by bottomBar for slot(). */
+    private boolean ccncSix;
 
     private void bottomBar(Canvas c, int mode) {
         img(c, "clm_ic_divider_w", 0f, 620f, 1920f, 255);
@@ -703,7 +704,6 @@ final class ClimateView extends View {
         c.drawBitmap(b, null, r, bmp);
     }
 
-    /** ccNC ClimateToggleButton: 220 x 71, one 38 x 5 indicator at (91,12), caption 32 px at y18 h47; no background. */
     /** A bottom-row button with three level bars (like the seat buttons) instead of one: {@code lit} of 3 on. */
     private void levelToggle(Canvas c, float l, float t, float w, String caption, int lit, Runnable run) {
         RectF b = box(l, t, w, 71f);
@@ -712,6 +712,7 @@ final class ClimateView extends View {
         hit(b, true, run);
     }
 
+    /** ccNC ClimateToggleButton: w (220) x 71, one 38 x 5 indicator centred at y12, caption 32 px at y18 h47; no background. */
     private void toggle(Canvas c, float l, float t, float w, String caption, boolean on, Runnable run) {
         RectF b = box(l, t, w, 71f);
         indicator(c, l + w / 2f - 19f, t + 12f, 38f, on, false);
