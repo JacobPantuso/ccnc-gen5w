@@ -611,6 +611,9 @@ public final class DevMenu {
         b.append("DATC = ").append(service("DATC_SERVICE", "com.hkmc.micom.datc")).append('\n');
         b.append("USM = ").append(service("USM_SERVICE", "com.hkmc.micom.usm")).append('\n');
         b.append("HEVManager = ").append(cls("com.hkmc.hev.HEVManager")).append('\n');
+        b.append("\n[Media]\n");
+        int mode = CarMedia.currentMode(c);
+        b.append("audio mode = ").append(mode < 0 ? "unknown" : "0x" + Integer.toHexString(mode)).append('\n');
         b.append("\n[Profiles]\n");
         try {
             b.append("active = ").append(Profiles.active(c)).append(", key = ").append(Profiles.keyProfile(c)).append('\n');
@@ -648,6 +651,7 @@ public final class DevMenu {
                     + "cat /proc/mounts > \"$R/mounts.txt\" 2>&1\n"
                     + "df > \"$R/df.txt\" 2>&1\n"
                     + "dumpsys activity activities > \"$R/activities.txt\" 2>&1\n"
+                    + "dumpsys activity broadcasts > \"$R/broadcasts.txt\" 2>&1\n"
                     + "dumpsys meminfo > \"$R/meminfo.txt\" 2>&1\n"
                     + "pm list packages -f -i > \"$R/packages.txt\" 2>&1\n"
                     + "nemesis livepatch status > \"$R/livepatch.txt\" 2>&1\n"
