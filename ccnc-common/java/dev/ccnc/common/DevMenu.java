@@ -688,7 +688,7 @@ public final class DevMenu {
             write(new File(raw, "media-apps.txt"), mediaApps(c));
             File[] files = raw.listFiles();
             if (files == null || files.length == 0) return "The collected logs couldn't be read (" + raw + ").";
-            for (File f : files) if (f.isFile() && !f.getName().equals("media-apps.txt")) scrub.harvest(f);   // code names aren't personal     // names first, so every file loses them
+            for (File f : files) if (f.isFile() && !f.getName().equals("media-apps.txt")) scrub.harvest(f);   // names first, so every file loses them (media-apps.txt holds only code names)
             for (File f : files) {
                 if (f.isFile()) scrub.file(f, new File(clean, f.getName()));
             }
@@ -710,7 +710,7 @@ public final class DevMenu {
 
     /** Lines of the broadcast dump that are kept: actions, senders, receivers and section headers, never extras. */
     private static final java.util.regex.Pattern BROADCAST_LINE = java.util.regex.Pattern.compile(
-            "^(?:#\\d+:|Historical|Sticky|Registered|Receiver|ReceiverList|BroadcastFilter|BroadcastRecord|Action:|Category:|"
+            "^(?:#\\d+:|\\* (?:ReceiverList|Sticky action)|Filter #|Historical|Sticky|Registered|Receiver|ReceiverList|BroadcastFilter|BroadcastRecord|Action:|Category:|"
             + "Scheme:|caller=|Active|Pending|ACTIVITY MANAGER|Full MIME|Base MIME|Wild MIME|Schemes:|Non-Data Actions:|"
             + "MIME Typed Actions:|[A-Za-z0-9_.$]+:$)");
 
@@ -790,9 +790,11 @@ public final class DevMenu {
                         || ch == '_' || ch == '.' || ch == '$' || ch == '/' || ch == ';';
                 if (name && run.length() < 200) { run.append((char) ch); continue; }
                 if (run.length() > 6) {
-                    String r = run.toString();
-                    if (r.startsWith("Lcom/hkmc/") || r.startsWith("Lcom/daudio/")) out.add(r);
-                    else if (ACTION_LIKE.matcher(r).matches()) out.add(r);
+                    String r = run.toString();   // may start with the string's length byte, so search inside it
+                    int k = r.indexOf("Lcom/hkmc/");
+                    if (k < 0) k = r.indexOf("Lcom/daudio/");
+                    if (k >= 0) out.add(r.substring(k));
+                    else for (java.util.regex.Matcher m = ACTION_LIKE.matcher(r); m.find(); ) out.add(m.group());
                 }
                 run.setLength(0);
             }
