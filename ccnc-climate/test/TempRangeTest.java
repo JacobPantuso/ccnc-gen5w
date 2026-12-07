@@ -29,15 +29,15 @@ public final class TempRangeTest {
         // Which range: the stock order (new range, EV, region), and the narrow one when anything is unanswered.
         eq("new range", TempRange.NEW, TempRange.pick(1, 0, 0));
         eq("new range on an EV", TempRange.NEW_EV, TempRange.pick(1, 1, 1));
-        eq("new range, EV not answered", TempRange.NEW_EV, TempRange.pick(1, -1, 0));
+        eq("new range, EV not answered", TempRange.NEW, TempRange.pick(1, -1, 0));
         TempRange ev = TempRange.NEW_EV;
-        // The owner's Ioniq 6: stock shows LO at 17 C / 62 F and HI at 27 C / 82 F.
-        eq("EV new range C down to LO", "18.0 17.5 LO", walk(ev, 18f, C, -1));
-        eq("EV new range C up to HI", "26.0 26.5 HI", walk(ev, 26f, C, 1));
-        eq("EV new range F down to LO", "64 63 LO", walk(ev, f(64), F, -1));
-        eq("EV new range F up to HI", "80 81 HI", walk(ev, f(80), F, 1));
-        eq("EV car's 17.0 C reading is LO", "LO", ev.text(17f, C));
-        eq("EV car's 27.0 C reading is HI", "HI", ev.text(27f, C));
+        // The owner's Ioniq 6: stock shows the ends as numbers, never LO or HI.
+        eq("EV new range C down stops at 17", "18.0 17.5 17.0", walk(ev, 18f, C, -1));
+        eq("EV new range C up stops at 27", "26.0 26.5 27.0", walk(ev, 26f, C, 1));
+        eq("EV new range F down stops at 62", "64 63 62", walk(ev, f(64), F, -1));
+        eq("EV new range F up stops at 82", "80 81 82", walk(ev, f(80), F, 1));
+        eq("EV reading past the end shows the end", "17.0", ev.text(16.5f, C));
+        eq("EV reading past the top shows the end", "82", ev.text(f(83), F));
         eq("EV", TempRange.EV, TempRange.pick(0, 1, 0));
         eq("EU", TempRange.EU, TempRange.pick(0, 0, 1));
         eq("other", TempRange.OTHER, TempRange.pick(0, 0, 0));
@@ -89,7 +89,7 @@ public final class TempRangeTest {
         // Unanswered: inside every range, so on an "other" car (63-89 F, 17.5-31.5 C) 62 F / 17 C is LO, never offered.
         eq("safe F", "64 63 LO", walk(TempRange.SAFE, f(64), F, -1));
         eq("safe C", "18.0 17.5 LO", walk(TempRange.SAFE, 18f, C, -1));
-        eq("safe F top", "80 81 HI", walk(TempRange.SAFE, f(80), F, 1));
+        eq("safe F top", "81 82 HI", walk(TempRange.SAFE, f(81), F, 1));
         for (TempRange x : new TempRange[] {TempRange.NEW, TempRange.NEW_EV, TempRange.EU, TempRange.OTHER, TempRange.EV}) {
             eq("safe inside " + x.name + " C", true, TempRange.SAFE.minC >= x.minC && TempRange.SAFE.maxC <= x.maxC);
             eq("safe inside " + x.name + " F", true, TempRange.SAFE.minF >= x.minF && TempRange.SAFE.maxF <= x.maxF);
