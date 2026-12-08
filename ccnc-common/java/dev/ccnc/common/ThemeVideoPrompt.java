@@ -21,37 +21,53 @@ public final class ThemeVideoPrompt {
 
     /** Asks before the pack's start-up video goes in (a NEMESIS package, then a restart); after runs when it closes. */
     public static void askInstall(final Activity a, final String pack, String name, final Runnable after) {
+        final boolean[] picked = {false};
         Popup pop = new Popup(a, "Use " + name + "'s Start-up Video?",
                 "A restart is needed to finish.")
                 .buttons(new String[]{"Cancel", "Use Video"}, new Popup.Pick() {
                     @Override public void onPick(int i) {
                         if (i != 1) return;
-                        new Thread(new Runnable() { @Override public void run() { call(a, "video_install", pack); } }).start();
+                        picked[0] = true;
                         changed = true;
+                        start(a, "video_install", pack, after);
                     }
                 });
-        dismissed(a, pop, after);
+        dismissed(a, pop, picked, after);
         pop.show();
     }
 
     /** Goes back to ccNC's own start-up video, after asking; after runs when it closes. */
     public static void askRemove(final Activity a, Runnable after) {
+        final boolean[] picked = {false};
         Popup pop = new Popup(a, "Use ccNC's Start-up Video?", "A restart is needed to finish.")
                 .buttons(new String[]{"Cancel", "Use ccNC's Video"}, new Popup.Pick() {
                     @Override public void onPick(int i) {
                         if (i != 1) return;
-                        new Thread(new Runnable() { @Override public void run() { call(a, "video_remove", null); } }).start();
+                        picked[0] = true;
                         changed = true;
+                        start(a, "video_remove", null, after);
                     }
                 });
-        dismissed(a, pop, after);
+        dismissed(a, pop, picked, after);
         pop.show();
     }
 
-    private static void dismissed(final Activity a, Popup pop, final Runnable after) {
+    /** Cancelled (or closed): after runs at once. A confirmed change runs it from {@link #start} instead. */
+    private static void dismissed(final Activity a, Popup pop, final boolean[] picked, final Runnable after) {
         if (after != null) pop.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(android.content.DialogInterface d) { if (!a.isFinishing()) after.run(); }
+            @Override public void onDismiss(android.content.DialogInterface d) { if (!picked[0] && !a.isFinishing()) after.run(); }
         });
+    }
+
+    /**
+     * Asks Home to start the change, then runs after on the main thread. Only then does Home report the new choice
+     * (video_info "chosen"): a page refreshed before that showed the old video picked again.
+     */
+    private static void start(final Activity a, final String method, final String arg, final Runnable after) {
+        new Thread(new Runnable() { @Override public void run() {
+            call(a, method, arg);
+            if (after != null) a.runOnUiThread(new Runnable() { @Override public void run() { if (!a.isFinishing()) after.run(); } });
+        } }, "ccncThemeVideoStart").start();
     }
 
     /**

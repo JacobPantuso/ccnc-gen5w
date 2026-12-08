@@ -22,7 +22,7 @@ import dev.ccnc.common.ThemePacks;
  * A theme pack's start-up video on the car (theme.json "boot_video"). The welcome app's video can only change
  * through NEMESIS LivePatch (it checks every patched file at boot), so ccNC builds a small package here,
  * ccnc.theme.video, from the pack's own video and ccNC's tool (assets/themevideo: lp-themevideo, patch.jar, the
- * descriptor), and installs it through the NEMESIS daemon; NEMESIS then restarts the head unit to apply it. One
+ * descriptor), and installs it through the NEMESIS daemon; it plays after the next restart (Setup offers one). One
  * at a time (fixed id): a new theme's video replaces the last one; removing it brings ccNC's own video back after
  * the next restart. Only when the owner picks a theme or its video (ThemeVideoPrompt): automatic theme changes (Day/Night, profiles)
  * never touch it. The welcome app has no separate goodbye video, so a pack's "shutdown_video" isn't used.
@@ -97,16 +97,20 @@ final class ThemeVideo {
         dir.mkdirs();
         File zip = new File(dir, PKG_ID + ".zip");
         try {
+            // @ID@ becomes the tool's argument in NEMESIS's root shell command (unquoted): only safe characters.
             String data = asset(c, "themevideo/NEMESIS.data.in")
-                    .replace("@ID@", packId + "-" + safe(p.version))
+                    .replace("@ID@", safe(packId) + "-" + safe(p.version))
                     .replace("@NAME@", desc(p.name == null ? packId : p.name, packId))
                     .replace("@VERSION@", safe(p.version));
+            byte[] jar = bytes(c.getAssets().open("themevideo/patch.jar"));
+            byte[] tool = tool(bytes(c.getAssets().open("themevideo/lp-themevideo")), packId, v, jar);
             ZipOutputStream z = new ZipOutputStream(new FileOutputStream(zip));
-            put(z, "NEMESIS.data", data.getBytes("UTF-8"));
-            put(z, "bin/lp-themevideo", bytes(c.getAssets().open("themevideo/lp-themevideo")));
-            put(z, "files/patch.jar", bytes(c.getAssets().open("themevideo/patch.jar")));
-            putFile(z, "files/boot.mp4", v);
-            z.close();
+            try {
+                put(z, "NEMESIS.data", data.getBytes("UTF-8"));
+                put(z, "bin/lp-themevideo", tool);
+                put(z, "files/patch.jar", jar);
+                putFile(z, "files/boot.mp4", v);
+            } finally { z.close(); }
             unixModes(zip);
             zip.setReadable(true, false);
             dir.setExecutable(true, false);
@@ -212,6 +216,30 @@ final class ThemeVideo {
         }
         String s = b.toString().replaceAll("\\s+", " ").trim();
         return s.isEmpty() ? fallback : s;
+    }
+
+    /**
+     * The tool with a last comment line naming this pack, its video and ccNC's patch.jar. NEMESIS reuses a step's
+     * earlier output while the package id, version and tool file are the same (not the video or patch.jar), so
+     * without it another theme's video, a new video at the same theme version, or a newer patch.jar would leave the
+     * last output in place.
+     */
+    static byte[] tool(byte[] script, String packId, File video, byte[] jar) throws Exception {
+        CRC32 crc = new CRC32();
+        byte[] buf = new byte[65536];
+        int n;
+        InputStream in = new FileInputStream(video);
+        try { while ((n = in.read(buf)) > 0) crc.update(buf, 0, n); } finally { in.close(); }
+        String end = script.length > 0 && script[script.length - 1] == '\n' ? "" : "\n";
+        CRC32 jc = new CRC32();
+        jc.update(jar, 0, jar.length);
+        String mark = end + "# video " + safe(packId) + " " + video.length() + " " + Long.toHexString(crc.getValue())
+                + " patch " + Long.toHexString(jc.getValue()) + "\n";
+        byte[] m = mark.getBytes("UTF-8");
+        byte[] out = new byte[script.length + m.length];
+        System.arraycopy(script, 0, out, 0, script.length);
+        System.arraycopy(m, 0, out, script.length, m.length);
+        return out;
     }
 
     private static String safe(String v) { return v == null || v.isEmpty() ? "1.0" : v.replaceAll("[^A-Za-z0-9._-]", "_"); }
