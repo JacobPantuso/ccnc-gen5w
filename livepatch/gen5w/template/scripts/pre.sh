@@ -6,6 +6,7 @@
 . ./scripts/common.sh
 wait_android || { log "FAIL: Android isn't up yet; install again once the home screen shows. Nothing was changed."; exit 1; }
 rm -f "$PENDING"   # installing again before the restart that would finish an uninstall: keep Climate and Home
+rm -f "$CCNC_DIR/backend"   # left by the HMG-API mod (ccnc-gen5w): this is the NEMESIS package now
 before=""
 for a in $APPS; do installed "${a#*:}" && before="$before ${a#*:}"; done
 pm_begin

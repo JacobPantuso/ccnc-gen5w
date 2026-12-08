@@ -29,6 +29,7 @@ Everything is built with plain shell scripts, no Gradle.
 | `cd ccnc-home && ./build.sh` | One app, in `build/` (car build, Android 4.4 / API 19). `KEYSTORE=…` signs with another key (default: the SDK debug key) |
 | `TARGET_SDK=30 DEBUGGABLE=1 ./build.sh` | A copy for a modern Android emulator (1920 x 720 AVD). Never ship this one |
 | `V=<version> livepatch/gen5w/mkgen5w.sh` | The release package. Always rebuilds every app as a car build signed with the release key, rebuilds both on-unit tools, runs the patch tool's offline tests, and checks every APK (targetSdk 19, not debuggable, release key), the descriptor and the scripts. Output in `livepatch/gen5w/dist/`: `ccnc.gen5w-<version>-nemesis-package.zip` (Package Store), `-nemesis.zip` (USB stick), `ccnc.gen5w-<version>.sha256` |
+| `V=<version> HMGAPI_SRC=<HMG-API checkout> hmgapi/mkhmgapi.sh` | The same release as an HMG-API mod (`ccnc-gen5w`): runs `mkgen5w.sh` for the apps, then packages them with `hmgapi/template` and signs with the HMG-API author key `keys/hmgapi-author.key` (not in this repository). Output in `hmgapi/dist/`. `hmgapi/test.sh` runs HMG-API's engine on it off the car. The mod has the apps, Home's notification listener and ccNC's root service; the LivePatch steps wait for HMG-API hook points |
 | `livepatch/tool/offline-test.sh` | The patch tool's tests. The file tests need the stock odex files of a CEEV.CAN 250818 unit (`CCNC_STOCK`), which aren't in this repository; without them only the wrapper tests run |
 | `./ccnc-release.sh` | The legacy 1.x packages (separate apps and system packages). Needs the sample theme's artwork, not in this repository |
 
@@ -50,6 +51,7 @@ See [`livepatch/gen5w/README.md`](livepatch/gen5w/README.md).
 | `ccnc-home` | The launcher, theme provider and Theme Store |
 | `ccnc-settings`, `ccnc-climate`, `ccnc-ev`, `ccnc-media`, ... | The apps |
 | `livepatch/gen5w` | The ccNC for Gen5W release package (apps + LivePatch steps) |
+| `hmgapi` | ccNC for Gen5W as an HMG-API mod (template, build and test scripts) |
 | `livepatch/tool` | The LivePatch dex patcher (volume, side pop-ups, climate buttons) |
 | `ccnc-welcome` | The startup-video patcher and videos |
 | `ccnc-apps`, `ccnc-volume`, `ccnc-sideosd`, `ccnc-climatebtn` | Legacy 1.x packages (kept for reference) |

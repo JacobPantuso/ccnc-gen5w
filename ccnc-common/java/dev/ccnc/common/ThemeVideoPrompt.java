@@ -60,7 +60,7 @@ public final class ThemeVideoPrompt {
      * this for automatic theme changes (Day/Night, profiles): it ends in a restart countdown. Any thread.
      */
     public static void follow(android.content.Context c, final String themeId) {
-        if (themeId == null) return;
+        if (themeId == null || !Backend.nemesis()) return;   // the video is a NEMESIS package
         final android.content.Context app = c.getApplicationContext();
         final String pack = themeId.startsWith("pack.") ? themeId.substring(5) : null;
         new Thread(new Runnable() { @Override public void run() {

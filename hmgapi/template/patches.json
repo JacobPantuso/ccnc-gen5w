@@ -1,0 +1,6 @@
+{
+  "changes": [
+    { "type": "setting", "namespace": "secure", "key": "enabled_notification_listeners",
+      "add": ["dev.ccnc.home/dev.ccnc.home.MediaNotificationBlocker"] }
+  ]
+}

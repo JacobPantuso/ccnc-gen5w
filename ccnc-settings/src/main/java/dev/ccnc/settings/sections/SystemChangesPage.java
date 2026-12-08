@@ -51,6 +51,7 @@ public final class SystemChangesPage {
         final String mounts = SystemChanges.mounts();
         String group = null;
         for (final SystemChanges.Step s : SystemChanges.STEPS) {
+            if (!SystemChanges.available(s)) continue;   // the HMG-API mod has no LivePatch steps yet: not listed
             String g = groupOf(s.id);
             if (!g.equals(group)) { p.heading(g); group = g; }
             String sub;
@@ -62,7 +63,7 @@ public final class SystemChangesPage {
                 }
             }, new Fn.SetBool() {
                 @Override public void set(final boolean on) {
-                    if (applying) return;
+                    if (applying || !SystemChanges.available(s)) return;
                     synchronized (writing) { if (writing.containsKey(s.id)) return; writing.put(s.id, on); }
                     host.refresh();
                     new Thread(new Runnable() { @Override public void run() {

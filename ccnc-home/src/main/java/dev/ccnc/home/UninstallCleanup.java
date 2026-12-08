@@ -31,6 +31,9 @@ public final class UninstallCleanup extends BroadcastReceiver {
 
     static synchronized void run(Context c) {
         if (started || !new File(MARK).exists()) return;
+        // The HMG-API mod is installed now (after the NEMESIS package's uninstall): its setup removes the mark, and
+        // these apps are the mod's, not leftovers.
+        if (dev.ccnc.common.Backend.hmgapi()) return;
         if (!restarted()) return;
         started = true;
         new Thread(new Runnable() { @Override public void run() {

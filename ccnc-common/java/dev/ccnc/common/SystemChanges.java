@@ -17,6 +17,8 @@ import java.io.File;
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
+ * The HMG-API mod ({@link Backend#hmgapi}) has no LivePatch steps yet (they wait for HMG-API hook points): those
+ * switches aren't listed in Setup and can't be changed ({@link #available}); the runtime ones work as in the package.
  */
 public final class SystemChanges {
     private SystemChanges() {}
@@ -76,6 +78,11 @@ public final class SystemChanges {
         return null;
     }
 
+    /** The change can be made with the way ccNC is installed (the HMG-API mod has no LivePatch steps yet). */
+    public static boolean available(Step s) { return s.kind == RUNTIME || !Backend.hmgapi(); }
+
+    static final String NOT_IN_MOD = "Not available with HMG-API yet.";
+
     /** The Settings.Global key of a RUNTIME step: "0" = off, anything else (or nothing) = on. */
     private static String runtimeKey(String id) { return id.equals("callscreen") ? CALLSCREEN : HARDKEYS; }
 
@@ -101,11 +108,11 @@ public final class SystemChanges {
     }
 
     /** ccNC Home: the volume step is turned off and was rebuilt that way, so the stock strip is back and ccNC's bar stays out. */
-    public static boolean volumeBarOff() { return "off".equals(record("volume")); }
+    public static boolean volumeBarOff() { return Backend.hmgapi() || "off".equals(record("volume")); }
 
     /** A LivePatch step whose files don't match what the owner asked for yet: {@link #apply} rebuilds them. */
     public static boolean needsApply(Context c, Step s) {
-        if (s.kind != LIVEPATCH) return false;
+        if (s.kind != LIVEPATCH || !available(s)) return false;
         String r = record(s.id);
         boolean want = wanted(c, s);
         if (want) return r.equals("off");
@@ -141,6 +148,7 @@ public final class SystemChanges {
     /** The one line under a step's switch: what the switch does, unless the car's state needs saying instead. */
     public static String caption(Context c, Step s, String mounts) {
         final String later = "Takes effect after a restart.";
+        if (!available(s)) return NOT_IN_MOD;
         boolean want = wanted(c, s);
         if (s.kind == RUNTIME) return want ? s.whenOn : s.whenOff;
         String r = record(s.id);
@@ -159,6 +167,7 @@ public final class SystemChanges {
      * keys apply at once. Returns null when done, else why not.
      */
     public static String set(Step s, boolean on) {
+        if (!available(s)) return NOT_IN_MOD;
         String cmd;
         if (s.kind == RUNTIME) {
             cmd = "settings put global " + runtimeKey(s.id) + " " + (on ? "1" : "0");

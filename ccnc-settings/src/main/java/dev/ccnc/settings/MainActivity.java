@@ -223,7 +223,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
             }
         }
         entries.add(new Entry("Return to Stock Launcher", null, null, null, "launcher"));
-        entries.add(new Entry("NEMESIS", null, null, null, "nemesis"));
+        if (dev.ccnc.common.Backend.nemesis()) entries.add(new Entry("NEMESIS", null, null, null, "nemesis"));
     }
 
     private static boolean isAlexa(String s) { return s != null && s.trim().equalsIgnoreCase("Alexa"); }

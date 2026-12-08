@@ -51,6 +51,7 @@ import java.util.Map;
  *   Reboot         asks first (a ccNC confirm popup), then setprop sys.powerctl reboot through NEMESIS root
  * Root goes through the NEMESIS CLI: /data/ccnc/nemesis-d (non-SUID copy: the NEMESIS daemon, full root), else
  * /system/xbin/nemesis (SUID: a limited root when an app runs it). Both are tried; the popup says which worked.
+ * The HMG-API mod tries its own root service first (RootServer, Backend.hmgapi()).
  */
 public final class DevMenu {
     private DevMenu() {}
@@ -300,8 +301,10 @@ public final class DevMenu {
             final TextView[] pv = new TextView[PATCHES.length];
             for (int i = 0; i < PATCHES.length; i++) pv[i] = row(PATCHES[i][1], "checking…", 0);
             heading("Tools");
-            row("NEMESIS CLI", new File(NEMESIS[1]).exists() ? "present" : "missing", new File(NEMESIS[1]).exists() ? GOOD : BAD);
-            boolean tools = new File(DIR + "/verify.sh").exists() && new File(NEMESIS[0]).exists();
+            boolean mod = Backend.hmgapi();
+            row("Installed As", mod ? "HMG-API mod" : "NEMESIS package", 0);
+            row("NEMESIS CLI", new File(NEMESIS[1]).exists() ? "present" : "missing", new File(NEMESIS[1]).exists() ? GOOD : mod ? 0 : BAD);
+            boolean tools = new File(DIR + "/verify.sh").exists() && (mod || new File(NEMESIS[0]).exists());
             row("Dev tools (" + DIR + ")", tools ? "installed" : "missing", tools ? GOOD : WARN);
             boolean hmg = new File("/system/xbin/hmgapid").exists() || new File("/system/bin/hmgapid").exists() || new File("/data/hmgapi").exists();
             row("HMG-API", hmg ? "present" : "not found", 0);
@@ -480,7 +483,7 @@ public final class DevMenu {
                     for (String l : r[0].split("\n")) if (l.startsWith("DIR ")) dir = l.substring(4);
                     note("Saved to " + (dir == null ? "the USB stick" : dir) + ". Wait a moment before removing the stick.");
                 } else {
-                    note("Writing to the USB stick needs NEMESIS root:\n" + r[0]);
+                    note("Writing to the USB stick needs root:\n" + r[0]);
                     heading("Summary");
                     note(r[1]);
                 }
@@ -621,6 +624,7 @@ public final class DevMenu {
                     .append(Profiles.setting(c, "auto_advance", 3)).append('\n');
         } catch (Throwable t) { b.append(t).append('\n'); }
         b.append("\n[Tools]\n");
+        b.append("installed as = ").append(Backend.hmgapi() ? "HMG-API mod" : "NEMESIS package").append('\n');
         b.append("NEMESIS CLI = ").append(new File(NEMESIS[1]).exists()).append(", dev tools = ").append(new File(DIR + "/verify.sh").exists()).append('\n');
         return b.toString();
     }
@@ -657,6 +661,7 @@ public final class DevMenu {
                     + "nemesis livepatch status > \"$R/livepatch.txt\" 2>&1\n"
                     + "for f in " + LP_DIR + "/*; do [ -f \"$f\" ] && echo \"$f: $(cat \"$f\")\"; done >> \"$R/livepatch.txt\" 2>&1\n"
                     + "ls -lR " + DIR + " > \"$R/ccnc-files.txt\" 2>&1\n"
+                    + "for f in /data/hmgapi/logs/ccnc-gen5w/*.log; do [ -f \"$f\" ] && cat \"$f\"; done > \"$R/hmgapi-mod.txt\" 2>&1\n"
                     + "cat /data/data/dev.ccnc.home/files/startup.log > \"$R/startup-diary.txt\" 2>&1\n"
                     + "[ -f /data/anr/traces.txt ] && cp /data/anr/traces.txt \"$R/anr-traces.txt\"\n"
                     + "ls -l /data/tombstones > \"$R/tombstones.txt\" 2>&1\n"
@@ -821,6 +826,21 @@ public final class DevMenu {
      */
     public static String root(String cmd, long timeoutMs) {
         StringBuilder why = new StringBuilder();
+        // The HMG-API mod: its own root service (RootServer) first; NEMESIS may not be on the unit at all.
+        boolean mod = Backend.hmgapi();
+        if (mod) {
+            // Once the service has run the command, its answer stands (no second run through NEMESIS); NEMESIS only
+            // when the service isn't there.
+            Object[] r = RootServer.run(cmd, timeoutMs);
+            int code = (Integer) r[0];
+            String o = (String) r[1];
+            if (o.length() > 1500) o = "…" + o.substring(o.length() - 1500);
+            Log.i(TAG, "@" + RootServer.NAME + " '" + cmd + "' -> " + code + "\n" + o);
+            if (code == 0) return "Ran through ccNC's root service (exit 0)\n" + o.trim();
+            if (code > 0) return "ccNC's root service: " + (code == 124 ? "timed out after " + timeoutMs / 1000 + " s" : "exit " + code) + "\n" + o.trim();
+            if (code == -2) return "ccNC's root service: " + o.trim();   // sent: it may have run, so not again through NEMESIS
+            why.append("ccNC root service: ").append(o.trim()).append('\n');
+        }
         for (String bin : NEMESIS) {
             if (!new File(bin).exists()) { why.append(bin).append(": missing\n"); continue; }
             // The daemon copy is made at install; after a NEMESIS update it's an old CLI, so it's skipped until the
@@ -863,8 +883,9 @@ public final class DevMenu {
                 why.append(bin).append(": ").append(t.getMessage()).append('\n');
             }
         }
-        return "No NEMESIS root for ccNC:\n" + why.toString().trim();
+        return (mod ? "No root for ccNC:\n" : "No NEMESIS root for ccNC:\n") + why.toString().trim();
     }
+
 
     // ---- helpers ----
 
@@ -882,6 +903,7 @@ public final class DevMenu {
      * 1.x byte patch by md5; else off.
      */
     static Object[] patchState(int i, String mounts) {
+        if (Backend.hmgapi()) return new Object[]{"Not in the HMG-API mod yet", 0};
         String path = PATCHES[i][2];
         boolean mounted = false;
         if (mounts != null) for (String l : mounts.split("\n")) {

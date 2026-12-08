@@ -1,0 +1,21 @@
+{
+  "id": "ccnc-gen5w",
+  "name": "ccNC for Gen5W",
+  "version": "@VERSION@",
+  "hmgapi": ">=1.1.0",
+  "authors": ["JacobPantuso"],
+  "license": "MIT",
+  "repo": "https://github.com/JacobPantuso/ccnc-gen5w",
+  "description": "ccNC Home and ccNC apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Voice Memo and Profile. The changes to the car's own volume strip, side popups, climate buttons, start-up screen and USB messages aren't in this version yet.",
+  "apps": [
+@APPS@
+  ],
+  "provides": {
+    "launcher": [{ "package": "dev.ccnc.home", "class": ".HomeActivity" }]
+  },
+  "services": [
+    { "name": "root", "jar": "apps/home.apk", "class": "dev.ccnc.common.RootServer",
+      "args": ["--setup", "bin/setup.sh"], "user": "root", "start": "android", "restart": true }
+  ],
+  "nemesis_conflicts": ["ccnc.gen5w", "ccnc.apps", "ccnc.home", "ccnc.volume", "ccnc.sideosd", "ccnc.climatebtn", "ccnc.welcome"]
+}
