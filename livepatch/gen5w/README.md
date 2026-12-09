@@ -1,6 +1,6 @@
 # ccnc.gen5w: the ccNC for Gen5W package
 
-Everything in one required NEMESIS package: the 11 ccNC apps (pm installed, /system untouched) plus the
+Everything in one required NEMESIS package: the 13 ccNC apps (pm installed, /system untouched) plus the
 LivePatch steps (NEMESIS mounts patched copies at boot; nothing is written to /system):
 
 | step | target | tool | on a firmware it doesn't fit |
@@ -18,7 +18,7 @@ Build: `V=<version> ./mkgen5w.sh` (always a clean car build signed with keys/ccn
 | Phase | What happens |
 |---|---|
 | LivePatch prepare | NEMESIS runs each step's tool on the stock file. Doesn't fit → file left stock (exit 10); tool error → install stops, nothing committed. Each tool records its result in `/data/ccnc/livepatch/<step>` for the developer menu. |
-| `scripts/pre.sh` | Installs the 11 apps (one `sys.boot_completed` toggle around all of them). If one fails, the apps this run added are removed again and the install stops **before** NEMESIS commits the patches. |
+| `scripts/pre.sh` | Installs the 13 apps (one `sys.boot_completed` toggle around all of them). If one fails, the apps this run added are removed again and the install stops **before** NEMESIS commits the patches. |
 | commit | NEMESIS records the package; the patched files are mounted at the next restart. |
 | `scripts/post.sh` | Turns on the notification listener, developer-menu tools, missing step records (from `nemesis livepatch status`), HMG-API stock copies of `automotive-service.odex` and `RightScreenHome.odex` (from `nemesis livepatch stock`; recorded in `/data/ccnc/hmgapi-stock`, refreshed when stock changes). Never fails the install. |
 | update | The old version's `preun.sh` sees the new version staged and keeps the apps; the new `pre.sh` installs over them. |
