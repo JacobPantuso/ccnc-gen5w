@@ -4,7 +4,7 @@ export PATH=/data/nemesis/bin:/sbin:/vendor/bin:/system/sbin:/system/bin:/system
 umask 022
 ID=ccnc.gen5w
 # file:package, Home last (it's the one people open first)
-APPS="settings:dev.ccnc.settings climate:dev.ccnc.climate media:dev.ccnc.media weather:dev.ccnc.weather phone:dev.ccnc.phone radio:dev.ccnc.radio voicememo:dev.ccnc.voicememo profile:dev.ccnc.profile ev:dev.ccnc.ev phev:dev.ccnc.phev navi:dev.ccnc.navi home:dev.ccnc.home"
+APPS="settings:dev.ccnc.settings climate:dev.ccnc.climate media:dev.ccnc.media weather:dev.ccnc.weather phone:dev.ccnc.phone radio:dev.ccnc.radio voicememo:dev.ccnc.voicememo profile:dev.ccnc.profile ev:dev.ccnc.ev phev:dev.ccnc.phev navi:dev.ccnc.navi storage:dev.ccnc.storage home:dev.ccnc.home"
 LISTENER=dev.ccnc.home/dev.ccnc.home.MediaNotificationBlocker
 # Files LivePatch changes that HMG-API's hook map checks by md5: HMG-API takes /data/hmgapi/stock/<path> as the
 # stock file, so its hooks stay on. Our copies are recorded in $HS_MARKS (md5 per file) so uninstall removes only ours.

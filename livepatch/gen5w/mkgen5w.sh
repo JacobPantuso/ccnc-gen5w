@@ -11,7 +11,7 @@ V=${V:?set the package version, e.g. V=2.0.3 ./mkgen5w.sh}
 case $V in *[!0-9.]*|.*|*.) echo "V must be dotted numbers, got '$V'"; exit 1;; esac
 NEMESIS_MIN=${NEMESIS_MIN:-1.17.1}
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../.." && pwd)
-APPS="settings climate media weather phone radio voicememo profile ev phev navi home"
+APPS="settings climate media weather phone radio voicememo profile ev phev navi storage home"
 KEYSTORE=${CCNC_KEYSTORE:-$R/keys/ccnc-apps.keystore}
 KEYSTORE_PASS=${CCNC_KEYSTORE_PASS:-android}
 KEYSTORE_ALIAS=${CCNC_KEYSTORE_ALIAS:-androiddebugkey}
