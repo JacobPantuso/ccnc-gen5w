@@ -66,6 +66,7 @@ final class EvData {
     static int half(int v) { return v >= 0 && v <= 200 ? v / 2 : -1; }
 
     private Object mgr;
+    private android.content.SharedPreferences prefs;
     private Method get;
     private String error;
 
@@ -73,6 +74,7 @@ final class EvData {
         try {
             Class<?> c = Class.forName("com.hkmc.hev.HEVManager");
             mgr = c.getConstructor(Context.class).newInstance(ctx);
+            prefs = ctx.getSharedPreferences("ev", Context.MODE_PRIVATE);
             get = c.getMethod("getHEVStatus", int.class);
             // Ask the car for the schedule frames once (read requests, as the stock EV app does on start).
             for (String m : new String[]{"getDepartTimeNClimateSet", "getEconomicChargeTime"})
@@ -127,13 +129,16 @@ final class EvData {
      * battery care = heater sum 0x44 x 100 + DATC battery sum 0x34 (Wh). Right now: drive = signed 10-bit 0x45 + 0x46 (kW),
      * climate = 0x4f x 2 / 100, electronics = 0x24 / 100, battery = (0x33 x 2 + 0x43 x 10) / 100 (kW).
      * Regeneration = motor generating sums 0x59 + 0x5a (Wh); the stock app doesn't show it.
+     * Cars on CAN DB generation 0/1 use other sources: {@link #energyGen1}.
      */
     private void energy(Snapshot s) {
+        int gen = generation();
+        if (gen != NO_GEN && gen < 2) { energyGen1(s, gen); return; }
         Integer m1 = signed(0x47, 16), m2 = signed(0x48, 16);
         s.whDrive = m1 != null && m2 != null ? m1 + m2 : -1;
         s.whClimate = raw(0x42, 0xffff);
         int ldc = raw(0x49, 0xffff);
-        s.whElec = ldc < 0 ? -1 : ldc * 10;
+        s.whElec = ldc < 0 || ldc == 0xff ? -1 : ldc * 10;   // 0xff = not reported (stock ElectricPowerData)
         int heat = raw(0x44, 0xffff), datc = raw(0x34, 0xffff);
         s.whBatt = heat < 0 && datc < 0 ? -1 : Math.max(0, heat) * 100 + Math.max(0, datc);
         int g1 = raw(0x59, 0xffff), g2 = raw(0x5a, 0xffff);
@@ -144,6 +149,61 @@ final class EvData {
         s.kwClimate = cl < 0 ? Float.NaN : cl * 2 / 100f;
         s.kwElec = el < 0 ? Float.NaN : el / 100f;
         s.kwBatt = b1 < 0 && b2 < 0 ? Float.NaN : (Math.max(0, b1) * 2 + Math.max(0, b2) * 10) / 100f;
+    }
+
+    private static final int NO_GEN = Integer.MIN_VALUE;
+
+    /**
+     * HEVManager.getCanDBGenerationInfo(): the stock app's switch between the two energy layouts (below 2 = the older
+     * one). NO_GEN when the framework hasn't got it: those keep the generation 2 layout, as before.
+     */
+    private int generation() {
+        try { return ((Number) mgr.getClass().getMethod("getCanDBGenerationInfo").invoke(mgr)).intValue(); }
+        catch (Throwable t) { return NO_GEN; }
+    }
+
+    /**
+     * VCMS ready (0x3c = 1), latched like the stock app (its vehicle state 2, kept in its prefs once seen): it then
+     * scales the generation 0/1 battery figures by 10 more.
+     */
+    private boolean vcmsReady() {
+        if (read(0x3c) == 1 && prefs != null && !prefs.getBoolean("vcms_rdy", false)) prefs.edit().putBoolean("vcms_rdy", true).apply();
+        return prefs != null && prefs.getBoolean("vcms_rdy", false);
+    }
+
+    private static int at(int[] a, int i) { return a != null && i < a.length ? a[i] : -1; }
+
+    /**
+     * Energy on CAN DB generation 0/1 cars (first Kona EV and others), as the stock EV3 app's f.cu() reads them there.
+     * Since the trip started: drive = getDrivingHistory()[0] - [1] (both 0xffff = no history: nothing shown), climate
+     * = [2] - DATC battery sum 0x34, electronics = [3] x 10 (0xff = not reported), battery care = getCO2Rdc()[3] x 10
+     * (x 100 once VCMS is ready) + 0x34 (Wh). Right now: drive = signed 10-bit 0x25, climate = (0x2a + off-peak data
+     * [10] - 0x33 x 4) / 100 (not below 0), electronics = 0x24 / 100, battery = (0x33 x 4 + getCO2Rdc()[2], x 10 once
+     * VCMS is ready) / 100 (kW).
+     * The stock app reads no regeneration on these cars, so none is shown.
+     */
+    private void energyGen1(Snapshot s, int gen) {
+        int[] h = arr("getDrivingHistory"), co2 = arr("getCO2Rdc"), eco = arr("getLastEconomicChargeTime");
+        int h0 = at(h, 0), h1 = at(h, 1), h2 = at(h, 2), h3 = at(h, 3), datc = raw(0x34, 0xffff);
+        boolean vcms = vcmsReady(), noHistory = h == null || h.length < 4 || (h0 == 0xffff && h1 == 0xffff);
+        int c3 = at(co2, 3);
+        if (noHistory) { s.whDrive = s.whClimate = s.whElec = s.whBatt = -1; }
+        else {
+            s.whDrive = h0 - h1;
+            s.whClimate = h2 < 0 ? -1 : Math.max(0, h2 - Math.max(0, datc));
+            s.whElec = h3 < 0 || h3 == 0xff ? -1 : h3 * 10;
+            s.whBatt = c3 < 0 && datc < 0 ? -1 : Math.max(0, c3) * (vcms ? 100 : 10) + Math.max(0, datc);
+        }
+        s.whRegen = -1;
+        Integer d = signed(0x25, 10);
+        s.kwDrive = d != null ? d : Float.NaN;
+        int b = raw(0x33, 0xffff), cl = raw(0x2a, 0xffff), e10 = at(eco, 10), el = raw(0x24, 0xffff), c2 = at(co2, 2);
+        int b4 = Math.max(0, b) * 4;
+        s.kwClimate = cl < 0 ? Float.NaN : Math.max(0f, (cl + Math.max(0, e10) - b4) / 100f);
+        s.kwElec = el < 0 ? Float.NaN : el / 100f;
+        s.kwBatt = b < 0 && c2 < 0 ? Float.NaN : (b4 + Math.max(0, c2) * (vcms ? 10 : 1)) / 100f;
+        Log.i(TAG, "gen=" + gen + " vcms=" + vcms + " history=" + java.util.Arrays.toString(h) + " co2=" + java.util.Arrays.toString(co2)
+                + " 0x25=" + read(0x25) + " 0x2a=" + cl + " 0x33=" + b + " 0x34=" + datc + " eco10=" + e10);
     }
 
     Snapshot snapshot() {
@@ -169,7 +229,7 @@ final class EvData {
         s.live = s.soc >= 0 || s.dte >= 0;
         Log.i(TAG, "wh drive=" + s.whDrive + " climate=" + s.whClimate + " elec=" + s.whElec + " batt=" + s.whBatt + " regen=" + s.whRegen
                 + " kw drive=" + s.kwDrive + " climate=" + s.kwClimate + " elec=" + s.kwElec + " batt=" + s.kwBatt);
-        Log.i(TAG, "soc=" + s.soc + " dte=" + s.dte + " unit=" + s.tripUnit + " chg=" + s.chargeState + " rem=" + s.remMin
+        Log.i(TAG, "gen=" + generation() + " soc=" + s.soc + " dte=" + s.dte + " unit=" + s.tripUnit + " chg=" + s.chargeState + " rem=" + s.remMin
                 + " tgt=" + s.targetSlow + "/" + s.targetQuick + " fast=" + s.fast + " std=" + s.std + " odo=" + s.odo + " eco=" + s.eco
                 + " depart=" + java.util.Arrays.toString(s.depart) + " offpeak=" + java.util.Arrays.toString(s.offPeak));
         return s;
