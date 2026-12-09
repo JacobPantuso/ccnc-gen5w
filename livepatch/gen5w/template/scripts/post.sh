@@ -4,6 +4,8 @@
 # but don't fail the install: everything that matters is already in place. LivePatch mounts the patched files at
 # the next restart.
 . ./scripts/common.sh
+rm -f "$INSTALLING" "$INSTALLING.pid"   # NEMESIS finished: pre.sh's watcher keeps the apps
+rm -f "$PENDING"      # installed again before the restart that would finish an uninstall: keep Climate and Home
 listener_on && log "notification listener on"
 [ -f ./scripts/devtools.sh ] && sh ./scripts/devtools.sh
 

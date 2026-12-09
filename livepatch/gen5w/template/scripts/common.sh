@@ -12,6 +12,8 @@ HMG_FILES="/system/framework/automotive-service.odex /system/app/RightScreenHome
 HS_MARKS=/data/ccnc/hmgapi-stock
 
 log() { echo "ccNC: $1"; }
+# To NEMESIS's log (stdout) and logcat: for a background step, whose stdout goes nowhere.
+say() { log "$1"; /system/bin/log -t ccNC "$1" >/dev/null 2>&1; }
 
 toast() {
     [ "$(getprop sys.boot_completed)" = 1 ] || return 0
@@ -34,12 +36,14 @@ md5_of() { set -- $(md5 "$1" 2>/dev/null); echo "$1"; }
 pm_begin() { trap 'setprop sys.boot_completed 1' EXIT; setprop sys.boot_completed 0; }
 pm_end() { setprop sys.boot_completed 1; trap - EXIT; }
 pm_install() {
-    cp "files/apks/$1.apk" "/data/local/tmp/ccnc-$1.apk" || return 1
+    # A copy cut short (no space left) would stay behind and take more of the space that's missing.
+    cp "files/apks/$1.apk" "/data/local/tmp/ccnc-$1.apk" || { rm -f "/data/local/tmp/ccnc-$1.apk"; nospace=1; log "$1: couldn't copy the apk"; return 1; }
     chmod 644 "/data/local/tmp/ccnc-$1.apk"
     r=$(pm install -r "/data/local/tmp/ccnc-$1.apk" 2>&1)
     rm -f "/data/local/tmp/ccnc-$1.apk"
     echo "$r"
     case $r in *Success*) return 0 ;; esac
+    case $r in *INSUFFICIENT_STORAGE*) nospace=1 ;; esac
     case $r in *INCONSISTENT_CERTIFICATES*) log "$1: the installed copy is signed with another key (a build from another machine?)";; esac
     return 1
 }
@@ -49,6 +53,31 @@ installed() { pm path "$1" 2>/dev/null | grep -q "^package:"; }
 # developer-menu tools (verify.sh, nemesis-d) and, between an uninstall and the restart, uninstall-pending.
 CCNC_DIR=/data/ccnc
 PENDING=$CCNC_DIR/uninstall-pending
+# Written by pre.sh once the apps are in, removed by post.sh: still there once NEMESIS's install process has ended means
+# NEMESIS stopped after pre.sh (pre.sh's watcher then removes the apps that install added). Line 1 fresh|update,
+# line 2 the packages that install added.
+INSTALLING=$CCNC_DIR/install-unfinished
+
+# Bytes in a file, 0 when unknown (toolbox ls -l: mode owner group size date time name).
+size_of() { set -- $(/system/bin/ls -l "$1" 2>/dev/null); case $4 in ''|*[!0-9]*) echo 0 ;; *) echo "$4" ;; esac; }
+# Column $1 of toolbox df for /data in KB (2 size, 4 free), nothing when df's answer isn't understood
+# ("/data 991.9M 660.2M 331.7M 4096"). /system/bin's df and ls: another package's busybox in /data/nemesis/bin prints
+# other columns.
+data_kb() {
+    c=$1
+    set -- $(/system/bin/df /data 2>/dev/null | grep "^/data ")
+    [ $# -ge "$c" ] || return 1
+    shift $((c - 1)); v=$1
+    case $v in *[KMG]) u=${v#"${v%?}"}; n=${v%?} ;; *) return 1 ;; esac
+    i=${n%%.*}; f=0
+    case $n in *.*) f=${n#*.}; f=${f%"${f#?}"} ;; esac
+    case "$i$f" in ''|*[!0-9]*) return 1 ;; esac
+    case $u in
+        K) echo "$i" ;;
+        M) echo $((i * 1024 + f * 1024 / 10)) ;;
+        G) echo $((i * 1048576 + f * 1048576 / 10)) ;;
+    esac
+}
 # Steps turned off in ccNC Setup (General > ccNC System Changes): one file per step name. The step tools leave that
 # file stock; kept over updates, removed with the rest of /data/ccnc on uninstall.
 LP_OFF=$CCNC_DIR/lp-off
