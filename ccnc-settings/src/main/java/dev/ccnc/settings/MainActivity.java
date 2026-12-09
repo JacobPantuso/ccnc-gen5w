@@ -222,8 +222,16 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
                 entries.add(new Entry(n.title, s, null, s != null ? s.icon() : null, null));
             }
         }
+        // ccNC Storage opens from here only: it isn't a card on Home (Curated.SKIP).
+        if (installed(STORAGE_PKG)) entries.add(new Entry("Storage", null, null, null, "storage"));
         entries.add(new Entry("Return to Stock Launcher", null, null, null, "launcher"));
         entries.add(new Entry("NEMESIS", null, null, null, "nemesis"));
+    }
+
+    private static final String STORAGE_PKG = "dev.ccnc.storage";
+
+    private boolean installed(String pkg) {
+        try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Throwable t) { return false; }
     }
 
     private static boolean isAlexa(String s) { return s != null && s.trim().equalsIgnoreCase("Alexa"); }
@@ -282,7 +290,8 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         tl.leftMargin = 30; tl.topMargin = 30;
         c.addView(t, tl);
         Bitmap ic = e.icon != null ? Skin.bmp(this, e.icon) : null;
-        if (ic == null) ic = Art.icon(this, "launcher".equals(e.special) ? "general" : "nemesis".equals(e.special) ? "customization_frs" : null);
+        if (ic == null) ic = Art.icon(this, "launcher".equals(e.special) || "storage".equals(e.special) ? "general"
+                : "nemesis".equals(e.special) ? "customization_frs" : null);
         if (ic != null) {
             ImageView iv = new ImageView(this);
             iv.setImageBitmap(Art.ink(ic)); // light themes: white line icons in the text ink, coloured ones kept
@@ -597,6 +606,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
                 if (getPackageManager().resolveActivity(i, 0) == null) i = getPackageManager().getLaunchIntentForPackage("com.android.launcher3");
                 if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else dev.ccnc.common.Notice.warn(this, "--");
+            } else if (s.equals("storage")) {
+                startActivity(new Intent().setComponent(new ComponentName(STORAGE_PKG, STORAGE_PKG + ".MainActivity"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } else if (s.equals("nemesis")) {
                 startActivity(new Intent().setComponent(new ComponentName("com.nemesis.manager", "com.nemesis.manager.MainActivity"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

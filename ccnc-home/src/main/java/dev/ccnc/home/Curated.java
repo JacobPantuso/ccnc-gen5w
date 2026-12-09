@@ -142,6 +142,7 @@ final class Curated {
     /** Popups, sub-screens and helpers that are launchable but aren't apps: never a card. */
     static final Set<String> SKIP = new HashSet<String>(Arrays.asList(
             PROJECTION_SETTINGS,
+            "dev.ccnc.storage/.MainActivity",   // opens from Setup only
             "com.daudio.app.voicememo/.StorageFullPopUpActivity",
             "com.daudio.app.voicememo/.VoiceMemoActivityPopup",
             "com.hkmc.telematics.apps.Vrm.main/com.hkmc.telematics.apps.Vrm.settings.ui.SettingMenuUVO",
