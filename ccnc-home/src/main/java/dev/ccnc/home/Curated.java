@@ -70,7 +70,6 @@ final class Curated {
             {"com.SoundHound/.page.SoundHoundActivity", "SoundHound", Icons.Kind.MEDIA, "voicerecognition"},
             {"com.android.rear_care/.RearCareModeMainActivity", "Rear Seat", Icons.Kind.PROFILE, "vehicle"},
             {"com.android.vehiclesettings/.VehicleSetting", "Vehicle Settings", Icons.Kind.SETTINGS, "set_vehicle"},
-            {"dev.ccnc.storage/.MainActivity", "Storage", Icons.Kind.SETTINGS, "general"},
             {NEMESIS_KEY, "NEMESIS", Icons.Kind.SETTINGS, "customization_frs"},
             // hidden by default (see DEFAULT_HIDDEN), named for the "Show hidden apps" list
             {"com.android.btsettings/com.android.settings2.bluetooth.BluetoothSettings", "Bluetooth Settings", Icons.Kind.SETTINGS, "set_bluetooth"},
@@ -143,6 +142,7 @@ final class Curated {
     /** Popups, sub-screens and helpers that are launchable but aren't apps: never a card. */
     static final Set<String> SKIP = new HashSet<String>(Arrays.asList(
             PROJECTION_SETTINGS,
+            "dev.ccnc.storage/.MainActivity",   // opens from Setup only
             "com.daudio.app.voicememo/.StorageFullPopUpActivity",
             "com.daudio.app.voicememo/.VoiceMemoActivityPopup",
             "com.hkmc.telematics.apps.Vrm.main/com.hkmc.telematics.apps.Vrm.settings.ui.SettingMenuUVO",

@@ -82,7 +82,7 @@ by itself: when the car joins Wi-Fi, ccNC only tells you about new themes and up
 ccNC-style versions of **Radio**, **Phone**, **Weather**, **Navigation**, **Voice Memo** and **Profile**, in the
 same layout, fonts and theme as the rest.
 
-**Storage** shows how full the head unit is and what uses the space, biggest first, and clears leftover
+**Storage** (opened from Setup) shows how full the head unit is and what uses the space, biggest first, and clears leftover
 install files and the caches of ccNC and added apps (it asks first; car apps are never touched).
 
 ## System changes
