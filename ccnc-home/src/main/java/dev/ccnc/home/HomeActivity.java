@@ -563,8 +563,15 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 java.lang.reflect.Method g = c.getMethod("getHEVStatus", int.class);
                 int raw = ((Number) g.invoke(m, 0x19)).intValue();
                 soc = raw >= 0 && raw <= 200 ? raw / 2 : -1;   // whole percent, the half dropped, as the cluster shows it
+                // Range as ccNC EV reads it: ELECTRIC_DTE 0x9, else TOTAL_DTE 0xb; 0xffff = not reported. Older cars
+                // (first Kona EV) report neither: range is (byte 2 << 8) + byte 1 of 0x26, as the stock EV app reads it.
                 int e = ((Number) g.invoke(m, 0x9)).intValue(), t = ((Number) g.invoke(m, 0xb)).intValue();
-                range = e >= 0 ? e : t;
+                range = e >= 0 && e < 0xffff ? e : t >= 0 && t < 0xffff ? t : -1;
+                if (range < 0) {
+                    int p = ((Number) g.invoke(m, 0x26)).intValue();
+                    int r = p > 0 && p != 0xffff && p < 0xffffff ? ((p >> 16) & 0xff) << 8 | ((p >> 8) & 0xff) : -1;
+                    range = r > 0 && r <= 0x3fe ? r : -1;   // over 1022 isn't a reading
+                }
                 unit = ((Number) g.invoke(m, 0xc)).intValue();
                 // Charging as ccNC EV reads it: FAST_CHARGING 0x28 or STD_CHA 0x1c; time left 0x15 (min); the limit
                 // for that kind of charging, TARGET_SOC_QUICK 0x23 / _SLOW 0x22 (0.5 % steps).
@@ -576,7 +583,10 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                     limit = lim > 0 && lim <= 200 ? lim / 2 : -1;
                     if (remMin > 6000) remMin = -1;
                 }
-                odo = ((Number) g.invoke(m, 0x1f)).intValue();
+                // ODOMETER in tenths of the car's unit (the stock EV app divides by 10); 0 and 0xffffff = not reported.
+                // Kept in tenths: Trip divides the difference, so a short trip isn't off by up to a whole unit.
+                int o = ((Number) g.invoke(m, 0x1f)).intValue();
+                odo = o > 0 && o != 0xffffff ? o : -1;
             } catch (Throwable ignored) { }
             int[] trip = Trip.now(getApplicationContext(), odo, soc);
             final int dist = trip[0], mins = trip[1], used = trip[2];

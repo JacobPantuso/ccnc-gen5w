@@ -109,6 +109,29 @@ final class EvData {
         catch (Throwable t) { return null; }
     }
 
+    /** Packed range the stock EV app shows (a/d.onHEVStatusChanged case 0x26 -> a/f.g): bytes [range hi, range lo, extra]. */
+    static final int DTE_PACKED = 0x26;
+
+    /** A distance reading: 0xffff (and above) or negative = not reported (-1). */
+    static int dist(int v) { return v >= 0 && v < 0xffff ? v : -1; }
+
+    /**
+     * Range: ELECTRIC_DTE, else TOTAL_DTE. Older cars (first Kona EV, CAN DB generation 0) report 65535 for both;
+     * the stock app shows range from 0x26 there, (byte 2 << 8) + byte 1 of the packed value.
+     */
+    static int range(int electric, int total, int packed) {
+        int r = dist(electric);
+        if (r < 0) r = dist(total);
+        if (r < 0 && packed > 0 && packed != 0xffff && packed < 0xffffff) {
+            int p = ((packed >> 16) & 0xff) << 8 | ((packed >> 8) & 0xff);
+            r = p > 0 && p <= 0x3fe ? p : -1;   // no EV has over 1022 km of range: anything more isn't a reading
+        }
+        return r;
+    }
+
+    /** ODOMETER (0x1f) is in tenths of the car's unit; the stock EV app divides by 10 (a/f.aa). 0 and 0xffffff = not reported. */
+    static int odo(int raw) { return raw > 0 && raw != 0xffffff ? raw / 10 : -1; }
+
     /** Unsigned reading, or -1 when the car hasn't reported it or it is out of range. */
     private int raw(int flag, int max) { int v = read(flag); return v < 0 || v > max ? -1 : v; }
 
@@ -210,8 +233,8 @@ final class EvData {
         Snapshot s = new Snapshot();
         if (mgr == null) { s.error = error; return s; }
         s.soc = half(read(DISPLAY_SOC));
-        int e = read(ELECTRIC_DTE), t = read(TOTAL_DTE);
-        s.dte = e >= 0 ? e : t;
+        int e = read(ELECTRIC_DTE), t = read(TOTAL_DTE), packed = read(DTE_PACKED);
+        s.dte = range(e, t, packed);
         s.tripUnit = read(TRIP_UNIT);
         s.chargeState = read(CHARGE_STATE);
         s.remMin = read(CHARGING_REM_TIME);
@@ -219,16 +242,17 @@ final class EvData {
         s.targetQuick = half(read(TARGET_SOC_QUICK));
         s.fast = read(FAST_CHARGING);
         s.std = read(STD_CHA);
-        s.odo = read(ODOMETER);
+        s.odo = odo(read(ODOMETER));
         s.eco = read(ECO_LEVEL);
-        s.dteSlow = read(0x20);
-        s.dteQuick = read(0x21);
+        s.dteSlow = dist(read(0x20));
+        s.dteQuick = dist(read(0x21));
         energy(s);
         s.depart = arr("getLastDepartTimeNClimateSet");
         s.offPeak = arr("getLastEconomicChargeTime");
         s.live = s.soc >= 0 || s.dte >= 0;
         Log.i(TAG, "wh drive=" + s.whDrive + " climate=" + s.whClimate + " elec=" + s.whElec + " batt=" + s.whBatt + " regen=" + s.whRegen
                 + " kw drive=" + s.kwDrive + " climate=" + s.kwClimate + " elec=" + s.kwElec + " batt=" + s.kwBatt);
+        Log.i(TAG, "range e=" + e + " t=" + t + " 0x26=" + packed);
         Log.i(TAG, "gen=" + generation() + " soc=" + s.soc + " dte=" + s.dte + " unit=" + s.tripUnit + " chg=" + s.chargeState + " rem=" + s.remMin
                 + " tgt=" + s.targetSlow + "/" + s.targetQuick + " fast=" + s.fast + " std=" + s.std + " odo=" + s.odo + " eco=" + s.eco
                 + " depart=" + java.util.Arrays.toString(s.depart) + " offpeak=" + java.util.Arrays.toString(s.offPeak));

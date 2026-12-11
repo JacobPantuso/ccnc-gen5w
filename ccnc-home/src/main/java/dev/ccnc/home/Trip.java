@@ -17,24 +17,27 @@ final class Trip {
 
     /** A new trip from now. */
     static void start(Context c) {
-        p(c).edit().putLong("at", SystemClock.elapsedRealtime()).putString("boot", bootId()).putInt("odo", -1).putInt("soc", -1).apply();
+        p(c).edit().putLong("at", SystemClock.elapsedRealtime()).putString("boot", bootId()).putInt("odo1", -1).putInt("soc", -1).apply();
     }
 
-    /** {distance (car's unit, -1 unknown), minutes, battery % used (-1 unknown)} for the current odometer and battery. */
+    /**
+     * {distance (car's unit, -1 unknown), minutes, battery % used (-1 unknown)} for the current odometer (tenths of the
+     * car's unit, as ODOMETER reports it; kept as "odo1" so a start saved before that change isn't compared) and battery.
+     */
     static int[] now(Context c, int odo, int soc) {
         SharedPreferences sp = p(c);
         long at = sp.getLong("at", -1), up = SystemClock.elapsedRealtime();
         // No start seen since this boot (the unit rebooted without our receiver running): count from the boot.
         if (at < 0 || at > up || !bootId().equals(sp.getString("boot", ""))) {
-            sp.edit().putLong("at", 0).putString("boot", bootId()).putInt("odo", -1).putInt("soc", -1).apply();
+            sp.edit().putLong("at", 0).putString("boot", bootId()).putInt("odo1", -1).putInt("soc", -1).apply();
             at = 0;
         }
         SharedPreferences.Editor ed = sp.edit();
-        int o0 = sp.getInt("odo", -1), s0 = sp.getInt("soc", -1);
-        if (o0 < 0 && odo >= 0) { o0 = odo; ed.putInt("odo", odo); }
+        int o0 = sp.getInt("odo1", -1), s0 = sp.getInt("soc", -1);
+        if (o0 < 0 && odo >= 0) { o0 = odo; ed.putInt("odo1", odo); }
         if (s0 < 0 && soc >= 0) { s0 = soc; ed.putInt("soc", soc); }
         ed.apply();
-        int dist = odo >= 0 && o0 >= 0 && odo >= o0 ? odo - o0 : -1;
+        int dist = odo >= 0 && o0 >= 0 && odo >= o0 ? (odo - o0) / 10 : -1;
         int used = soc >= 0 && s0 >= 0 ? Math.max(0, s0 - soc) : -1;
         return new int[]{dist, (int) ((up - at) / 60000), used};
     }
