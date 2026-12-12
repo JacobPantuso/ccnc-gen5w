@@ -86,7 +86,8 @@ final class Projection {
         // with no permission) just starts its MainActivity, so the radio or other source keeps playing under it.
         // The mode-manager paths below make Android Auto the audio source, which stops the radio: only a fallback
         // for when Android Auto isn't connected (nothing would answer the broadcast).
-        if (read(ctx).androidAuto) {
+        State st = read(ctx);
+        if (st.known && st.androidAuto) {
             try {
                 ctx.sendBroadcast(new android.content.Intent("com.hkmc.intent.action.GPM_CUSTOM_SHORTCUT")
                         .setPackage(ANDROID_AUTO_PKG));

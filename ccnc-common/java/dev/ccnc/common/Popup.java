@@ -33,6 +33,9 @@ public final class Popup extends Dialog {
     /** The last buttons() row's buttons, for countdown(). */
     private TextView[] btns;
     private android.animation.ValueAnimator timer;
+    /** countdown()'s close, on the main thread; the last buttons() row's pick. */
+    private Runnable autoClose;
+    private Pick btnPick;
 
     public Popup(Activity activity, String title, String subtitle) { this((Context) activity, title, subtitle); }
 
@@ -118,15 +121,19 @@ public final class Popup extends Dialog {
     }
 
     /**
-     * Button {@code index} of the last buttons() row closes the popup by itself after {@code seconds}, as if tapped: a white
+     * Button {@code index} of the last buttons() row closes the popup by itself after {@code seconds}, as if picked (no beep): a
      * ring around it runs down and its label counts down ("OK (5)", "OK (4)" ...). Call before show().
      */
     public Popup countdown(final int index, final int seconds) {
         if (btns == null || index < 0 || index >= btns.length) return this;
         final TextView b = btns[index];
         final String label = b.getText().toString();
-        final Ring ring = new Ring(Math.max(2, Math.round(2.5f * dp)));
+        // In the button's text colour, so it shows on the accent and on the quiet fill of light themes alike.
+        final Ring ring = new Ring(Math.max(2, Math.round(2.5f * dp)), b.getCurrentTextColor());
+        // API 19: a LayerDrawable background resets the view's padding to its own (zero).
+        int pl = b.getPaddingLeft(), pt = b.getPaddingTop(), pr = b.getPaddingRight(), pb = b.getPaddingBottom();
         b.setBackgroundDrawable(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{b.getBackground(), ring}));
+        b.setPadding(pl, pt, pr, pb);
         b.setText(label + " (" + seconds + ")");
         timer = android.animation.ValueAnimator.ofFloat(1f, 0f);
         timer.setDuration(seconds * 1000L);
@@ -141,28 +148,37 @@ public final class Popup extends Dialog {
                 if (n != last && n > 0) { last = n; b.setText(label + " (" + n + ")"); }
             }
         });
-        timer.addListener(new android.animation.AnimatorListenerAdapter() {
-            boolean cancelled;
-            @Override public void onAnimationCancel(android.animation.Animator x) { cancelled = true; }
-            @Override public void onAnimationEnd(android.animation.Animator x) { if (!cancelled && isShowing()) b.performClick(); }
-        });
-        setOnShowListener(new DialogInterface.OnShowListener() { @Override public void onShow(DialogInterface d) { timer.start(); } });
+        // The close runs on its own timer (the animator follows the system's animation scale; at 0 it would end at
+        // once), and without the tap's beep: as if the button were picked.
+        final Pick pick = btnPick;
+        autoClose = new Runnable() { @Override public void run() {
+            if (autoClose != this || !isShowing()) return;
+            dismiss();
+            if (pick != null) pick.onPick(index);
+        } };
+        final Runnable close = autoClose;
+        setOnShowListener(new DialogInterface.OnShowListener() { @Override public void onShow(DialogInterface d) {
+            if (autoClose != close) return;   // dismissed before it showed
+            if (timer != null) timer.start();
+            b.postDelayed(close, seconds * 1000L);
+        } });
         return this;
     }
 
     @Override public void dismiss() {
         if (timer != null) { android.animation.ValueAnimator t = timer; timer = null; t.cancel(); }
+        autoClose = null;   // a queued close sees it's no longer current
         super.dismiss();
     }
 
-    /** A white outline around a pill that runs down clockwise from the top centre as {@link #left} goes from 1 to 0. */
+    /** An outline (the button's text colour) around a pill that runs down clockwise from the top centre as {@link #left} goes from 1 to 0. */
     static final class Ring extends android.graphics.drawable.Drawable {
         float left = 1f;
         private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path path = new android.graphics.Path(), seg = new android.graphics.Path();
         private final android.graphics.PathMeasure pm = new android.graphics.PathMeasure();
         private final int w;
-        Ring(int strokePx) { w = strokePx; p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(strokePx); p.setColor(0xFFFFFFFF); p.setStrokeCap(android.graphics.Paint.Cap.ROUND); }
+        Ring(int strokePx, int color) { w = strokePx; p.setStyle(android.graphics.Paint.Style.STROKE); p.setStrokeWidth(strokePx); p.setColor(color); p.setStrokeCap(android.graphics.Paint.Cap.ROUND); }
         @Override protected void onBoundsChange(android.graphics.Rect r) {
             float h = w / 2f, l = r.left + h, t = r.top + h, rr = r.right - h, bb = r.bottom - h, rad = (bb - t) / 2f, cx = (l + rr) / 2f;
             path.reset();   // from the top centre, clockwise
@@ -283,6 +299,7 @@ public final class Popup extends Dialog {
         row.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         row.setPadding(0, px(16), 0, 0);
         btns = new TextView[labels.length];
+        btnPick = pick;
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             boolean main = i == labels.length - 1;
