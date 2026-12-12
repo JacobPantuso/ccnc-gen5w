@@ -77,10 +77,25 @@ final class Projection {
 
     /**
      * Opens Android Auto. Its screen (projection.sink/.ui.MainActivity) isn't exported: only the system launcher may
-     * start it. Apps go through the mode manager instead, which sends Android Auto its GPM_SHORTCUT the way the MODE
+     * start it. While a phone is connected, its GPM_CUSTOM_SHORTCUT broadcast opens the screen without taking the
+     * audio. Otherwise apps go through the mode manager, which sends Android Auto its GPM_SHORTCUT the way the MODE
      * key does; failing that, the same GPM_SHORTCUT straight to Android Auto's exported service. False if neither worked.
      */
     static boolean openAndroidAuto(Context ctx) {
+        // Screen only, like the stock home: Android Auto's GPM_CUSTOM_SHORTCUT broadcast (a receiver it registers
+        // with no permission) just starts its MainActivity, so the radio or other source keeps playing under it.
+        // The mode-manager paths below make Android Auto the audio source, which stops the radio: only a fallback
+        // for when Android Auto isn't connected (nothing would answer the broadcast).
+        if (read(ctx).androidAuto) {
+            try {
+                ctx.sendBroadcast(new android.content.Intent("com.hkmc.intent.action.GPM_CUSTOM_SHORTCUT")
+                        .setPackage(ANDROID_AUTO_PKG));
+                Log.i(WeatherClient.TAG, "projection: GPM_CUSTOM_SHORTCUT sent (screen only)");
+                return true;
+            } catch (Throwable t) {
+                Log.w(WeatherClient.TAG, "projection: GPM_CUSTOM_SHORTCUT failed", t);
+            }
+        }
         // launchMode is what the stock launcher uses and has no caller check; changeMode only works for the app that
         // holds audio focus, so it stays as the second try.
         if (dev.ccnc.common.CarMedia.launchMode(ctx, MODE_GPM) == dev.ccnc.common.CarMedia.LAUNCHED) return true;
