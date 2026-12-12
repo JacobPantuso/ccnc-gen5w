@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.GET_TASKS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- LowBatteryPopup: ModeManager.isScreenOn (a normal HKMC permission, as in ccNC Settings) -->
+    <uses-permission android:name="com.hkmc.permission.READ_MODE" />
     <!-- Quick Control: the stock brightness backups in Settings.System, as ccNC Setup writes them -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- ccNC Theme Store: downloads theme packs over Wi-Fi (ThemeStore, StoreCheckReceiver). -->
@@ -97,6 +99,13 @@
                 <action android:name="com.hkmc.intent.action.AM_SHORTCUT" />
                 <action android:name="com.hkmc.intent.action.RADIO_SHORTCUT" />
                 <action android:name="com.hkmc.intent.action.SXM_SHORTCUT" />
+            </intent-filter>
+        </receiver>
+        <!-- ccNC's low-battery popup (LowBatteryPopup): the LivePatch step "lowbattery" turns the EV app's own popup launch
+             into this broadcast; the popup is an overlay window over whatever is on screen, CarPlay included. -->
+        <receiver android:name=".LowBatteryPopup$Receiver" android:exported="true">
+            <intent-filter>
+                <action android:name="Lcom/hkmc/daudio/app/ev3/service/popup/LowBatteryActivity;" />
             </intent-filter>
         </receiver>
         <!-- Emulator test of the bottom notice popup (climate, USB debugging, seat memory); ignored unless the build is debuggable (ClimateNotice.Test). -->

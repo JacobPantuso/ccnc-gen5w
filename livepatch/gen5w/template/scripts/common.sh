@@ -85,7 +85,7 @@ data_kb() {
 # file stock; kept over updates, removed with the rest of /data/ccnc on uninstall.
 LP_OFF=$CCNC_DIR/lp-off
 # step:target, for the developer menu's records
-STEPS="volume:/system/framework/automotive-service.odex sideosd:/system/app/RightScreenHome.odex climate:/system/app/HKMC_Climate.odex usbfiles:/system/app/HKMC_USBMusic.odex consent:/system/priv-app/SystemUI.odex welcome:/system/app/WelcomeGoodbye.apk"
+STEPS="volume:/system/framework/automotive-service.odex sideosd:/system/app/RightScreenHome.odex climate:/system/app/HKMC_Climate.odex usbfiles:/system/app/HKMC_USBMusic.odex lowbattery:/system/app/HKMC_TAppEV3.apk consent:/system/priv-app/SystemUI.odex welcome:/system/app/WelcomeGoodbye.apk"
 # The start-up screen step. HMG-API's maps don't list SystemUI.odex (hmgapi-src, CEEV.CAN 250818); should a map on
 # this unit list it, post.sh keeps a stock copy for it like for $HMG_FILES.
 CONSENT_FILE=/system/priv-app/SystemUI.odex

@@ -1,7 +1,8 @@
 /*
  * ccnc-lp: name-based odex patcher for NEMESIS LivePatch's `exec` engine (bin/lp-ccnc runs it).
  *
- *   DexPatch <mode> <in.odex> <out.odex>   exit 0 written, 10 already patched, 1 doesn't fit this build
+ *   DexPatch <mode> <in.odex> <out.odex>   (or an .apk: its classes.dex is patched, every other entry copied raw)
+ *                                          exit 0 written, 10 already patched, 1 doesn't fit this build
  *                                          (nothing written), 3 tool error (bad file, crash, patch didn't take)
  *   DexPatch check <mode> <in.odex>        exit 0 patchable, 10 already patched, 1 doesn't fit, 3 error
  *
@@ -40,6 +41,10 @@
  *                 continued within REVEAL_MS; its output is recognised and repaired to the same bytes as from stock.
  *   usbfiles the stock USB Music app's "No supported files" dialog (popup/a.show(), the branch with that string's id)
  *            -> the dialog's own close step (its listener's onDismiss) without the dialog. ccNC Home shows the message.
+ *   lowbattery the EV app's low-battery popup (HKMC_TAppEV3.apk, a plain dex in an APK: see Apk below). Its one launch
+ *            site (EV_Service, "lunch Battery Warning Activity") becomes a broadcast with the same extras that ccNC Home
+ *            answers with its own popup (see lowbattery() below), and its request that CarPlay give up the screen first
+ *            becomes nops (ccNC's popup is an overlay over CarPlay).
  *
  * Classes and methods are found by stable names, string constants and code shape, never by the
  * obfuscated names (ClimateManager.aa/mD, RightScreenHome k/r), so one tool fits any firmware where
@@ -78,21 +83,25 @@ public final class DexPatch {
     public static void main(String[] a) {
         try {
             if (a.length == 3 && a[0].equals("check")) {
-                DexPatch d = new DexPatch(read(new File(a[2])));
+                DexPatch d = new DexPatch(load(new File(a[2]), null));
                 System.exit(d.run(a[1], false));
             }
             if (a.length != 3) {
-                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles> <in> <out> | check <mode> <in>");
+                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery> <in> <out> | check <mode> <in>");
                 System.exit(2);
             }
-            DexPatch d = new DexPatch(read(new File(a[1])));
+            Apk[] apk = new Apk[1];
+            DexPatch d = new DexPatch(load(new File(a[1]), apk));
             int rc = d.run(a[0], true);
             if (rc == PATCHABLE) {
                 d.fixSums();
-                FileOutputStream o = new FileOutputStream(a[2]);
-                try { o.write(d.b); } finally { o.close(); }
+                if (apk[0] != null) apk[0].rebuild(d.b, new File(a[2]));
+                else {
+                    FileOutputStream o = new FileOutputStream(a[2]);
+                    try { o.write(d.b); } finally { o.close(); }
+                }
                 int back;                                            // re-read the output: must now be "done"
-                try { back = new DexPatch(read(new File(a[2]))).run(a[0], false); } catch (RuntimeException e) { back = -1; }
+                try { back = new DexPatch(load(new File(a[2]), null)).run(a[0], false); } catch (RuntimeException e) { back = -1; }
                 if (back != DONE) { new File(a[2]).delete(); throw new IllegalStateException("patch did not take"); }
                 System.out.println(a[0] + ": patched");
             }
@@ -113,6 +122,7 @@ public final class DexPatch {
         if (mode.equals("consent")) return consent(write);
         if (mode.equals("avoff")) return avoff(write);
         if (mode.equals("usbfiles")) return usbfiles(write);
+        if (mode.equals("lowbattery")) return lowbattery(write);
         throw new Fail("unknown mode " + mode);
     }
 
@@ -305,6 +315,119 @@ public final class DexPatch {
         if (write) for (int i = 0; i < neu.length; i++) p2(at + 2 * (site + i), neu[i]);
         say("usbfiles: popup/a.show @" + site + (write ? " -> no dialog, close step only" : " patchable"));
         return PATCHABLE;
+    }
+
+    static final String LB_ACT = "Lcom/hkmc/daudio/app/ev3/service/popup/LowBatteryActivity;";
+
+    /*
+     * The EV app's low-battery popup (HKMC_TAppEV3.apk). EV_Service decides when (the car's low-SOC alert level rising to
+     * 1 or 2 with the ignition on, not charging, no emergency; a short OSD instead in a call, with the rear camera or in valet
+     * mode; over CarPlay it first sends DiPO's setoempopupstatus.ACTIVE, which carPlayLend() removes) and starts LowBatteryActivity from exactly one place:
+     *     const-class vC, LowBatteryActivity; invoke-direct {vA, vB, vC}, Intent.<init>(Context, Class)V
+     *     ... setFlags, the extras ...;      invoke-virtual {vX, vA}, Context.startActivity(Intent)V
+     * becomes (same room, same registers)
+     *     const-string vC, "<LB_ACT>";       invoke-direct {vA, vC}, Intent.<init>(String)V
+     *     ... unchanged ...;                 invoke-virtual {vX, vA}, Context.sendBroadcast(Intent)V
+     * so the intent, with every extra, is a broadcast whose action is the activity's type descriptor: ccNC Home's
+     * LowBatteryPopup claims it. On a broadcast its flags 0x30010000 read as FLAG_RECEIVER_FOREGROUND|REPLACE_PENDING.
+     * ccNC's popup sends the stock CREATE / DESTROY, so EV_Service tracks it as its own; if nothing answers, 1 s later
+     * EV_Service sees "launched but not created" and goes back to idle, as when its popup can't open. The OSD
+     * it shows instead in some states (a call, the rear camera) is a notification ccNC Home's listener replaces.
+     */
+    int lowbattery(boolean write) {
+        final String I = "Landroid/content/Intent;", C = "Landroid/content/Context;";
+        int tLB = typeIdx(LB_ACT), sLB = stringIdx(LB_ACT);
+        if (tLB < 0 || sLB < 0) throw new Fail("lowbattery: not the EV app (no LowBatteryActivity)");
+        int mInitCC = methodIdx(I, "<init>", "(" + C + "Ljava/lang/Class;)V"), mInitS = methodIdx(I, "<init>", "(Ljava/lang/String;)V");
+        int mStart = methodIdx(C, "startActivity", "(" + I + ")V"), mSend = methodIdx(C, "sendBroadcast", "(" + I + ")V");
+        if (mInitS < 0 || mSend < 0 || sLB > 0xffff) throw new Fail("lowbattery: this build has no Intent(String) / sendBroadcast to use; left stock");
+        int[] site = null;   // {insns, const pc, init pc, call pc, A, C}
+        int found = 0, done = 0;
+        for (int c = 0; c < cdefN; c++) {
+            for (int[] m : methods(c)) {
+                if (m[2] == 0) continue;
+                int at = m[2] + 16, n = u4(m[2] + 12);
+                for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+                    int w = u2(at + 2 * pc), op = w & 0xff;
+                    boolean stock = op == 0x1c && u2(at + 2 * pc + 2) == tLB, ours = op == 0x1a && u2(at + 2 * pc + 2) == sLB;
+                    if (!stock && !ours) continue;
+                    found++;
+                    int vc = w >> 8, q = pc + 2;
+                    if (vc > 15 || q + 3 > n) throw new Fail("lowbattery: another code shape");
+                    int iv = u2(at + 2 * q), mi = u2(at + 2 * q + 2), rg = u2(at + 2 * q + 4), va = rg & 0xf;
+                    if (stock ? !(iv == 0x3070 && mi == mInitCC && (rg >> 8 & 0xf) == vc)
+                              : !(iv == 0x2070 && mi == mInitS && rg == (va | vc << 4))) throw new Fail("lowbattery: another code shape");
+                    int call = -1;
+                    for (int r = q + 3, k = 0; r < n && k < 80; r += width(at, r, n), k++) {
+                        int x = u2(at + 2 * r), xo = x & 0xff;
+                        if (xo == 0x0e || xo == 0x0f || xo == 0x10 || xo == 0x11 || xo == 0x27) break;   // return* / throw
+                        if (x == 0x206e && u2(at + 2 * r + 2) == (stock ? mStart : mSend) && (u2(at + 2 * r + 4) >> 4 & 0xf) == va) { call = r; break; }
+                    }
+                    if (call < 0) throw new Fail("lowbattery: no " + (stock ? "startActivity" : "sendBroadcast") + " of that intent");
+                    if (ours) { done++; continue; }
+                    site = new int[] {at, pc, q, call, va, vc};
+                    say("lowbattery: " + typeName(u4(cdefOff + c * 32)) + "->" + methName(m[0]) + protoStr(m[0]) + " @" + pc);
+                }
+            }
+        }
+        if (found == 0) throw new Fail("lowbattery: no launch of LowBatteryActivity found");
+        if (found > 1) throw new Fail("lowbattery: " + found + " launch sites; left stock");
+        int[] cp = carPlayLend();   // {offset of the call, 1 if already nops}
+        if (cp == null) throw new Fail("lowbattery: the CarPlay hand-over call isn't where it should be; left stock");
+        if (done == 1 && cp[1] == 1) return DONE;
+        if (done == 1 || cp[1] == 1) throw new Fail("lowbattery: partly patched; left as it is");
+        if (write) {
+            p2(cp[0], 0); p2(cp[0] + 2, 0); p2(cp[0] + 4, 0);
+            int at = site[0];
+            p2(at + 2 * site[1], 0x1a | site[5] << 8); p2(at + 2 * site[1] + 2, sLB);
+            p2(at + 2 * site[2], 0x2070); p2(at + 2 * site[2] + 2, mInitS); p2(at + 2 * site[2] + 4, site[4] | site[5] << 4);
+            p2(at + 2 * site[3] + 2, mSend);
+        }
+        say("lowbattery: popup launch -> broadcast for ccNC Home, CarPlay keeps its screen" + (write ? "" : " (patchable)"));
+        return PATCHABLE;
+    }
+
+    /*
+     * Over CarPlay, EV_Service's low-battery branch first asks CarPlay to give up its screen (log " CarPlayForeGroundActivated
+     * TRUE ", then invoke-direct {this} of the one-line method that broadcasts DIPO_ACTIVE). ccNC draws its popup as an
+     * overlay over CarPlay, as ccNC Climate's seat popup does, so that call becomes three nops and CarPlay never lends
+     * its screen. Only in the method that also logs " send BatteryWarningMessage To OSD " (the EV app's other two popups
+     * keep theirs). Returns {file offset of the call, 1 if it is already nops}, or null when the shape isn't there.
+     */
+    int[] carPlayLend() {
+        int sOsd = stringIdx(" send BatteryWarningMessage To OSD "), sCp = stringIdx(" CarPlayForeGroundActivated TRUE "), sAct = stringIdx(DIPO_ACTIVE);
+        if (sOsd < 0 || sCp < 0 || sAct < 0) return null;
+        int[] hit = null;
+        for (int c = 0; c < cdefN; c++) {
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !refsString(m, sOsd) || !refsString(m, sCp)) continue;
+                int at = m[2] + 16, n = u4(m[2] + 12), self = u2(m[2]) - u2(m[2] + 2);
+                for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+                    int[] cs = constString(at, pc, n);
+                    if (cs == null || cs[1] != sCp) continue;
+                    int q = pc + cs[2];
+                    if (q + 6 > n) return null;                                 // log + invoke-direct must fit in the method
+                    int lg = u2(at + 2 * q);                                    // invoke-static {vX}, log(String)
+                    if (lg != (0x1071 | 0) || (u2(at + 2 * q + 4) & 0xf) != cs[0]) return null;
+                    q += 3;
+                    int w0 = u2(at + 2 * q), mi = u2(at + 2 * q + 2), w2 = u2(at + 2 * q + 4);
+                    if (w0 == 0 && mi == 0 && w2 == 0) { if (hit != null) return null; hit = new int[] {at + 2 * q, 1}; continue; }
+                    if (w0 != 0x1070 || (w2 & 0xf) != self || !sendsActive(mi, sAct)) return null;
+                    if (hit != null) return null;
+                    hit = new int[] {at + 2 * q, 0};
+                }
+            }
+        }
+        return hit;
+    }
+
+    /* The method mi is defined here and its code references the string sAct (EV_Service's DIPO_ACTIVE sender). */
+    boolean sendsActive(int mi, int sAct) {
+        int cls = -1;
+        for (int c = 0; c < cdefN; c++) if (u4(cdefOff + c * 32) == methClass(mi)) cls = c;
+        if (cls < 0) return false;
+        for (int[] m : methods(cls)) if (m[0] == mi && m[2] != 0) return refsString(m, sAct);
+        return false;
     }
 
     static boolean iget(int w, int self) { return ((w & 0xff) == 0xf4 || (w & 0xff) == 0x54) && w >> 12 == self; }
@@ -1173,6 +1296,179 @@ public final class DexPatch {
         ad.update(b, base + 12, fileSize - 12);
         int v = (int) ad.getValue();
         b[base + 8] = (byte) v; b[base + 9] = (byte) (v >> 8); b[base + 10] = (byte) (v >> 16); b[base + 11] = (byte) (v >> 24);
+    }
+
+    // ---------------------------------------------------------------- apk
+
+    /* The dex to patch: the file itself (odex / dex), or an APK's classes.dex (then apk[0] is set, if apk isn't null). */
+    static byte[] load(File f, Apk[] apk) throws IOException {
+        byte[] m = new byte[4];
+        java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r");
+        try { if (r.length() >= 4) r.readFully(m); } finally { r.close(); }
+        if (m[0] != 'P' || m[1] != 'K' || m[2] != 3 || m[3] != 4) return read(f);
+        Apk z = new Apk(f);
+        if (apk != null) apk[0] = z;
+        return z.dex();
+    }
+
+    /*
+     * An APK whose classes.dex is replaced while everything else stays byte-for-byte: each other entry's local header and
+     * data are copied raw (same order, method, timestamps, extra fields), so AndroidManifest.xml, resources.arsc and
+     * META-INF are unchanged. A system app's signature is only checked against its manifest (KitKat's PackageParser,
+     * PARSE_IS_SYSTEM), as for lp-welcome's patched WelcomeGoodbye.apk. classes.dex keeps its method (deflated, or
+     * stored), loses any data descriptor, and gets zero padding in its local extra field so the entries after it move
+     * by a multiple of 4 (stored entries keep their alignment). Dalvik sees a new dex CRC and re-optimises it.
+     * Streams from disk: the EV app is ~50 MB and the tool runs with -Xmx96m; only the directory and the dex are in memory.
+     */
+    static final class Apk {
+        final File f;
+        final long len;
+        byte[] cd, tail;                // central directory; end record (with its comment)
+        long cdOff, eocd, loc, end;     // offsets in the file; [loc, end) is classes.dex's local span
+        int n, cen = -1, lh;            // entries; classes.dex's offset in cd; its local header length
+
+        Apk(File f) throws IOException {
+            this.f = f;
+            java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r");
+            try {
+                len = r.length();
+                int tl = (int) Math.min(len, 22 + 0xffff);
+                byte[] t = new byte[tl];
+                r.seek(len - tl); r.readFully(t);
+                int e = -1;
+                for (int i = tl - 22; i >= 0; i--) if (g4(t, i) == 0x06054b50) { e = i; break; }
+                if (e < 0) throw new IOException("apk: no end of central directory");
+                eocd = len - tl + e;
+                tail = new byte[tl - e];
+                System.arraycopy(t, e, tail, 0, tail.length);
+                n = g2(tail, 10);
+                long cs = g4(tail, 12) & 0xffffffffL;
+                cdOff = g4(tail, 16) & 0xffffffffL;
+                if (cdOff + cs > eocd || cs > 64 << 20) throw new IOException("apk: bad central directory");
+                cd = new byte[(int) cs];
+                r.seek(cdOff); r.readFully(cd);
+                end = cdOff;
+                for (int i = 0, p = 0; i < n; i++) {
+                    if (p + 46 > cd.length || g4(cd, p) != 0x02014b50) throw new IOException("apk: bad central entry " + i);
+                    int nl = g2(cd, p + 28);
+                    if (new String(cd, p + 46, nl, "UTF-8").equals("classes.dex")) {
+                        if (cen >= 0) throw new Fail("ccnc-lp: two classes.dex entries in this apk");
+                        cen = p;
+                    }
+                    p += 46 + nl + g2(cd, p + 30) + g2(cd, p + 32);
+                }
+                if (cen < 0) throw new Fail("ccnc-lp: no classes.dex in this apk");
+                loc = g4(cd, cen + 42) & 0xffffffffL;
+                for (int i = 0, p = 0; i < n; i++) {                 // the span ends at the next local header
+                    long lo = g4(cd, p + 42) & 0xffffffffL;
+                    if (lo > loc && lo < end) end = lo;
+                    p += 46 + g2(cd, p + 28) + g2(cd, p + 30) + g2(cd, p + 32);
+                }
+                byte[] h = new byte[30];
+                r.seek(loc); r.readFully(h);
+                if (g4(h, 0) != 0x04034b50) throw new IOException("apk: bad local header for classes.dex");
+                lh = 30 + g2(h, 26) + g2(h, 28);
+            } finally { r.close(); }
+        }
+
+        static int g2(byte[] b, int o) { return (b[o] & 0xff) | (b[o + 1] & 0xff) << 8; }
+        static int g4(byte[] b, int o) { return g2(b, o) | g2(b, o + 2) << 16; }
+        static void put4(byte[] b, int o, int v) { b[o] = (byte) v; b[o + 1] = (byte) (v >> 8); b[o + 2] = (byte) (v >> 16); b[o + 3] = (byte) (v >> 24); }
+        static void put2(byte[] b, int o, int v) { b[o] = (byte) v; b[o + 1] = (byte) (v >> 8); }
+
+        byte[] dex() throws IOException {
+            int method = g2(cd, cen + 10), cs = g4(cd, cen + 20), us = g4(cd, cen + 24);
+            if (cs < 0 || us < 0 || us > 64 << 20 || loc + lh + cs > end) throw new IOException("apk: classes.dex out of bounds");
+            byte[] raw = new byte[cs];
+            java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r");
+            try { r.seek(loc + lh); r.readFully(raw); } finally { r.close(); }
+            byte[] out = new byte[us];
+            if (method == 0) {
+                if (cs != us) throw new IOException("apk: stored classes.dex with two sizes");
+                out = raw;
+            } else if (method == 8) {
+                java.util.zip.Inflater inf = new java.util.zip.Inflater(true);
+                inf.setInput(raw);
+                int got = 0;
+                try {
+                    while (got < us && !inf.finished()) {
+                        int k = inf.inflate(out, got, us - got);
+                        if (k == 0 && (inf.needsInput() || inf.needsDictionary())) break;
+                        got += k;
+                    }
+                } catch (java.util.zip.DataFormatException e) { throw new IOException("apk: " + e); }
+                finally { inf.end(); }
+                if (got != us) throw new IOException("apk: classes.dex inflated to " + got + " of " + us + " bytes");
+            } else throw new Fail("ccnc-lp: classes.dex stored with method " + method);
+            java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+            crc.update(out);
+            if ((int) crc.getValue() != g4(cd, cen + 16)) throw new IOException("apk: classes.dex CRC mismatch");
+            return out;
+        }
+
+        void rebuild(byte[] dex, File out) throws IOException {
+            int method = g2(cd, cen + 10);
+            byte[] data;
+            if (method == 8) {
+                java.util.zip.Deflater df = new java.util.zip.Deflater(9, true);
+                df.setInput(dex);
+                df.finish();
+                ByteArrayOutputStream o = new ByteArrayOutputStream(dex.length / 2);
+                byte[] buf = new byte[1 << 16];
+                while (!df.finished()) { int k = df.deflate(buf); o.write(buf, 0, k); }
+                df.end();
+                data = o.toByteArray();
+            } else data = dex;
+            java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+            crc.update(dex);
+            int crcV = (int) crc.getValue();
+            java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r");
+            java.io.OutputStream o = new java.io.BufferedOutputStream(new FileOutputStream(out), 1 << 16);
+            try {
+                byte[] h = new byte[lh];
+                r.seek(loc); r.readFully(h);
+                int xl = g2(h, 28);
+                long oldSpan = end - loc, newSpan = lh + data.length;
+                int pad = (int) (((oldSpan - newSpan) % 4 + 4) % 4);
+                if (xl + pad > 0xffff) throw new IOException("apk: extra field too long");
+                long delta = newSpan + pad - oldSpan;
+                if (cdOff + delta > 0xffffffffL) throw new IOException("apk: too big");
+                copy(r, 0, loc, o);
+                put2(h, 6, g2(h, 6) & ~0x0008);
+                put4(h, 14, crcV); put4(h, 18, data.length); put4(h, 22, dex.length);
+                put2(h, 28, xl + pad);
+                o.write(h);
+                o.write(new byte[pad]);
+                o.write(data);
+                copy(r, end, cdOff, o);
+                byte[] c = cd.clone();
+                for (int i = 0, p = 0; i < n; i++) {
+                    long lo = g4(c, p + 42) & 0xffffffffL;
+                    if (lo > loc) put4(c, p + 42, (int) (lo + delta));
+                    if (p == cen) {
+                        put2(c, p + 8, g2(c, p + 8) & ~0x0008);
+                        put4(c, p + 16, crcV); put4(c, p + 20, data.length); put4(c, p + 24, dex.length);
+                    }
+                    p += 46 + g2(c, p + 28) + g2(c, p + 30) + g2(c, p + 32);
+                }
+                o.write(c);
+                copy(r, cdOff + cd.length, eocd, o);                    // anything between the directory and its end record
+                byte[] e = tail.clone();
+                put4(e, 16, (int) (cdOff + delta));
+                o.write(e);
+            } finally { o.close(); r.close(); }
+        }
+
+        static void copy(java.io.RandomAccessFile r, long from, long to, java.io.OutputStream o) throws IOException {
+            byte[] buf = new byte[1 << 16];
+            r.seek(from);
+            for (long left = to - from; left > 0; ) {
+                int k = r.read(buf, 0, (int) Math.min(buf.length, left));
+                if (k <= 0) throw new IOException("apk: short read");
+                o.write(buf, 0, k);
+                left -= k;
+            }
+        }
     }
 
     // ---------------------------------------------------------------- util

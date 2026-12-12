@@ -55,6 +55,42 @@ else
   skip "HKMC_USBMusic.odex of 250818 not found: usbfiles tests"
 fi
 
+# 3c. lowbattery (the EV app's low-battery popup), on CEEV.CAN 250818's HKMC_TAppEV3.apk (a plain dex inside the APK), from
+# the unit image or $CCNC_STOCK/HKMC_TAppEV3.stock.apk. GOLD_LB is the host's output (the unit's zlib may deflate
+# classes.dex to other bytes; the checks below don't depend on that). It has NOT run on a car yet.
+EV3=$UNIT/app/app/HKMC_TAppEV3.apk
+[ -f "$EV3" ] || EV3=${CCNC_STOCK:-$G/private/ev3}/HKMC_TAppEV3.stock.apk
+STOCK_LB=d28a9b9a7329a980de2e925c20ec3123 GOLD_LB=5cd83e0bb66518aa74e1dfbdd91c843c
+if [ -f "$EV3" ] && [ "$(md5f "$EV3")" = $STOCK_LB ]; then
+  [ "$(run check lowbattery "$EV3")" = 0 ] && ok "lowbattery: stock EV app is patchable" || bad "lowbattery check ($(cat $T/log))"
+  [ "$(J="java -Xmx40m -cp ${CCNC_LP_CLASSES:-out/classes} ccnc.lp.DexPatch" run lowbattery "$EV3" $T/lb.apk)" = 0 ] && [ "$(md5f $T/lb.apk)" = $GOLD_LB ] && ok "lowbattery output = expected bytes, in a 40 MB heap" || bad "lowbattery output ($(cat $T/log))"
+  [ "$(run lowbattery $T/lb.apk $T/lb.2)" = 10 ] && [ ! -e $T/lb.2 ] && ok "lowbattery re-run exits 10" || bad "lowbattery re-run"
+  # every other entry byte-for-byte (local header and data); in classes.dex only the checksum and the three edits
+  python3 - "$EV3" $T/lb.apk <<'PY2' && ok "lowbattery changes only classes.dex: checksum, the launch site and the CarPlay call" || bad "lowbattery apk diff"
+import sys, zipfile, struct
+fa = open(sys.argv[1], 'rb').read(); fb = open(sys.argv[2], 'rb').read()
+A = zipfile.ZipFile(sys.argv[1]).infolist(); B = zipfile.ZipFile(sys.argv[2]).infolist()
+assert [x.filename for x in A] == [x.filename for x in B]
+def raw(f, i):
+    o = i.header_offset; nl, xl = struct.unpack_from('<HH', f, o + 26); return f[o:o + 30 + nl + xl + i.compress_size]
+for x, y in zip(A, B):
+    if x.filename != 'classes.dex': assert raw(fa, x) == raw(fb, y), x.filename
+    else: assert (x.compress_type, x.file_size, x.date_time) == (y.compress_type, y.file_size, y.date_time)
+da = zipfile.ZipFile(sys.argv[1]).read('classes.dex'); db = zipfile.ZipFile(sys.argv[2]).read('classes.dex')
+d = [i for i in range(len(da)) if da[i] != db[i]]
+assert all(8 <= i < 12 for i in d if i < 112) and da[12:32] == db[12:32], d[:6]    # header: only adler32 redone, SHA-1 kept
+body = [i for i in d if i >= 112]
+assert 3 <= len(body) <= 18, [hex(i) for i in body]                               # the launch site and the CarPlay call
+PY2
+  if [ -f "$VOL" ]; then
+    [ "$(run lowbattery "$VOL" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "lowbattery refuses automotive-service (1)" || bad "lowbattery wrong file"
+  fi
+  python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)//2])" "$EV3" $T/trunc.apk
+  [ "$(run lowbattery $T/trunc.apk $T/x)" = 3 ] && [ ! -e $T/x ] && ok "lowbattery: truncated apk exits 3" || bad "lowbattery truncated ($(cat $T/log))"
+else
+  skip "HKMC_TAppEV3.apk of 250818 not found: lowbattery tests"
+fi
+
 # 3b. consent (SystemUI's start-up profile screen): /system/priv-app/SystemUI.odex of CEEV.CAN 250818, from the unit
 # image ($CCNC_UNIT) or $CCNC_STOCK/SystemUI.stock.odex. GOLD_CON is the tool's output on that file; it has NOT run on
 # a car yet (private/systemui/DESIGN.txt has the on-car test plan). OLD_CON is the first version's output (2.0.7 test
@@ -158,7 +194,7 @@ lpoff() { # <off steps> <mode> -> exit code
   for s in $1; do echo off > $T/off/$s; done
   (cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp CCNC_LP_OFF=$T/off sh "$OLDPWD/$LP" $2 $T/in $T/out >/dev/null 2>&1; echo $?)
 }
-for m in sideosd climate usbfiles consent; do
+for m in sideosd climate usbfiles lowbattery consent; do
   [ "$(lpoff $m $m)" = 10 ] && [ "$(cat $T/lp/$m)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: $m off -> 10, record off, patcher not run" || bad "lp-ccnc: $m off"
 done
 [ ! -e $T/lp/consent.md5 ] && ok "lp-ccnc: consent off removes its md5 record" || bad "lp-ccnc: consent off kept consent.md5"
@@ -192,13 +228,21 @@ if [ -d "$UNIT" ]; then
   for f in "$UNIT"/app/app/*.odex "$UNIT"/priv-app/priv-app/*.odex; do
     [ -f "$f" ] || continue
     b=$(basename "$f" .odex)
-    for m in volume sideosd climate consent usbfiles; do
+    for m in volume sideosd climate consent usbfiles lowbattery; do
       r=$(run $m "$f" $T/y); rm -f $T/y
-      case "$m:$b:$r" in usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
+      case "$m:$b:$r" in lowbattery:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
     done
     n=$((n+1))
   done
   ok "scanned $n app odex files for false matches"
+  n=0
+  for f in "$UNIT"/app/app/*.apk "$UNIT"/priv-app/priv-app/*.apk; do   # lowbattery reads APKs: only the EV app fits
+    [ -f "$f" ] || continue
+    b=$(basename "$f" .apk); r=$(run lowbattery "$f" $T/y); rm -f $T/y
+    case "$b:$r" in HKMC_TAppEV3:0|*:1) ;; *) bad "lowbattery on $b.apk gave $r";; esac
+    n=$((n+1))
+  done
+  ok "scanned $n APKs: lowbattery fits the EV app only"
   for f in "$UNIT"/framework/*.odex; do
     b=$(basename "$f" .odex); r=$(run volume "$f" $T/y); rm -f $T/y
     case "$b:$r" in automotive-service:0|automotive-service:10|*:1) ;; *) bad "volume on framework $b gave $r";; esac

@@ -22,7 +22,7 @@ uid=root
 ; Each step finds its code by stable class names / strings, not by firmware-specific names. On a firmware
 ; where a step doesn't fit, its tool leaves the file stock (exit 10) instead of failing the whole install;
 ; a tool error (crash, bad file) stops the install before anything is committed.
-; No stop/restart: all five are read at boot, so they apply with NEMESIS's single restart after the queue.
+; No stop/restart: every target is read at boot, so they apply with NEMESIS's single restart after the queue.
 ; Every step can be turned off in ccNC Setup (General > ccNC System Changes): /data/ccnc/lp-off/<step> makes its tool
 ; pass the file through stock. Setup then runs `nemesis livepatch repair ccnc.gen5w` (no cache) and asks for a restart.
 
@@ -79,4 +79,14 @@ target=/system/app/HKMC_USBMusic.odex
 engine=exec
 tool=bin/lp-ccnc
 args=usbfiles
+optional=1
+
+; The EV app's low-battery popup (HKMC_TAppEV3.apk: a plain dex in the APK; classes.dex is rewritten, every other entry
+; copied raw): its one launch becomes a broadcast with the same extras, it no longer asks CarPlay to give up the screen
+; first, and ccNC Home shows its own popup as an overlay over whatever is on screen.
+[patch.7]
+target=/system/app/HKMC_TAppEV3.apk
+engine=exec
+tool=bin/lp-ccnc
+args=lowbattery
 optional=1
