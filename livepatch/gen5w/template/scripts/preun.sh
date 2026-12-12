@@ -25,7 +25,7 @@ for f in $HMG_FILES $CONSENT_FILE; do
     [ "$(md5_of "$hs")" = "$(cat "$m")" ] && rm -f "$hs"
     rm -f "$m"
 done
-rm -rf "$CCNC_DIR/livepatch" "$LP_OFF" "$HS_MARKS" "$CCNC_DIR/verify.sh"
+rm -rf "$CCNC_DIR/livepatch" "$LP_OFF" "$HS_MARKS" "$CCNC_DIR/verify.sh" "$CCNC_DIR/updated"   # updated: Home's restart screen says "installed"
 # nemesis-d stays: Home uses it to finish the job after the restart, then deletes /data/ccnc.
 # Second line: this boot's id. Home finishes the job once the id differs (the unit has restarted), even when another
 # package still patches one of the same files (issue 31: Climate and Home were then never removed).

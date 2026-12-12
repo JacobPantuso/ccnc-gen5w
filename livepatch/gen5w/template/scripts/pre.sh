@@ -14,7 +14,7 @@ unfinished() {
     { read -r kind; read -r pkgs; } < "$INSTALLING" 2>/dev/null
     for p in $pkgs; do pm uninstall "$p" >/dev/null 2>&1 && say "$1: removed $p"; done
     [ "$kind" = fresh ] && rm -rf "$CCNC_DIR/livepatch"
-    rm -f "$INSTALLING"
+    rm -f "$INSTALLING" "$BUSY"
 }
 if [ -f "$INSTALLING.pid" ]; then
     w=$(cat "$INSTALLING.pid" 2>/dev/null); n=0
@@ -71,6 +71,7 @@ else
     log "space: couldn't read the free space on /data; going on"
 fi
 
+busy_on   # Home is reinstalled and restarted below: it stays quiet until post.sh is done
 pm_begin
 bad=""; added=""; nospace=""
 for a in $APPS; do
@@ -91,6 +92,7 @@ if [ -n "$bad" ]; then
     [ -z "$before" ] && rm -rf "$CCNC_DIR/livepatch"
     if [ -n "$nospace" ]; then toast "Not enough storage for ccNC. Free some space and install again."
     else toast "ccNC couldn't install $bad, so nothing was changed (see NEMESIS's log)."; fi
+    rm -f "$BUSY"
     exit 1
 fi
 # A new install (not an update): clear any default home left from before, such as an "Always" on the stock home

@@ -45,6 +45,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private List<AppRepo.Entry> entries = new ArrayList<AppRepo.Entry>();
 
     private FrameLayout root;
+    private Intro intro;   // Restart / Welcome / What's New screens
     private ChromeViews.TopBar topBar;
     private Pager pager;
     private LinearLayout strip;
@@ -265,6 +266,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         });
 
         setContentView(root);
+        intro = new Intro(this, root, bold, regular);
 
         IntentFilter pf = new IntentFilter();
         pf.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -336,6 +338,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         dev.ccnc.common.StartupHold.run("nowPlaying", new Runnable() { @Override public void run() {
             if (resumed) nowPlaying.start();
         } });
+        dev.ccnc.common.StartupHold.run("intro", new Runnable() { @Override public void run() {
+            if (resumed) intro.resume();
+        } });
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
         f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
@@ -374,6 +379,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         handler.removeCallbacks(dayNightTick);
         if (nowPlaying != null) nowPlaying.stop();
         resumed = false;
+        intro.pause();
         unregisterReceiver(clock);
     }
 
@@ -879,12 +885,15 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     // ---- edit mode & drag-to-rearrange ----
 
     @Override public void onBackPressed() {
+        if (intro.onBack()) return;
         if (editing) { exitEditMode(); return; }
         pager.toPage(0, true);
     }
 
     /** Consumes the gesture stream while dragging so the Pager can't steal it. */
     @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+        // A Restart / Welcome / What's New screen takes every touch: no edit-mode hit tests on the cards under it.
+        if (intro != null && intro.showing() && !dragging) return super.dispatchTouchEvent(ev);
         if (dragging) {
             switch (ev.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE:

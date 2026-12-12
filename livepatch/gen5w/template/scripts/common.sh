@@ -57,6 +57,9 @@ PENDING=$CCNC_DIR/uninstall-pending
 # NEMESIS stopped after pre.sh (pre.sh's watcher then removes the apps that install added). Line 1 fresh|update,
 # line 2 the packages that install added.
 INSTALLING=$CCNC_DIR/install-unfinished
+# While pre.sh / post.sh run ("boot <id>"): ccNC Home shows none of its screens (dev.ccnc.home.Intro).
+BUSY=$CCNC_DIR/busy
+busy_on() { mkdir -p "$CCNC_DIR" && chmod 755 "$CCNC_DIR" && echo "boot $(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" > "$BUSY" && chmod 644 "$BUSY"; }
 
 # Bytes in a file, 0 when unknown (toolbox ls -l: mode owner group size date time name).
 size_of() { set -- $(/system/bin/ls -l "$1" 2>/dev/null); case $4 in ''|*[!0-9]*) echo 0 ;; *) echo "$4" ;; esac; }
