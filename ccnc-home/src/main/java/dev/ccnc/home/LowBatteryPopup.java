@@ -193,7 +193,7 @@ final class LowBatteryPopup {
 
     /*
      * The stock popup closes as soon as another screen comes to the front. This one is an overlay that takes every touch,
-     * so OK closes it by itself after COUNTDOWN_S (a white ring around OK runs down), and it never stays over a screen
+     * so OK closes it by itself after COUNTDOWN_S (a ring around OK (in its text colour) runs down), and it never stays over a screen
      * the driver went to with a hard key.
      */
     static final int COUNTDOWN_S = 5;
