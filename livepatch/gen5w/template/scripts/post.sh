@@ -4,6 +4,7 @@
 # but don't fail the install: everything that matters is already in place. LivePatch mounts the patched files at
 # the next restart.
 . ./scripts/common.sh
+busy_on   # before $INSTALLING goes: Home stays quiet until the restart request below is in
 rm -f "$INSTALLING" "$INSTALLING.pid"   # NEMESIS finished: pre.sh's watcher keeps the apps
 rm -f "$PENDING"      # installed again before the restart that would finish an uninstall: keep Climate and Home
 listener_on && log "notification listener on"
@@ -13,6 +14,9 @@ listener_on && log "notification listener on"
 mkdir -p "$CCNC_DIR" && chmod 755 "$CCNC_DIR"
 v=; while IFS= read -r l; do case $l in package-version=*) v=${l#package-version=}; break ;; esac; done < ./NEMESIS.data
 [ -n "$v" ] && echo "$v" > "$CCNC_DIR/version" && chmod 644 "$CCNC_DIR/version" && log "package version $v"
+# Every install and update ends with a restart, needed or not. The second line names this boot: until the unit has
+# restarted, ccNC Home asks for it (dev.ccnc.home.Intro); after it, Home shows What's New (or the welcome tour).
+{ echo "${v:-?}"; echo "boot $(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"; } > "$CCNC_DIR/updated" && chmod 644 "$CCNC_DIR/updated"
 
 # Step records for the developer menu: a step's tool writes its own, but when NEMESIS reuses a cached result the
 # tool doesn't run. Fill in a missing one: a step turned off in ccNC Setup is off, else from LivePatch's status
@@ -75,4 +79,14 @@ fi
 toast "ccNC installed. Restart the head unit to finish, then press Home and choose ccNC Home."
 # The seat key reaches ccNC Climate as a broadcast, which a never-opened ("stopped") app doesn't get: wake it (flag 32 = include stopped).
 am broadcast -f 32 -n dev.ccnc.climate/.SeatKeyReceiver -a dev.ccnc.climate.WAKE >/dev/null 2>&1
+# The restart: inside a NEMESIS job (1.17+: a queue job or a direct `nemesis install`) `nemesis reboot` only asks, and
+# once the job and the queue are done NEMESIS counts down (Restart Now / Later). Run by hand, outside NEMESIS, it would
+# restart at once, so then only Home asks. Home waits while the request is there (/data/nemesis/queue/reboot.req) and
+# asks once NEMESIS's Later has dropped it.
+if [ -n "$NEMESIS_JOB" ]; then
+    nemesis reboot >/dev/null 2>&1 && log "restart requested" || log "WARNING: restart request failed; ccNC Home asks for it"
+else
+    log "not run by NEMESIS: no restart requested; ccNC Home asks for it"
+fi
+rm -f "$BUSY"
 exit 0
