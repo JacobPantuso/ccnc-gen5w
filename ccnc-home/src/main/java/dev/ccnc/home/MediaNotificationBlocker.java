@@ -103,6 +103,16 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
                 Log.i(TAG, "replaced the seat memory notice");
                 return;
             }
+            if (LowBatteryPopup.EV_PKG.equals(sbn.getPackageName())) {
+                // The EV app's low-battery OSD (shown instead of its popup during a call or with the rear camera).
+                if ((sbn.getNotification().flags & STICKY) != 0) return;
+                android.os.Bundle ex = sbn.getNotification().extras;
+                CharSequence ti = ex == null ? null : ex.getCharSequence(Notification.EXTRA_TITLE);
+                if (!LowBatteryPopup.osd(this, sbn.getPackageName(), sbn.getTag(), sbn.getId(), ti)) return;   // another OSD: stays stock
+                cancelNotification(sbn.getPackageName(), sbn.getTag(), sbn.getId());
+                Log.i(TAG, "replaced the EV app's low battery notice");
+                return;
+            }
             if (SYSTEM.equals(sbn.getPackageName()) && sbn.getTag() == null && sbn.getId() == SMART_VENT_ID) {
                 // The climate system's "smart ventilation" notice (posted by the system process with this id and no
                 // tag; seen on a car 2026-11-29): shown by ccNC at the bottom with its own wording, like the others.

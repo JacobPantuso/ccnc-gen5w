@@ -10,6 +10,7 @@ LivePatch steps (NEMESIS mounts patched copies at boot; nothing is written to /s
 | patch.3 climate | /system/app/HKMC_Climate.odex | `bin/lp-ccnc climate` | left stock |
 | patch.4 welcome | /system/app/WelcomeGoodbye.apk | `bin/lp-welcome` (Kia/Hyundai video by brand; only welcome_hyundai*/welcome_kia* entries) | left as it is |
 | patch.6 usbfiles | /system/app/HKMC_USBMusic.odex | `bin/lp-ccnc usbfiles` ("No supported files" dialog off; ccNC Home shows the message) | left stock |
+| patch.7 lowbattery | /system/app/HKMC_TAppEV3.apk | `bin/lp-ccnc lowbattery` (the EV app's low-battery popup launch becomes a broadcast and it no longer asks CarPlay for the screen; ccNC Home shows its own popup over whatever is on screen) | left stock |
 
 Build: `V=<version> ./mkgen5w.sh` (always a clean car build signed with keys/ccnc-apps.keystore; `NEMESIS_MIN=<x>` to change the minimum) -> dist/ (package zip, USB stick zip, .sha256, unpacked tree).
 
