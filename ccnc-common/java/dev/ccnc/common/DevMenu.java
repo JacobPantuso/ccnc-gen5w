@@ -72,6 +72,7 @@ public final class DevMenu {
             {"lowbattery", "Low Battery Popup", "/system/app/HKMC_TAppEV3.apk", ""},
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
+            {"rearcam", "Camera Screen Look", "/system/app/HKMC_RearCamera.apk", ""},
     };
     private static final String LP_DIR = DIR + "/livepatch";
 
@@ -901,6 +902,9 @@ public final class DevMenu {
         if (PATCHES[i][3].length() > 0 && PATCHES[i][3].equals(md5(path))) return new Object[]{"Active (1.x patch)", GOOD};
         return new Object[]{"Off", 0};
     }
+
+    /** The file a step patches, null if none. */
+    static String patchTarget(String step) { int i = patchIndex(step); return i < 0 ? null : PATCHES[i][2]; }
 
     /** PATCHES index of a step name, -1 if none. */
     static int patchIndex(String step) {

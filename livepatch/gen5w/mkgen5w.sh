@@ -30,6 +30,7 @@ for a in $APPS; do
 done
 "$R/livepatch/tool/build.sh" >/dev/null          # also runs the offline tests when the stock files are there
 "$R/ccnc-welcome/build-patch.sh" >/dev/null
+"$R/ccnc-rearcam/build.sh" >/dev/null             # also runs its offline tests when the stock app is there
 
 # 2. every APK must be a car build signed with the release key
 for a in $APPS; do
@@ -45,11 +46,13 @@ done
 W=$(mktemp -d); P=$W/ccnc.gen5w; trap 'rm -rf "$W"' EXIT
 mkdir -p "$P/files/apks"
 cp -R "$H/template/scripts" "$H/template/bin" "$P/"
+cp "$H/template/icon.png" "$P/icon.png"   # favicon: the Store / My Packages icon (ccNC Home's launcher icon, 144 px)
 cp "$R/ccnc-common/verify/verify.sh" "$R/ccnc-common/verify/devtools.sh" "$P/scripts/"
 sed -e "s/@VERSION@/$V/g" -e "s/@NEMESIS_MIN@/$NEMESIS_MIN/g" "$H/template/NEMESIS.data.in" > "$P/NEMESIS.data"
 for f in "$P"/scripts/*.sh; do sed "s/@NEMESIS_MIN@/$NEMESIS_MIN/g" "$f" > "$f.tmp" && mv "$f.tmp" "$f"; done
 for a in $APPS; do cp "$R/ccnc-$a/build/ccnc-$a.apk" "$P/files/apks/$a.apk"; done
-cp "$R/livepatch/tool/out/ccnc-lp.jar" "$R/ccnc-welcome/build/patch.jar" "$P/files/"
+cp "$R/livepatch/tool/out/ccnc-lp.jar" "$R/ccnc-welcome/build/patch.jar" "$R/ccnc-rearcam/build/rearcam.jar" "$P/files/"
+mkdir -p "$P/files/rearcam" && cp -R "$R/ccnc-rearcam/build/art/." "$P/files/rearcam/"
 cp "$R/ccnc-welcome/video/welcome_hyundai_avnt.mp4" "$P/files/welcome_hyundai.mp4"
 cp "$R/ccnc-welcome/video/welcome_kia_avnt.mp4" "$P/files/welcome_kia.mp4"
 chmod 755 "$P"/bin/* "$P"/scripts/*.sh

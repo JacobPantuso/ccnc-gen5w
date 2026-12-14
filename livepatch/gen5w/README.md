@@ -11,6 +11,7 @@ LivePatch steps (NEMESIS mounts patched copies at boot; nothing is written to /s
 | patch.4 welcome | /system/app/WelcomeGoodbye.apk | `bin/lp-welcome` (Kia/Hyundai video by brand; only welcome_hyundai*/welcome_kia* entries) | left as it is |
 | patch.6 usbfiles | /system/app/HKMC_USBMusic.odex | `bin/lp-ccnc usbfiles` ("No supported files" dialog off; ccNC Home shows the message) | left stock |
 | patch.7 lowbattery | /system/app/HKMC_TAppEV3.apk | `bin/lp-ccnc lowbattery` (the EV app's low-battery popup launch becomes a broadcast and it no longer asks CarPlay for the screen; ccNC Home shows its own popup over whatever is on screen) | left stock |
+| patch.8 rearcam | /system/app/HKMC_RearCamera.apk | `bin/lp-rearcam` (images only: ccNC-style camera controls, day and night, and the car pictures in the colour from `/data/ccnc/rearcam/paint`; warnings, sensor and state images, text, layouts and the odex stay stock; `ccnc-rearcam/`) | left stock |
 
 Build: `V=<version> ./mkgen5w.sh` (always a clean car build signed with keys/ccnc-apps.keystore; `NEMESIS_MIN=<x>` to change the minimum) -> dist/ (package zip, USB stick zip, .sha256, unpacked tree).
 
@@ -38,7 +39,7 @@ Setup > General > ccNC System Changes has a switch per step, all on by default (
 The switches are written through NEMESIS root, kept over updates (an update's install runs the tools with them) and
 removed on uninstall. `/data/ccnc/lp-off/.restart` lists the steps changed since the last restart, for Setup's status
 lines. The exec rule "the output depends only on the input and the args" is bent here as `lp-welcome` already does with
-the car's brand: the switch is a third input, so a change is only ever applied by a repair, which skips the cache.
+the car's brand (and `lp-rearcam` with the car colour): the switch is a third input, so a change is only ever applied by a repair, which skips the cache.
 Known gap: should another package that patches one of the same files be installed and later removed, NEMESIS may reuse
 the output it cached before the switch changed; a repair (`nemesis livepatch repair ccnc.gen5w`) puts it right.
 

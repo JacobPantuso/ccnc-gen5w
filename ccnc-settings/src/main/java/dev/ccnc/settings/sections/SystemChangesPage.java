@@ -77,9 +77,40 @@ public final class SystemChangesPage {
                     } }, "ccncChange").start();
                 }
             }).enabled(!applying);
+            if (s.id.equals("rearcam")) paintRow(p, x, host);
         }
 
     }
+
+    /** Under the camera switch: the car colour in the camera screens' car pictures (built on Apply, like a switch). */
+    private static void paintRow(Page p, final Context x, final Host host) {
+        p.choice("Car Colour", SystemChanges.PAINT_LABELS, new Fn.Int() {
+            @Override public int get() {
+                synchronized (writing) { Boolean w = writing.get(PAINT); if (w != null) return paintSaving; }
+                return SystemChanges.paintWanted();
+            }
+        }, new Fn.SetInt() {
+            @Override public void set(final int i) {
+                if (applying || i == SystemChanges.paintWanted()) return;
+                synchronized (writing) { if (writing.containsKey(PAINT)) return; writing.put(PAINT, true); paintSaving = i; }
+                host.refresh();
+                new Thread(new Runnable() { @Override public void run() {
+                    String r = SystemChanges.setPaint(i);
+                    if (r != null) Log.w(TAG, "paint -> " + i + ": " + r);
+                    problem = r == null ? null : firstLine(r);
+                    synchronized (writing) { writing.remove(PAINT); }
+                    UI.post(new Runnable() { @Override public void run() {
+                        host.refresh();
+                        if (!open) left(host);
+                    } });
+                } }, "ccncPaint").start();
+            }
+        }).enabled(!applying && SystemChanges.wanted(x, SystemChanges.step("rearcam")));
+    }
+
+    /** {@link #writing} key of the car colour choice; the colour being saved. */
+    private static final String PAINT = "rearcam.paint";
+    private static volatile int paintSaving;
 
     /** The page was left: with changes waiting for a restart, offer it. Main thread. */
     public static void left(final Host h) {
@@ -142,6 +173,7 @@ public final class SystemChangesPage {
         if (id.equals("callscreen")) return "Phone";
         if (id.equals("volume") || id.equals("sideosd")) return "Volume and Popups";
         if (id.equals("consent") || id.equals("welcome")) return "Start-Up";
+        if (id.equals("rearcam")) return "Camera";
         return "Navigation";
     }
 

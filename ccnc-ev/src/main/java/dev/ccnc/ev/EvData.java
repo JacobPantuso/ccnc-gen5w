@@ -29,6 +29,13 @@ final class EvData {
         /** Power right now (kW); NaN = not reported. Drive is negative while regenerating. */
         float kwDrive = Float.NaN, kwElec = Float.NaN, kwClimate = Float.NaN, kwBatt = Float.NaN;
         String error;
+        /** Battery level as the car sends it (0.5 % steps, 0..200), -1 = not reported. */
+        int socRaw = -1;
+        /** Usable pack energy (Wh) from BMS_EVENERGYCAPA, -1 = not reported. */
+        int capWh = -1;
+        /** Charging session (ChargeSession): power (kW, NaN = unknown), energy added (Wh) and range added, -1 = unknown. */
+        float chargeKw = Float.NaN;
+        int addedWh = -1, addedDist = -1;
         /** HEVManager.getLastDepartTimeNClimateSet() (28 ints) and getLastEconomicChargeTime() (12 ints), or null. */
         int[] depart, offPeak;
 
@@ -89,9 +96,9 @@ final class EvData {
     boolean available() { return mgr != null; }
 
     /** Made-up values for the preview mode (no car): a typical evening at 76 %, charging optional. */
-    static Snapshot demo(boolean charging) {
+    static Snapshot demo(boolean charging, boolean dc) {
         Snapshot s = new Snapshot();
-        s.soc = 76; s.dte = 351; s.tripUnit = 1; s.chargeState = charging ? 1 : 0; s.remMin = charging ? 95 : 0;
+        s.soc = 76; s.socRaw = 152; s.capWh = 77400; s.dte = 351; s.tripUnit = 1; s.chargeState = charging ? 1 : 0; s.remMin = charging ? 95 : 0;
         s.targetSlow = 90; s.targetQuick = 80; s.fast = 0; s.std = charging ? 1 : 0; s.dteSlow = 412; s.dteQuick = 366;
         s.whDrive = 8400; s.whElec = 1300; s.whClimate = 2100; s.whBatt = 0; s.whRegen = 1700;
         s.kwDrive = -6f; s.kwClimate = 0.38f; s.kwElec = 0.62f; s.kwBatt = 0f;
@@ -100,6 +107,8 @@ final class EvData {
         System.arraycopy(d1, 0, s.depart, 0, 10);
         s.depart[20] = 1; s.depart[21] = 12; s.depart[23] = 1; // climate 20.0 °C + defog
         s.offPeak = new int[]{23, 0, 6, 0, 0, 0, 0, 0, 1, 0, 0, 0};
+        if (charging && dc) { s.std = 0; s.fast = 1; s.remMin = 18; }
+        if (charging) { s.chargeKw = dc ? 168.4f : 7.2f; s.addedWh = dc ? 31000 : 8900; s.addedDist = dc ? 196 : 58; }
         s.live = true;
         return s;
     }
@@ -229,10 +238,44 @@ final class EvData {
                 + " 0x25=" + read(0x25) + " 0x2a=" + cl + " 0x33=" + b + " 0x34=" + datc + " eco10=" + e10);
     }
 
+    private static final java.util.HashMap<String, Integer> FLAGS = new java.util.HashMap<String, Integer>();
+
+    /** HEVManager$HEVFlag field value by name (looked up once), else {@code fallback}. */
+    private static int flag(String name, int fallback) {
+        Integer f = FLAGS.get(name);
+        if (f == null) {
+            try { f = Class.forName("com.hkmc.hev.HEVManager$HEVFlag").getField(name).getInt(null); }
+            catch (Throwable t) { f = fallback; }
+            FLAGS.put(name, f);
+        }
+        return f;
+    }
+
+    /** BMS_EVENERGYCAPA (EV Routing's Car: 0x35, 2 Wh a step, 38700 = 77.4 kWh); kept once read, -1 outside 1-200 kWh. */
+    private int capWh = -1;
+
+    private int capacity() {
+        if (capWh > 0) return capWh;
+        int v = read(flag("BMS_EVENERGYCAPA", 0x35));
+        if (v >= 500 && v <= 100000) capWh = v * 2;
+        return capWh;
+    }
+
+    private long probeAt;
+    private String probeLast;
+
+    /** Charging power candidates the car may send (scales not known yet): logged while charging for a car test. */
+    private static final String[] CHARGE_PROBE = {"VCMS_PWRDIS", "OBC_ACPWRDIS", "VCRM_QCKCHRGPWR_CUSTOM",
+            "UNIFICATION_CHARGING_CURRENT", "XEV_BATPWRSUM_KWH", "CHARGE_STATE_SOC_PC", "CHARGING_INTEGRATED_REM_TIME",
+            "VCMS_CHRGINLETTYP", "OBC_CHRGINLETTYP"};
+
     Snapshot snapshot() {
         Snapshot s = new Snapshot();
         if (mgr == null) { s.error = error; return s; }
-        s.soc = half(read(DISPLAY_SOC));
+        int sr = read(DISPLAY_SOC);
+        s.socRaw = sr >= 0 && sr <= 200 ? sr : -1;
+        s.soc = half(sr);
+        s.capWh = capacity();
         int e = read(ELECTRIC_DTE), t = read(TOTAL_DTE), packed = read(DTE_PACKED);
         s.dte = range(e, t, packed);
         s.tripUnit = read(TRIP_UNIT);
@@ -250,6 +293,19 @@ final class EvData {
         s.depart = arr("getLastDepartTimeNClimateSet");
         s.offPeak = arr("getLastEconomicChargeTime");
         s.live = s.soc >= 0 || s.dte >= 0;
+        // About once a minute while charging (each read is a call to the HEV service); logged when the values change.
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (s.charging() && (probeAt == 0 || now - probeAt >= 60000)) {
+            probeAt = now;
+            StringBuilder b = new StringBuilder("cap=").append(s.capWh).append(" soc=").append(s.socRaw);
+            for (String n : CHARGE_PROBE) {
+                int f = flag(n, -1);
+                b.append(' ').append(n).append('=').append(f < 0 ? "?" : String.valueOf(read(f)));
+            }
+            String line = b.toString();
+            if (!line.equals(probeLast)) Log.i(TAG, "charging " + line);
+            probeLast = line;
+        }
         Log.i(TAG, "wh drive=" + s.whDrive + " climate=" + s.whClimate + " elec=" + s.whElec + " batt=" + s.whBatt + " regen=" + s.whRegen
                 + " kw drive=" + s.kwDrive + " climate=" + s.kwClimate + " elec=" + s.kwElec + " batt=" + s.kwBatt);
         Log.i(TAG, "range e=" + e + " t=" + t + " 0x26=" + packed);

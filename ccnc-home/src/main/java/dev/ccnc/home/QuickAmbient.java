@@ -12,10 +12,8 @@ import android.os.Looper;
 import android.util.Log;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 import dev.ccnc.common.AmbientLight;
 import dev.ccnc.common.QuickCar;
@@ -23,20 +21,47 @@ import dev.ccnc.common.QuickCar;
 /**
  * The ambient light colour for Quick Control's Ambient Light widget, through the same path as ccNC Setup's
  * Vehicle Settings (VehicleSectionUsm): the stock Vehicle Settings app (com.android.vehiclesettings).
- *  - Its item table (VehicleSettingsProvider: keyid, parentid, type, en_US / per-locale text) holds the colour as a
- *    radio group (keyid 1xxxx) whose options (2xxxx, parentid = the group) are colour names (dev.ccnc.common.AmbientLight).
+ *  - Its item table (VehicleSettingsProvider: keyid, parentid, type (always 678), major, en_US / per-locale text)
+ *    holds the colour as a radio group of the Lights menu (major 3319; on CEEV.CAN 250818 keyid 10753 "Color") whose
+ *    options (parentid = the group) are colour names (dev.ccnc.common.AmbientLight). Only the Lights menu is searched:
+ *    the head-up display's Speed Color (10478: Orange / White / Green) is a colour list too, and on a car without a HUD
+ *    it was picked instead (three colours, no answer, taps went nowhere).
  *  - SCONTROL_GET_REQ(type, keyID = group) is answered with SCONTROL_GET_RES(keyID, statusValue = the selected
  *    option's keyid); SCONTROL_SET_REQ(type, keyID, statusValue = option keyid) selects one, then SCONTROL_SET_RES.
+ *  - What the stock handler (provider.k, getStatusValue_LIGHTS / setRESStatusToController_LIGHTS) does with 10753 on
+ *    CEEV.CAN 250818: it reports the Hyundai presets (20762-20771), the dual-colour themes (20773-20778) and the custom
+ *    colour as 772 on a Hyundai (761 otherwise; 779 custom dual), never the Kia presets (20754-20760); it sets all of
+ *    those and ignores Disney 100 (20811). The table's Custom Color row is 761 (a key under 10000, a page row), so on a
+ *    Hyundai that option is sent and matched as 772; Kia presets are left out on a Hyundai, Disney 100 everywhere.
  * Only while the panel is open. Without the car (emulator) it uses demo options kept here.
  */
 final class QuickAmbient {
     interface Listener { void onAmbient(); }
 
     static final class Option {
-        final int key;
+        final int key;        // the table's keyid
+        final int send;       // the value SET takes (and GET reports) for it: key, except the custom colour on a Hyundai
         final String text;
         final int[] swatch;   // AmbientLight.of: 1 colour, 2 (upper / lower), empty = custom, null = unknown
-        Option(int key, String text, int[] swatch) { this.key = key; this.text = text; this.swatch = swatch; }
+        Option(int key, int send, String text, int[] swatch) { this.key = key; this.send = send; this.text = text; this.swatch = swatch; }
+        boolean is(int v) { return v == key || v == send; }
+    }
+
+    static final int LIGHTS_MAJOR = 3319, COLOR_GROUP = 10753, CUSTOM = 761, CUSTOM_HMC = 772, DISNEY = 20811,
+            KIA_FIRST = 20754, KIA_LAST = 20760;
+
+    /** Hyundai firmware, from the firmware itself (not ccNC's brand override or its Hyundai default): only then are the
+     *  Kia presets left out and the custom colour sent as 772. Unknown firmware keeps every option. */
+    private static boolean hyundaiFirmware() {
+        String product = prop("ro.build.product").toUpperCase(Locale.US), brand = prop("ro.product.brand").toLowerCase(Locale.US);
+        return product.startsWith("CEEV") || product.startsWith("NEEV") || brand.contains("hyundai") || brand.endsWith("hmc");
+    }
+
+    private static String prop(String key) {
+        try {
+            Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class).invoke(null, key, "");
+            return v == null ? "" : v.toString().trim();
+        } catch (Throwable t) { return ""; }
     }
 
     private static final String TAG = "ccncQuick", PKG = "com.android.vehiclesettings";
@@ -59,9 +84,6 @@ final class QuickAmbient {
     private static Handler work;
     private boolean started;
     private BroadcastReceiver receiver;
-    /** Colour groups found in the table (more than one: the first the car answers for wins); their SCONTROL type. */
-    private final List<int[]> groups = new ArrayList<int[]>();   // {key, type}
-    private final Map<Integer, List<Option>> groupOptions = new HashMap<Integer, List<Option>>();
     private volatile int group = -1, groupType;
 
     private static final String[] DEMO = {"Polar White", "Moon White", "Ice Blue", "Ocean Blue", "Jade Green",
@@ -80,7 +102,7 @@ final class QuickAmbient {
         }
         if (!QuickCar.onCar(ctx)) {
             List<Option> l = new ArrayList<Option>();
-            for (int i = 0; i < DEMO.length; i++) l.add(new Option(20601 + i, DEMO[i], AmbientLight.of(DEMO[i])));
+            for (int i = 0; i < DEMO.length; i++) l.add(new Option(20601 + i, 20601 + i, DEMO[i], AmbientLight.of(DEMO[i])));
             options = l; selected = demoSelected; read = true;
             changed();
             return;
@@ -91,7 +113,7 @@ final class QuickAmbient {
         IntentFilter f = new IntentFilter(GET_RES);
         f.addAction(SET_RES);
         try { ctx.registerReceiver(receiver, f, null, work); } catch (Throwable t) { Log.w(TAG, "ambient receiver", t); receiver = null; }
-        work.post(new Runnable() { @Override public void run() { answered = false; readTable(); askAll(); } });
+        work.post(new Runnable() { @Override public void run() { readTable(); ask(); } });
     }
 
     void stop() {
@@ -105,11 +127,14 @@ final class QuickAmbient {
         changed();
         if (!QuickCar.onCar(ctx)) { demoSelected = key; return; }
         final int g = group, type = groupType;
-        if (g < 0) return;
+        Option o = null;
+        for (Option x : options) if (x.key == key) o = x;
+        if (g < 0 || o == null) return;
+        final int v = o.send;
         work.post(new Runnable() { @Override public void run() {
             try {
-                ctx.sendBroadcast(new Intent(SET_REQ).setPackage(PKG).putExtra("type", type).putExtra("keyID", g).putExtra("statusValue", key));
-                Log.i(TAG, "ambient: set " + g + "=" + key);
+                ctx.sendBroadcast(new Intent(SET_REQ).setPackage(PKG).putExtra("type", type).putExtra("keyID", g).putExtra("statusValue", v));
+                Log.i(TAG, "ambient: set " + g + "=" + v);
             } catch (Throwable t) { Log.w(TAG, "ambient set", t); }
         } });
     }
@@ -134,9 +159,7 @@ final class QuickAmbient {
     // ---- the car ----
 
     private void readTable() {
-        groups.clear();
-        groupOptions.clear();
-        List<int[]> rows = new ArrayList<int[]>();             // {key, parent, type}
+        List<int[]> rows = new ArrayList<int[]>();             // {key, parent, type, major}
         List<String[]> texts = new ArrayList<String[]>();      // {shown, en_US}
         Cursor c = null;
         try {
@@ -147,79 +170,82 @@ final class QuickAmbient {
                 int txt = c.getColumnIndex(l.getLanguage() + "_" + l.getCountry());
                 int en = c.getColumnIndex("en_US");
                 if (txt < 0 || "ko".equals(l.getLanguage()) && !"KR".equals(l.getCountry())) txt = en;   // as Setup
-                int ck = c.getColumnIndex("keyid"), cp = c.getColumnIndex("parentid"), ct = c.getColumnIndex("type");
-                java.util.Set<Integer> seen = new java.util.HashSet<Integer>();
+                int ck = c.getColumnIndex("keyid"), cp = c.getColumnIndex("parentid"), ct = c.getColumnIndex("type"),
+                    cm = c.getColumnIndex("major");
+                java.util.Set<Long> seen = new java.util.HashSet<Long>();
                 while (c.moveToNext()) {
-                    int key = c.getInt(ck);
-                    if (key < 10000 || key >= 30000 || !seen.add(key)) continue;   // first row per key (as Setup)
+                    int key = c.getInt(ck), parent = c.getInt(cp);
+                    // first row per key and parent: a page row (Custom Color 761) can be listed under several parents
+                    if (key <= 1 || key >= 30000 || !seen.add(((long) key << 32) | (parent & 0xFFFFFFFFL))) continue;
                     String shown = txt >= 0 ? c.getString(txt) : null, eng = en >= 0 ? c.getString(en) : null;
                     if (shown == null || shown.trim().isEmpty()) shown = eng;
                     if (shown == null || shown.trim().isEmpty()) continue;
-                    rows.add(new int[]{key, c.getInt(cp), ct >= 0 ? c.getInt(ct) : 0});
+                    rows.add(new int[]{key, parent, ct >= 0 ? c.getInt(ct) : 0, cm >= 0 ? c.getInt(cm) : -1});
                     texts.add(new String[]{shown.trim(), eng == null ? shown.trim() : eng.trim()});
                 }
             }
         } catch (Throwable t) { Log.w(TAG, "ambient: item table: " + t);
         } finally { if (c != null) try { c.close(); } catch (Throwable ignored) {} }
+        boolean hyundai = hyundaiFirmware();
+        int pick = -1, pickType = 0, pickRank = -1;
+        List<Option> pickOpts = null;
+        java.util.Set<Integer> done = new java.util.HashSet<Integer>();
         for (int i = 0; i < rows.size(); i++) {
             int[] g = rows.get(i);
-            if (g[0] >= 20000) continue;
+            if (g[0] < 10000 || g[0] >= 20000 || !done.add(g[0])) continue;   // radio groups, once each
             List<Option> opts = new ArrayList<Option>();
             List<String> names = new ArrayList<String>();
+            java.util.Set<Integer> sends = new java.util.HashSet<Integer>();
             for (int j = 0; j < rows.size(); j++) {
                 int[] o = rows.get(j);
-                if (o[0] < 20000 || o[1] != g[0]) continue;
+                if (o[1] != g[0] || o[0] == g[0] || o[0] >= 30000) continue;
+                if (o[0] >= 10000 && o[0] < 20000) continue;              // a nested group, not an option
                 String en = texts.get(j)[1];
-                opts.add(new Option(o[0], texts.get(j)[0], AmbientLight.of(en)));
+                if (o[0] == DISNEY) continue;                              // the stock handler ignores it
+                if (hyundai && o[0] >= KIA_FIRST && o[0] <= KIA_LAST) continue;   // never reported on a Hyundai
+                int[] sw = AmbientLight.of(en);
+                if (o[0] < 10000 && sw == null) continue;                  // a page row that is not a colour (Set Custom Color...)
+                int send = hyundai && o[0] == CUSTOM ? CUSTOM_HMC : o[0];
+                if (!sends.add(send)) continue;                            // 761 and 772 both listed: one Custom chip
+                opts.add(new Option(o[0], send, texts.get(j)[0], sw));
                 names.add(en);
             }
             if (opts.size() < 2 || !AmbientLight.isColourList(names.toArray(new String[0]))) continue;
-            groups.add(new int[]{g[0], g[2]});
-            groupOptions.put(g[0], opts);
+            // Best: 10753; then any colour group of the Lights menu (major 3319); then, on a table with other menu
+            // numbers, the largest colour group outside the HUD's Speed Color (10478).
+            int rank = g[0] == COLOR_GROUP ? 3 : g[3] == LIGHTS_MAJOR ? 2 : g[3] < 0 || g[0] != 10478 ? 1 : 0;
+            Log.i(TAG, "ambient: colour group " + g[0] + " major " + g[3] + " (" + opts.size() + " options)");
+            if (rank > pickRank || rank == pickRank && opts.size() > pickOpts.size()) {
+                pick = g[0]; pickType = g[2]; pickOpts = opts; pickRank = rank;
+            }
         }
-        if (!groups.isEmpty()) use(groups.get(0)[0]);
-        else { group = -1; options = new ArrayList<Option>(); }   // none (any more): nothing to show or set
-        Log.i(TAG, "ambient: " + groups.size() + " colour group(s) in " + rows.size() + " rows");
+        if (pickRank == 0) { pick = -1; pickOpts = null; }                // only the HUD's Speed Color: not ambient
+        group = pick; groupType = pickType;
+        options = pickOpts != null ? pickOpts : new ArrayList<Option>();
+        Log.i(TAG, "ambient: using " + pick + " from " + rows.size() + " rows");
         read = true;
         changed();
     }
 
-    private void use(int key) {
-        for (int[] g : groups) if (g[0] == key) { group = key; groupType = g[1]; options = groupOptions.get(key); return; }
+    private void ask() {
+        if (group < 0) return;
+        try { ctx.sendBroadcast(new Intent(GET_REQ).setPackage(PKG).putExtra("type", groupType).putExtra("keyID", group)); }
+        catch (Throwable t) { Log.w(TAG, "ambient get", t); }
     }
-
-    private void askAll() {
-        for (int[] g : groups) {
-            try { ctx.sendBroadcast(new Intent(GET_REQ).setPackage(PKG).putExtra("type", g[1]).putExtra("keyID", g[0])); }
-            catch (Throwable t) { Log.w(TAG, "ambient get", t); }
-        }
-    }
-
-    private boolean answered;
 
     private void onResult(Intent i) {
         int key = i.getIntExtra("keyID", -1);
-        int[] g = null;
-        for (int[] x : groups) if (x[0] == key) g = x;
-        if (g == null) return;   // another setting, or another app's key
+        if (key < 0 || key != group) return;   // another setting, or another app's key
         int t = i.getIntExtra("type", -1);
-        if (t >= 0 && t != g[1]) return;   // Vehicle Settings and the EV app share these actions; keyIDs can overlap
-        if (SET_RES.equals(i.getAction())) {
-            try { ctx.sendBroadcast(new Intent(GET_REQ).setPackage(PKG).putExtra("type", g[1]).putExtra("keyID", key)); } catch (Throwable ignored) {}
-            return;
-        }
+        if (t >= 0 && t != groupType) return;   // Vehicle Settings and the EV app share these actions; keyIDs can overlap
+        if (SET_RES.equals(i.getAction())) { ask(); return; }
         if (!i.hasExtra("statusValue")) return;
         int v = i.getIntExtra("statusValue", -1);
-        boolean valid = false;
-        for (Option o : groupOptions.get(key)) if (o.key == v) valid = true;
-        Log.i(TAG, "ambient: " + key + "=" + v + (valid ? "" : " (not an option)"));
-        if (!valid) return;
-        // The first colour group the car answers with one of its options is the one shown.
-        if (!answered || key == group) {
-            if (!answered) use(key);
-            answered = true;
-            selected = v;
-            changed();
-        }
+        Option hit = null;
+        for (Option o : options) if (o.is(v)) hit = o;
+        Log.i(TAG, "ambient: " + key + "=" + v + (hit != null ? "" : " (not an option)"));
+        if (hit == null) return;
+        selected = hit.key;
+        changed();
     }
 }

@@ -23,7 +23,10 @@ import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
 
-/** ccNC EV scene (evhmi): Home.Main with the car battery graph, plus the tab bar (Home, Energy Info, Charging, Setting). */
+/**
+ * ccNC EV scene (evhmi): Home.Main with the car battery graph, plus the tab bar (Home, Energy Info, Charging, Setting).
+ * While the car charges, Charging Now (full-screen live charging) comes first in the bar.
+ */
 final class EvView extends View {
 
     interface Actions { void openStock(); }
@@ -43,35 +46,80 @@ final class EvView extends View {
     }
 
     private static final String[] TABS = {"ev_home", "energy_info", "charging", "setting"};
+    /** Tab id of Charging Now (ids 0-3 are TABS). */
+    private static final int LIVE = 4;
+    private static final int[] ORDER = {0, 1, 2, 3}, ORDER_LIVE = {LIVE, 0, 1, 2, 3};
 
     private final Actions actions;
     private EvData.Snapshot s = new EvData.Snapshot();
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final HashMap<String, Bitmap> cache = new HashMap<String, Bitmap>();
     private final RectF r = new RectF();
-    private final RectF[] tabBox = new RectF[4];
+    private final RectF[] tabBox = new RectF[5];
+    private final Path bolt = new Path();
     private float k;
-    private int tab = 0, pressed = -1;
+    /** tab: the tab id shown; pressed: index in the bar. picked: a tab was chosen since the app was opened. */
+    private int tab = 0, pressed = -1, quiet;
+    private boolean liveShown, picked, fresh = true;
+    /** Last snapshot taken while charging: Charging Now keeps showing it during the two quiet polls before it goes. */
+    private EvData.Snapshot lastCharging;
 
     EvView(Context c, Actions a) {
         super(c);
         actions = a;
-        for (int i = 0; i < 4; i++) tabBox[i] = new RectF();
+        for (int i = 0; i < tabBox.length; i++) tabBox[i] = new RectF();
         setClickable(true);
     }
 
-    void setSnapshot(EvData.Snapshot snap) { s = snap; invalidate(); }
+    private int[] order() { return liveShown ? ORDER_LIVE : ORDER; }
+
+    /**
+     * Charging Now comes in when charging starts (and opens unless a tab was picked) and goes two quiet polls after it
+     * stops (back to Home if it was showing). Polls without car data change nothing.
+     */
+    void setSnapshot(EvData.Snapshot snap) {
+        s = snap;
+        if (s.live) {
+            boolean first = fresh;
+            fresh = false;
+            if (s.charging()) {
+                quiet = 0;
+                lastCharging = s;
+                if (!liveShown) { liveShown = true; pressed = -1; if (!picked) tab = LIVE; }
+            } else if (liveShown && (first || ++quiet >= 2)) {
+                // Just opened or back: no waiting, the charge ended while the app was away.
+                quiet = 0;
+                liveShown = false;
+                pressed = -1;
+                if (tab == LIVE) { tab = 0; picked = false; }
+            }
+        }
+        invalidate();
+    }
+
+    /** Back in front: the first poll drops Charging Now at once if the charge ended meanwhile. */
+    void resumed() { fresh = true; }
+
+    /** Opened again from the launcher: no tab picked yet, so Charging Now shows while charging. */
+    void reopened() {
+        picked = false;
+        fresh = true;
+        if (liveShown) tab = LIVE;
+        invalidate();
+    }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         int hit = -1;
-        for (int i = 0; i < 4; i++) if (tabBox[i].contains(e.getX(), e.getY())) hit = i;
+        int[] o = order();
+        for (int i = 0; i < o.length; i++) if (tabBox[i].contains(e.getX(), e.getY())) hit = i;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: pressed = hit; invalidate(); return true;
             case MotionEvent.ACTION_UP:
                 int f = pressed;
                 pressed = -1;
                 if (f >= 0 && f == hit) {
-                    if (f == 3) actions.openStock(); else tab = f;
+                    int id = o[f];
+                    if (id == 3) actions.openStock(); else { tab = id; picked = true; }
                 }
                 invalidate();
                 return true;
@@ -158,7 +206,8 @@ final class EvView extends View {
         c.save();
         c.translate(X(ox), 0);
         int soc = s.soc; // already in % (EvData.half)
-        if (tab == 0) home(c, soc);
+        if (tab == LIVE) live(c, s.charging() || lastCharging == null ? s : lastCharging);
+        else if (tab == 0) home(c, soc);
         else if (tab == 1) energy(c);
         else charging(c);
         tabs(c);
@@ -491,17 +540,262 @@ final class EvView extends View {
         c.restoreToCount(sv);
     }
 
+    /** Charging Now ring animation: one comet run (RUN of the cycle), then a ripple at the tip. */
+    private static final long CYCLE = 3000;
+    private static final float RUN = 0.72f;
+    /** Soft lead in front of the comet's brightest point, as a share of its length (no hard leading edge). */
+    private static final float LEAD = 0.2f;
+    /** Round ends below a full ring: they sit inside the angle (see arc), so the gap to 12 o'clock stays true. */
+    private static final float ROUND_MAX = 360f;
+    private final android.graphics.Matrix cometM = new android.graphics.Matrix();
+    private android.graphics.SweepGradient comet;
+    private float cometLen = -1f, cometK = -1f;
+    /** One redraw chain for the ring animation (a data invalidate in between doesn't start a second one). */
+    private final android.graphics.Rect ringDirty = new android.graphics.Rect();
+    private final Runnable ringTick = new Runnable() { @Override public void run() { invalidate(ringDirty); } };
+    /** Charging Now's right-hand texts, rebuilt only when the snapshot or the minute changes (not every frame). */
+    private Object liveKey;
+    private long liveMinute = -1;
+    private String readyText;
+    private String[][] liveTiles;
+    private int liveTileCount;
+
+    /** Degrees a round cap of a {@code w} wide stroke reaches past its end on a circle of radius {@code R}. */
+    private static float capDeg(float w, float R) { return (float) Math.toDegrees(w / 2f / R); }
+
+    /**
+     * An arc whose ends sit exactly at {@code from} and {@code from + sweep}: round caps are drawn inside the angle
+     * (pulled in by their own reach), so the fill's tip and its glow's tip line up at the level. Too short for that:
+     * a dot.
+     */
+    private void arc(Canvas c, float cx, float cy, float R, float w, float from, float sweep, int color) {
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(X(w));
+        p.setColor(color);
+        r.set(X(cx - R), X(cy - R), X(cx + R), X(cy + R));
+        if (sweep >= ROUND_MAX) { c.drawArc(r, from, sweep, false, p); return; }
+        float cap = capDeg(w, R);
+        if (sweep > 2f * cap) {
+            p.setStrokeCap(Paint.Cap.ROUND);
+            c.drawArc(r, from + cap, sweep - 2f * cap, false, p);
+            p.setStrokeCap(Paint.Cap.BUTT);
+        } else {
+            double a = Math.toRadians(from + sweep / 2f);
+            p.setStyle(Paint.Style.FILL);
+            c.drawCircle(X(cx + (float) Math.cos(a) * R), X(cy + (float) Math.sin(a) * R), X(w / 2f), p);
+            p.setStyle(Paint.Style.STROKE);
+        }
+    }
+
+    /** Comet shader: clear at angle 0, brightest at {@code len} degrees, clear again LEAD further; rotated into place per frame. */
+    private android.graphics.SweepGradient comet(float cx, float cy, float len) {
+        if (comet == null || len != cometLen || k != cometK) {
+            float f = len / 360f;
+            comet = new android.graphics.SweepGradient(X(cx), X(cy), new int[]{0x00FFFFFF, 0x22FFFFFF, 0x99FFFFFF, 0x00FFFFFF, 0x00FFFFFF},
+                    new float[]{0f, f * 0.55f, f, f * (1f + LEAD), 1f});
+            cometLen = len;
+            cometK = k;
+        }
+        return comet;
+    }
+
+    /** Lightning bolt in a w x h box at (x, y), into {@link #bolt}. */
+    private void boltPath(float x, float y, float w, float h) {
+        float[] pt = {0.62f, 0f, 0.06f, 0.58f, 0.46f, 0.58f, 0.36f, 1f, 0.94f, 0.40f, 0.54f, 0.40f};
+        bolt.reset();
+        for (int i = 0; i < pt.length; i += 2) {
+            float px = X(x + w * pt[i]), py = X(y + h * pt[i + 1]);
+            if (i == 0) bolt.moveTo(px, py); else bolt.lineTo(px, py);
+        }
+        bolt.close();
+    }
+
+    /** One stat tile on Charging Now: {label, value, unit}. */
+    private void tile(Canvas c, float x, float y, float w, float h, String[] t) {
+        card(c, x, y, w, h);
+        txt(c, t[0], x + 30f, y + 54f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        txt(c, t[1], x + 30f, y + 140f, 64f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, t[2], x + 40f + width(t[1], 64f, Fonts.SEMIBOLD), y + 140f, 32f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+    }
+
+    /**
+     * Charging Now: a ring with the battery level and a mark at the charge limit, AC/DC and range in it; time to the
+     * limit with the clock time it gets there; tiles for power, energy and range added, then range at the limit and the
+     * limit itself to fill in. Tiles the car gives nothing for are left out.
+     */
+    private void live(Canvas c, EvData.Snapshot s) {
+        boolean dc = s.fast > 0;
+        int soc = s.soc, lim = dc ? s.targetQuick : s.targetSlow;
+        if (lim <= 0 || lim > 100) lim = -1;
+        String u = s.km() ? "km" : "mi";
+
+        // Ring.
+        float cx = 500f, cy = 268f, R = 204f, sw = 30f;
+        r.set(X(cx - R), X(cy - R), X(cx + R), X(cy + R));
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(X(sw));
+        p.setColor(track());
+        c.drawOval(r, p);
+        float sweep = soc > 0 ? 360f * Math.min(100, soc) / 100f : 0f;
+        float cyc = (SystemClock.uptimeMillis() % CYCLE) / (float) CYCLE;   // 0..1 over one comet run and the ripple after it
+        // Still to come: the track up to the charge limit (ends under the limit tick) in a faint, slowly breathing tint.
+        if (lim > 0) {
+            float breathe = 0.5f + 0.5f * (float) Math.sin(cyc * 2 * Math.PI);
+            int ta = (int) ((Palette.LIGHT ? 0x30 : 0x38) + breathe * 0x20);
+            arc(c, cx, cy, R, sw, -90f, 3.6f * lim, Palette.alpha(HIGHLIGHT, ta));
+        }
+        if (sweep > 0) {
+            float tip = -90f + sweep;
+            arc(c, cx, cy, R, sw, -90f, sweep, HIGHLIGHT);
+
+            // Comet: a light tail running from the start up to the tip, eased, fading into the tip.
+            float run = Math.min(1f, cyc / RUN);
+            if (cyc < RUN && sweep > 12f) {
+                float e = run * run * (3f - 2f * run);             // smoothstep
+                float len = Math.min(70f, sweep * 0.55f);
+                float inset = sweep < ROUND_MAX ? capDeg(sw, R) : 0f;   // square comet ends stay off the round caps
+                // The head stops where its soft lead fades out just before the tip's cap: no straight cut there.
+                float head = -90f + e * Math.max(0f, sweep - inset - len * LEAD);
+                float a0 = Math.max(-90f + inset, head - len), a1 = Math.min(head + len * LEAD, tip - inset);
+                if (a1 > a0) {
+                    float fade = Math.min(1f, run * 8f) * Math.min(1f, (1f - run) * 4f);
+                    // While the tail is still cut at the start cap, keep it faint: no lit straight edge at 12 o'clock.
+                    fade *= Math.max(0f, Math.min(1f, (head - len - a0) / (len * 0.45f) + 1f));
+                    p.setShader(comet(cx, cy, len));
+                    cometM.setRotate(head - len, X(cx), X(cy));
+                    comet.setLocalMatrix(cometM);
+                    p.setStrokeWidth(X(sw));
+                    p.setColor(0xFFFFFFFF);
+                    p.setAlpha((int) (255 * fade));
+                    c.drawArc(r, a0, a1 - a0, false, p);
+                    p.setShader(null);
+                    p.setAlpha(255);
+                }
+            } else if (cyc >= RUN) {
+                // Ripple out of the tip when the comet arrives.
+                float q = (cyc - RUN) / (1f - RUN);
+                // Centred on the round end's centre (pulled in by its reach), so the flash fills the cap exactly.
+                float cap = capDeg(sw, R);
+                double ta = Math.toRadians(sweep >= ROUND_MAX ? tip : sweep <= 2f * cap ? -90f + sweep / 2f : tip - cap);
+                float tx = cx + (float) Math.cos(ta) * R, ty = cy + (float) Math.sin(ta) * R;
+                p.setStrokeWidth(X(3f));
+                p.setColor(Palette.alpha(HIGHLIGHT, (int) (0xB0 * (1f - q) * (1f - q))));
+                c.drawCircle(X(tx), X(ty), X(sw / 2f + 6f + 22f * q), p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Palette.alpha(0xFFFFFF, (int) (0x70 * (1f - q) * (1f - q))));
+                c.drawCircle(X(tx), X(ty), X(sw / 2f), p);
+                p.setStyle(Paint.Style.STROKE);
+            }
+            // Only the ring moves: redraw just its box.
+            float ox = ox(), m = sw / 2f + 32f;   // ripple's widest ring, with a margin
+            ringDirty.set((int) X(ox + cx - R - m), (int) X(cy - R - m), (int) Math.ceil(X(ox + cx + R + m)), (int) Math.ceil(X(cy + R + m)));
+            removeCallbacks(ringTick);
+            postDelayed(ringTick, 40);
+        }
+        // Charge limit: a tick across the ring and its value outside.
+        if (lim > 0) {
+            double ang = Math.toRadians(-90f + 3.6f * lim);
+            float ca = (float) Math.cos(ang), sa = (float) Math.sin(ang);
+            p.setStrokeWidth(X(6f));
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setColor(normal());
+            c.drawLine(X(cx + ca * (R - 26f)), X(cy + sa * (R - 26f)), X(cx + ca * (R + 26f)), X(cy + sa * (R + 26f)), p);
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStyle(Paint.Style.FILL);
+            // Clear of the tick: further out where the label lies across the ring's radius (sides) than along it (top).
+            String lt = lim + "%";
+            float lr = R + 46f + width(lt, 28f, Fonts.SEMIBOLD) / 2f * Math.abs(ca), lx = cx + ca * lr, ly = cy + sa * (R + 50f) + 10f;
+            txt(c, lt, lx, ly, 28f, normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
+        }
+        p.setStyle(Paint.Style.FILL);
+
+        // In the ring: AC/DC, level, range.
+        String type = dc ? "DC Charging" : "AC Charging";
+        float tw = 24f + width(type, 30f, Fonts.SEMIBOLD), tx = cx - tw / 2f;
+        boltPath(tx, cy - 122f, 18f, 30f);
+        p.setColor(ink(HIGHLIGHT));
+        c.drawPath(bolt, p);
+        txt(c, type, tx + 24f, cy - 96f, 30f, ink(HIGHLIGHT), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        String lv = soc < 0 ? "--" : String.valueOf(soc);
+        float nw = width(lv, 150f, Fonts.SEMIBOLD), pw = width("%", 64f, Fonts.REGULAR), nx = cx - (nw + 6f + pw) / 2f;
+        txt(c, lv, nx, cy + 52f, 150f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, "%", nx + nw + 6f, cy + 52f, 64f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        if (s.dte >= 0) txt(c, s.dte + " " + u, cx, cy + 112f, 34f, dim(), Fonts.REGULAR, Paint.Align.CENTER);
+
+        // Time to the limit.
+        float L = 930f, W = 1857f - L;
+        if (s.remMin > 0) {
+            txt(c, lim > 0 ? "Time to " + lim + "%" : "Time Left", L, 100f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            int h = s.remMin / 60, m = s.remMin % 60;
+            float x = L;
+            if (h > 0) {
+                txt(c, String.valueOf(h), x, 220f, 124f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+                x += width(String.valueOf(h), 124f, Fonts.SEMIBOLD) + 10f;
+                txt(c, "h", x, 220f, 56f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+                x += width("h", 56f, Fonts.REGULAR) + 30f;
+            }
+            txt(c, String.valueOf(m), x, 220f, 124f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            x += width(String.valueOf(m), 124f, Fonts.SEMIBOLD) + 10f;
+            txt(c, "m", x, 220f, 56f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            liveTexts(s, lim, dc, u);
+            txt(c, readyText, L, 280f, 32f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        } else {
+            txt(c, "Charging", L, 200f, 96f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        }
+
+        liveTexts(s, lim, dc, u);
+        String[][] tiles = liveTiles;
+        int n = liveTileCount;
+        float gap = 24f, ty = 318f, th = 182f, cw = n > 0 ? (W - (n - 1) * gap) / Math.max(n, 2) : 0f;
+        for (int i = 0; i < n; i++) tile(c, L + i * (cw + gap), ty, cw, th, tiles[i]);
+    }
+
+    /** Builds the "Ready at" line and the tiles (what the car gives, at most three) once per snapshot and minute. */
+    private void liveTexts(EvData.Snapshot s, int lim, boolean dc, String u) {
+        long minute = System.currentTimeMillis() / 60000L;
+        if (s == liveKey && minute == liveMinute) return;
+        liveKey = s;
+        liveMinute = minute;
+        java.util.Calendar now = java.util.Calendar.getInstance(), done = (java.util.Calendar) now.clone();
+        done.add(java.util.Calendar.MINUTE, Math.max(0, s.remMin));
+        String day = done.get(java.util.Calendar.DAY_OF_YEAR) != now.get(java.util.Calendar.DAY_OF_YEAR)
+                ? DAY[done.get(java.util.Calendar.DAY_OF_WEEK) - 1] + " " : "";
+        readyText = "Ready at " + day + time(done.get(java.util.Calendar.HOUR_OF_DAY), done.get(java.util.Calendar.MINUTE));
+        String[][] tiles = new String[3][];
+        int n = 0;
+        if (!Float.isNaN(s.chargeKw))
+            tiles[n++] = new String[]{"Power", String.format(Locale.US, s.chargeKw < 10f ? "%.1f" : "%.0f", s.chargeKw), "kW"};
+        if (s.addedWh > 0)
+            tiles[n++] = new String[]{"Energy Added", String.format(Locale.US, "%.1f", s.addedWh / 1000f), "kWh"};
+        if (s.addedDist > 0) tiles[n++] = new String[]{"Range Added", String.valueOf(s.addedDist), u};
+        int atLim = dc ? s.dteQuick : s.dteSlow;
+        if (n < 3 && atLim > 0 && lim > 0) tiles[n++] = new String[]{"Range at " + lim + "%", String.valueOf(atLim), u};
+        liveTiles = tiles;
+        liveTileCount = n;
+    }
+
+    @Override protected void onDetachedFromWindow() { removeCallbacks(ringTick); super.onDetachedFromWindow(); }
+
     private void tabs(Canvas c) {
         // HButton 126 x 66, spacing 74, row centred in the 96 px bottom bar.
-        float rowW = 4 * 126f + 3 * 74f, x0 = (1920f - rowW) / 2f, y = 626f / 1f - 96f + 15f + 530f - 530f;
-        y = getHeight() / k - 96f + 15f;
-        for (int i = 0; i < 4; i++) {
+        int[] o = order();
+        int n = o.length;
+        float rowW = n * 126f + (n - 1) * 74f, x0 = (1920f - rowW) / 2f;
+        float y = getHeight() / k - 96f + 15f;
+        for (int i = 0; i < n; i++) {
             float x = x0 + i * 200f;
-            boolean sel = tab == i;
-            String st = pressed == i ? "p" : sel ? "s" : "n";
+            boolean sel = tab == o[i];
             // No pill: selected = bright icon + short accent underline (follows the ccNC theme), others dimmed.
             p.setAlpha(sel || pressed == i ? 255 : 150);
-            icon(c, "ev_ic_tabbar_" + TABS[i] + "_" + (sel ? "s" : pressed == i ? "p" : "n"), x + 3f, y, 120f, 66f); // art is 120 x 66
+            if (o[i] == LIVE) {
+                // Charging Now: a lightning bolt in the icon colour (the art has no such tab icon).
+                int a = sel || pressed == i ? 255 : Palette.LIGHT ? 150 : 110;
+                boltPath(x + 63f - 15f, y + 33f - 24f, 30f, 48f);
+                p.setColor(Palette.alpha(Palette.LIGHT ? Palette.TEXT : NORMAL, a));
+                c.drawPath(bolt, p);
+            } else {
+                icon(c, "ev_ic_tabbar_" + TABS[o[i]] + "_" + (sel ? "s" : pressed == i ? "p" : "n"), x + 3f, y, 120f, 66f); // art is 120 x 66
+            }
             p.setAlpha(255);
             if (sel) {
                 r.set(X(x + 63f - 24f), X(y + 66f + 4f), X(x + 63f + 24f), X(y + 66f + 9f));

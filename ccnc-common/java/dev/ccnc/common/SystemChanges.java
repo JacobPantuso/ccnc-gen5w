@@ -10,7 +10,7 @@ import java.io.File;
  * The changes ccNC makes to the car's own software, each of which the owner can turn off in ccNC Setup
  * (General > ccNC System Changes). Every one defaults to on.
  *
- *   LivePatch steps   /data/ccnc/lp-off/<step> exists = off. The step's tool (bin/lp-ccnc, lp-welcome)
+ *   LivePatch steps   /data/ccnc/lp-off/<step> exists = off. The step's tool (bin/lp-ccnc, lp-welcome, lp-rearcam)
  *                     then passes the file through stock and records "off" in /data/ccnc/livepatch/<step>. A change
  *                     takes effect when NEMESIS rebuilds the package's files ({@link #apply}: nemesis livepatch repair,
  *                     which never takes a cached result) and the head unit restarts.
@@ -72,7 +72,43 @@ public final class SystemChanges {
             new Step("welcome", LIVEPATCH, "ccNC Start-Up Video",
                     "Turning this off will play the stock welcome video.",
                     "Turn this on to play ccNC's welcome video."),
+            new Step("rearcam", LIVEPATCH, "ccNC Camera Screen",
+                    "Turning this off will use the stock camera buttons and car pictures.",
+                    "Turn this on to use ccNC's camera buttons and your car colour."),
     };
+
+    /**
+     * The car colour in the camera screens' car pictures (rearcam step): /data/ccnc/rearcam/paint holds one of
+     * PAINT_IDS (none = stock); bin/lp-rearcam reads it and records what it built in /data/ccnc/livepatch/rearcam.paint.
+     * Like a switch, a change takes effect when the files are rebuilt ({@link #apply}) and the head unit restarts.
+     */
+    public static final String[] PAINT_IDS = {"stock", "black", "grey", "silver", "red", "blue", "teal", "green", "gold"};
+    public static final String[] PAINT_LABELS = {"White (Stock)", "Black", "Grey", "Silver", "Red", "Blue", "Teal", "Green", "Gold"};
+    static final String PAINT_FILE = DIR + "/rearcam/paint";
+
+    /** The colour the owner picked (an index into PAINT_IDS; 0 = stock). */
+    public static int paintWanted() {
+        String r = DevMenu.read(PAINT_FILE);
+        return paintIndex(r == null ? "" : r.trim());
+    }
+
+    /** The colour in the camera app's files now (as last built), an index into PAINT_IDS. */
+    static int paintBuilt() { return paintIndex(record("rearcam.paint")); }
+
+    private static int paintIndex(String id) {
+        for (int i = 0; i < PAINT_IDS.length; i++) if (PAINT_IDS[i].equals(id)) return i;
+        return 0;
+    }
+
+    /** Saves the colour choice (NEMESIS root); {@link #apply} builds it. Returns null when done, else why not. */
+    public static String setPaint(int i) {
+        String id = i > 0 && i < PAINT_IDS.length ? PAINT_IDS[i] : "stock";
+        String cmd = id.equals("stock") ? "rm -f " + PAINT_FILE
+                : "mkdir -p " + DIR + "/rearcam && chmod 755 " + DIR + "/rearcam && echo " + id + " > " + PAINT_FILE
+                + " && chmod 644 " + PAINT_FILE;
+        String r = DevMenu.root(cmd, 20000);
+        return r.startsWith("Ran through") ? null : r;
+    }
 
     public static Step step(String id) {
         for (Step s : STEPS) if (s.id.equals(id)) return s;
@@ -111,8 +147,16 @@ public final class SystemChanges {
         if (s.kind != LIVEPATCH) return false;
         String r = record(s.id);
         boolean want = wanted(c, s);
+        if (want && s.id.equals("rearcam") && (r.equals("applied") || r.equals("unsupported"))
+                && paintWanted() != paintBuilt()) return true;   // another car colour picked
         if (want) return r.equals("off");
-        return r.equals("applied") || r.equals("error");
+        if (r.equals("applied") || r.equals("error")) return true;
+        // Switched off with "unsupported" (installs before 2.0.9 could record that for a working step) or no record:
+        // rebuild when the step's file exists, so the switch takes effect; the rebuild runs the step's tool, which records
+        // "off" (one extra rebuild for a step that really didn't fit). A missing file never runs a tool, so never asks.
+        // (Not /proc/mounts: a folder another package adds a file to is "farmed", with no mount on each file.)
+        String path = DevMenu.patchTarget(s.id);
+        return !r.equals("off") && path != null && new File(path).exists();
     }
 
     public static boolean anyNeedsApply(Context c) {

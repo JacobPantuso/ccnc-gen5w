@@ -61,7 +61,12 @@ public final class StartupProfile extends BroadcastReceiver {
         StartupDiary.note(c, "signal " + (a == null ? "?" : a.substring(a.lastIndexOf('.') + 1))
                 + (ACC.equals(a) && i.getExtras() != null ? " " + i.getExtras().toString().replace("Bundle", "") : ""));
         // A new start (cold boot, or waking from sleep): the Trip card counts from here.
-        if (SHOW_CONSENT.equals(a) || POWER_ON.equals(a) || android.content.Intent.ACTION_BOOT_COMPLETED.equals(a)) Trip.start(c);
+        if (SHOW_CONSENT.equals(a) || POWER_ON.equals(a) || android.content.Intent.ACTION_BOOT_COMPLETED.equals(a)) {
+            Trip.start(c);
+            Week.started(c);
+        }
+        // The Weekly Trips card: a reading at every start and ignition change, so drives made away from Home count.
+        if (ACC.equals(a) || SHOW_CONSENT.equals(a) || POWER_ON.equals(a)) Week.sample(c);
         if (ACC.equals(a) || SHOW_CONSENT.equals(a) || POWER_ON.equals(a)) again(c, a.substring(a.lastIndexOf('.') + 1));
         else if (PREVIEW.equals(a)) preview(c);
         else run(c);

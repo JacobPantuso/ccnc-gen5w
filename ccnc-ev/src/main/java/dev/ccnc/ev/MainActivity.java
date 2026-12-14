@@ -21,12 +21,16 @@ public final class MainActivity extends Activity implements EvView.Actions {
     private static final String STOCK = "com.hkmc.daudio.app.ev3/.MainActivity";
 
     private EvData data;
+    private ChargeSession session;
     private EvView view;
     private final Handler handler = new Handler();
     private boolean demo;
     private final Runnable poll = new Runnable() {
         @Override public void run() {
-            view.setSnapshot(demo ? EvData.demo(getIntent().getBooleanExtra("charging", false)) : data.snapshot());
+            EvData.Snapshot s;
+            if (demo) s = EvData.demo(getIntent().getBooleanExtra("charging", false), getIntent().getBooleanExtra("dc", false));
+            else { s = data.snapshot(); session.update(s); }
+            view.setSnapshot(s);
             handler.postDelayed(this, 3000);
         }
     };
@@ -35,7 +39,9 @@ public final class MainActivity extends Activity implements EvView.Actions {
         super.onCreate(b);
         dev.ccnc.common.Themes.apply(this); // shared ccNC theme
         data = new EvData(this);
-        // Preview without a car (emulator, screenshots): am start ... --ez demo true [--ez charging true]. Never on a car with the HEV service.
+        session = new ChargeSession(this);
+        // Preview without a car (emulator, screenshots): am start ... --ez demo true [--ez charging true [--ez dc true]].
+        // Never on a car with the HEV service.
         demo = !data.available() && getIntent().getBooleanExtra("demo", false);
 
         FrameLayout root = new FrameLayout(this);
@@ -49,7 +55,15 @@ public final class MainActivity extends Activity implements EvView.Actions {
         setContentView(root);
     }
 
-    @Override protected void onResume() { super.onResume(); handler.post(poll); }
+    /** Opened again from the launcher (singleTask): start over on Charging Now while charging. */
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (!data.available()) demo = i.getBooleanExtra("demo", false);
+        view.reopened();
+    }
+
+    @Override protected void onResume() { super.onResume(); view.resumed(); handler.post(poll); }
 
     @Override protected void onPause() { handler.removeCallbacks(poll); super.onPause(); }
 

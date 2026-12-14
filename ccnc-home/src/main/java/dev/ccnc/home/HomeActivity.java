@@ -57,6 +57,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     /** Hidden apps: in edit mode their cards follow the other apps (greyed, crossed-out eye; tap to show again). */
     private List<AppRepo.Entry> hiddenEntries = new ArrayList<AppRepo.Entry>();
     private final List<CardView> hiddenCards = new ArrayList<CardView>();
+    /** The welcome page's cards not on the app pages: offered by Add Widget in edit mode, not among the hidden apps. */
+    private List<AppRepo.Entry> hiddenWidgets = new ArrayList<AppRepo.Entry>();
+    private dev.ccnc.common.Popup widgetPopup;   // Add Widget's list, closed with edit mode and Home
     private boolean resumed;
 
     // Edit/drag state.
@@ -76,7 +79,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private final Handler handler = new Handler();
     private static final android.view.animation.Interpolator EASE = new android.view.animation.DecelerateInterpolator(1.6f);
     private View editChrome;            // "Done" pill + hint, shown in edit mode
-    private TextView editHint, editDone, editWelcome, editReset; // restyled by styleEditChrome() on a theme change
+    private TextView editHint, editDone, editWelcome, editReset, editWidget; // restyled by styleEditChrome() on a theme change
     private FrameLayout.LayoutParams pagerLp;
 
     private final BroadcastReceiver clock = new BroadcastReceiver() {
@@ -86,6 +89,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             refreshTheme(); // Auto: the clock decides where the car can't (DayNight)
         }
     };
+
+    /** KitKat can pause Home twice without a resume between (after a profile switch's recreate): unregister once. */
+    private boolean clockOn;
 
     private final BroadcastReceiver packages = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { reload(); }
@@ -203,8 +209,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         chrome.addView(tray, new LinearLayout.LayoutParams(-2, -2));
         // Spacer pushes Done to the right edge of the toolbar row.
         chrome.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        // Welcome Page and Reset Layout: the edit-mode toolbar (no long-press menus). Hidden apps show as cards
-        // after the other apps while editing, so they need no button.
+        // Add Widget, Welcome Page and Reset Layout: the edit-mode toolbar (no long-press menus). Hidden apps show as
+        // cards after the other apps while editing, so they need no button.
+        final TextView widgetBtn = outlinePill("Add Widget");
+        widgetBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { chooseWidget(); }
+        });
         final TextView resetBtn = outlinePill("Reset Layout");
         resetBtn.setOnClickListener(new View.OnClickListener() {
             long armed;
@@ -225,6 +235,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         final TextView welcomeBtn = outlinePill(welcomeEnabled() ? "Hide Welcome" : "Show Welcome");
         editReset = resetBtn;
         editWelcome = welcomeBtn;
+        editWidget = widgetBtn;
         styleEditChrome();
         welcomeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -238,6 +249,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         });
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
         bp.rightMargin = px(12);
+        chrome.addView(widgetBtn, new LinearLayout.LayoutParams(bp));
         chrome.addView(welcomeBtn, bp);
         chrome.addView(resetBtn, new LinearLayout.LayoutParams(bp));
         chrome.addView(done, new LinearLayout.LayoutParams(-2, -2));
@@ -346,7 +358,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         f.addAction(Intent.ACTION_LOCALE_CHANGED);
         f.addAction("android.bluetooth.adapter.action.STATE_CHANGED");
-        registerReceiver(clock, f);
+        if (!clockOn) { registerReceiver(clock, f); clockOn = true; }
         topBar.invalidate();
         refreshTheme();
         handler.removeCallbacks(dayNightTick);
@@ -380,15 +392,16 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (nowPlaying != null) nowPlaying.stop();
         resumed = false;
         intro.pause();
-        unregisterReceiver(clock);
+        if (clockOn) { clockOn = false; try { unregisterReceiver(clock); } catch (IllegalArgumentException ignored) { } }
     }
 
     @Override protected void onDestroy() {
+        closeWidgetPopup();
         try { unregisterReceiver(popupActive); } catch (Throwable ignored) { }
         evHandler.removeCallbacksAndMessages(null);
         dev.ccnc.common.Profiles.unwatch(this, profileWatch);
         profileWatch = null;
-        unregisterReceiver(packages);
+        try { unregisterReceiver(packages); } catch (IllegalArgumentException ignored) { }
         weather.stop();
         phone.stop();
         super.onDestroy();
@@ -413,11 +426,19 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         entries = demo ? AppRepo.demo(this, demoConnected()) : repo.load(false);
         repo.applyStacks(entries);
         hiddenEntries = new ArrayList<AppRepo.Entry>();
+        hiddenWidgets = new ArrayList<AppRepo.Entry>();
         if (!demo) {
             java.util.Set<String> shown = new java.util.HashSet<String>();
             for (AppRepo.Entry e : entries) { shown.add(e.key()); if (e.stackBack != null) shown.add(e.stackBack.key()); }
-            for (AppRepo.Entry e : repo.load(true)) if (!shown.contains(e.key())) { e.hiddenApp = true; hiddenEntries.add(e); }
+            for (AppRepo.Entry e : repo.load(true)) {
+                if (shown.contains(e.key())) continue;
+                if (e.widget != null) { hiddenWidgets.add(e); continue; }
+                if (stockReplaced(e.key())) continue;
+                e.hiddenApp = true;
+                hiddenEntries.add(e);
+            }
         }
+        if (editWidget != null) editWidget.setVisibility(hiddenWidgets.isEmpty() ? View.GONE : View.VISIBLE);
         proj = demo ? new Projection.State(true, demoConnected(), false) : Projection.read(this);
         setWeatherSubtitle(weather.cached());
         updateWelcomeWeather();
@@ -534,7 +555,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         boolean ev = false;
         for (int i = 0; i < 2; i++) {
             String k = welcome.slots[i];
-            if (k.equals("ev") || k.equals("trip") || k.equals("dynamic")) ev = true;
+            if (k.equals("ev") || k.equals("trip") || k.equals("week") || k.equals("dynamic")) ev = true;
             if (k.startsWith("app:")) {
                 AppRepo.Entry e = entryFor(k.substring(4));
                 if (e != null) welcome.setApp(i, e.art, e.appIcon, e.label);
@@ -542,7 +563,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             }
         }
         for (AppRepo.Entry e : entries)
-            if ("ev".equals(e.widget) || "trip".equals(e.widget) || "dynamic".equals(e.widget)) ev = true;
+            if ("ev".equals(e.widget) || "trip".equals(e.widget) || "week".equals(e.widget) || "dynamic".equals(e.widget)) ev = true;
         evHandler.removeCallbacks(evTick);
         if (ev) dev.ccnc.common.StartupHold.run("ev", new Runnable() { @Override public void run() {
             evHandler.removeCallbacks(evTick);
@@ -596,11 +617,14 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             } catch (Throwable ignored) { }
             int[] trip = Trip.now(getApplicationContext(), odo, soc);
             final int dist = trip[0], mins = trip[1], used = trip[2];
+            Week.record(getApplicationContext(), odo, soc, charging);
+            final Week.Summary week = Week.summary(getApplicationContext());
             final int fs = soc, fr = range, frm = remMin, fl = limit;
             final boolean km = unit != 2, fc = charging;
             runOnUiThread(new Runnable() { @Override public void run() {
                 welcome.setEv(fs, fr, km, fc, frm, fl);
                 welcome.setTrip(dist, km, mins, used);
+                welcome.setWeek(week);
             } });
         } }, "ccncHomeEv").start();
         evHandler.postDelayed(this, 30000);
@@ -610,7 +634,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     @Override public void onSlotTapped(int slot, String kind) {
         if (kind.equals("weather")) onWeatherTapped();
-        else if (kind.equals("ev") || kind.equals("trip")) {
+        else if (kind.equals("ev") || kind.equals("trip") || kind.equals("week")) {
             // A PHEV (its firmware has the stock PHEV app) gets ccNC Plug-in Hybrid; other cars ccNC EV.
             Intent i = null;
             try {
@@ -638,6 +662,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         cards.add(new String[]{"phone", dev.ccnc.common.Lang.t("Phone & Now Playing")});
         cards.add(new String[]{"ev", dev.ccnc.common.Lang.t("EV Battery")});
         cards.add(new String[]{"trip", dev.ccnc.common.Lang.t("Trip")});
+        if (demo || repo.isEv()) cards.add(new String[]{"week", dev.ccnc.common.Lang.t("Weekly Trips")});
         new CardChooser(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"), welcome, slot,
                 cards.toArray(new String[0][]), repo.load(false), welcome.slots[slot], new CardChooser.Pick() {
                     @Override public void onPick(String key) {
@@ -1055,6 +1080,43 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         updateTray();
     }
 
+    /**
+     * Stock apps ccNC stands in for are left out of the hidden apps: the ones a ccNC app replaces (while it's
+     * installed) and the stock settings and tools hidden by default. One the owner hid themselves still shows.
+     */
+    private boolean stockReplaced(String key) {
+        if (repo.ownerHid(key)) return false;
+        if (Curated.DEFAULT_HIDDEN.contains(key)) return true;
+        String ccnc = Curated.REPLACED.get(key);
+        if (ccnc == null) return false;
+        try { getPackageManager().getPackageInfo(ccnc, 0); return true; } catch (Exception e) { return false; }
+    }
+
+    /** Add Widget: the welcome page's cards that aren't on the app pages yet; the one picked goes after the apps. */
+    private void chooseWidget() {
+        if (hiddenWidgets.isEmpty()) return;
+        final List<AppRepo.Entry> list = new ArrayList<AppRepo.Entry>(hiddenWidgets);
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = list.get(i).label;
+        if (widgetPopup != null) widgetPopup.dismiss();
+        widgetPopup = new dev.ccnc.common.Popup(this, "Add Widget", null).options(labels, -1, new dev.ccnc.common.Popup.Pick() {
+            @Override public void onPick(int i) {
+                final String key = list.get(i).key();
+                unhideEntry(list.get(i));
+                pager.post(new Runnable() { @Override public void run() {
+                    int at = indexOfKey(key);
+                    if (at >= 0) pager.toPage(at / Math.max(1, cardsPerPage) + (landing ? 1 : 0), true);
+                } });
+            }
+        });
+        widgetPopup.show();
+    }
+
+    private void closeWidgetPopup() {
+        if (widgetPopup != null && widgetPopup.isShowing()) widgetPopup.dismiss();
+        widgetPopup = null;
+    }
+
     /** Shows a hidden app again, at the end of the other apps (where its card already is). */
     private void unhideEntry(AppRepo.Entry e) {
         repo.setHidden(e.key(), false);
@@ -1099,6 +1161,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     private void exitEditMode() {
         editing = false;
+        closeWidgetPopup();
         cancelPick();
         cancelDrag();
         pager.setPagingEnabled(true);
@@ -1527,7 +1590,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (editHint == null) return;
         boolean light = Theme.current.light;
         editHint.setTextColor(light ? 0xA616212A : 0xA6FFFFFF);
-        for (TextView b : new TextView[]{editWelcome, editReset}) {
+        for (TextView b : new TextView[]{editWidget, editWelcome, editReset}) {
             if (b == null) continue;
             b.setTextColor(light ? 0xFF16212A : 0xFFFFFFFF);
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();

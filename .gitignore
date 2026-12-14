@@ -36,6 +36,7 @@ ccnc-themes/
 *.webp
 !docs/screenshots/*.png
 !ccnc-themekit/template/*.png
+!livepatch/gen5w/template/icon.png
 ccnc-home/apps/
 ccnc-home/preview/
 ccnc-home/screenshots/

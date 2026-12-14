@@ -5,6 +5,7 @@ id=ccnc.gen5w
 name=ccNC for Gen5W
 type=application
 package-version=@VERSION@
+favicon=icon.png
 short-desc="ccNC-style home screen and apps for Gen5W, all in one."
 detailed-desc="ccNC Home and ccNC apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Voice Memo and Profile. Also a ccNC start-up profile screen, ccNC volume and climate popups, ccNC Climate on the climate buttons and the ccNC start-up video."
 os=any
@@ -89,4 +90,14 @@ target=/system/app/HKMC_TAppEV3.apk
 engine=exec
 tool=bin/lp-ccnc
 args=lowbattery
+optional=1
+
+; The camera app's look (HKMC_RearCamera.apk: reverse, surround-view and parking-assist screens): images only. Its
+; controls in the ccNC style, and the white car pictures in the body colour chosen in ccNC Setup. The odex, layouts,
+; text, resources.arsc, parking-assist frames and every warning, sensor and state image keep their content; the camera
+; picture comes from the camera module. A failure leaves the app stock (exit 10).
+[patch.8]
+target=/system/app/HKMC_RearCamera.apk
+engine=exec
+tool=bin/lp-rearcam
 optional=1
