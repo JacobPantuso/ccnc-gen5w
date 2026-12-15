@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ccNC Camera: the surround view in a ccNC screen, Park only. Reverse stays with the stock camera app. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.ccnc.camera"
+    android:versionCode="1"
+    android:versionName="0.1">
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Camera brightness lives in Settings.System, where the stock camera settings keep it. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- Chrome / CcncApp: ccNC Home lookup and the Bluetooth glyph. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+
+    <application android:name="dev.ccnc.common.CcncApp"
+        android:label="Camera"
+        android:icon="@drawable/ic_launcher"
+        android:theme="@style/CameraTheme"
+        android:hardwareAccelerated="true"
+        android:allowBackup="false">
+        <activity
+            android:name=".CameraActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
