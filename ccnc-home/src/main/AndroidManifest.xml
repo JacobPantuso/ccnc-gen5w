@@ -5,6 +5,11 @@
     android:versionName="1.19">
 
 
+    <!-- the phone's route, calls and status (CarPlayProvider): only for apps signed like ccNC -->
+    <permission android:name="dev.ccnc.permission.PHONE_DATA" android:protectionLevel="signature" />
+    <!-- ccNC Voice's commands: only apps signed with ccNC's key can send them. -->
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- UsbWatch: the file names on a USB stick. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
@@ -29,7 +34,7 @@
         android:theme="@style/HomeTheme"
         android:hardwareAccelerated="true"
         android:allowBackup="false">
-        <!-- the unit's iAP2 interface (system shared library): needed to start the phone's now-playing feed -->
+        <!-- the unit's iAP2 interface (system shared library): the phone's now-playing feed, route guidance and calls -->
         <uses-library android:name="com.tcc.iap2" android:required="false" />
         <!-- hands-free calls (CallOverlay) -->
         <uses-library android:name="com.broadcom.bt" android:required="false" />
@@ -38,6 +43,13 @@
         <provider
             android:name=".ThemeProvider"
             android:authorities="dev.ccnc.home.theme"
+            android:exported="true" />
+
+        <provider
+            android:name=".CarPlayProvider"
+            android:authorities="dev.ccnc.home.carplay"
+            android:readPermission="dev.ccnc.permission.PHONE_DATA"
+            android:writePermission="dev.ccnc.permission.PHONE_DATA"
             android:exported="true" />
 
         <service android:name=".VolumeOsdService" android:exported="false" />
@@ -67,6 +79,12 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- ccNC Voice: the ambient light colour. -->
+        <receiver android:name=".VoiceReceiver" android:exported="true" android:permission="dev.ccnc.permission.VOICE">
+            <intent-filter>
+                <action android:name="dev.ccnc.action.VOICE_COMMAND" />
+            </intent-filter>
+        </receiver>
         <!-- Checks the ccNC Theme Store when the head unit joins Wi-Fi (never installs by itself). -->
         <receiver android:name=".StoreCheckReceiver" android:exported="false">
             <intent-filter>

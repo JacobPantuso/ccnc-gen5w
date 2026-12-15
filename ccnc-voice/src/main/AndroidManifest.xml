@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.ccnc.voice"
+    android:versionCode="3"
+    android:versionName="0.3">
+
+    <!-- Speech recognition, on the unit itself (nothing is saved or sent). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Commands to the other ccNC apps (Climate, Home, Navigation) and CarPlay's route from ccNC Home. Both are
+         signature permissions, declared here too: on Android 4.4 a permission only declared by an app installed later
+         than this one is never granted to it. -->
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <permission android:name="dev.ccnc.permission.PHONE_DATA" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
+    <uses-permission android:name="dev.ccnc.permission.PHONE_DATA" />
+
+    <application android:name="dev.ccnc.common.CcncApp"
+        android:label="Voice"
+        android:icon="@drawable/ic_launcher"
+        android:theme="@style/CcncVoice"
+        android:hardwareAccelerated="true"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".VoiceActivity"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

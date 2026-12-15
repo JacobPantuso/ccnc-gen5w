@@ -116,6 +116,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         try { registerReceiver(popupActive, new android.content.IntentFilter(POPUP_ACTIVE)); } catch (Throwable ignored) { }
         StartupProfile.run(this);     // default profile / auto-advance on the start-up profile screen
         QuickControl.install(this);   // swipe down from the top edge, over any app
+        CarPlayFeed.get(this).start();   // route guidance, calls and phone status from CarPlay
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         dp = getResources().getDisplayMetrics().density;
@@ -1654,12 +1655,43 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                     @Override public void onClick(DialogInterface d, int which) {
                         boolean other = !ids[which].equals(Theme.savedId(HomeActivity.this));
                         Theme.choose(HomeActivity.this, ids[which]);
-                        if (other) dev.ccnc.common.ThemeVideoPrompt.follow(HomeActivity.this, ids[which]);
+                        if (other) { dev.ccnc.common.ThemeVideoPrompt.follow(HomeActivity.this, ids[which]); offerVideoRestart(); }
                         refreshTheme();
                         d.dismiss();
                         openThemePage(ids[which]);
                     }
                 }).show();
+    }
+
+    /**
+     * The picked theme's start-up video goes in (or ccNC's comes back) without NEMESIS's countdown: once it's done,
+     * ccNC asks about the restart here if Home is in front (else Setup does when it's next left or opened).
+     */
+    private void offerVideoRestart() {
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() {
+            long now = android.os.SystemClock.uptimeMillis(), start = now + 5000, until = now + 15 * 60 * 1000L;
+            while (!ThemeVideo.busy() && android.os.SystemClock.uptimeMillis() < start) android.os.SystemClock.sleep(250);
+            while (ThemeVideo.busy() && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(1000);
+            if (!ThemeVideo.offer(app)) return;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (!resumed || isFinishing()) return;
+                try {
+                    new dev.ccnc.common.Popup(HomeActivity.this, "Start-up Video Changed",
+                            "Restart now to see it the next time you start the car, or it changes at the next restart.")
+                            .buttons(new String[]{"Later", "Restart Now"}, new dev.ccnc.common.Popup.Pick() {
+                                @Override public void onPick(int i) {
+                                    ThemeVideo.asked(app);
+                                    if (i != 1) return;
+                                    new Thread(new Runnable() { @Override public void run() {
+                                        String r = dev.ccnc.common.SystemChanges.restart();
+                                        android.util.Log.w("ccncThemeVideo", "restart didn't happen: " + r);
+                                    } }, "ccncRestart").start();
+                                }
+                            }).show();
+                } catch (Throwable t) { /* gone: Setup offers it */ }
+            } });
+        } }, "ccncThemeVideoOffer").start();
     }
 
     /** A theme with its own font or start-up video: Setup's Theme Settings tab, with a choice for each. */

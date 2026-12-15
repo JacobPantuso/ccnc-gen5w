@@ -72,8 +72,8 @@ public final class ThemeVideoPrompt {
 
     /**
      * The owner picked this theme by hand: the start-up video follows it. A theme with its own video brings it along; any
-     * other theme goes back to ccNC's when a theme's video is in. NEMESIS then offers the restart, or Later. Never call
-     * this for automatic theme changes (Day/Night, profiles): it ends in a restart countdown. Any thread.
+     * other theme goes back to ccNC's when a theme's video is in. Setup then offers the restart, or Later. Never call
+     * this for automatic theme changes (Day/Night, profiles): it needs a restart. Any thread.
      */
     public static void follow(android.content.Context c, final String themeId) {
         if (themeId == null) return;
@@ -105,6 +105,18 @@ public final class ThemeVideoPrompt {
         Bundle b = call(c, "video_info", null);
         return b != null && b.getBoolean("restart", false);
     }
+
+    /**
+     * The restart for the last start-up video change should be offered now: it's in, and the owner hasn't been asked
+     * about it yet (from Home or Setup; Later counts). Blocking.
+     */
+    public static boolean offer(android.content.Context c) {
+        Bundle b = call(c, "video_info", null);
+        return b != null && b.getBoolean("offer", false);
+    }
+
+    /** The owner was asked about that restart (Restart Now or Later): not offered again until the next change. */
+    public static void asked(android.content.Context c) { call(c, "video_asked", null); }
 
     /** True while a theme video install or removal is still running (blocking). */
     public static boolean busy(android.content.Context c) {

@@ -166,7 +166,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     @Override public void onResume() {
         super.onResume();
         if (askOnReturn) { askOnReturn = false; SystemChangesPage.left(this); }   // before the redraw: the page is open again
-        else if (dev.ccnc.common.ThemeVideoPrompt.changed && !onThemeSettings()) dev.ccnc.settings.sections.ThemePage.left(this);
+        else if (!onThemeSettings()) dev.ccnc.settings.sections.ThemePage.left(this);   // a start-up video change to offer a restart for
         if (cat != null && list != null) refresh();
     }
 

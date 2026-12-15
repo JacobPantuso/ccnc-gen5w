@@ -82,10 +82,28 @@ public final class EvSection extends Section {
         for (VehicleSectionUsm.Node n : items) groups.get(group(n)).add(n);
         for (java.util.List<VehicleSectionUsm.Node> g : groups) sortByOrder(g);
 
+        // Battery Conditioning gets its own page, laid out like the stock EV screen (EvConditioning).
+        // The switch may be loose or the only row of its own menu (a menu with more in it stays as it is).
+        VehicleSectionUsm.Node cond = null;
+        for (VehicleSectionUsm.Node n : groups.get(1)) {
+            if (isConditioning(n)) { cond = n; groups.get(1).remove(n); break; }
+            java.util.List<VehicleSectionUsm.Node> kids = n.key < 10000 ? u.visible(n) : null;
+            if (kids != null && kids.size() == 1 && isConditioning(kids.get(0))) { cond = kids.get(0); groups.get(1).remove(n); break; }
+        }
+
         String[] titles = {"Charging", "Battery", "Driving", "More"};
         int tabs = 0;
         for (int gi = 0; gi < 4; gi++) {
             final java.util.List<VehicleSectionUsm.Node> g = groups.get(gi);
+            if (gi == 1 && cond != null) {
+                final int ck = cond.key;
+                final String ct = conditioningTitle(cond.text);
+                c.tab(ct, new Fn.Build() { @Override public void build(Page p) {
+                    p.guideImage(art(x, "ev_bg_conditioning_mode"));
+                    EvConditioning.build(p, u, ck, ct);
+                } });
+                tabs++;
+            }
             if (g.isEmpty()) continue;
             final int which = gi;
             c.tab(titles[gi], new Fn.Build() { @Override public void build(Page p) {
@@ -101,6 +119,19 @@ public final class EvSection extends Section {
         }
         Log.i(TAG, "ev: " + tabs + " tabs, " + items.size() + " settings from the EV3 table");
         return tabs > 0;
+    }
+
+    /** The stock Battery Conditioning switch: key 30003, or a switch worded so (not Winter Mode). */
+    static boolean isConditioning(VehicleSectionUsm.Node n) {
+        if (n.key == EvConditioning.KEY) return true;
+        String t = n.text == null ? "" : n.text.toLowerCase(java.util.Locale.US);
+        return n.key >= 30000 && n.key < 40000 && t.contains("conditioning") && !t.contains("winter");
+    }
+
+    /** "Battery Conditioning Mode" -> "Battery Conditioning", as the stock EV screen titles it. */
+    static String conditioningTitle(String t) {
+        String s = t == null ? "" : t.replaceFirst("(?i)\\s+mode$", "").trim();
+        return s.length() > 0 ? s : "Battery Conditioning";
     }
 
     private static final int[] ORDER = {40012, 40013, 10002, 10007, 10008, 30003, 30004, 30006, 10010, 10009};
@@ -132,7 +163,7 @@ public final class EvSection extends Section {
     /** The tab's guide picture: Charging the charger, Battery winter / conditioning, Driving the regeneration level. */
     private static String tabArt(VehicleSectionUsm u, int group) {
         if (group == 0) return "ev_bg_charger";
-        if (group == 1) return u.value(30004) == 1 ? "ev_bg_winter_mode" : "ev_bg_conditioning_mode";
+        if (group == 1) return "ev_bg_winter_mode";   // Battery Conditioning has its own page; Winter Mode stays here
         if (group == 2) { String r = optionArt(10010, u.value(10010)); return r != null ? r : "ev_bg_smart_regeneration_distance_02"; }
         return null;
     }

@@ -123,6 +123,17 @@ public final class Art {
         return load(c, String.format(java.util.Locale.US, "%s/card_%02d.png", dir, i + 1));
     }
 
+    /**
+     * Forgets every loaded picture, so a theme pack installed again (an update keeps the same paths) or removed is
+     * read afresh the next time it's drawn.
+     */
+    public static synchronized void flush() {
+        cache.clear();
+        synchronized (inked) { inked.clear(); }
+        cardDir = null;
+        cardCount = -1;
+    }
+
     private static synchronized Bitmap load(Context c, String path) {
         Bitmap b = cache.get(path);
         if (b != null) return b == MISSING ? null : b;

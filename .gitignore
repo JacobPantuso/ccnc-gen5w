@@ -51,3 +51,6 @@ livepatch/hmgapi-alt/
 livepatch/LIVEPATCH_PLAN.md
 livepatch/mkpackages.sh
 ccnc-verify-*/
+
+# Vosk speech model and library, fetched by ccnc-voice/fetch-vosk.sh
+ccnc-voice/vosk/

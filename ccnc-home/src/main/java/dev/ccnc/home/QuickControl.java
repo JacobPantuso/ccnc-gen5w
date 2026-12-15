@@ -1416,7 +1416,15 @@ final class QuickControl {
                 for (int i = 0; i < opts.size(); i++) {
                     RectF b = ambientBtn(t, r, i, opts.size());
                     if (r == 2) b.inset(-6 * k(), -6 * k());   // a little more than the dot itself
-                    if (b.contains(x, y)) { ambient.select(opts.get(i).key); return; }
+                    if (!b.contains(x, y)) continue;
+                    // A custom colour: switch to the saved one, and open the settings, where it's chosen.
+                    if (opts.get(i).custom()) {
+                        ambient.select(opts.get(i).key);
+                        closeThen(new Runnable() { @Override public void run() { openAmbientSettings(); } });
+                        return;
+                    }
+                    ambient.select(opts.get(i).key);
+                    return;
                 }
             }
         }
@@ -1469,6 +1477,18 @@ final class QuickControl {
 
     /** Car calls, in order, off the UI thread. */
     private static void send(Runnable r) { work.execute(r); }
+
+    /** ccNC Setup's Vehicle settings on the Lights tab, where the custom ambient colour is set. */
+    private void openAmbientSettings() {
+        try {
+            Intent i = ctx.getPackageManager().getLaunchIntentForPackage("dev.ccnc.settings");
+            if (i == null) return;
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.putExtra("open", "com.android.vehiclesettings.VehicleSetting");
+            i.putExtra("tab_title", "Lights");
+            ctx.startActivity(i);
+        } catch (Throwable t) { Log.w(TAG, "ambient settings", t); }
+    }
 
     private void launch(String pkg, String flag) {
         try {

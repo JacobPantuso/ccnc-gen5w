@@ -89,6 +89,54 @@ public final class Page {
         return new Row(r, null, null);
     }
 
+    // ---- a section's own view (a whole-page panel such as EV Battery Conditioning) ---------------
+
+    /** v as a full-width row, h pixels high (-2: its own height). */
+    public Row view(View v, int h) {
+        add(v, h);
+        return new Row(v, null, null);
+    }
+
+    // ---- palette (a grid of colours) ----------------------------------------------------------
+
+    /** Colour dots, 8 to a row; the one get() names has a ring. Tap calls set(index) and redraws the page. */
+    public Row palette(final int[] colours, final Fn.Int get, final Fn.SetInt set) {
+        final int cols = 8, cell = (Skin.LIST_W - 124) / cols, rows = (colours.length + cols - 1) / cols;
+        final int h = rows * cell + 48;
+        FrameLayout r = new FrameLayout(c);
+        final int sel = safe(get);
+        View v = new View(c) {
+            private final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(android.graphics.Canvas cv) {
+                for (int i = 0; i < colours.length; i++) {
+                    float cx = (i % cols + 0.5f) * cell, cy = (i / cols + 0.5f) * cell;
+                    pt.setStyle(android.graphics.Paint.Style.FILL);
+                    pt.setColor(colours[i]);
+                    cv.drawCircle(cx, cy, cell * 0.30f, pt);
+                    if (i == sel) {
+                        pt.setStyle(android.graphics.Paint.Style.STROKE);
+                        pt.setStrokeWidth(5f);
+                        pt.setColor(Skin.fg());
+                        cv.drawCircle(cx, cy, cell * 0.42f, pt);
+                    }
+                }
+            }
+            @Override public boolean onTouchEvent(MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN) return true;
+                if (e.getAction() != MotionEvent.ACTION_UP) return super.onTouchEvent(e);
+                int cx = (int) (e.getX() / cell), cy = (int) (e.getY() / cell), i = cy * cols + cx;
+                if (cx >= 0 && cx < cols && cy >= 0 && i < colours.length) {
+                    try { set.set(i); } catch (Throwable ignored) { }
+                    host.refresh();
+                }
+                return true;
+            }
+        };
+        r.addView(v, lp(cols * cell, rows * cell, 62, 24));
+        add(r, h);
+        return new Row(r, null, null);
+    }
+
     // ---- check (toggle) -----------------------------------------------------------------------
 
     public Row toggle(String t, Fn.Bool get, Fn.SetBool set) { return toggle(t, null, get, set); }

@@ -314,6 +314,7 @@ final class ThemeStore {
             deleteTree(dest);
             if (!stage.renameTo(dest)) throw new IOException("can't move the pack into place");
             state.remove(id);
+            dev.ccnc.common.Art.flush();   // an update keeps the same file names: don't keep drawing the old icons
             Log.i(TAG, "installed " + id + " " + it.version);
             return true;
         } catch (Throwable e) {
@@ -329,7 +330,7 @@ final class ThemeStore {
     /** Removes a pack; if it was in use, ccNC goes back to ccNC Nebula (and its font, if used, to ccNC's). */
     static void remove(Context c, String id) {
         if (!ID.matcher(id).matches()) return;
-        // Its start-up video goes too. The owner just tapped Remove: NEMESIS then offers the restart (or Later).
+        // Its start-up video goes too. The owner just tapped Remove: Setup then offers the restart (or Later).
         if (id.equals(ThemeVideo.current(c)) && ThemeVideo.begin(null)) {
             try { ThemeVideo.remove(c); } finally { ThemeVideo.done(); }
         }
@@ -340,6 +341,7 @@ final class ThemeStore {
             if (id.equals(p.getString("font", ""))) p.edit().remove("font").apply();   // its font: back to ccNC's
         }
         state.remove(id);
+        dev.ccnc.common.Art.flush();
     }
 
     /** Only files/theme/<allowed> entries; everything else in the zip (scripts, NEMESIS.data) is ignored. */

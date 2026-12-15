@@ -821,7 +821,15 @@ public final class DevMenu {
      * Runs cmd as root through the NEMESIS CLI: the daemon copy first (full root), then the SUID binary.
      * Returns a short report: which one ran, its exit code and the end of its output.
      */
-    public static String root(String cmd, long timeoutMs) {
+    public static String root(String cmd, long timeoutMs) { return root(cmd, timeoutMs, false); }
+
+    /**
+     * {@link #root} with only the first usable NEMESIS binary: a command that must not run twice (an install), which
+     * a failure there would otherwise repeat through the second one.
+     */
+    public static String rootOnce(String cmd, long timeoutMs) { return root(cmd, timeoutMs, true); }
+
+    private static String root(String cmd, long timeoutMs, boolean once) {
         StringBuilder why = new StringBuilder();
         for (String bin : NEMESIS) {
             if (!new File(bin).exists()) { why.append(bin).append(": missing\n"); continue; }
@@ -861,6 +869,7 @@ public final class DevMenu {
                 boolean refused = o.contains("Permission denied") || o.contains("not allowed") || o.contains("daemon not running");
                 if (code == 0 && !refused) return "Ran through " + bin + " (exit 0)\n" + o.trim();
                 why.append(bin).append(timedOut ? ": timed out after " + timeoutMs / 1000 + " s" : ": exit " + code).append(' ').append(o.trim()).append('\n');
+                if (once) break;
             } catch (Throwable t) {
                 why.append(bin).append(": ").append(t.getMessage()).append('\n');
             }

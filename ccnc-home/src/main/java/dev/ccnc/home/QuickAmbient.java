@@ -45,6 +45,8 @@ final class QuickAmbient {
         final int[] swatch;   // AmbientLight.of: 1 colour, 2 (upper / lower), empty = custom, null = unknown
         Option(int key, int send, String text, int[] swatch) { this.key = key; this.send = send; this.text = text; this.swatch = swatch; }
         boolean is(int v) { return v == key || v == send; }
+        /** A custom colour (its colour is set in the car's settings, not picked here). */
+        boolean custom() { return swatch != null && swatch.length == 0; }
     }
 
     static final int LIGHTS_MAJOR = 3319, COLOR_GROUP = 10753, CUSTOM = 761, CUSTOM_HMC = 772, DISNEY = 20811,
@@ -139,9 +141,10 @@ final class QuickAmbient {
         } });
     }
 
-    /** The option after the selected one (wrapping), or -1. */
+    /** The next colour after the current one, for the Small widget's tap; custom colours are skipped (set in Setup). */
     int nextKey() {
-        List<Option> l = options;
+        List<Option> l = new ArrayList<Option>();
+        for (Option o : options) if (!o.custom()) l.add(o);
         if (l.isEmpty()) return -1;
         for (int i = 0; i < l.size(); i++) if (l.get(i).key == selected) return l.get((i + 1) % l.size()).key;
         return l.get(0).key;

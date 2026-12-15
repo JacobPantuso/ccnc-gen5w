@@ -16,6 +16,8 @@ import java.io.File;
  *                     which never takes a cached result) and the head unit restarts.
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
+ *   Voice button      not a patch: Settings.Global ccnc_voicekey = 0 (ccNC Home's VoiceKey). Only offered with ccNC
+ *                     Voice installed. Off at once; the stock voice app has the button again after a restart.
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
  */
 public final class SystemChanges {
@@ -29,6 +31,8 @@ public final class SystemChanges {
     static final String RESTART = OFF_DIR + "/.restart";
     static final String HARDKEYS = "ccnc_hardkeys";
     static final String CALLSCREEN = "ccnc_callscreen";
+    public static final String VOICEKEY = "ccnc_voicekey";
+    static final String VOICE_PKG = "dev.ccnc.voice";
     static final String NEMESIS = "/system/xbin/nemesis";
 
     public static final int LIVEPATCH = 0, RUNTIME = 2;
@@ -51,6 +55,9 @@ public final class SystemChanges {
             new Step("hardkeys", RUNTIME, "NAV and MEDIA Keys Open ccNC Apps",
                     "Turning this off will open the stock Gen5W apps.",
                     "Turn this on to open ccNC Navigation and ccNC Media."),
+            new Step("voicekey", RUNTIME, "Voice Button Opens ccNC Voice",
+                    "Turning this off will use the stock voice recognition after a restart.",
+                    "Turn this on to open ccNC Voice with the steering wheel voice button."),
             new Step("callscreen", RUNTIME, "ccNC Call Screen",
                     "Turning this off will use the stock Gen5W call screens.",
                     "Turn this on to use ccNC's call screens for Bluetooth calls."),
@@ -116,7 +123,22 @@ public final class SystemChanges {
     }
 
     /** The Settings.Global key of a RUNTIME step: "0" = off, anything else (or nothing) = on. */
-    private static String runtimeKey(String id) { return id.equals("callscreen") ? CALLSCREEN : HARDKEYS; }
+    private static String runtimeKey(String id) {
+        return id.equals("callscreen") ? CALLSCREEN : id.equals("voicekey") ? VOICEKEY : HARDKEYS;
+    }
+
+    /** ccNC Home: the steering wheel voice button opens ccNC Voice. A setting that can't be read counts as off. */
+    public static boolean voiceKeyOn(Context c) {
+        try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), VOICEKEY)); }
+        catch (Throwable t) { return false; }
+    }
+
+    /** Setup lists this change (the voice button only with ccNC Voice installed). */
+    public static boolean offered(Context c, Step s) {
+        if (!s.id.equals("voicekey")) return true;
+        try { return c.getPackageManager().getApplicationInfo(VOICE_PKG, 0) != null; }
+        catch (Throwable t) { return false; }
+    }
 
     /** ccNC Home: draw ccNC's call screen. A setting that can't be read counts as off (the stock screens show). */
     public static boolean callScreenOn(Context c) {

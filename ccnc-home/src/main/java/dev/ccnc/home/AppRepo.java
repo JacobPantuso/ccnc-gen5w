@@ -128,7 +128,7 @@ final class AppRepo {
                 label = l == null || l.toString().trim().isEmpty() ? ri.activityInfo.name : l.toString().trim();
                 if (label.startsWith("HKMC_")) label = label.substring(5);
                 kind = classify(pkg, ri.activityInfo.name, label);
-                art = Curated.iconFor(kind);
+                art = Curated.MOD_ICONS.containsKey(key) ? Curated.MOD_ICONS.get(key) : Curated.iconFor(kind);
             }
             // App icons for unknown apps, and the real CarPlay / Android Auto logos from the unit.
             Drawable icon = null;
@@ -206,8 +206,10 @@ final class AppRepo {
             String label = l == null || l.toString().trim().isEmpty() ? cn.getPackageName() : l.toString().trim();
             Entry e = new Entry(cn, label, Icons.Kind.APP, ai.loadIcon(pm));
             // Their own icon, as the stock launcher shows them (HMG-API's tile uses the app's icon too): drawn like the
-            // CarPlay / Android Auto logos rather than replaced by ccNC's generic icon.
-            e.art = null;
+            // CarPlay / Android Auto logos rather than replaced by ccNC's generic icon. A few have a ccNC icon that
+            // follows the theme (Curated.MOD_ICONS); null if missing keeps their own.
+            String mod = Curated.MOD_ICONS.get(key);
+            e.art = mod == null ? null : dev.ccnc.common.Art.icon(ctx, mod);
             out.add(e);
             have.add(cn.getPackageName());
         }

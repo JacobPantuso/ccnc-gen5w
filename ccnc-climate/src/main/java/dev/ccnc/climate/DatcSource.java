@@ -23,7 +23,7 @@ final class DatcSource implements Climate.Source {
 
     private static final String TAG = "ccncClimate";
     private static final String SERVICE = "com.hkmc.micom.datc";
-    private static final String IFACE = "com.hkmc.datc.IDATCService";
+    static final String IFACE = "com.hkmc.datc.IDATCService";
 
     // IDATCService transaction codes.
     static final int T_REGISTER = 0x1;
@@ -79,7 +79,7 @@ final class DatcSource implements Climate.Source {
     };
 
     /** The unit's own constant (com.hkmc.Service.DATC_SERVICE), falling back to the recovered literal. */
-    private static String serviceName() {
+    static String serviceName() {
         try {
             Object v = Class.forName("com.hkmc.Service").getField("DATC_SERVICE").get(null);
             if (v instanceof String && !((String) v).isEmpty()) return (String) v;
@@ -110,6 +110,25 @@ final class DatcSource implements Climate.Source {
     final Usm usm = new Usm();
     private static final String CAL = "ccncCal";
     private int[] lastStatus = new int[0];
+    /** The car has sent its status / setpoints since start (a voice command waits for both before it acts). */
+    private volatile boolean statusSeen, tempsSeen;
+
+    /** The car's climate status and setpoints have arrived since start, and the equipment (its temperature range) is read. */
+    boolean heard() { return statusSeen && tempsSeen && state.equipRead; }
+
+    /**
+     * A copy of the car's climate made on the worker thread, after everything the car has sent so far is decoded
+     * (the readings are decoded there, in order); null if the source isn't running or the worker doesn't answer in 1 s.
+     */
+    Climate.State snapshot() {
+        android.os.Handler w = worker;
+        if (w == null) return null;
+        final Climate.State[] out = new Climate.State[1];
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        w.post(new Runnable() { @Override public void run() { out[0] = state.copy(); done.countDown(); } });
+        try { return done.await(1, java.util.concurrent.TimeUnit.SECONDS) ? out[0] : null; }
+        catch (InterruptedException e) { return null; }
+    }
 
     private final Runnable poll = new Runnable() {
         @Override public void run() {
@@ -413,6 +432,7 @@ final class DatcSource implements Climate.Source {
 
     @Override public void start(Listener l) {
         this.listenerCb = l;
+        statusSeen = false; tempsSeen = false; lastTemps = null;
         if (workerThread == null) {
             workerThread = new android.os.HandlerThread("ccncDatc");
             workerThread.start();
@@ -478,6 +498,20 @@ final class DatcSource implements Climate.Source {
         }
     }
 
+    /**
+     * Stays registered with the car and keeps decoding what it sends, but tells no one and stops polling the seats:
+     * a voice command's reading, kept current between commands (the service may report only to a new listener, so
+     * registering again per command could get nothing). start() again to resume.
+     */
+    void idle() {
+        listenerCb = null;
+        android.os.Handler w = worker;
+        if (w != null) w.removeCallbacks(poll);
+    }
+
+    /** Started and registered (start() and not stop()), so its readings keep arriving. */
+    boolean running() { return worker != null && connected; }
+
     @Override public void stop() {
         listenerCb = null;
         if (worker != null) worker.removeCallbacks(poll);       // stop polling; changes already queued are still sent
@@ -497,7 +531,19 @@ final class DatcSource implements Climate.Source {
         emit();
     }
 
+    /** The car's last setpoints, decoded again when the status says the unit (a Fahrenheit car's first setpoints can
+     *  arrive before its first status, while the unit still reads as the Celsius default). */
+    private float[] lastTemps;
+
     private void onTemps(float[] f, int[] st) {
+        lastTemps = f;
+        decodeTemps(f);
+        Log.i(TAG, "temps=" + java.util.Arrays.toString(f));
+        if (celsiusCached) tempsSeen = true;   // decoded in the car's own unit
+        emit();
+    }
+
+    private void decodeTemps(float[] f) {
         // Order per IDATCListener: DrC, DrF, PsC, PsF, RearC, RearF, Ambient(F?) —
         // confirmed on bench; index 0 is the driver setpoint.
         boolean c = state.celsius;
@@ -507,8 +553,6 @@ final class DatcSource implements Climate.Source {
         // The car has reached what was asked for: count the next tap from its reading again.
         if (!Float.isNaN(drSent) && state.range.same(drSent, state.driverTemp, c)) drSent = Float.NaN;
         if (!Float.isNaN(psSent) && state.range.same(psSent, state.passengerTemp, c)) psSent = Float.NaN;
-        Log.i(TAG, "temps=" + java.util.Arrays.toString(f));
-        emit();
     }
 
     /** Whole DatcStatus parcel: idx 0 is the non-null flag, then fields in wire order (the smali field names are not trustworthy). Logs changed indices as ccncCal STATUS. */
@@ -524,13 +568,17 @@ final class DatcSource implements Climate.Source {
             }
         }
         if (sb.length() > 0) Log.i(CAL, "STATUS" + sb);
+        boolean wasCelsius = state.celsius, wasCached = celsiusCached;
         decodeStatus(cur);
+        // setpoints that came before the unit was known, or in the other unit: decoded again in this one
+        if (lastTemps != null && celsiusCached && (!wasCached || wasCelsius != state.celsius)) { decodeTemps(lastTemps); tempsSeen = true; }
         if (lastStatus.length == 0) {
             StringBuilder all = new StringBuilder("STATUS-FULL");
             for (int i = 0; i < n; i++) all.append(' ').append(cur[i]);
             Log.i(CAL, all.toString());
         }
         lastStatus = cur;
+        statusSeen = true;
         emit();
     }
 

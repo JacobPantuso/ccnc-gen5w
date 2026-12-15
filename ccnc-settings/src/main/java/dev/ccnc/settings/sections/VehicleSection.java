@@ -77,6 +77,23 @@ public final class VehicleSection extends Section {
         }
     }
 
+    /**
+     * This car's table has the single custom colour row (761, or 772). It's a page row with no items, which visible()
+     * never reports, and the table keeps a key only under its first parent (761 can be listed under several), so the
+     * whole tree is searched rather than the colour group's own rows.
+     */
+    private static boolean hasCustom(VehicleSectionUsm u, Node group) {
+        for (Node o : group.kids) if (o.key == CustomAmbient.CUSTOM || o.key == CustomAmbient.CUSTOM_HMC) return true;
+        for (Node m : u.menus()) if (holds(m)) return true;
+        return false;
+    }
+
+    private static boolean holds(Node n) {
+        if (n.key == CustomAmbient.CUSTOM || n.key == CustomAmbient.CUSTOM_HMC) return true;
+        for (Node k : n.kids) if (holds(k)) return true;
+        return false;
+    }
+
     /** One row per visible stock item under parent. */
     private static void fill(final VehicleSectionUsm u, Page p, Node parent) {
         u.attach(p.host());
@@ -101,6 +118,22 @@ public final class VehicleSection extends Section {
                             return -1;
                         } },
                         new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < opts.size()) u.set(k, opts.get(i).key); } });
+                if (k == CustomAmbient.COLOR_GROUP && hasCustom(u, n) && CustomAmbient.supported()) {
+                    final String t = p.word(24016, "Set Custom Color");
+                    // the colour list has no custom option, so this row says when the custom colour is the one in use
+                    p.drill(t, new Fn.Str() { @Override public String get() {
+                        int v = u.value(k);
+                        return v == CustomAmbient.CUSTOM || v == CustomAmbient.CUSTOM_HMC ? "In Use" : null;
+                    } }, new Fn.Build() { @Override public void build(final Page q) {
+                        final android.content.Context ctx = q.context();
+                        q.palette(CustomAmbient.colours(),
+                                new Fn.Int() { @Override public int get() {
+                                    int v = u.value(k);
+                                    return v == CustomAmbient.CUSTOM || v == CustomAmbient.CUSTOM_HMC ? CustomAmbient.picked(ctx) : -1;
+                                } },
+                                new Fn.SetInt() { @Override public void set(int i) { CustomAmbient.apply(ctx, u, i); } });
+                    } });
+                }
             } else if (k >= 40000 && k < 50000) {
                 // Level: shown with its value. The valid range of a level is not in the stock table, so it is not
                 // written from here (a safety-related level must not be set outside its range): read only.

@@ -339,6 +339,7 @@ final class Intro {
         FrameLayout o = new FrameLayout(a);
         o.addView(new Backdrop(a), new FrameLayout.LayoutParams(-1, -1));
         o.setClickable(true);
+        o.setSoundEffectsEnabled(false);   // a tap beside the buttons does nothing, so no click sound either
         o.setTag("intro");
         root.addView(o, new FrameLayout.LayoutParams(-1, -1));
         o.setAlpha(0f);
@@ -374,6 +375,7 @@ final class Intro {
         d.setCornerRadius(px(30));
         d.setColor(primary ? ACCENT : 0x26FFFFFF);
         t.setBackground(d);
+        t.setSoundEffectsEnabled(false);   // the click sounds through Chrome.beep only (else a double beep)
         return t;
     }
 

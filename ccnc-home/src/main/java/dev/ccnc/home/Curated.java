@@ -107,6 +107,15 @@ final class Curated {
         for (String[] x : r) REPLACED.put(x[0], x[1]);
     }
 
+    /**
+     * NEMESIS package apps with a ccNC icon (assets/ccnc/<brand>/icons, and in theme packs): drawn with it instead
+     * of the app's own icon. Component key -> icon name.
+     */
+    static final Map<String, String> MOD_ICONS = new HashMap<String, String>();
+    static {
+        MOD_ICONS.put("com.eqengine.app/.MainActivity", "eq");   // EQ Engine (github.com/alexkozler/Gen5W-EQ-Engine)
+    }
+
     /** Shown in "Show hidden apps" but not on the pages until the owner unhides them. */
     /**
      * Hidden for everyone (existing layouts too) unless the owner shows them in edit mode: SoundHound is on units

@@ -51,6 +51,7 @@ public final class SystemChangesPage {
         final String mounts = SystemChanges.mounts();
         String group = null;
         for (final SystemChanges.Step s : SystemChanges.STEPS) {
+            if (!SystemChanges.offered(x, s)) continue;
             String g = groupOf(s.id);
             if (!g.equals(group)) { p.heading(g); group = g; }
             String sub;
@@ -169,7 +170,7 @@ public final class SystemChangesPage {
     }
 
     private static String groupOf(String id) {
-        if (id.equals("climate") || id.equals("hardkeys")) return "Buttons";
+        if (id.equals("climate") || id.equals("hardkeys") || id.equals("voicekey")) return "Buttons";
         if (id.equals("callscreen")) return "Phone";
         if (id.equals("volume") || id.equals("sideosd")) return "Volume and Popups";
         if (id.equals("consent") || id.equals("welcome")) return "Start-Up";

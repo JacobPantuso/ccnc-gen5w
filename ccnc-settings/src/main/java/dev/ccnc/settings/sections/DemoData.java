@@ -103,8 +103,12 @@ final class DemoData {
         check(m, vals, 30501, "Seat Easy Access", true);
         radio(m, vals, 10500, "Heated/Ventilated Features", 0, "Auto Comfort Control", "Off");
         m = menu(out, 3319, 8, "Lights");
-        radio(m, vals, 10600, "Ambient Light Colour", 3, "Polar White", "Moon White", "Ice Blue", "Ocean Blue",
+        // The car's colour group key (10753), with its Custom Color page row (761), so Set Custom Color shows.
+        radio(m, vals, 10753, "Ambient Light Colour", 3, "Polar White", "Moon White", "Ice Blue", "Ocean Blue",
                 "Jade Green", "Orchid Green", "Freesia Yellow", "Sunrise Red", "Aurora Purple", "Lightning Violet");
+        Node grp = m.kids.get(m.kids.size() - 1), cust = node(761, "Custom Color");
+        cust.parent = grp.key;
+        grp.kids.add(cust);
         level(m, vals, 40601, "Ambient Light Brightness", 5);
         radio(m, vals, 10620, "One Touch Turn Signal", 1, "Off", "3 Flashes", "5 Flashes", "7 Flashes");
         check(m, vals, 30601, "High Beam Assist", true);

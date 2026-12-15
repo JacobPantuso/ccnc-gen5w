@@ -35,6 +35,7 @@ Setup > General > ccNC System Changes has a switch per step, all on by default (
 | a LivePatch step | `/data/ccnc/lp-off/<step>` exists: the step's tool passes the file through stock (exit 10) and records `off` | **Apply Changes** (asked when the page is left) runs `nemesis livepatch repair ccnc.gen5w` (every output rebuilt by the tools, no cache), then the restart |
 | volume off, sideosd on | `lp-ccnc volume` runs `DexPatch avoff`: the strip stays stock, the boot AV off OSD the side-popups step causes is still skipped; ccNC Home's own volume bar stays out while the record says `off` | as above |
 | NAV / MEDIA keys | `settings global ccnc_hardkeys` 0/1 (`HardKeyReceiver`) | at once |
+| voice button (only listed with ccNC Voice installed) | `settings global ccnc_voicekey` 0/1 (ccNC Home's `VoiceKey`: no file patched; it registers a key listener under the stock voice app's package name, so a short press opens ccNC Voice, a hold stays the phone's assistant) | on: at once; off: the stock voice app gets the button back at the next restart |
 
 The switches are written through NEMESIS root, kept over updates (an update's install runs the tools with them) and
 removed on uninstall. `/data/ccnc/lp-off/.restart` lists the steps changed since the last restart, for Setup's status

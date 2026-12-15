@@ -65,8 +65,19 @@ final class ThemeVideo {
         return b != null && b.equals(bootId());
     }
 
-    /** Marks a change made in this start (Linux's id for this boot; empty if it can't be read). */
-    private static void changed(Context c) { prefs(c).edit().putString("boot", bootId()).apply(); }
+    /** Marks a change made in this start (Linux's id for this boot; empty if it can't be read); it's offered again. */
+    private static void changed(Context c) { prefs(c).edit().putString("boot", bootId()).remove("asked").apply(); }
+
+    /**
+     * The restart for the last video change should be offered: one is needed, nothing is still going in, and the
+     * owner hasn't been asked since that change (Home or Setup, whichever is in front; Later counts as asked).
+     */
+    static boolean offer(Context c) {
+        return restartNeeded(c) && !busy() && !bootId().equals(prefs(c).getString("asked", null));
+    }
+
+    /** The owner was asked about the restart (Restart Now or Later). */
+    static void asked(Context c) { prefs(c).edit().putString("asked", bootId()).apply(); }
 
     private static String bootId() {
         try {
@@ -119,7 +130,7 @@ final class ThemeVideo {
             return "The video package couldn't be made (" + t.getMessage() + ").";
         }
         boolean update = installed();
-        String r = nemesis(update ? new String[]{"install", "--update", zip.getPath()} : new String[]{"install", zip.getPath()}, 600000);
+        String r = quiet((update ? "install --update " : "install ") + zip.getPath(), 600000);
         Log.i(TAG, "install " + packId + ": " + r);
         if (r != null) return r;
         prefs(c).edit().putString("id", packId).apply();
@@ -129,7 +140,7 @@ final class ThemeVideo {
 
     /** Removes the theme video package: ccNC's own video is back after the next restart. Null on success. */
     static String remove(Context c) {
-        String r = installed() ? nemesis(new String[]{"uninstall", PKG_ID}, 300000) : null;
+        String r = installed() ? quiet("uninstall " + PKG_ID, 300000) : null;
         Log.i(TAG, "remove: " + r);
         if (r == null) { prefs(c).edit().remove("id").apply(); changed(c); }
         return r;
@@ -137,7 +148,7 @@ final class ThemeVideo {
 
     /**
      * Forgets the video of a theme that is gone, once its package is gone too (the theme's uninstall script queues that).
-     * Never uninstalls anything: NEMESIS restarts the head unit after that, which only the owner may start. Blocking.
+     * Never uninstalls anything: that needs a restart, which only the owner may start. Blocking.
      */
     static void tidy(Context c) {
         String id = current(c);
@@ -162,43 +173,32 @@ final class ThemeVideo {
     /** The NEMESIS CLI that hands jobs to the daemon (full root), as ccNC's own installs use; else the SUID one. */
     private static String cli() { return new File(NEMESIS_D).canExecute() ? NEMESIS_D : "/system/xbin/nemesis"; }
 
-    /** Runs a NEMESIS CLI command; null when it exited 0, else the end of its output. */
-    private static String nemesis(String[] args, long timeoutMs) {
-        try {
-            String[] cmd = new String[args.length + 1];
-            cmd[0] = cli();
-            System.arraycopy(args, 0, cmd, 1, args.length);
-            final Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-            final StringBuilder out = new StringBuilder();
-            Thread r = new Thread(new Runnable() { @Override public void run() {
-                try {
-                    BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()));
-                    String l;
-                    while ((l = in.readLine()) != null) synchronized (out) { out.append(l).append('\n'); }
-                } catch (Throwable ignored) { }
-            } });
-            r.start();
-            long deadline = System.currentTimeMillis() + timeoutMs;
-            r.join(timeoutMs);
-            // The output can close a moment before the process exits: wait for the exit within the same deadline.
-            Integer code = null;
-            while (code == null) {
-                try { code = p.exitValue(); }
-                catch (IllegalThreadStateException e) {
-                    if (System.currentTimeMillis() >= deadline) { p.destroy(); return "NEMESIS didn't finish in time."; }
-                    Thread.sleep(100);
-                }
-            }
-            r.join(1000);
-            String o;
-            synchronized (out) { o = out.toString().trim(); }
-            Log.i(TAG, cmd[0] + " " + args[0] + " -> " + code + "\n" + o);
-            if (code == 0) return null;
-            int nl = o.lastIndexOf('\n');
-            return o.isEmpty() ? "NEMESIS exit " + code : o.substring(nl + 1);
-        } catch (Throwable t) {
-            return "NEMESIS couldn't be run (" + t.getMessage() + ").";
-        }
+    private static final String REBOOT_REQ = "/data/nemesis/queue/reboot.req";
+
+    /**
+     * Installs or uninstalls the video package without NEMESIS's own restart countdown (its popup restarts the unit
+     * if nobody answers): Setup asks instead ("Start-up Video Changed", ThemePage.left). Run in NEMESIS's root shell
+     * as part of a job (NEMESIS_JOB set), NEMESIS only notes the restart its LivePatch step wants (queue/reboot.req)
+     * instead of counting it down; that note is ours and is removed, unless one was already waiting from another
+     * install. Refused while NEMESIS is installing something else (this runs outside its install queue). args are
+     * ccNC's own (fixed id, a path in Home's files). Null on success, else why. Blocking.
+     */
+    private static String quiet(String args, long timeoutMs) {
+        String n = "/system/xbin/nemesis";
+        String busy = "case \"$(" + n + " queue list 2>/dev/null)\" in *\" running \"*|*\" queued \"*) ";
+        // The request is only removed when it is ours: none was waiting before, and no queue job (which could have
+        // asked for its own restart meanwhile) is running or waiting now.
+        String cmd = busy + "echo \"NEMESIS is busy installing. Try again when it's done.\"; exit 3 ;; esac; "
+                + "had=0; [ -f " + REBOOT_REQ + " ] && had=1; "
+                + "NEMESIS_JOB=" + PKG_ID + " " + n + " " + args + "; rc=$?; "
+                + "[ $had = 0 ] && " + busy + "had=1 ;; esac; "
+                + "[ $had = 0 ] && rm -f " + REBOOT_REQ + "; exit $rc";
+        // Run once: DevMenu.root would try a second NEMESIS binary after a failure, installing twice.
+        String r = dev.ccnc.common.DevMenu.rootOnce(cmd, timeoutMs);
+        if (r.startsWith("Ran through")) return null;
+        if (r.contains("NEMESIS is busy installing")) return "NEMESIS is busy installing. Try again when it's done.";
+        if (r.contains("timed out")) return "NEMESIS didn't finish in time.";
+        return "NEMESIS couldn't do it.";
     }
 
     // ---- the package zip ----
