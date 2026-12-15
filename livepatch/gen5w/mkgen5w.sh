@@ -25,7 +25,7 @@ fail() { echo "mkgen5w: $*"; exit 1; }
 # 1. clean car builds of every app and both on-unit tools (no emulator/debug/preview settings from the environment)
 for a in $APPS; do
     echo "building ccnc-$a"
-    (cd "$R/ccnc-$a" && env -u TARGET_SDK -u DEBUGGABLE -u PREVIEW \
+    (cd "$R/ccnc-$a" && env -u TARGET_SDK -u DEBUGGABLE -u PREVIEW -u ABI \
         KEYSTORE="$KEYSTORE" KEYSTORE_PASS="$KEYSTORE_PASS" KEYSTORE_ALIAS="$KEYSTORE_ALIAS" ./build.sh >/dev/null)
 done
 "$R/livepatch/tool/build.sh" >/dev/null          # also runs the offline tests when the stock files are there
