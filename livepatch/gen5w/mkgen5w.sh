@@ -31,6 +31,7 @@ done
 "$R/livepatch/tool/build.sh" >/dev/null          # also runs the offline tests when the stock files are there
 "$R/ccnc-welcome/build-patch.sh" >/dev/null
 "$R/ccnc-rearcam/build.sh" >/dev/null             # also runs its offline tests when the stock app is there
+"$R/ccnc-valet/build.sh" >/dev/null               # also runs its offline tests when the stock app is there
 
 # 2. every APK must be a car build signed with the release key
 for a in $APPS; do
@@ -53,6 +54,8 @@ for f in "$P"/scripts/*.sh; do sed "s/@NEMESIS_MIN@/$NEMESIS_MIN/g" "$f" > "$f.t
 for a in $APPS; do cp "$R/ccnc-$a/build/ccnc-$a.apk" "$P/files/apks/$a.apk"; done
 cp "$R/livepatch/tool/out/ccnc-lp.jar" "$R/ccnc-welcome/build/patch.jar" "$R/ccnc-rearcam/build/rearcam.jar" "$P/files/"
 mkdir -p "$P/files/rearcam" && cp -R "$R/ccnc-rearcam/build/art/." "$P/files/rearcam/"
+cp "$R/ccnc-valet/build/valet.jar" "$P/files/"
+mkdir -p "$P/files/valet" && cp -R "$R/ccnc-valet/build/valet/." "$P/files/valet/"
 cp "$R/ccnc-welcome/video/welcome_hyundai_avnt.mp4" "$P/files/welcome_hyundai.mp4"
 cp "$R/ccnc-welcome/video/welcome_kia_avnt.mp4" "$P/files/welcome_kia.mp4"
 chmod 755 "$P"/bin/* "$P"/scripts/*.sh

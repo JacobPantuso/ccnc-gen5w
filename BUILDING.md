@@ -53,5 +53,6 @@ See [`livepatch/gen5w/README.md`](livepatch/gen5w/README.md).
 | `livepatch/tool` | The LivePatch dex patcher (volume, side pop-ups, climate buttons) |
 | `ccnc-welcome` | The startup-video patcher and videos |
 | `ccnc-rearcam` | The camera screen's look: control art and the car-colour patcher (LivePatch step `rearcam`) |
+| `ccnc-valet` | The Valet Mode lock screen's look: layouts, keypad art and the patcher (LivePatch step `valet`) |
 | `ccnc-apps`, `ccnc-volume`, `ccnc-sideosd`, `ccnc-climatebtn` | Legacy 1.x packages (kept for reference) |
 | `ccnc-themekit` | Theme-pack tools (also in [ccnc-themes](https://github.com/JacobPantuso/ccnc-themes)) |

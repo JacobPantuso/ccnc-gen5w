@@ -45,6 +45,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private List<AppRepo.Entry> entries = new ArrayList<AppRepo.Entry>();
 
     private FrameLayout root;
+    /** The stock Valet Mode state and ccNC's valet face over Home while it is on. */
+    private Valet valet;
+    private ValetView valetView;
     private Intro intro;   // Restart / Welcome / What's New screens
     private ChromeViews.TopBar topBar;
     private Pager pager;
@@ -293,6 +296,10 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         registerReceiver(packages, mf);
 
         reload();
+        valet = new Valet(this, new Valet.Listener() {
+            @Override public void onValet(Valet.Mode m) { showValet(m); }
+        });
+        valet.start();
         dev.ccnc.common.StartupHold.run("phone", new Runnable() { @Override public void run() { phone.start(); } });
         handleExtras(getIntent());
     }
@@ -314,7 +321,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         }
         if (i != null && i.getBooleanExtra("themes", false)) {
             i.removeExtra("themes");
-            root.post(new Runnable() { @Override public void run() { showThemes(); } });
+            root.post(new Runnable() { @Override public void run() { if (valetView == null) showThemes(); } });
         }
     }
 
@@ -334,6 +341,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     @Override protected void onResume() {
         super.onResume();
+        if (valet != null) valet.refresh(null);   // a VALET_ON/OFF sent while Home wasn't running
         checkProfile();
         rescueSeatPopup();
         if (splitHider == null) splitHider = new SplitScreenHider(this);
@@ -352,7 +360,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             if (resumed) nowPlaying.start();
         } });
         dev.ccnc.common.StartupHold.run("intro", new Runnable() { @Override public void run() {
-            if (resumed) intro.resume();
+            if (resumed && valetView == null) intro.resume();
         } });
         IntentFilter f = new IntentFilter(Intent.ACTION_TIME_TICK);
         f.addAction(Intent.ACTION_TIME_CHANGED);
@@ -397,6 +405,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     @Override protected void onDestroy() {
+        if (valet != null) valet.stop();
         closeWidgetPopup();
         try { unregisterReceiver(popupActive); } catch (Throwable ignored) { }
         evHandler.removeCallbacksAndMessages(null);
@@ -1752,6 +1761,31 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) invalidateAll(g.getChildAt(i));
         }
+    }
+
+    /** Valet on: the valet face covers Home (edit mode closed first); off: it goes. */
+    private void showValet(Valet.Mode m) {
+        if (m == Valet.Mode.OFF) {
+            if (valetView != null) {
+                root.removeView(valetView);
+                valetView = null;
+                if (resumed) intro.resume();   // a Restart / What's New held back while valet was on
+            }
+            return;
+        }
+        if (editing) exitEditMode();
+        intro.hide();   // Restart Now must not be reachable in valet mode
+        if (valetView == null) {
+            // A finger already down on Home would finish its tap there: end that touch first.
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
+            super.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            valetView = new ValetView(this, bold, regular);
+            root.addView(valetView, new FrameLayout.LayoutParams(-1, -1));
+        }
+        valetView.bringToFront();
+        valetView.setMode(m);
     }
 
     private void launch(Intent i, String what) {

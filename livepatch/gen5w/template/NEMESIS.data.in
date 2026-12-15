@@ -101,3 +101,12 @@ target=/system/app/HKMC_RearCamera.apk
 engine=exec
 tool=bin/lp-rearcam
 optional=1
+
+; The Bluelink app's Valet Mode lock screen and PIN keypads (HKMC_TAppVRM.apk): layouts, keypad images and one string.
+; The odex (the window, the PIN check, the lockout and every way to end valet), the manifest and META-INF keep their
+; content. The layouts go in only on the firmware they were compiled for. A failure leaves the app stock (exit 10).
+[patch.9]
+target=/system/app/HKMC_TAppVRM.apk
+engine=exec
+tool=bin/lp-valet
+optional=1
