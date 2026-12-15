@@ -3,6 +3,7 @@ package dev.ccnc.rearcam;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.LinearGradientPaint;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
 import java.awt.geom.Ellipse2D;
@@ -35,8 +36,9 @@ import java.util.zip.CRC32;
  * (res/drawable-night-nodpi: near-black controls, light text). ccNC keeps that split: day entries get ccNC's light
  * card, night entries its dark slate card; both use the ccNC accent for pressed, selected and focused states.
  *
- * Only controls are drawn: the camera-view buttons' plate and selection glow, back, plus / minus, zoom, the
- * brightness bars, check boxes and radio buttons. Warning art (sensor segments, cross-traffic, doors, SOS, error),
+ * Only controls and surfaces are drawn: the camera-view buttons' plate and selection glow, back, plus / minus, zoom,
+ * the brightness bars, check boxes and radio buttons, and the camera settings screens' page, list, popup, bottom
+ * buttons and slider. Warning art (sensor segments, cross-traffic, doors, SOS, error),
  * the car pictures and anything with text in it stay stock.
  */
 public final class Art {
@@ -133,6 +135,67 @@ public final class Art {
             png("checks", d + "co_btn_check_" + on + "_focus_disable.png", check(60, l, v, false, true, 100));
             png("checks", d + "co_btn_radio_" + on + "_nor.png", radio(60, l, v, false));
             png("checks", d + "co_btn_radio_" + on + "_push.png", radio(60, l, v, true));
+        }
+
+        settings(l);
+    }
+
+    /**
+     * The camera settings screens (Setup > camera, the surround-view and split-screen brightness popups): the page
+     * background and title bar, the list's dividers and row states, the popup card and its title strip, the bottom
+     * button plates, the slider's thumb, value bubble and centre mark, and the settings plus / minus. The stock text
+     * colours stay: grey-teal #62797f by day and light grey #b6c1c8 at night (lists, the value on the slider's knob,
+     * the bubble), white when a row is selected and on the popup title, cyan when a row is active. So the page, list,
+     * popup card, bottom plates and knob keep their stock lightness (light by day, dark at night); the popup title
+     * strip and the value bubble are slate in both, which reads with white and with light grey text.
+     */
+    private void settings(Look l) throws IOException {
+        String d = l.dir;
+        boolean day = l == DAY;
+        int bar = day ? 0xFFF5F7F9 : 0xFF101922;        // title bar
+        int line = day ? 0xFFD2D9DF : 0xFF26313C;       // dividers
+        int rowPress = day ? 0xFFE1E7EC : 0xFF1F2B37;   // a pressed list row
+        int title = day ? 0xFF2B3742 : 0xFF223142;      // the popup's title strip (stock text on it is white)
+
+        // Page: ccNC's day grey, or its night gradient with the soft top-left glow.
+        png("screen", d + "co_bg.png", day ? solid(1920, 720, 0xFFF0F0F0) : nightPage(1920, 720));
+        nine("screen", d + "co_bg_title_bar.9.png", solid(18, 18, bar), xy(9, 10), xy(9, 10));
+
+        // Dividers: the list line (row 0 of 294x2, ends fading) and the vertical tab line (column 1 of 2x540).
+        nine("lines", d + "co_bg_list_line.9.png", hLine(294, 2, line), xy(2, 292), xy(1, 2));
+        png("lines", d + "co_bg_list_tabline.png", vLine(2, 540, line));
+
+        // List rows (375x108; only x 5..370 and row 36 stretch): selected / active, pressed, focused.
+        nine("list", d + "co_btn_bg_list_sel.9.png", listRow(375, 108, l, 0), xy(5, 370), xy(36, 37));
+        nine("list", d + "co_btn_bg_list_push.9.png", listRow(375, 108, l, rowPress), xy(5, 370), xy(36, 37));
+        nine("list", d + "co_btn_bg_list_focus.9.png", listRow(375, 108, l, 1), xy(5, 370), xy(36, 37));
+
+        // Popup card (33x33, corners in the fixed 16 px) and its title strip (90x90, fixed 45 px).
+        nine("popup", d + "co_bg_popup.9.png", card(33, 33, 14, l.card, l.border, true), xy(16, 17), xy(16, 17));
+        nine("popup", d + "co_bg_popup_title.9.png", card(90, 90, 14, title, 0, false), xy(45, 46), xy(45, 46));
+
+        // Bottom button plates (78x78, a circle that stretches into a pill), as the camera view's round buttons.
+        nine("bottom", d + "co_btn_bg_bottom_nor.9.png", disc(78, l.card, l.border, 0), xy(38, 39), xy(38, 39));
+        nine("bottom", d + "co_btn_bg_bottom_push.9.png", disc(78, l.press, l.border, 0), xy(38, 39), xy(38, 39));
+        nine("bottom", d + "co_btn_bg_bottom_sel.9.png", disc(78, l.card, 0, ACCENT), xy(38, 39), xy(38, 39));
+        nine("bottom", d + "co_btn_bg_bottom_disable.9.png", fade(disc(78, l.card, l.border, 0), 110),
+                xy(38, 39), xy(38, 39));
+
+        // Slider: the thumb (a 64 px knob in 81x81, the value is drawn on it), the value bubble and the centre mark.
+        png("slider", d + "cam_btn_vol_box_nor.png", knob(81, 64, l));
+        png("slider", d + "cam_btn_vol_bubble_01.png", bubble(81, 51, day ? 0xFF2B3742 : 0xFF2A3A4B));
+        png("slider", d + "cam_ic_pointer.png", pointer(30, 12, day ? 0xFF7A8691 : 0xFFA9B6C2));
+
+        // The settings plus / minus (120x72). The stock app has only a day set, shown at night too, so these are
+        // a slate button with a white glyph (as the stock navy ones) that sits well on both pages.
+        if (day) {
+            Look slate = new Look(d, 0, 0x33FFFFFF, 0xFFFFFFFF, 0, 0, 0, 0);
+            for (String s : new String[]{"plus", "minus"}) {
+                boolean plus = s.equals("plus");
+                png("setpm", d + "set_btn_" + s + "_nor.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 255));
+                png("setpm", d + "set_btn_" + s + "_push.png", round(120, 72, 58, slate, 0xFF0090B3, plus, 255));
+                png("setpm", d + "set_btn_" + s + "_dis.png", round(120, 72, 58, slate, 0xFF2B3742, plus, 90));
+            }
         }
     }
 
@@ -371,6 +434,146 @@ public final class Art {
             g.setColor(c(ACCENT));
             g.fill(new Ellipse2D.Double((s - dd) / 2.0, (s - dd) / 2.0, dd, dd));
         }
+        g.dispose();
+        return im;
+    }
+
+    private static BufferedImage solid(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = im.createGraphics();
+        g.setColor(c(color));
+        g.fillRect(0, 0, w, h);
+        g.dispose();
+        return im;
+    }
+
+    /** ccNC's night background: the four-stop diagonal gradient with a soft glow top left (Palette.BG, GLOW1). */
+    private static BufferedImage nightPage(int w, int h) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setPaint(new LinearGradientPaint(0, 0, w, h, new float[]{0f, 0.35f, 0.7f, 1f},
+                new Color[]{c(0xFF0B1117), c(0xFF101922), c(0xFF15212C), c(0xFF0A1016)}));
+        g.fillRect(0, 0, w, h);
+        float r = 900;
+        g.setPaint(new RadialGradientPaint(0, 0, r, new float[]{0f, 1f}, new Color[]{c(0x44304A5E), c(0x00304A5E)}));
+        g.fill(new Ellipse2D.Double(-r, -r, 2 * r, 2 * r));
+        g.dispose();
+        return im;
+    }
+
+    /** A 1 px line on row 0 that fades out over the last 2 px at each end (as the stock one); row 1 empty. */
+    private static BufferedImage hLine(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        for (int x = 0; x < w; x++) {
+            int e = Math.min(x, w - 1 - x);
+            im.setRGB(x, 0, e >= 2 ? color : alpha(color, 40 + 70 * e));
+        }
+        return im;
+    }
+
+    /** A 1 px line in column 1 (column 0 empty), as the stock tab line. */
+    private static BufferedImage vLine(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        for (int y = 0; y < h; y++) im.setRGB(1, y, color);
+        return im;
+    }
+
+    /**
+     * A list row: {@code kind} 0 is selected / active (a faint accent wash with an accent bar on the left, so the
+     * stock grey, white or cyan text all read on it), 1 is focused (an accent outline), anything else a pressed
+     * row of that colour. The bar sits in the fixed left 5 px, the outline's corners in the fixed ends.
+     */
+    private static BufferedImage listRow(int w, int h, Look l, int kind) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        if (kind == 0) {
+            g.setColor(c(alpha(ACCENT, l == DAY ? 0x22 : 0x2E)));
+            g.fillRect(0, 0, w, h);
+            g.setColor(c(ACCENT));
+            g.fill(new RoundRectangle2D.Double(0, 12, 5, h - 24, 4, 4));
+        } else if (kind == 1) {
+            g.setColor(c(ACCENT));
+            g.setStroke(new BasicStroke(3f));
+            g.draw(new RoundRectangle2D.Double(1.5, 1.5, w - 3, h - 3, 6, 6));
+        } else {
+            g.setColor(c(kind));
+            g.fillRect(0, 0, w, h);
+        }
+        g.dispose();
+        return im;
+    }
+
+    /** A card: rounded top corners ({@code r}), and bottom ones too when {@code all}; a 1 px border when given. */
+    private static BufferedImage card(int w, int h, double r, int fill, int border, boolean all) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        Path2D p = new Path2D.Double();
+        double rb = all ? r : 0;
+        p.moveTo(0, r);
+        p.quadTo(0, 0, r, 0);
+        p.lineTo(w - r, 0);
+        p.quadTo(w, 0, w, r);
+        p.lineTo(w, h - rb);
+        p.quadTo(w, h, w - rb, h);
+        p.lineTo(rb, h);
+        p.quadTo(0, h, 0, h - rb);
+        p.closePath();
+        g.setColor(c(fill));
+        g.fill(all ? new RoundRectangle2D.Double(0, 0, w, h, 2 * r, 2 * r) : p);
+        if (border != 0) {
+            g.setColor(c(border));
+            g.setStroke(new BasicStroke(1f));
+            g.draw(new RoundRectangle2D.Double(0.5, 0.5, w - 1, h - 1, 2 * r - 1, 2 * r - 1));
+        }
+        g.dispose();
+        return im;
+    }
+
+    /** The slider knob: a {@code d} px disc (white by day, the dark card at night, as stock) with an accent ring. */
+    private static BufferedImage knob(int s, int d, Look l) {
+        BufferedImage im = image(s, s);
+        Graphics2D g = g(im);
+        double x = (s - d) / 2.0;
+        g.setColor(c(0x33000000));
+        g.fill(new Ellipse2D.Double(x, x + 2, d, d));
+        g.setColor(c(l == DAY ? 0xFFFFFFFF : l.card));
+        g.fill(new Ellipse2D.Double(x, x, d, d));
+        g.setColor(c(ACCENT));
+        g.setStroke(new BasicStroke(5f));
+        g.draw(new Ellipse2D.Double(x + 2.5, x + 2.5, d - 5, d - 5));
+        g.dispose();
+        return im;
+    }
+
+    /** The value bubble: a slate pill (rows 1..41, where the stock text sits) with a tail pointing down. */
+    private static BufferedImage bubble(int w, int h, int fill) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(fill));
+        g.fill(new RoundRectangle2D.Double(3, 1, w - 6, 40, 40, 40));
+        Path2D t = new Path2D.Double();
+        t.moveTo(w / 2.0 - 8, 40);
+        t.lineTo(w / 2.0, 48);
+        t.lineTo(w / 2.0 + 8, 40);
+        t.closePath();
+        g.fill(t);
+        g.dispose();
+        return im;
+    }
+
+    /** The slider's centre mark: a small rounded triangle pointing up (rows 5..10, x 10..20, as stock). */
+    private static BufferedImage pointer(int w, int h, int color) {
+        BufferedImage im = image(w, h);
+        Graphics2D g = g(im);
+        g.setColor(c(color));
+        g.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        Path2D t = new Path2D.Double();
+        t.moveTo(w / 2.0, 5);
+        t.lineTo(w / 2.0 + 5, 10.5);
+        t.lineTo(w / 2.0 - 5, 10.5);
+        t.closePath();
+        g.fill(t);
+        g.draw(t);
         g.dispose();
         return im;
     }

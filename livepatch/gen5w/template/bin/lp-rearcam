@@ -2,14 +2,15 @@
 # NEMESIS LivePatch exec tool: lp-rearcam <in> <out>. Puts ccNC's look into a copy of the stock camera app
 # (HKMC_RearCamera.apk: the reverse, surround-view and parking-assist screens). Only images change:
 #   - the controls (camera-view button plate and selection glow, back, plus / minus, zoom, brightness bars, check
-#     boxes, radio buttons) in the ccNC style, day and night (files/rearcam/rearcam.list, made by ccnc-rearcam/build.sh);
+#     boxes, radio buttons) and the camera settings screens' surfaces (page, list, popup card, bottom buttons, slider)
+#     in the ccNC style, day and night (files/rearcam/rearcam.list, made by ccnc-rearcam/build.sh);
 #   - the car pictures in the body colour chosen in ccNC Setup (/data/ccnc/rearcam/paint; none = stock white).
 # The odex, the manifest, resources.arsc, layouts, META-INF, text, the parking-assist frames and every warning, sensor
-# and state image keep their content; the camera picture itself comes from the camera module and isn't touched. A group
+# and state image keep their content (the parking-assist guide popup shares the restyled popup card and buttons); the camera picture itself comes from the camera module and isn't touched. A group
 # of control images goes in only when the stock entries have the same kind, size and 9-patch layout.
 # Exit 0: written; 10: turned off, nothing fits this build, or the tool failed: left stock. This step is only looks,
 # so a failure here leaves the app stock instead of stopping ccNC's install (the record says "error").
-# Revision 1 (NEMESIS caches by this script's md5: raise it when rearcam.jar or the art changes).
+# Revision 2 (NEMESIS caches by this script's md5: raise it when rearcam.jar or the art changes).
 in="$1"; out="$2"; step=rearcam
 mark() {
     mkdir -p /data/ccnc/livepatch 2>/dev/null && chmod 755 /data/ccnc /data/ccnc/livepatch 2>/dev/null

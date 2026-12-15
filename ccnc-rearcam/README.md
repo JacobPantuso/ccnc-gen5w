@@ -8,8 +8,12 @@ compressed again). The step is on by default; the owner can turn it off in Setup
 Screen.
 
 - **Controls** in the ccNC style, day (light) and night (dark): the camera-view buttons' plate and selection glow,
-  back, plus / minus, zoom, brightness bars, check boxes and radio buttons. Drawn by `Art.java` at build time from the
-  ccNC palette (no firmware art in the repository). A group goes in only when every stock entry in it has the same kind
+  back, plus / minus, zoom, brightness bars, check boxes and radio buttons; and the camera settings screens (page,
+  title bar, list rows and dividers, popup card and title strip, bottom buttons, the brightness slider's knob, value
+  bubble and centre mark, settings plus / minus). The stock text colours stay, so surfaces keep their stock
+  lightness, except the popup title and value bubble: slate, day and night. The popup card and bottom buttons are
+  shared with the parking-assist guide popup, which changes look with them (its text and pictures stay stock). Drawn
+  by `Art.java` at build time from the ccNC palette (no firmware art in the repository). A group goes in only when every stock entry in it has the same kind
   (PNG / lossless WebP), size and 9-patch layout as ours; otherwise that group stays stock.
 - **Car colour**: the white car pictures (the parking-sensor top view and the camera-view pictures) are recoloured on
   the unit (`Paint.java`). Only white cars: a render whose car is dark or silver is left stock, and a car's day and
