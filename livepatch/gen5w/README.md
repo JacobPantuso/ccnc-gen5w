@@ -12,6 +12,7 @@ LivePatch steps (NEMESIS mounts patched copies at boot; nothing is written to /s
 | patch.6 usbfiles | /system/app/HKMC_USBMusic.odex | `bin/lp-ccnc usbfiles` ("No supported files" dialog off; ccNC Home shows the message) | left stock |
 | patch.7 lowbattery | /system/app/HKMC_TAppEV3.apk | `bin/lp-ccnc lowbattery` (the EV app's low-battery popup launch becomes a broadcast and it no longer asks CarPlay for the screen; ccNC Home shows its own popup over whatever is on screen) | left stock |
 | patch.8 rearcam | /system/app/HKMC_RearCamera.apk | `bin/lp-rearcam` (images only: ccNC-style camera controls, day and night, and the car pictures in the colour from `/data/ccnc/rearcam/paint`; warnings, sensor and state images, text, layouts and the odex stay stock; `ccnc-rearcam/`) | left stock |
+| patch.9 valet | /system/app/HKMC_TAppVRM.apk | `bin/lp-valet` (the Valet Mode lock screen's three layouts, the app's keypad and PIN-box images day and night, and the guide text's "subscriber" → "owner"; the odex, so the PIN check, lockout and every way to end valet, stays stock; `ccnc-valet/`) | layouts left stock on another firmware; the rest by image size |
 
 Build: `V=<version> ./mkgen5w.sh` (always a clean car build signed with keys/ccnc-apps.keystore; `NEMESIS_MIN=<x>` to change the minimum) -> dist/ (package zip, USB stick zip, .sha256, unpacked tree).
 

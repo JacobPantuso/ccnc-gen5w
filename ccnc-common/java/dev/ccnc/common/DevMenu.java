@@ -73,6 +73,7 @@ public final class DevMenu {
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
             {"rearcam", "Camera Screen Look", "/system/app/HKMC_RearCamera.apk", ""},
+            {"valet", "Valet Screen Look", "/system/app/HKMC_TAppVRM.apk", ""},
     };
     private static final String LP_DIR = DIR + "/livepatch";
 

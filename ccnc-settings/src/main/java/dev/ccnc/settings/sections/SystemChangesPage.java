@@ -174,6 +174,7 @@ public final class SystemChangesPage {
         if (id.equals("volume") || id.equals("sideosd")) return "Volume and Popups";
         if (id.equals("consent") || id.equals("welcome")) return "Start-Up";
         if (id.equals("rearcam")) return "Camera";
+        if (id.equals("valet")) return "Valet Mode";
         return "Navigation";
     }
 

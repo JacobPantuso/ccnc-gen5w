@@ -10,7 +10,7 @@ import java.io.File;
  * The changes ccNC makes to the car's own software, each of which the owner can turn off in ccNC Setup
  * (General > ccNC System Changes). Every one defaults to on.
  *
- *   LivePatch steps   /data/ccnc/lp-off/<step> exists = off. The step's tool (bin/lp-ccnc, lp-welcome, lp-rearcam)
+ *   LivePatch steps   /data/ccnc/lp-off/<step> exists = off. The step's tool (bin/lp-ccnc, lp-welcome, lp-rearcam, lp-valet)
  *                     then passes the file through stock and records "off" in /data/ccnc/livepatch/<step>. A change
  *                     takes effect when NEMESIS rebuilds the package's files ({@link #apply}: nemesis livepatch repair,
  *                     which never takes a cached result) and the head unit restarts.
@@ -75,6 +75,9 @@ public final class SystemChanges {
             new Step("rearcam", LIVEPATCH, "ccNC Camera Screen",
                     "Turning this off will use the stock camera buttons and car pictures.",
                     "Turn this on to use ccNC's camera buttons and your car colour."),
+            new Step("valet", LIVEPATCH, "ccNC Valet Screen",
+                    "Turning this off will use the stock Valet Mode screen and keypads.",
+                    "Turn this on to use ccNC's Valet Mode screen and keypads."),
     };
 
     /**

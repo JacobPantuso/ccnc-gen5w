@@ -1,0 +1,3 @@
+# old<TAB>new: valet_mode_on_text_line2 (default English, en-GB), the guide text on the valet lock screen. In place: new <= old.
+Vehicle location and driving info is provided to the subscriber via the %s app.	Vehicle location and driving info is provided to the owner via the %s app.
+Vehicle location and driving info are provided to the subscriber via %s app.	Vehicle location and driving info are provided to the owner via %s app.

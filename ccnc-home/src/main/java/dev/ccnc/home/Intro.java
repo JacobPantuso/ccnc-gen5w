@@ -93,6 +93,12 @@ final class Intro {
 
     boolean showing() { return shown != null; }
 
+    /** Valet Mode: takes the screen down and stops re-asking until {@link #resume()}. */
+    void hide() {
+        pause();
+        close();
+    }
+
     private void check() {
         ui.removeCallbacks(recheck);
         if (shown != null || a.isFinishing()) return;
