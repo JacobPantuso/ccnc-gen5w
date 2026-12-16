@@ -58,6 +58,18 @@ I["climate.ac"] = [
     "disable the air conditioning", "turn the ac on", "turn the ac off", "put the ac on", "air con on", "air con off",
     "can you turn on the air conditioning", "cooling on", "i need the ac",
 ]
+I["climate.sync"] = [
+    "turn on sync", "sync on", "sync the climate", "sync the temperature", "sync the temperatures", "turn sync on",
+    "turn off sync", "sync off", "turn sync off", "unsync the temperature", "stop syncing the climate",
+    "match the passenger temperature to mine", "set the passenger to my temperature", "same temperature for everyone",
+    "sync the passenger side", "enable sync", "disable sync", "climate sync on", "climate sync off",
+]
+I["climate.driver_only"] = [
+    "set climate to driver only", "set the climate to driver only", "driver only", "driver only on", "turn on driver only",
+    "turn off driver only", "driver only off", "climate for the driver only", "only the driver", "just the driver side",
+    "air for the driver only", "switch to driver only", "make the climate driver only", "enable driver only",
+    "disable driver only", "climate just for me",
+]
 I["climate.power"] = [
     "turn off the climate", "climate off", "turn off the heat", "turn the heater off", "stop the heater", "turn on the climate",
     "climate on", "turn on the heater", "switch the climate off", "shut off the fan and heat", "turn off the hvac",
@@ -181,6 +193,27 @@ I["app.open"] = [
     "open {a}", "show {a}", "go to {a}", "launch {a}", "open the {a} app", "show me {a}", "switch to {a}", "bring up {a}",
     "start {a}", "take me to {a}", "i want {a}", "open up {a}",
 ]
+I["ev.condition_on"] = [
+    "start battery preconditioning", "turn on battery preconditioning", "precondition the battery", "warm up the battery",
+    "start preconditioning", "turn on preconditioning", "precondition the battery for charging", "start battery conditioning",
+    "turn on battery conditioning", "condition the battery", "get the battery ready for charging", "heat the battery",
+    "warm the battery", "preheat the battery", "battery preconditioning on", "preconditioning on", "enable preconditioning",
+    "enable battery preconditioning", "start conditioning the battery", "prepare the battery for fast charging",
+    "can you precondition the battery", "warm up the battery for charging", "activate battery preconditioning",
+    "activate preconditioning", "precondition",
+]
+I["ev.condition_off"] = [
+    "stop preconditioning", "stop battery preconditioning", "turn off battery preconditioning", "turn off preconditioning",
+    "cancel preconditioning", "cancel battery preconditioning", "preconditioning off", "battery preconditioning off",
+    "stop warming the battery", "stop heating the battery", "stop battery conditioning", "turn off battery conditioning",
+    "disable preconditioning", "deactivate preconditioning", "stop conditioning the battery", "don't precondition the battery",
+]
+# the recogniser's vocabulary has no "preconditioning": it writes "pre conditioning"
+for _k in ("ev.condition_on", "ev.condition_off"):
+    I[_k] = [x.replace("preconditioning", "pre conditioning") for x in I[_k]]
+I["ev.condition_on"] += ["pre condition the battery", "start pre conditioning the battery", "battery conditioning",
+                         "pre heat the battery", "turn on the battery heater"]
+I["ev.condition_off"] += ["stop the battery heater", "turn off the battery heater"]
 I["chat.hello"] = ["hello", "hi", "hey", "hey there", "good morning", "good evening", "hi there", "yo", "hello there"]
 I["chat.thanks"] = ["thanks", "thank you", "thanks a lot", "cheers", "great thanks", "perfect thank you", "awesome thanks",
                     "nice", "good job", "that's great",
@@ -194,8 +227,8 @@ I["other"] = [
     "tell me a joke", "who won the game last night", "what is the meaning of life", "how tall is the eiffel tower",
     "send a message to john", "call my mom", "read my messages", "what's the capital of france", "order a pizza",
     "book a table for two", "what's the stock price of apple", "translate hello to french", "set an alarm for 7",
-    "remind me to buy milk", "how old is the president", "sing me a song", "what's on my calendar", "who are you",
-    "are you alive", "lock the doors", "open the trunk", "roll down the window", "open the sunroof", "honk the horn",
+    "remind me to buy milk", "how old is the president", "tell me a story", "what's on my calendar", "who are you",
+    "are you alive", "lock the doors", "open the trunk", "open the sunroof", "honk the horn",
     "turn on the headlights", "what's my tire pressure", "how much range do i have", "what's 15 times 7",
     "the quick brown fox", "um", "uh", "hmm", "okay", "yeah", "what", "huh", "i think so", "maybe later",
     # near misses: other controls, volume, the screen, negations
@@ -203,7 +236,7 @@ I["other"] = [
     "louder", "quieter please", "mute", "turn off the screen", "screen off", "turn the display off", "brightness up",
     "dim the screen", "shut up", "i'm not cold", "im not cold", "i'm not hot", "it's not cold", "it's not too warm",
     "don't turn on the heat", "leave the temperature", "the temperature is fine", "i'm fine", "never mind the heat",
-    "turn off the lights", "turn on the wipers", "open the window", "turn off the engine", "start the car",
+    "turn off the lights", "turn on the wipers", "turn off the engine", "start the car",
     "how fast am i going", "what's the speed limit", "what's my battery level", "turn on the high beams",
     # requests about someone or something ccNC can't act on: {f} is a name or topic
     "call {f}", "text {f}", "send a message to {f}", "who is {f}", "how do you spell {f}", "what does {f} mean",
@@ -219,4 +252,29 @@ I["nav.home"] += ["how do i get home", "how do i get back home"]
 I["other"] += ["play a podcast about {f}", "find a podcast about {f}"]
 I["chat.thanks"] += ["thanks", "thanks", "thanks", "thank you", "thank you"]   # one word alone: weighted up, it was below the bar
 I["nav.place"] += ["find a pizza place", "find a coffee shop", "find a burger place", "find a sushi place", "find a taco place"]
-I["other"] += ["roll down the windows", "close the windows", "open the windows", "roll up the windows", "open the sunroof"]
+I["other"] += ["open the sunroof", "close the sunroof", "open the sunshade", "close the sunshade", "tilt the sunroof"]
+
+# windows (the body control module's window command; ccNC Voice Windows.java)
+I["window.open"] = [
+    "open my window", "open the window", "roll down my window", "roll the window down", "put the window down",
+    "crack the window", "crack my window", "open the window a bit", "open my window a little", "open my window halfway",
+    "open the passenger window", "roll down the passenger window", "open the back windows", "open the rear windows",
+    "open all the windows", "roll down all the windows", "lower the windows", "open the windows", "windows down",
+    "window down", "open the front windows", "open the back left window", "open the rear right window",
+    "put the windows down halfway", "open the passenger window a crack", "roll down the window", "roll down the windows",
+    "let some fresh air in", "open the windows a little", "crack the windows", "lower my window", "open the driver window",
+    "open the driver rear window", "open the window behind me", "open the passenger rear window", "open the driver side rear window",
+    "roll down the window behind the passenger", "open the rear left window", "open the rear right window",
+]
+I["window.close"] = [
+    "close my window", "close the window", "roll up my window", "roll the window up", "put the window up",
+    "close the passenger window", "close the back windows", "close the rear windows", "close all the windows",
+    "roll up all the windows", "raise the windows", "shut the windows", "close the windows", "windows up", "window up",
+    "close the front windows", "close the rear left window", "roll up the windows", "shut my window", "raise my window",
+    "close the driver window", "put the windows up", "close the back right window",
+]
+I["query.windows"] = [
+    "are my windows closed", "are the windows open", "is a window open", "did i leave a window open",
+    "are all the windows up", "is my window open", "which windows are open", "check the windows", "are the windows down",
+    "are the windows closed", "is the passenger window open", "are the back windows open", "are any windows open",
+]

@@ -188,7 +188,9 @@ def main():
         for s, p in ws[:2]:
             print(f"  {l:18s} <- '{s}' read as {p}")
     for s in ["i'm cold", "set it to 22", "take me to costco", "find a charger", "make the lights purple", "play the next song",
-              "what's the weather tomorrow", "tell me a joke", "heat my seat on high", "when do we get there"]:
+              "what's the weather tomorrow", "tell me a joke", "heat my seat on high", "when do we get there",
+              "start battery pre conditioning", "warm up the battery", "stop pre conditioning", "warm up the car",
+              "precondition the battery", "turn off the heat"]:
         p, conf = predict(Wq, b, labels, s)
         print(f"  '{s}' -> {p} {conf:.2f}")
     os.makedirs(os.path.dirname(OUT), exist_ok=True)

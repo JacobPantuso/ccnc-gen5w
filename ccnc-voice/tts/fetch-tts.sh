@@ -1,12 +1,11 @@
 #!/bin/bash
-# Downloads ccNC Voice's spoken voice into tts/dl/ for build.sh, checked against known SHA-256 sums:
+# Downloads what ccNC Voice's spoken replies are made with into tts/dl/ for build.sh, checked against known SHA-256
+# sums. All of it stays on this computer: build.sh makes the replies (tts/prerender.py) and only the sound ships.
 #   - Kokoro v1.0 (hexgrad/Kokoro-82M, Apache 2.0) as 8-bit ONNX (thewh1teagle/kokoro-onnx, MIT; 92 MB) and its voices,
 #     of which "af_heart" is kept (0.5 MB)
 #   - misaki's US English dictionaries (hexgrad/misaki, Apache 2.0): how words are said, in Kokoro's phonemes
 #   - CMUdict (BSD, Carnegie Mellon): words misaki doesn't have
-#   - onnxruntime 1.19.2 for Android (MIT, Microsoft; only its native libonnxruntime.so is used). 1.19.2 is the last
-#     release built for Android 5.0 with the symbol table Android 4.4's linker reads.
-# Also makes tts/dl/venv (numpy, onnxruntime), which build.sh uses to pre-render the known replies (tts/prerender.py).
+# Also makes tts/dl/venv (numpy, onnxruntime), which build.sh uses to make the replies (tts/prerender.py).
 set -euo pipefail
 cd "$(dirname "$0")"
 DL=dl
@@ -25,21 +24,17 @@ get "$HF/config.json" kokoro-config.json 5abb01e2403b072bf03d04fde160443e209d7a0
 get "$MI/us_gold.json" us_gold.json dc414872a49a28ae6c141463d502fd945f3b2fde040484fdc47d00cc4612686f
 get "$MI/us_silver.json" us_silver.json de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475
 get "$CMU/cmudict.dict" cmudict.dict 81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22
-# licence texts shipped with the app: Apache 2.0 in full (Kokoro, misaki) and onnxruntime's third-party notices
+# the licence text shipped with the app: Apache 2.0 in full (Kokoro, whose replies it says)
 get https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/LICENSE apache-2.0.txt \
   c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
-get https://raw.githubusercontent.com/microsoft/onnxruntime/v1.19.2/ThirdPartyNotices.txt onnxruntime-ThirdPartyNotices.txt \
-  cf7342f7ba482ef715ae58f5f497a8d3564fa255164175aea324cd293c5701a0
-get https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.19.2/onnxruntime-android-1.19.2.aar \
-  onnxruntime-android-1.19.2.aar 84737dd1fdb715f0ee695c0a9864f6949b66ecb4c46ca733bc9211bf0c2a7b5f
 
-if [ ! -f "$DL/venv/.ready" ] || [ ! -f "$DL/venv/.numpy" ]; then
+if [ ! -f "$DL/venv/.ready" ] || [ ! -f "$DL/venv/.onnx" ]; then
   rm -rf "$DL/venv"
   python3 -m venv "$DL/venv"
-  "$DL/venv/bin/pip" -q install "numpy==2.5.5" "onnxruntime==1.32.0"
-  touch "$DL/venv/.ready" "$DL/venv/.numpy"
+  "$DL/venv/bin/pip" -q install "numpy==2.5.5" "onnxruntime==1.32.0" "onnx==1.23.2"
+  touch "$DL/venv/.ready" "$DL/venv/.onnx"
 fi
-# what build.sh packs: the model, Heart's style rows (510 x 256 floats), the phoneme -> token table
+# what tts/prerender.py reads: Heart's style rows (510 x 256 floats), the phoneme -> token table
 "$DL/venv/bin/python" -I - "$DL" <<'EOF'
 import json, sys, numpy as np
 dl = sys.argv[1]
@@ -47,5 +42,12 @@ v = np.load(dl + "/voices-v1.0.bin")["af_heart"].astype("<f4").reshape(-1, 256)
 v.tofile(dl + "/voice.style")
 json.dump(json.load(open(dl + "/kokoro-config.json"))["vocab"], open(dl + "/vocab.json", "w"), ensure_ascii=False)
 EOF
-ln -sf kokoro-v1.0.int8.onnx "$DL/voice.onnx"
-ls -lL "$DL/voice.onnx" "$DL/voice.style" "$DL/vocab.json" "$DL/us_gold.json" "$DL/onnxruntime-android-1.19.2.aar"
+# the model the replies are made with: small constants in aligned fields (tts/align.py; it once ran on the car, whose
+# kernel kills unaligned loads, and the made replies are kept by this file's bytes, so it stays)
+if [ ! -f "$DL/voice.onnx" ] || [ -L "$DL/voice.onnx" ] || [ "$DL/kokoro-v1.0.int8.onnx" -nt "$DL/voice.onnx" ] \
+    || [ align.py -nt "$DL/voice.onnx" ] || [ "$DL/venv/.onnx" -nt "$DL/voice.onnx" ]; then
+  rm -f "$DL/voice.onnx"
+  "$DL/venv/bin/python" -I align.py "$DL/kokoro-v1.0.int8.onnx" "$DL/voice.onnx.part"
+  mv "$DL/voice.onnx.part" "$DL/voice.onnx"
+fi
+ls -lL "$DL/voice.onnx" "$DL/voice.style" "$DL/vocab.json" "$DL/us_gold.json"

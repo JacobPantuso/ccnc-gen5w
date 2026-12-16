@@ -6,6 +6,14 @@
 
     <!-- Speech recognition, on the unit itself (nothing is saved or sent). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Voice's window over CarPlay and any app (VoiceOverlay) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- The car's voice channel (lowers the media, as the car's own voice recognition does) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- This unit's ActivityManager checks GET_TASKS in finishActivity: without it, closing Voice throws. -->
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <!-- Voice gets ready in the background after the unit starts (KeepWarm) -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Commands to the other ccNC apps (Climate, Home, Navigation) and CarPlay's route from ccNC Home. Both are
          signature permissions, declared here too: on Android 4.4 a permission only declared by an app installed later
          than this one is never granted to it. -->
@@ -21,16 +29,24 @@
         android:hardwareAccelerated="true"
         android:allowBackup="false">
 
+        <!-- No launcher entry. Voice is a window over the current screen (VoiceOverlay); this activity only hands off to
+             it, see-through and gone at once. -->
         <activity
             android:name=".VoiceActivity"
-            android:launchMode="singleTask"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:noHistory="true"
             android:excludeFromRecents="true"
             android:screenOrientation="landscape"
             android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
         </activity>
+        <!-- keeps the loaded speech models between opens -->
+        <!-- also shows Voice's window (OPEN): ccNC Home's VoiceKey starts it for the wheel button -->
+        <service android:name=".KeepWarm" android:exported="true" android:permission="dev.ccnc.permission.VOICE" />
+        <receiver android:name=".KeepWarm$Boot">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

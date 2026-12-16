@@ -5,9 +5,10 @@ so the unit plays them at once instead of making them on its slow CPU. Run by bu
 
     prerender.py <java classes> <lexicon.bin> <model.onnx> <voice.style> <vocab.json> <cache dir> <out dir>
 
-The phonemes of each sentence (from Phonemes.java itself, so they match the unit's exactly) are its key. Each sound is
-kept in the cache dir by its key, so a build only makes the sentences that are new. Needs macOS's afconvert for AAC.
-Output: bank.dat (the AAC files one after another) and bank.idx ("phonemes<TAB>offset<TAB>length" per line).
+The phonemes of each sentence come from Phonemes.java itself (tts/Ipa.java). Each sound is kept in the cache dir by its
+phonemes, so a build only makes the sentences that are new; sentences that sound the same share one. The unit has no
+dictionary, so it looks each sound up by its sentence's text (Phonemes.key). Needs macOS's afconvert for AAC.
+Output: bank.dat (the AAC files one after another) and bank.idx ("key<TAB>offset<TAB>length" per line).
 """
 import hashlib
 import json
@@ -21,7 +22,7 @@ import wave
 import numpy as np
 
 RATE, STYLE, MAX_TOKENS = 24000, 256, 510
-TRIM_LEVEL, TRIM_KEEP = 0.003, 1200   # as tts/ccnckokoro.c
+TRIM_LEVEL, TRIM_KEEP = 0.003, 1200   # as the app once made them on the unit
 AAC_RATE = 40000
 _session = _style = _vocab = None
 
@@ -32,6 +33,7 @@ def init(model, style, vocab):
     o = ort.SessionOptions()
     o.intra_op_num_threads = 1
     o.inter_op_num_threads = 1
+    o.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL   # as the app once made them on the unit
     _session = ort.InferenceSession(model, o, providers=["CPUExecutionProvider"])
     _style = np.fromfile(style, dtype="<f4").reshape(-1, STYLE)
     _vocab = json.load(open(vocab, encoding="utf-8"))
@@ -71,9 +73,14 @@ def main(classes, lexicon, model, style, vocab, cache, out):
     here = os.path.dirname(os.path.abspath(__file__))
     phrases = subprocess.run([sys.executable, "-I", os.path.join(here, "phrases.py")], check=True,
                              capture_output=True, text=True).stdout
-    ipa = subprocess.run(["java", "-cp", classes, "dev.ccnc.voice.Ipa", lexicon], input=phrases, check=True,
-                         capture_output=True, text=True, encoding="utf-8").stdout.splitlines()
-    ipa = sorted(set(p for p in ipa if p.strip()))
+    lines = subprocess.run(["java", "-cp", classes, "dev.ccnc.voice.Ipa", lexicon], input=phrases, check=True,
+                           capture_output=True, text=True, encoding="utf-8").stdout.splitlines()
+    keys = {}   # Phonemes.key -> phonemes: the app finds a sound by its sentence's text
+    for line in lines:
+        k, _, p = line.partition("\t")
+        if p.strip():
+            keys[k] = p
+    ipa = sorted(set(keys.values()))
     os.makedirs(cache, exist_ok=True)
     # a sound is made again when the model, the voice, the trimming or the encoding changes
     how = repr((RATE, TRIM_LEVEL, TRIM_KEEP, AAC_RATE, os.path.getsize(model))).encode()
@@ -93,14 +100,18 @@ def main(classes, lexicon, model, style, vocab, cache, out):
             os.remove(os.path.join(cache, f))
     os.makedirs(out, exist_ok=True)
     offset = 0
+    at = {}
     with open(os.path.join(out, "bank.dat"), "wb") as dat, open(os.path.join(out, "bank.idx"), "w", encoding="utf-8") as idx:
         for p in ipa:
             if not os.path.isfile(path[p]):
                 continue
             b = open(path[p], "rb").read()
             dat.write(b)
-            idx.write("%s\t%d\t%d\n" % (p, offset, len(b)))
+            at[p] = (offset, len(b))
             offset += len(b)
+        for k in sorted(keys):
+            if keys[k] in at:
+                idx.write("%s\t%d\t%d\n" % ((k,) + at[keys[k]]))
     print("bank: %d sentences, %d KB" % (len(ipa), offset // 1024))
 
 

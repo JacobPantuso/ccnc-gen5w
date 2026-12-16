@@ -50,41 +50,27 @@ else
   echo "note: $VOSK_MODEL or $VOSK_AAR missing (run ./fetch-vosk.sh): building without speech recognition"
 fi
 
-# Spoken replies: Kokoro ("Heart") run by onnxruntime, with misaki's dictionaries and CMUdict for how words are said,
-# fetched into tts/dl/ by tts/fetch-tts.sh (not in the repository). Without them replies are said by the unit's own
-# text-to-speech engine, if it has one. onnxruntime 1.19.2 targets Android 5.0: its DT_NEEDED liblog.so becomes libvt.so
-# (tts/vt.c: Vosk's jni/vc.c plus what onnxruntime also needs on 4.4). The replies known ahead of time are made here
-# (tts/prerender.py, kept in tts/dl/bank between builds; needs macOS's afconvert), so the unit plays them at once.
-ORT_AAR=tts/dl/onnxruntime-android-1.19.2.aar
+# Spoken replies: Kokoro ("Heart"), with misaki's dictionaries and CMUdict for how words are said, fetched into tts/dl/
+# by tts/fetch-tts.sh (not in the repository). Only what it says ships: the replies known ahead of time, and the pieces
+# replies are built from, are made here (tts/prerender.py, kept in tts/dl/bank between builds; needs tts/dl/venv and
+# macOS's afconvert) and the unit plays them; the model and the dictionaries stay on this computer. A sentence that
+# isn't ready-made is shown but not said. Without tts/dl the replies go to the unit's own text-to-speech engine, if
+# it has one (the car hasn't).
 TTS_FILES="tts/dl/voice.onnx tts/dl/voice.style tts/dl/vocab.json tts/dl/us_gold.json tts/dl/us_silver.json tts/dl/cmudict.dict
-  tts/dl/apache-2.0.txt tts/dl/onnxruntime-ThirdPartyNotices.txt $ORT_AAR"
+  tts/dl/apache-2.0.txt"
 if ls $TTS_FILES >/dev/null 2>&1; then
-  NDK="$SDK/ndk/$(ls "$SDK/ndk" | sort -V | tail -1)"
-  CC="$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)/clang"
-  case "$ABI" in
-    armeabi-v7a) TRIPLE=armv7a-linux-androideabi21 ;;
-    arm64-v8a) TRIPLE=aarch64-linux-android21 ;;
-    *) echo "ABI must be armeabi-v7a or arm64-v8a" >&2; exit 1 ;;
-  esac
-  LIB="build/lib/$ABI"
-  mkdir -p "$LIB" build/assets/tts build/ort build/ttsclasses
-  unzip -q -o -j "$ORT_AAR" "jni/$ABI/libonnxruntime.so" -d "$LIB"
-  unzip -q -o "$ORT_AAR" 'headers/*' -d build/ort
-  python3 -I jni/needed.py "$LIB/libonnxruntime.so" liblog.so libvt.so
-  LDFLAGS="-shared -fPIC -O2 -Wall -Werror -Wl,--hash-style=both -Wl,-z,noexecstack"
-  "$CC" --target=$TRIPLE $LDFLAGS -fvisibility=hidden -Wl,-soname,libvt.so -o "$LIB/libvt.so" tts/vt.c -llog
-  "$CC" --target=$TRIPLE $LDFLAGS -Ibuild/ort/headers -Wl,-soname,libccnckokoro.so -o "$LIB/libccnckokoro.so" \
-    tts/ccnckokoro.c -L"$LIB" -lonnxruntime -llog
-  cp -L tts/dl/voice.onnx tts/dl/voice.style tts/dl/vocab.json build/assets/tts/
-  python3 -I tts/lexicon.py tts/dl/us_gold.json tts/dl/us_silver.json tts/dl/cmudict.dict build/assets/tts/lexicon.bin
-  cat tts/NOTICE tts/dl/apache-2.0.txt tts/dl/onnxruntime-ThirdPartyNotices.txt > build/assets/tts/NOTICE.txt
+  mkdir -p build/assets/tts build/ttsbuild build/ttsclasses
+  python3 -I tts/earcon.py build/assets/tts   # the listening sounds
   if [ -x tts/dl/venv/bin/python ] && command -v afconvert >/dev/null; then
+    # the dictionary, for the build only: the phonemes Kokoro reads to make each sentence
+    python3 -I tts/lexicon.py tts/dl/us_gold.json tts/dl/us_silver.json tts/dl/cmudict.dict build/ttsbuild/lexicon.bin
+    cat tts/NOTICE tts/dl/apache-2.0.txt > build/assets/tts/NOTICE.txt
     javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -d build/ttsclasses \
       src/main/java/dev/ccnc/voice/Phonemes.java tts/Ipa.java
-    tts/dl/venv/bin/python -I tts/prerender.py build/ttsclasses build/assets/tts/lexicon.bin tts/dl/voice.onnx \
+    tts/dl/venv/bin/python -I tts/prerender.py build/ttsclasses build/ttsbuild/lexicon.bin tts/dl/voice.onnx \
       tts/dl/voice.style tts/dl/vocab.json tts/dl/bank build/assets/tts
   else
-    echo "note: no tts/dl/venv or afconvert: building without ready-made replies (the unit makes each one)"
+    echo "note: no tts/dl/venv or afconvert: building without spoken replies"
   fi
 else
   echo "note: tts/dl missing (run ./tts/fetch-tts.sh): building without ccNC Voice's own voice"
@@ -93,7 +79,7 @@ fi
 "$BT/aapt2" compile --dir src/main/res -o build/res/
 "$BT/aapt2" link -o build/unsigned.apk -I "$PLATFORM" \
   --manifest src/main/AndroidManifest.xml \
-  -A build/assets -0 onnx -0 dat \
+  -A build/assets -0 dat \
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 

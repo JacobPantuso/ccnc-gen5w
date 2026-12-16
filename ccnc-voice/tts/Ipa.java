@@ -8,7 +8,8 @@ import java.nio.file.Paths;
 
 /**
  * On the computer, for tts/prerender.py: each reply on stdin (one per line) as the sentences the app will say, one per
- * line on stdout: its phonemes, exactly as Phonemes makes them on the unit (they are the key the app looks sounds up by).
+ * line on stdout: "key<TAB>phonemes". The key (Phonemes.key) is what the app looks the sound up by; the phonemes are
+ * what Kokoro reads to make it (sentences that sound the same share one sound).
  *     java -cp <classes> dev.ccnc.voice.Ipa lexicon.bin < replies.txt
  */
 public final class Ipa {
@@ -17,9 +18,9 @@ public final class Ipa {
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
         PrintStream out = new PrintStream(System.out, true, "UTF-8");
         for (String line; (line = in.readLine()) != null; ) {
-            for (String s : Phonemes.sentences(line)) {
+            for (String s : Phonemes.pieces(line)) {
                 String ipa = p.ipa(s);
-                if (!ipa.isEmpty()) out.println(ipa);
+                if (!ipa.isEmpty()) out.println(Phonemes.key(s) + "\t" + ipa);
             }
         }
     }

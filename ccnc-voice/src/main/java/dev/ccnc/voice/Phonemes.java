@@ -380,6 +380,20 @@ final class Phonemes {
         return head + last + "th";
     }
 
+    /** A reply as the voice says it, sentence by sentence and, inside a sentence, piece by piece where it's marked |
+     *  (a time or a number said on its own, so the replies built from them can be ready-made): each is made and
+     *  stored on its own. */
+    static List<String> pieces(String text) {
+        List<String> out = new ArrayList<String>();
+        for (String chunk : text.split("\\|")) out.addAll(sentences(chunk));
+        return out;
+    }
+
+    /** What a sentence's ready-made sound is found by (tts/bank.idx): its words, in lower case, spaces evened out. */
+    static String key(String sentence) {
+        return sentence.trim().replaceAll("\\s+", " ").toLowerCase(Locale.US);
+    }
+
     /** Splits a reply where the voice can take a breath, so the first part plays while the rest is made. */
     static List<String> sentences(String text) {
         List<String> out = new ArrayList<String>();

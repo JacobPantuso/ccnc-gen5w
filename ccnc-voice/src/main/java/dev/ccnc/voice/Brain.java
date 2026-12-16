@@ -298,7 +298,7 @@ final class Brain {
     static final Pattern FAN_LEVEL = Pattern.compile("(?:^| )(?:(?:to|on|at) (?:level |speed )?|(?:level|speed|fan) )"
             + "(?:\\d+(?:\\.\\d)?|one|two|three|four|five|six|seven|eight)(?: |$)");
 
-    static final Pattern CHANGES_CAR = Pattern.compile("^(?:climate\\.|seat\\.|wheel\\.|ambient\\.)");
+    static final Pattern CHANGES_CAR = Pattern.compile("^(?:climate\\.|seat\\.|wheel\\.|ambient\\.|ev\\.|window\\.)");
 
     static boolean routeLike(String text) { return text != null && ROUTE_LEAD.matcher(clean(text)).find(); }
 
@@ -363,6 +363,9 @@ final class Brain {
         if (m.intent.startsWith("seat.") && !has(words, "seat", "seats", "butt", "bum", "back", "cushion"))
             m.confidence = Math.min(m.confidence, SURE - 0.01f);
         if ("wheel.heat".equals(m.intent) && !has(words, "wheel", "steering", "hands"))
+            m.confidence = Math.min(m.confidence, SURE - 0.01f);
+        // battery conditioning names the battery or conditioning ("precondition", "pre conditioning")
+        if (m.intent.startsWith("ev.") && !has(words, "battery", "precondition", "conditioning", "condition", "preheat"))
             m.confidence = Math.min(m.confidence, SURE - 0.01f);
         // a fan number is a level only when said as one ("fan to 5", "fan speed 5"); "fan up two notches" is not level 2
         if (m.intent.startsWith("climate.fan_") && !Float.isNaN(m.number)

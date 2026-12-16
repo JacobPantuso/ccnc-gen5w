@@ -71,11 +71,40 @@ Home isn't set in ccNC Navigation.
 Work isn't set in ccNC Navigation.
 The map didn't open.
 I couldn't find a charger nearby.
+I've requested the vehicle to enable preconditioning. It may take about 2 minutes to activate.
+I've stopped battery preconditioning.
+Battery preconditioning isn't on.
+Battery preconditioning is already on.
+Battery conditioning mode is off in Setup.
+Turn the car on first.
+I can't do that with Setup yet.
+That needs the latest ccNC Setup.
+Setup didn't answer.
+I didn't catch that.
+All the windows are closed.
+The back windows can only be moved with their switches.
+Some windows are open.
+The car needs to be on to move the windows.
+I can't reach the windows.
+I've turned on Sync. The passenger side follows yours.
+I've turned off Sync.
+This car has one temperature for everyone.
+I've set the climate to the driver only.
+I've turned off Driver Only.
+This car doesn't have Driver Only.
+Speech recognition isn't available.
+The microphone isn't available.
+Voice isn't available.
+Voice needs the microphone.
 """
 
 COLOURS = ["Polar White", "Moon White", "Ice Blue", "Ocean Blue", "Jade Green", "Orchid Green", "Freesia Yellow",
            "Sunrise Red", "Aurora Purple", "Lightning Violet", "Red", "Orange", "Yellow", "Green", "Blue", "Purple",
            "White", "Pink"]
+
+
+WINDOWS = ["your window", "the passenger window", "the front windows", "the back windows", "all the windows",
+           "the back left window", "the back right window"]
 
 
 def temps():
@@ -112,13 +141,44 @@ def main():
             lines.append("I've set your seat %s to %s." % (what, lv))
     for lv in ("low", "medium"):
         lines.append("I've turned your seat heat down to %s." % lv)
+    for which in WINDOWS:
+        lines.append("Closing %s." % which)
+        lines.append("I couldn't open %s." % which)
+        for how in ("", " a little", " halfway"):
+            lines.append("Opening %s%s." % (which, how))
+        one = which.endswith("window")
+        lines.append("%s %s open." % (which[0].upper() + which[1:], "is" if one else "are"))
     for c in COLOURS:
         lines.append("I've set the ambient light to %s." % c)
-    # the clock, as a 12-hour unit says it
+    # the pieces replies built from times, dates, distances and the weather are said with (Act.java: Answer.say, each
+    # piece marked off with |): "It's|5:42 PM.", "It's|Monday,|December 15th.", "You'll arrive at|5:42 PM. 12|kilometres
+    # to go.", "It's|minus 2 degrees. Overcast. There's a 60 percent chance of rain.", "A high of|5 degrees."
+    lines += ["It's", "You'll arrive at", "You're", "In", "Tomorrow.", "A high of", "A low of"]
     for h in range(1, 13):
         for m in range(60):
             for ap in ("AM", "PM"):
-                lines.append("It's %d:%02d %s." % (h, m, ap))
+                lines.append("%d:%02d %s." % (h, m, ap))
+    days = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    for i, month in enumerate(["January", "February", "March", "April", "May", "June", "July", "August",
+                               "September", "October", "November", "December"]):
+        for d in range(1, days[i] + 1):
+            lines.append("%s %d%s." % (month, d, "th" if 10 <= d % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(d % 10, "th")))
+    for w in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"):
+        lines.append(w + ",")
+    # CarPlay's distance left / to the next turn: whole numbers, and tenths below 20
+    lines += [str(n) for n in range(1000)]
+    lines += ["%d.%d" % (n, t) for n in range(20) for t in range(10)]
+    for u in ("kilometres", "miles", "metres", "yards", "feet"):
+        lines += [u + " to go.", u + " away.", u + ","]
+    # the weather: every temperature either unit shows, its conditions (Act.CONDITION), the chance of rain
+    for t in range(-60, 131):
+        lines.append(("minus %d" % -t if t < 0 else "%d" % t) + " degrees.")
+    for c in ("Clear", "Few clouds", "Broken clouds", "Overcast", "Cloudy, clearing later", "Clear, cloudy later",
+              "Showers", "Rain", "Rain, clear later", "Snow", "Snow, clear later", "Sleet", "Sleet, clear later",
+              "Thunderstorms", "Misty"):
+        lines.append(c + ".")
+    for n in range(40, 101):
+        lines.append("There's a %d percent chance of rain." % n)
     seen = set()
     for l in lines:
         if l not in seen:

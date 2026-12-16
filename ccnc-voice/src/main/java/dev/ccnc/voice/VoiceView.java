@@ -59,6 +59,12 @@ final class VoiceView extends View {
     private Act.Answer answer;
     private String[] reply = new String[0];
     private String replyText = "";
+    // the reply laid out for the screen (layoutReply): its size, each word's x and line, the number of lines
+    private String laidOut;
+    private float replySize = 44;
+    private float[] wordX = new float[0];
+    private int[] wordLine = new int[0];
+    private int replyLines = 1;
     private String status;
 
     // blobs: centre (fraction of the width), drift speed, phase, width (fraction), colour (0 accent, 1 / 2 the neighbours, 3 white)
@@ -85,8 +91,18 @@ final class VoiceView extends View {
 
     void setOnTap(Tap t) { tap = t; }
 
+    /** Listening for a follow-up: the last answer stays on screen and the light follows the microphone again. */
+    void followUp() {
+        follow = true;
+        thinking = false; speaking = false;
+        invalidate();
+    }
+
+    private boolean follow;   // the answer is still up, but the light is listening
+
     /** A new turn: nothing heard yet. status: shown above the words (null for the default). */
     void listening(String status) {
+        follow = false;
         said.clear(); saidAt.clear();
         thinking = false; speaking = false;
         answer = null; reply = new String[0];
@@ -99,6 +115,10 @@ final class VoiceView extends View {
     void heard(String words) {
         long now = SystemClock.uptimeMillis();
         String[] w = words == null || words.trim().isEmpty() ? new String[0] : curly(words.trim()).split("\\s+");
+        if (follow) {   // the follow-up's first words: the last answer makes way for them
+            if (w.length == 0) return;
+            listening(null);
+        }
         // keep each word's arrival time while it stays the same, so only new words fade in
         int same = 0;
         while (same < w.length && same < said.size() && said.get(same).equals(w[same])) same++;
@@ -137,7 +157,7 @@ final class VoiceView extends View {
         float synth;
         if (answer == null) synth = thinking ? 0.16f : 0.08f + 0.03f * (float) Math.sin(t * 1.3f);
         else synth = speaking ? speech(t * 0.9f, 0.5f) : 0.07f + 0.03f * (float) Math.sin(t * 1.3f);
-        float target = answer == null && !thinking ? Math.max(micLevel, synth) : synth;
+        float target = (answer == null || follow) && !thinking ? Math.max(micLevel, synth) : synth;
         float dt = lastFrame == 0 ? 0.016f : Math.min(0.05f, (now - lastFrame) / 1000f);
         lastFrame = now;
         energy += (target - energy) * (target > energy ? Math.min(1, dt * 18) : Math.min(1, dt * 4));
@@ -228,7 +248,8 @@ final class VoiceView extends View {
         // no card: the words and the reply stay just above the light; with one they move up and the card goes under them
         boolean compact = answer == null || !answer.hasCard();
         // status above the words while listening / thinking
-        String st = answer != null ? null : thinking ? "Thinking…" : status != null ? status : "Listening…";
+        // only while it works something out: listening shows in the light, and getting ready is over in a moment
+        String st = answer != null ? null : thinking ? "Thinking…" : null;
         if (st != null) {
             long tt = now - turnAt;
             text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
@@ -239,7 +260,8 @@ final class VoiceView extends View {
         }
         // the driver's words: big while heard, then small and up top
         if (!said.isEmpty()) {
-            float size = lerp(56, 34, up), y = lerp(500, compact ? 462 : 150, up);
+            boolean two = answer != null && layoutReply(w) > 1;   // a two-line reply: the words go a little lower too
+            float size = lerp(56, 34, up), y = lerp(500, compact ? (two ? 420 : 462) : two ? 190 : 150, up);
             text.setTypeface(Fonts.get(getContext(), up > 0.5f ? Fonts.REGULAR : Fonts.SEMIBOLD));
             text.setTextSize(size);
             text.setTextAlign(Paint.Align.LEFT);
@@ -262,28 +284,30 @@ final class VoiceView extends View {
         }
         if (answer == null) return;
 
-        // the reply, word by word as it's said
+        // the reply, word by word as it's said: one line, or two (a longer reply), each centred
+        layoutReply(w);
         text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
-        text.setTextSize(44);
+        text.setTextSize(replySize);
         text.setTextAlign(Paint.Align.LEFT);
-        float ry = compact ? 540 : said.isEmpty() ? 250 : 232;
-        float rx = (w - text.measureText(replyText)) / 2;
+        boolean two = replyLines > 1;
+        float lineH = replySize * 1.25f;
+        // two lines: the block sits lower, nearer the light (the screen above is the app behind, dimmed)
+        float ry = compact ? (two ? 500 : 540) : two ? 272 : said.isEmpty() ? 250 : 232;
         for (int i = 0; i < reply.length; i++) {
             long at = answerAt + 120 + i * 190L;
             if (now < at) break;
             float k = clamp((now - at) / 220f);
             text.setColor(Palette.alpha(fg, (int) (255 * k)));
-            String word = reply[i] + (i < reply.length - 1 ? " " : "");
-            c.drawText(word, rx, ry + (1 - ease(k)) * 10, text);
-            rx += text.measureText(word);
+            c.drawText(reply[i], wordX[i], ry + wordLine[i] * lineH + (1 - ease(k)) * 10, text);
         }
-        if (answer.hasCard()) drawCard(c, w, answer, clamp((now - answerAt - 420) / 560f), fg, sub);
+        float cardTop = two ? ry + lineH + 68 : 300;
+        if (answer.hasCard()) drawCard(c, w, answer, cardTop, clamp((now - answerAt - 420) / 560f), fg, sub);
     }
 
     /** The answer's card, rising out of the light with a little overshoot. */
-    private void drawCard(Canvas c, float w, Act.Answer tn, float k, int fg, int sub) {
+    private void drawCard(Canvas c, float w, Act.Answer tn, float top, float k, int fg, int sub) {
         if (k <= 0) return;
-        float cw = 1000, ch = 172, x = (w - cw) / 2, top = 300;
+        float cw = 1000, ch = 172, x = (w - cw) / 2;
         float y = top + (1 - back(k)) * 120;
         int a = (int) (255 * clamp(k * 1.6f));
         r.set(x, y, x + cw, y + ch);
@@ -323,10 +347,12 @@ final class VoiceView extends View {
             bigW = rad * 2 + 40;
         } else if (!tn.big.isEmpty()) {
             text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));   // the numeric font has digits only: units too
-            text.setTextSize(64);
+            // a number (22°, 60%, 5 of 8, LO) big; a word (Requested, Off, Auto) a size down, on the same centre line
+            boolean word = WORD_VALUE.matcher(tn.big).find();
+            text.setTextSize(word ? 40 : 64);
             text.setTextAlign(Paint.Align.RIGHT);
             text.setColor(Palette.alpha(fg, a));
-            c.drawText(curly(tn.big), x + cw - 48, y + 112, text);
+            c.drawText(curly(tn.big), x + cw - 48, y + (word ? 103 : 112), text);
             bigW = text.measureText(curly(tn.big)) + 40;
         }
         float room = x + cw - 48 - bigW - tx;
@@ -436,6 +462,55 @@ final class VoiceView extends View {
     }
 
     /** The text, cut with an ellipsis to fit the width in the current paint. */
+    private static final java.util.regex.Pattern WORD_VALUE = java.util.regex.Pattern.compile("[A-Za-z]{3,}");
+
+    /**
+     * Lays the reply out for a screen w wide, once per reply: one line if it fits, else two of about the same width,
+     * broken after a sentence when that fits, a size or two smaller if it still doesn't. Returns the number of lines.
+     */
+    private int layoutReply(float w) {
+        if (replyText.equals(laidOut)) return replyLines;
+        laidOut = replyText;
+        int n = reply.length;
+        wordX = new float[n]; wordLine = new int[n]; replyLines = 1;
+        if (n == 0) return 1;
+        float max = w - 280;
+        text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
+        float[] sizes = { 44, 38, 34 };
+        float[] ww = new float[n];
+        int brk = 0;   // the first word of line 2, 0: one line
+        for (int s = 0; s < sizes.length; s++) {
+            replySize = sizes[s];
+            text.setTextSize(replySize);
+            float sp = text.measureText(" "), total = -sp;
+            for (int i = 0; i < n; i++) { ww[i] = text.measureText(reply[i]); total += ww[i] + sp; }
+            if (total <= max) { brk = 0; break; }
+            int best = 0, bestSentence = 0;
+            float bestW = Float.MAX_VALUE, bestSentenceW = Float.MAX_VALUE, left = -sp;
+            for (int k = 1; k < n; k++) {
+                left += ww[k - 1] + sp;
+                float right = total - left - sp, m = Math.max(left, right);
+                boolean fits = left <= max && right <= max, last = s == sizes.length - 1;
+                if ((fits || last) && m < bestW) { bestW = m; best = k; }
+                if (fits && reply[k - 1].matches(".*[.?!][”\"]?") && m < bestSentenceW) { bestSentenceW = m; bestSentence = k; }
+            }
+            brk = bestSentence > 0 ? bestSentence : best;
+            if (brk > 0 && (bestSentence > 0 || bestW <= max || s == sizes.length - 1)) break;
+        }
+        text.setTextSize(replySize);
+        float sp = text.measureText(" ");
+        for (int line = 0, from = 0; from < n; line++) {
+            int to = line == 0 && brk > 0 ? brk : n;
+            float lw = -sp;
+            for (int i = from; i < to; i++) lw += text.measureText(reply[i]) + sp;
+            float x = (w - lw) / 2;
+            for (int i = from; i < to; i++) { wordX[i] = x; wordLine[i] = line; x += text.measureText(reply[i]) + sp; }
+            from = to;
+        }
+        replyLines = brk > 0 ? 2 : 1;
+        return replyLines;
+    }
+
     private String fit(String s, float room) {
         if (s == null) return "";
         if (text.measureText(s) <= room) return s;

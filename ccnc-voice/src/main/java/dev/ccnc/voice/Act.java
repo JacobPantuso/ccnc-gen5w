@@ -1,6 +1,5 @@
 package dev.ccnc.voice;
 
-import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -34,11 +33,18 @@ final class Act {
     /** What to say and show. */
     static final class Answer {
         String reply, icon, title = "", sub = "", big = "";
+        /** What's said, when it isn't the reply as shown: put together from ready-made pieces (tts/phrases.py), each
+         *  piece marked off with | (see Phonemes.pieces). */
+        String say;
         /** A colour shown in place of big, as a circle: 1 colour, 2 (upper / lower), empty = the car's custom colour. */
         int[] swatch;
         /** Close the voice screen once it's said (an app or the map is opening, or the driver said never mind). */
         boolean close;
+        /** Runs once Voice has closed and handed the car's audio back (media commands: see MediaControl). */
+        Runnable after;
         Answer(String reply) { this.reply = reply; }
+        Answer say(String s) { say = s; return this; }
+        String spoken() { return say != null ? say : reply; }
         Answer card(String icon, String title, String sub, String big) {
             this.icon = icon; this.title = title == null ? "" : title; this.sub = sub == null ? "" : sub; this.big = big == null ? "" : big;
             return this;
@@ -48,15 +54,16 @@ final class Act {
 
     interface Done { void answer(Answer a); }
 
-    private final Activity a;
+    private final Context a;
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    Act(Activity a) { this.a = a; }
+    Act(Context a) { this.a = a; }
 
     void run(final Brain.Meaning m, final Done done) {
         Log.i(Brain.TAG, "meaning: " + m);
         String i = m.intent;
-        boolean writes = i.startsWith("climate.") || i.startsWith("seat.") || i.equals("wheel.heat") || i.equals("ambient.color") || i.startsWith("nav.");
+        boolean writes = i.startsWith("climate.") || i.startsWith("seat.") || i.equals("wheel.heat") || i.equals("ambient.color") || i.startsWith("nav.")
+                || i.startsWith("ev.");
         // a place search that plainly starts like one ("take me to ...") only opens a search the driver sees: it's done
         // whenever it's the best reading, however unusual the place name made the model
         boolean search = i.equals("nav.place") && m.place != null && Brain.routeLike(m.text);
@@ -66,6 +73,7 @@ final class Act {
             return;
         }
         if (i.startsWith("climate.") || i.startsWith("seat.") || i.equals("wheel.heat")) { command("dev.ccnc.climate", i, m, "climate", "Climate", done); return; }
+        if (i.startsWith("ev.")) { command("dev.ccnc.settings", i, m, "ev", "Setup", done); return; }   // battery conditioning
         if (i.equals("ambient.color")) {
             if (m.colour == null) { done.answer(new Answer("Which colour would you like?")); return; }
             command("dev.ccnc.home", i, m, "customization_frs", "Ambient Light", done);
@@ -78,6 +86,15 @@ final class Act {
             return;
         }
         if (i.startsWith("media.")) { done.answer(media(i)); return; }
+        if (i.startsWith("window.") || i.equals("query.windows")) {
+            final String wi = i;
+            final Brain.Meaning wm = m;
+            new Thread("ccncWindows") { @Override public void run() {   // waits to see the windows move
+                final Answer x = Windows.run(a, wi, wm);
+                main.post(new Runnable() { @Override public void run() { done.answer(x); } });
+            } }.start();
+            return;
+        }
         if (i.equals("app.open")) { done.answer(open(m.app)); return; }
         if (i.equals("query.time")) { done.answer(time(m)); return; }
         if (i.equals("query.eta")) { done.answer(eta(m)); return; }
@@ -144,18 +161,16 @@ final class Act {
     // ---- handled here ----
 
     private Answer media(String i) {
-        int code = i.equals("media.next") ? KeyEvent.KEYCODE_MEDIA_NEXT : i.equals("media.previous") ? KeyEvent.KEYCODE_MEDIA_PREVIOUS
-                : i.equals("media.pause") ? KeyEvent.KEYCODE_MEDIA_PAUSE : KeyEvent.KEYCODE_MEDIA_PLAY;
-        try {
-            AudioManager am = (AudioManager) a.getSystemService(Context.AUDIO_SERVICE);
-            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-            am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
-        } catch (Throwable t) {
-            Log.w(Brain.TAG, "media key", t);
-            return new Answer("That didn't work.");
-        }
+        final Context c = a;
+        final String intent = i;
         Answer x = new Answer("");   // the music answers for itself
         x.close = true;
+        // after Voice lets go of the audio: while its channel is up the source may be paused (and resumed after) or
+        // ignore keys, so a pause or a skip sent then gets undone or lost
+        x.after = new Runnable() { @Override public void run() {
+            String failed = MediaControl.run(c, intent);   // the car's own way: CarPlay, Bluetooth, the panel's SEEK keys
+            if (failed != null) Log.w(Brain.TAG, "media: " + failed);
+        } };
         return x;
     }
 
@@ -174,8 +189,10 @@ final class Act {
         boolean date = m.text.toLowerCase(Locale.US).matches(".*\\b(date|day)\\b.*");
         String clock = DateFormat.getTimeFormat(a).format(now);
         String day = DateFormat.format("EEEE, MMMM d", now).toString();
-        return date ? new Answer("It's " + day + ".").card("calendar", day, clock, "")
-                : new Answer("It's " + clock + ".").card("calendar", clock, day, "");
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        String month = DateFormat.format("MMMM", now).toString(), weekday = DateFormat.format("EEEE", now).toString();
+        return date ? new Answer("It's " + day + ".").say("It's|" + weekday + ",|" + month + " " + ordinal(cal.get(java.util.Calendar.DAY_OF_MONTH)) + ".").card("calendar", day, clock, "")
+                : new Answer("It's " + clock + ".").say("It's|" + clock12(now) + ".").card("calendar", clock, day, "");
     }
 
     /** Arrival time and distance from CarPlay's route guidance (ccNC Home's CarPlay feed). */
@@ -196,14 +213,18 @@ final class Act {
                         String to = c.getString(c.getColumnIndex("to_next_text"));
                         String tu = unitName(c.getInt(c.getColumnIndex("to_next_units")));
                         String when = to == null || to.isEmpty() ? "" : "In " + to + " " + tu + ", ";
-                        return new Answer(when + lower(next) + ".").card("navi", next, when.isEmpty() ? "" : to + " " + tu, "");
+                        String say = (when.isEmpty() ? "" : "In|" + to + "|" + unitWords(tu) + ",|") + lower(next) + ".";
+                        return new Answer(when + lower(next) + ".").say(say).card("navi", next, when.isEmpty() ? "" : to + " " + tu, "");
                     }
                     String at = eta > 0 ? DateFormat.getTimeFormat(a).format(new Date(eta)) : null;
                     String left = dist == null || dist.isEmpty() ? null : dist + " " + units;
                     if (at == null && left == null) return new Answer("I don't have an arrival time yet.");
                     String say = (at != null ? "You'll arrive at " + at : "You're " + left + " away")
                             + (at != null && left != null ? ", " + left + " to go." : ".");
-                    return new Answer(say).card("navi", dest == null || dest.isEmpty() ? "Destination" : dest, left == null ? "" : left + " to go", at == null ? "" : at);
+                    String words = dist == null || dist.isEmpty() ? null : dist.trim() + "|" + unitWords(units);
+                    String spoken = at != null ? "You'll arrive at|" + clock12(new Date(eta)) + "." + (words != null ? " " + words + " to go." : "")
+                            : "You're|" + words + " away.";
+                    return new Answer(say).say(spoken).card("navi", dest == null || dest.isEmpty() ? "Destination" : dest, left == null ? "" : left + " to go", at == null ? "" : at);
                 }
                 if (state == 2) return new Answer("You've arrived.");
             }
@@ -236,6 +257,43 @@ final class Act {
 
     private static String unitName(int u) {
         switch (u) { case 0: return "km"; case 1: return "miles"; case 2: return "metres"; case 3: return "yards"; case 4: return "feet"; default: return ""; }
+    }
+
+    /** 15 → "15th" (as tts/phrases.py writes the dates). */
+    private static String ordinal(int d) {
+        return d + (d % 100 >= 10 && d % 100 <= 20 ? "th" : d % 10 == 1 ? "st" : d % 10 == 2 ? "nd" : d % 10 == 3 ? "rd" : "th");
+    }
+
+    /** A distance unit as it's said. */
+    private static String unitWords(String u) { return "km".equals(u) ? "kilometres" : u; }
+
+    /** The time as the ready-made replies say it (12-hour, whatever the screen shows): "5:42 PM". */
+    private static String clock12(Date d) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTime(d);
+        int h = c.get(java.util.Calendar.HOUR);
+        return String.format(Locale.US, "%d:%02d %s", h == 0 ? 12 : h, c.get(java.util.Calendar.MINUTE),
+                c.get(java.util.Calendar.AM_PM) == java.util.Calendar.AM ? "AM" : "PM");
+    }
+
+    /** The weather service's condition codes 1..40, as said (as ccNC Weather shows them). */
+    private static final String[] CONDITION = {"", "Clear", "Few clouds", "Broken clouds", "Overcast", "Cloudy, clearing later",
+            "Clear, cloudy later", "Showers", "Showers", "Showers", "Rain", "Rain", "Rain", "Rain", "Rain",
+            "Rain, clear later", "Rain, clear later", "Rain, clear later", "Snow", "Snow", "Snow", "Snow", "Snow",
+            "Snow, clear later", "Snow, clear later", "Snow, clear later", "Sleet", "Sleet", "Sleet", "Sleet", "Sleet",
+            "Sleet", "Sleet", "Sleet", "Sleet", "Sleet", "Sleet, clear later", "Sleet, clear later", "Sleet, clear later",
+            "Thunderstorms", "Misty"};
+
+    /** " Overcast." for a code, or the service's own words; "" for none. */
+    private static String condition(int code, String shown) {
+        String c = code >= 1 && code < CONDITION.length ? CONDITION[code] : shown;
+        return c == null || c.isEmpty() ? "" : " " + c + ".";
+    }
+
+    /** "2 degrees" / "minus 5 degrees" in the unit the car shows (as WeatherFeed.Report.temp rounds). */
+    private static String degrees(WeatherFeed.Report r, double c) {
+        long t = r.fahrenheit ? Math.round(c * 1.8 + 32) : Math.round(c);
+        return (t < 0 ? "minus " + (-t) : String.valueOf(t)) + " degrees";
     }
 
     private static String lower(String s) { return s.isEmpty() ? s : Character.toLowerCase(s.charAt(0)) + s.substring(1); }
@@ -273,11 +331,14 @@ final class Act {
             WeatherFeed.Day d = r.days.get(1);
             String cond = d.condition.isEmpty() ? "" : d.condition.toLowerCase(Locale.US);
             String say = "Tomorrow: " + (cond.isEmpty() ? "" : cond + ", ") + "a high of " + r.temp(d.maxC) + " and a low of " + r.temp(d.minC) + ".";
-            return new Answer(say).card("weather", place + " · Tomorrow", d.condition, r.temp(d.maxC));
+            String spoken = "Tomorrow." + condition(d.code, d.condition) + " A high of|" + degrees(r, d.maxC) + "." + " A low of|" + degrees(r, d.minC) + ".";
+            return new Answer(say).say(spoken).card("weather", place + " · Tomorrow", d.condition, r.temp(d.maxC));
         }
         if (!r.hasTemp()) return new Answer("The weather isn't available right now.");
         String cond = r.condition.isEmpty() ? "" : " and " + r.condition.toLowerCase(Locale.US);
         String rain = !Double.isNaN(r.rain) && r.rain >= 40 ? " There's a " + Math.round(r.rain) + "% chance of rain." : "";
-        return new Answer("It's " + r.temp(r.tempC) + cond + "." + rain).card("weather", place, r.condition, r.temp(r.tempC));
+        String spoken = "It's|" + degrees(r, r.tempC) + "." + condition(r.code, r.condition)
+                + (rain.isEmpty() ? "" : " There's a " + Math.round(r.rain) + " percent chance of rain.");
+        return new Answer("It's " + r.temp(r.tempC) + cond + "." + rain).say(spoken).card("weather", place, r.condition, r.temp(r.tempC));
     }
 }

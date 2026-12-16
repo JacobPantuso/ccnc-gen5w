@@ -12,10 +12,9 @@ import java.util.HashMap;
 import java.util.Locale;
 
 /**
- * Says the replies on the music stream, which ducks meanwhile. The voice is ccNC Voice's own (Kokoro, offline) when
- * this build has one; otherwise, or when it can't speak, or a reply would have to be made on a unit too slow for it,
- * the unit's own text-to-speech engine (Android's TextToSpeech). Without either the reply is only shown. ASSUMPTION: whether the head
- * unit exposes an engine to apps is unconfirmed; the log says which one answered (ccncVoice).
+ * Says the replies on the stream the car gives Voice (CarAudio). The voice is ccNC Voice's own ready-made sentences
+ * (Kokoro): a reply, or a sentence of one, that isn't ready-made is only shown. The car has no text-to-speech engine
+ * of its own; the unit's engine (Android's TextToSpeech) only speaks in a build without the ready-made sentences.
  */
 final class Speaker {
     interface Done { void spoken(); }
@@ -29,16 +28,16 @@ final class Speaker {
     private int next;
     private String waiting;     // said before the engine was ready: spoken from onInit
     private Done waitingDone;
-    private final AudioManager audio;
-    private final AudioManager.OnAudioFocusChangeListener focus = new AudioManager.OnAudioFocusChangeListener() {
-        @Override public void onAudioFocusChange(int change) { }
-    };
+    private final CarAudio car;               // the car's media goes down while Voice listens and speaks
+    private final Earcon earcon;              // the listening sounds, on the replies' stream
 
     Speaker(Context c) {
-        audio = (AudioManager) c.getApplicationContext().getSystemService(Context.AUDIO_SERVICE);
+        car = new CarAudio(c);
         voice = Kokoro.get(c);
+        if (voice != null) voice.stream = car.stream();
+        earcon = new Earcon(c, car.stream());
         if (voice != null) voice.prepare();
-        try {
+        if (voice == null) try {   // the unit's engine: only without ready-made sentences (the car has none anyway)
             tts = new TextToSpeech(c.getApplicationContext(), new TextToSpeech.OnInitListener() {
                 @Override public void onInit(int status) {
                     if (status != TextToSpeech.SUCCESS || tts == null) {   // tts == null: called from its constructor
@@ -75,16 +74,15 @@ final class Speaker {
 
     /** Says it, then calls back (at once when there's no voice), unless stopped first. */
     void say(final String text, final Done done) {
-        if (text == null || text.trim().isEmpty()) { done.spoken(); return; }
-        // our own voice; a reply it would have to make on a unit too slow for it goes to the unit's engine, if ready
+        if (text == null || text.trim().isEmpty()) { release(); done.spoken(); return; }
         if (voice != null) {
             pending = null;
             next++;   // a stopped engine reply finishing now mustn't let the music back up
             waiting = null; waitingDone = null;
             focus();
-            voice.say(text, ready, new Kokoro.Done() { @Override public void spoken(boolean said) {
-                if (said) { release(); done.spoken(); }
-                else engine(text, done);   // it couldn't: the unit's engine, if there is one
+            voice.say(text, new Kokoro.Done() { @Override public void spoken(boolean said) {
+                release();   // said or not (not ready-made: only shown), the reply is over
+                done.spoken();
             } });
             return;
         }
@@ -100,33 +98,54 @@ final class Speaker {
         String id = "ccnc" + (++next);
         HashMap<String, String> p = new HashMap<String, String>();
         p.put(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id);
-        p.put(TextToSpeech.Engine.KEY_PARAM_STREAM, String.valueOf(AudioManager.STREAM_MUSIC));
+        p.put(TextToSpeech.Engine.KEY_PARAM_STREAM, String.valueOf(car.stream()));
         // the symbols the screen shows, as words
-        String spoken = text.replace("°C", " degrees").replace("°F", " degrees").replace("°", " degrees")
+        String spoken = text.replace("|", " ").replace("°C", " degrees").replace("°F", " degrees").replace("°", " degrees")
                 .replace("“", "").replace("”", "");
         if (tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, p) != TextToSpeech.SUCCESS) { pending = null; release(); done.spoken(); }
     }
 
     boolean speaking() { return (voice != null && voice.speaking()) || (tts != null && ready && tts.isSpeaking()); }
 
-    // the music ducks while the reply is said
-    private void focus() {
-        try { audio.requestAudioFocus(focus, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK); } catch (Throwable ignored) { }
+    // the car's media goes down while the reply is said, and comes back after it
+    private void focus() { begin(); }
+
+    /** The car's media down; the sounds on the stream the car gave Voice this time (prompt or voice channel). */
+    private void begin() {
+        car.begin();
+        if (voice != null) voice.stream = car.stream();
+        earcon.stream(car.stream());
     }
 
-    private void release() { try { audio.abandonAudioFocus(focus); } catch (Throwable ignored) { } }
+    private void release() { car.end(); }
 
+    /** Voice is listening: the car's media goes down (and stays down into the reply). */
+    void hold() { begin(); }
+
+    /** Voice has started listening (LISTEN) or stopped (DONE): its short sound. */
+    void chime(String which) { earcon.play(which); }
+
+    /** How long the listening sound lasts (ms): the microphone ignores that much. */
+    int chimeMs() { return earcon.listenMs(); }
+
+    /** Voice is closing: the car's media comes back. */
+    void quiet() { stop(); release(); }
+
+    /** Stops the reply being said. The car's media stays down: a new turn (listening or a reply) follows. */
     void stop() {
         pending = null;
         next++;
         waiting = null; waitingDone = null;
-        release();
         if (voice != null) voice.stop();
         if (tts != null) try { tts.stop(); } catch (Throwable ignored) { }
     }
 
+    /** Recognition is ready: the ready-made sentences' index loads now, if it hasn't. */
+    void warm() { if (voice != null) voice.prepare(); }
+
     void shutdown() {
-        stop();
+        quiet();
+        earcon.release();
         // the voice stays loaded for the next time Voice opens
         if (tts != null) try { tts.shutdown(); } catch (Throwable ignored) { }
         tts = null;

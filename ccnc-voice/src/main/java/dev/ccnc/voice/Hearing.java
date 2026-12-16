@@ -57,6 +57,10 @@ final class Hearing {
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile int session;   // a newer start() or stop() ends the current one
     private volatile int again;     // a newer start() or close() drops a hearAgain still running
+    /** The microphone's first lead ms are heard as silence: Voice's listening sound is playing then. */
+    volatile int lead;
+    /** No speech for this long (ms): NOT_HEARD. Shorter for a follow-up, which nobody may want. */
+    volatile long silentMs = SILENT_MS;
 
     Hearing(Context c) {
         app = c.getApplicationContext();
@@ -75,6 +79,17 @@ final class Hearing {
         final int s = ++session;
         again++;
         worker.post(new Runnable() { @Override public void run() { listen(s, l, wav); } });
+    }
+
+    /** Loads the model now, at background priority, without listening (Voice getting ready after the unit starts);
+     *  then calls back on the main thread. */
+    void prepare(final Runnable then) {
+        worker.post(new Runnable() { @Override public void run() {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            try { ready(-1, null); } catch (Throwable t) { Log.w(Brain.TAG, "getting ready failed", t); }
+            finally { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT); }
+            main.post(then);
+        } });
     }
 
     /** Stops listening (no more calls to the listener). */
@@ -202,13 +217,14 @@ final class Hearing {
                     n = rec.read(buf, 0, buf.length);
                     if (n < 0) { Log.i(Brain.TAG, "microphone taken: " + n); nothing(s, l, NO_MIC); return; }   // a call, the car's own voice control
                 }
-                if (n == 0) { if (t > SILENT_MS) { nothing(s, l, NOT_HEARD); return; } continue; }
-                level(l, buf, n);
+                if (n == 0) { if (t > silentMs) { nothing(s, l, NOT_HEARD); return; } continue; }
 
                 int keep = Math.min(n, audio.length - have);
                 System.arraycopy(buf, 0, audio, have, keep);
                 have += keep;
                 String text = null;
+                if (file == null && t < lead) Arrays.fill(buf, 0, n, (short) 0);   // our own sound, not the driver
+                level(l, buf, n);
                 if (Vosk.accept(commands, buf, n)) {
                     text = text(Vosk.result(commands), "text", true);
                     if (text.isEmpty()) { have = 0; shown = ""; partial(s, l, ""); spoke = false; }   // just noise: start over
@@ -218,7 +234,7 @@ final class Hearing {
                     if (t > LONGEST_MS || have == audio.length) {   // too long: take what there is
                         text = text(Vosk.finalResult(commands), "text", true);
                         if (text.isEmpty()) { nothing(s, l, NOT_HEARD); return; }
-                    } else if (!spoke && t > SILENT_MS) { nothing(s, l, NOT_HEARD); return; }
+                    } else if (!spoke && t > silentMs) { nothing(s, l, NOT_HEARD); return; }
                 }
                 if (text != null && !text.isEmpty()) { Log.i(Brain.TAG, "heard: " + text); heard(s, l, text, Arrays.copyOf(audio, have)); return; }
             }
@@ -255,6 +271,7 @@ final class Hearing {
     }
 
     private void status(final int s, final Listener l, final String text) {
+        if (l == null) return;   // prepare(): no one to tell
         main.post(new Runnable() { @Override public void run() { if (s == session) l.status(text); } });
     }
     private void partial(final int s, final Listener l, final String words) {
