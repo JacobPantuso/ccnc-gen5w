@@ -85,7 +85,7 @@ public final class SystemChanges {
             new Step("welcome", LIVEPATCH, "ccNC Start-Up Video",
                     "Turning this off will play the stock welcome video.",
                     "Turn this on to play ccNC's welcome video."),
-            new Step("rearcam", LIVEPATCH, "ccNC Camera Screen",
+            new Step("rearcam", LIVEPATCH, "Stock Camera App Restyle",
                     "Turning this off will use the stock camera buttons and car pictures.",
                     "Turn this on to use ccNC's camera buttons and your car colour."),
             new Step("camview", LIVEPATCH, "ccNC Camera",
@@ -257,6 +257,9 @@ public final class SystemChanges {
             String busy = "case \"$(" + NEMESIS + " queue list 2>/dev/null)\" in *\" running \"*|*\" queued \"*) ";
             cmd = busy + "echo \"NEMESIS is busy installing; try again when it's done\"; exit 3 ;; esac; "
                     + "had=0; [ -f " + req + " ] && had=1; "
+                    // its language packs first (ccnc.voice.fr: files only): NEMESIS won't uninstall what they depend on
+                    + "for p in " + VOICE_DIR + ".*; do [ -d \"$p\" ] || continue; NEMESIS_JOB=" + VOICE_ID + " " + NEMESIS
+                    + " uninstall \"${p##*/}\" || exit $?; done; "
                     + "NEMESIS_JOB=" + VOICE_ID + " " + NEMESIS + " uninstall " + VOICE_ID + " || exit $?; "
                     + "[ $had = 0 ] && " + busy + "had=1 ;; esac; [ $had = 0 ] && rm -f " + req + "; "
                     + touchRestart(s.id);

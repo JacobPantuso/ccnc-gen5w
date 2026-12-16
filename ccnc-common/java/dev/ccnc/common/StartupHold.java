@@ -52,6 +52,7 @@ public final class StartupHold {
             Runnable[] rs = queue.values().toArray(new Runnable[0]);
             queue.clear();
             for (Runnable r : rs) try { r.run(); } catch (Throwable t) { Log.w(TAG, "held work", t); }
+            ProfileChip.reloadAll();   // chips drawn from ProfileCache's copy while held: now from ccNC Profile
         } }, AFTER_MS);
     }
 }

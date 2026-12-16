@@ -49,9 +49,14 @@ public final class SystemChangesPage {
         if (problem != null) p.note("Didn't work: " + problem);
 
         final String mounts = SystemChanges.mounts();
+        // Camera: one or the other. With ccNC Camera on, the stock camera app's restyle only shows if ccNC Camera
+        // isn't up in time (stock's backup), so its switch is hidden (its state kept); the car colour stays, as ccNC
+        // Camera uses it too.
+        final boolean ccncCamera = cameraOn(x);
         String group = null;
         for (final SystemChanges.Step s : SystemChanges.STEPS) {
             if (!SystemChanges.offered(x, s)) continue;
+            if (ccncCamera && s.id.equals("rearcam")) continue;
             String g = groupOf(s.id);
             if (!g.equals(group)) { p.heading(g); group = g; }
             String sub;
@@ -74,7 +79,7 @@ public final class SystemChangesPage {
                     save(host, s, on);
                 }
             }).enabled(!applying && (s.kind != SystemChanges.PACKAGE || SystemChanges.wanted(x, s)));   // can't install
-            if (s.id.equals("rearcam")) paintRow(p, x, host);
+            if (s.id.equals("rearcam") || ccncCamera && s.id.equals("camview")) paintRow(p, x, host, ccncCamera);
         }
 
     }
@@ -95,8 +100,20 @@ public final class SystemChangesPage {
         } }, "ccncChange").start();
     }
 
-    /** Under the camera switch: the car colour in the camera screens' car pictures (built on Apply, like a switch). */
-    private static void paintRow(Page p, final Context x, final Host host) {
+    /**
+     * ccNC Camera is listed and switched on (or being switched on), and its step didn't fail to fit this firmware: where
+     * it can't apply, the stock camera app is what shows, so its restyle switch is offered.
+     */
+    private static boolean cameraOn(Context x) {
+        SystemChanges.Step cv = SystemChanges.step("camview");
+        if (cv == null || !SystemChanges.offered(x, cv)) return false;
+        synchronized (writing) { Boolean w = writing.get(cv.id); if (w != null) return w; }
+        String r = SystemChanges.record(cv.id);
+        return SystemChanges.wanted(x, cv) && !r.equals("unsupported") && !r.equals("error");
+    }
+
+    /** Under the camera switch shown: the car colour in the camera screens' car pictures (built on Apply, like a switch). */
+    private static void paintRow(Page p, final Context x, final Host host, boolean ccncCamera) {
         p.choice("Car Colour", SystemChanges.PAINT_LABELS, new Fn.Int() {
             @Override public int get() {
                 synchronized (writing) { Boolean w = writing.get(PAINT); if (w != null) return paintSaving; }
@@ -118,7 +135,7 @@ public final class SystemChangesPage {
                     } });
                 } }, "ccncPaint").start();
             }
-        }).enabled(!applying && SystemChanges.wanted(x, SystemChanges.step("rearcam")));
+        }).enabled(!applying && (ccncCamera || SystemChanges.wanted(x, SystemChanges.step("rearcam"))));
     }
 
     /** {@link #writing} key of the car colour choice; the colour being saved. */

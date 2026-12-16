@@ -29,8 +29,8 @@ import android.widget.TextView;
  * ccNC's SystemUI step it is invisible, and only shows itself (under this window) after about 12 s, as a fallback for
  * when this chooser isn't there.
  *
- * The car's screen stays in charge. This is only a window above it (a system-alert window, which the window policy
- * puts under the rear camera), and it only talks to the screen with the screen's own broadcasts:
+ * The car's screen stays in charge. This is only a window above it (a system-alert window, also above the rear
+ * camera: hidden while the rear view is on, see below), and it only talks to the screen with the screen's own broadcasts:
  *   - a tap, or the default profile, moves the screen's selection (CHANGE_FOCUS_CONSENT);
  *   - the end of the countdown asks the screen to continue (HIDE_CONSENT_SCREEN). With ccNC's SystemUI step that
  *     request passes the same checks as the screen's own 10 s timer (power on, ACC, no reverse, ...); the screen says
@@ -42,9 +42,11 @@ import android.widget.TextView;
  * car's own screens, opened by the car after it continued (above this window).
  *
  * It leaves when the car's screen reports it continued, after 10 minutes, or when anything goes wrong here; then the
- * car's own screen is what is shown. Reverse gear doesn't close it: the rear camera is drawn above it by the window
- * policy. It does not start at all unless the SystemUI in use is ccNC's patched file (StartupScreen.patchActive())
- * and the screen is waiting. If this process dies its window goes with it.
+ * car's own screen is what is shown. Reverse gear doesn't close it, but the rear camera is drawn under this window
+ * (car test 2026-12-16: R with the chooser up showed the chooser, not the camera), so while the car's rear view is on
+ * both windows are see-through and let touches through (hideForRearView), and come back when it goes off. It does
+ * not start at all unless the SystemUI in use is ccNC's patched file (StartupScreen.patchActive()) and the screen is
+ * waiting. If this process dies its window goes with it.
  *
  * Runs in ccNC Home's process, which is already up at start-up (nothing has to start first), or in ccNC Profile's.
  */
@@ -87,6 +89,39 @@ public final class StartupChooser {
     }
 
     private static StartupChooser current;
+    /** How far along the glide (eased) Home's chip comes back: a few pixels from it, under the glide, so they are never seen apart. */
+    private static final float CHIP_AT = 0.995f;
+
+    /**
+     * Home's profile chip stays hidden while a chooser is up in this process: the chosen profile glides onto the
+     * chip's place and only then hands over to it, so the two are never seen at once. Released once the glide has landed
+     * (CHIP_AT), when the chooser closes for any reason, and in any case after the chooser's longest stay.
+     */
+    private static volatile boolean chipHeld;
+    private static volatile long chipHeldAt;
+    private static final java.util.List<Runnable> chipWatchers = new java.util.concurrent.CopyOnWriteArrayList<Runnable>();
+
+    /** True while ProfileChip should draw nothing. */
+    public static boolean chipHeld() { return chipHeld && SystemClock.uptimeMillis() - chipHeldAt < MAX_SHOWN_MS + 10000; }
+    /** {@code r} runs on the main thread when chipHeld() changes. */
+    public static void watchChip(Runnable r) { chipWatchers.add(r); }
+    public static void unwatchChip(Runnable r) { chipWatchers.remove(r); }
+
+    private static final Runnable chipChanged = new Runnable() { @Override public void run() { for (Runnable r : chipWatchers) r.run(); } };
+
+    /** Under the class lock, as open() and leave() change {@code current}: a closing chooser can't release a new one's hold. */
+    private static synchronized void holdChip(boolean h) {
+        if (chipHeld == h) return;
+        chipHeldAt = SystemClock.uptimeMillis();
+        chipHeld = h;
+        main.post(chipChanged);
+        if (h) main.postDelayed(chipChanged, MAX_SHOWN_MS + 10050);   // chipHeld() runs out by itself then: redraw
+    }
+
+    /** Releases the hold if this chooser is the one up (or none is). */
+    private void releaseChip() {
+        synchronized (StartupChooser.class) { if (current == this || current == null) holdChip(false); }
+    }
 
     /** True while a chooser is up (or loading) in this process. */
     public static synchronized boolean running() { return current != null; }
@@ -105,6 +140,7 @@ public final class StartupChooser {
         t.start();
         final StartupChooser sc = new StartupChooser(app, preview && dbg, data, closed, t.getLooper());
         current = sc;
+        holdChip(true);
         sc.ui.post(new Runnable() { @Override public void run() { sc.begin(); } });
         return true;
     }
@@ -132,7 +168,9 @@ public final class StartupChooser {
     private void begin() {
         // The cover (background + greeting) goes up at once, so the car's own start-up screen isn't seen while the
         // profiles load; the profiles and the countdown follow in show().
+        if (!preview) rearHidden = rearViewOn();   // before the windows go up: in R they start hidden (params)
         if (preview || StartupScreen.pending()) cover();
+        if (!preview) ui.post(rearWatch);
         // The car's welcome video is drawn above this window: the countdown waits for it (Home's receiver hears it
         // too; this one is for ccNC Profile's process, and costs nothing twice).
         try { ctx.registerReceiver(video, new android.content.IntentFilter(WelcomeVideo.ACTION), null, ui); } catch (Throwable ignored) { }
@@ -176,7 +214,7 @@ public final class StartupChooser {
 
     /**
      * A system-alert window: above the car's start-up screen (same layer with ccNC's SystemUI step, added later),
-     * under the rear camera. Not focusable, so the car's keys still reach the car's screen. The whole screen, the
+     * and above the rear camera too (so hidden while the rear view is on: rearWatch). Not focusable, so the car's keys still reach the car's screen. The whole screen, the
      * status bar's strip included: this window's layer (17) is above the status bar (15).
      */
     private WindowManager.LayoutParams params(int format, String title) {
@@ -190,6 +228,7 @@ public final class StartupChooser {
         android.util.DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
         lp.width = dm.widthPixels; lp.height = Math.max(dm.heightPixels, 720);
         lp.windowAnimations = 0;
+        if (rearHidden) { lp.alpha = 0f; lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE; }   // in R: see rearWatch
         return lp;
     }
 
@@ -449,6 +488,7 @@ public final class StartupChooser {
             if (exitAt >= 0) {                                       // playing the hand-over to Home
                 long e = motionNow() - exitAt;
                 applyExitFades(e);
+                if (inOutExpo(clamp01(e / (float) EXIT_MS)) >= CHIP_AT) releaseChip();   // landed: Home's chip shows under it (glidePlace)
                 if (e >= EXIT_MS || now - realExitAt > 4000) { leave("the car continued" + (chosen >= 0 ? " (asked for profile " + chosen + ")" : "")); return; }
                 if (e <= EXIT_FADE_MS + 50) cards.invalidate();   // the other profiles fading; nothing left after
                 placeGlide();
@@ -535,9 +575,96 @@ public final class StartupChooser {
         @Override public void onReceive(Context c, android.content.Intent i) { WelcomeVideo.note(i); }
     };
 
+    // ------------------------------------------------------------------ rear view
+
+    private static final long REAR_MS = 100, REAR_RETRY_MS = 1000, REAR_SLOW_MS = 20;
+    private Object pgs;
+    private java.lang.reflect.Method rearOn;
+    private boolean rearHidden, rearRead, rearSlow;
+    private long rearTriedAt = -1;
+
+    /**
+     * The car's "rear view on" (PgsManager.requestReverseStatus, what the stock start-up screen follows): on in R at
+     * once, also at start-up, unlike stock's REVERSE_ON broadcast, which can then come 20 s late. False if unreadable.
+     */
+    private boolean rearViewOn() {
+        long now = android.os.SystemClock.uptimeMillis();
+        // A PgsManager made before the parking service is up only looks the service up then: made again, at most every
+        // second, until a read works.
+        if (rearOn == null && (rearTriedAt < 0 || now - rearTriedAt >= REAR_RETRY_MS)) {
+            rearTriedAt = now;
+            try {
+                Class<?> pk = Class.forName("com.hkmc.pgs.PgsManager");
+                pgs = pk.getConstructor(Context.class).newInstance(ctx.getApplicationContext());
+                rearOn = pk.getMethod("requestReverseStatus");
+            } catch (Throwable t) {
+                pgs = null; rearOn = null;
+                if (!rearRead) Log.w(TAG, "rear view: can't read it yet: " + t);
+            }
+        }
+        if (rearOn == null) return false;
+        try {
+            boolean on = Boolean.TRUE.equals(rearOn.invoke(pgs));
+            long took = android.os.SystemClock.uptimeMillis() - now;
+            if (!rearRead) { rearRead = true; Log.i(TAG, "rear view readable: " + (on ? "on" : "off")); }
+            if (took > REAR_SLOW_MS && !rearSlow) { rearSlow = true; Log.w(TAG, "rear view: a read took " + took + " ms"); }
+            return on;
+        } catch (Throwable t) {
+            pgs = null; rearOn = null;   // made again on a later tick
+            return false;
+        }
+    }
+
+    private final Runnable rearWatch = new Runnable() {
+        @Override public void run() {
+            if (state == GONE) return;
+            boolean on = rearViewOn();
+            if (on && !camWarmed) warmCamera();
+            if (on != rearHidden) {
+                rearHidden = on;
+                Log.i(TAG, on ? "rear view on: chooser hidden" : "rear view off: chooser shown again");
+            }
+            hideForRearView(bgWin, rearHidden);   // each time: a window added meanwhile (cover, show) gets it too
+            hideForRearView(root, rearHidden);
+            ui.postDelayed(this, REAR_MS);   // also while unreadable: rearViewOn() makes it again every second
+        }
+    };
+
+    private boolean camWarmed;
+
+    /**
+     * In R at start-up, ccNC Camera is opened only when the car hands the early camera over, about 12 s later. Started
+     * cold then, it took 1.7 s, and Home was seen over the camera picture meanwhile: its process starts now instead and
+     * loads what the camera screen needs (Warm in ccNC Camera). Once per start-up; nothing is drawn.
+     */
+    private void warmCamera() {
+        camWarmed = true;
+        try {
+            ctx.sendBroadcast(new android.content.Intent("dev.ccnc.camera.WARM").setPackage("dev.ccnc.camera")
+                    .addFlags(0x20 /* FLAG_INCLUDE_STOPPED_PACKAGES */ | 0x10000000 /* FLAG_RECEIVER_FOREGROUND: not behind the boot broadcasts */));
+            Log.i(TAG, "rear view on: ccNC Camera warming up");
+        } catch (Throwable t) {
+            Log.w(TAG, "ccNC Camera warm-up: " + t);
+        }
+    }
+
+    /** See-through (window alpha 0) and not touchable, or back as it was. */
+    private void hideForRearView(View w, boolean hide) {
+        if (w == null || !(w.getLayoutParams() instanceof WindowManager.LayoutParams)) return;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) w.getLayoutParams();
+        boolean hidden = (lp.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0 && lp.alpha == 0f;
+        if (hidden == hide) return;
+        lp.alpha = hide ? 0f : 1f;
+        if (hide) lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        try { ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(w, lp); }
+        catch (Throwable t) { Log.w(TAG, "rear view: window", t); }
+    }
+
     private void leave(String why) {
         if (state == GONE && root == null) return;   // (on the chooser's own thread, like everything here)
         state = GONE;
+        ui.removeCallbacks(rearWatch);
         try { ctx.unregisterReceiver(video); } catch (Throwable ignored) { }
         Log.i(TAG, "start-up chooser closed: " + why);
         ui.removeCallbacks(tick);
@@ -553,6 +680,7 @@ public final class StartupChooser {
             root = null;
         }
         synchronized (StartupChooser.class) { if (current == this) current = null; }
+        releaseChip();
         // The thread ends once the window's last messages are through; the app hears about it on its main thread.
         ui.post(new Runnable() { @Override public void run() { ui.getLooper().quit(); } });
         if (closed != null) main.post(new Runnable() { @Override public void run() {
@@ -710,7 +838,7 @@ public final class StartupChooser {
             float tx = (20 + 4 + 18) * dp - b[0], ty = 32 * dp - b[1], endScale = 36 * dp / (220f * k);
             float x = x0 + (tx - x0) * exit, y = y0 + (ty - y0) * exit;
             float scale = 1f + (endScale - 1f) * exit;
-            float alpha = 1f - Math.max(0f, exit - 0.92f) / 0.08f;   // lands, then hands over to the chip
+            float alpha = 1f;   // lands solid on Home's chip (shown under it from CHIP_AT), then the window goes
             if (alpha <= 0.01f || scale <= 0.01f) return false;
             out[0] = x; out[1] = y; out[2] = scale; out[3] = alpha;
             return true;
