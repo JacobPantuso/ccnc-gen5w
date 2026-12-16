@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds ccnc-camera.apk (ccNC Camera, Park only; adb install for testing, not in the ccNC package yet) with the plain SDK tools (no Gradle). Output: build/ccnc-camera.apk
+# Builds ccnc-camera.apk (ccNC Camera; in the ccNC package since 2.1.1, or over adb for testing) with the plain SDK tools (no Gradle). Output: build/ccnc-camera.apk
 #   ./build.sh                               car build (Android 4.4 / API 19), signed with the SDK debug key
 #   TARGET_SDK=30 DEBUGGABLE=1 ./build.sh    a copy for a modern emulator (1920 x 720 AVD); never ship it
 #   KEYSTORE=... KEYSTORE_PASS=... KEYSTORE_ALIAS=... ./build.sh    sign with your own key

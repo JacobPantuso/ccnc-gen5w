@@ -11,7 +11,7 @@ import android.view.View;
 
 /**
  * Off the car only: a stand-in for the surround-view picture, so the screen can be judged on the emulator. Roughly the
- * module's layout (top view at the left, the camera view at the right, guide lines), not a real frame.
+ * module's layout (the camera view at the left, top view at the right, guide lines), not a real frame.
  */
 final class DemoFeed extends View {
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -21,24 +21,27 @@ final class DemoFeed extends View {
 
     void show(int layout) { this.layout = layout; invalidate(); }
 
+    /** Where the camera view ends and the top view starts: the car's split views put the camera at x 140..1280. */
+    static final float SPLIT = (1280f - Svm.X) / Svm.W;
+
     /** Where the demo's top-view car is, in this view's coordinates (the colour overlay's starting place). */
     static RectF car(float w, float h) {
-        float cx = w * 0.17f, cy = h / 2, cw = h * 0.17f, ch = h * 0.40f;
+        float cx = w * (1 + SPLIT) / 2, cy = h / 2, cw = h * 0.17f, ch = h * 0.40f;
         return new RectF(cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2);
     }
 
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), h = getHeight();
         if (layout == 0) { camera(c, 0, w, h); return; }
-        float split = w * 0.34f;
-        // top view: tarmac, bay lines, the module's white car
+        float split = w * SPLIT, tw = w - split;
+        // top view at the right: tarmac, bay lines, the module's white car
         p.setShader(new LinearGradient(0, 0, 0, h, 0xFF4A4D50, 0xFF3A3D40, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, split, h, p);
+        c.drawRect(split, 0, w, h, p);
         p.setShader(null);
         p.setColor(0xCCE8E8E0);
         p.setStrokeWidth(5);
-        c.drawLine(split * 0.12f, 0, split * 0.12f, h, p);
-        c.drawLine(split * 0.88f, 0, split * 0.88f, h, p);
+        c.drawLine(split + tw * 0.12f, 0, split + tw * 0.12f, h, p);
+        c.drawLine(split + tw * 0.88f, 0, split + tw * 0.88f, h, p);
         RectF car = car(w, h);
         p.setColor(0x55000000);
         c.drawRoundRect(new RectF(car.left - 10, car.top - 6, car.right + 10, car.bottom + 10), 34, 34, p);
@@ -49,13 +52,13 @@ final class DemoFeed extends View {
                 car.right - car.width() * 0.14f, car.top + car.height() * 0.42f), 8, 8, p);
         c.drawRoundRect(new RectF(car.left + car.width() * 0.16f, car.top + car.height() * 0.68f,
                 car.right - car.width() * 0.16f, car.top + car.height() * 0.80f), 8, 8, p);
-        if (layout == 2) {   // corners: two camera views stacked at the right
-            camera(c, split, w, h / 2);
-            c.save(); c.translate(0, h / 2); camera(c, split, w, h / 2); c.restore();
+        if (layout == 2) {   // corners: two camera views stacked at the left
+            camera(c, 0, split, h / 2);
+            c.save(); c.translate(0, h / 2); camera(c, 0, split, h / 2); c.restore();
             p.setColor(0xFF000000);
-            c.drawRect(split, h / 2 - 2, w, h / 2 + 2, p);
+            c.drawRect(0, h / 2 - 2, split, h / 2 + 2, p);
         } else {
-            camera(c, split, w, h);
+            camera(c, 0, split, h);
         }
         p.setColor(0xFF000000);
         c.drawRect(split - 2, 0, split + 2, h, p);

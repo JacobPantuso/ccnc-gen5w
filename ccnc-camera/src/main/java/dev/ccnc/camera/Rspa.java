@@ -47,7 +47,8 @@ final class Rspa {
     static Rspa create(Context c, FrameLayout parent) {
         if (!sysBool("ro.product.opt.new.cameraspec", false) && !testing(c)) return null;
         try {
-            Context sc = c.createPackageContext(STOCK, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+            Context sc = Warm.stock != null ? Warm.stock
+                    : c.createPackageContext(STOCK, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
             int layout = sc.getResources().getIdentifier("rspa_main", "layout", STOCK);
             if (layout == 0) throw new IllegalStateException("no rspa_main layout");
             View root = LayoutInflater.from(sc).inflate(layout, parent, false);
@@ -134,7 +135,7 @@ final class Rspa {
         }
     }
 
-    private static boolean sysBool(String k, boolean def) {
+    static boolean sysBool(String k, boolean def) {
         try {
             return (Boolean) Class.forName("android.os.SystemProperties").getMethod("getBoolean", String.class, boolean.class)
                     .invoke(null, k, def);

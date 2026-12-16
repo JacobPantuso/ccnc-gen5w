@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ccNC Camera: the surround view in a ccNC screen, Park only. Reverse stays with the stock camera app (camview step: stock shows its screen the moment P ends). -->
+<!-- ccNC Camera: the surround view in a ccNC screen in P, R and D (camview step; stock's screen is the backup). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.ccnc.camera"
     android:versionCode="1"
@@ -14,6 +14,7 @@
     <!-- Chrome / CcncApp: ccNC Home lookup and the Bluetooth glyph. -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.GET_TASKS" />
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application android:name="dev.ccnc.common.CcncApp"
@@ -50,6 +51,12 @@
                 <!-- sent by the parking service on every camera press; CAMERA_APP_START is skipped when stock's camera
                      is still open from the last press -->
                 <action android:name="com.hkmc.intent.action.REVERSE_ON" />
+            </intent-filter>
+        </receiver>
+        <!-- ccNC's start-up screen in R: load ahead of the camera screen (Warm). Only ccNC-signed senders. -->
+        <receiver android:name=".Warm" android:exported="true" android:permission="dev.ccnc.permission.CAMERA">
+            <intent-filter>
+                <action android:name="dev.ccnc.camera.WARM" />
             </intent-filter>
         </receiver>
     </application>

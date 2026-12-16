@@ -99,7 +99,7 @@ final class Overlays {
         caption.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         caption.setPadding(0, 16, 0, 0);
         caption.setVisibility(View.GONE);
-        layer.addView(caption, at(Svm.X, 0, 1280 - Svm.X, 90));   // centred over the rear / front view (left of the top view)
+        layer.addView(caption, at(Svm.X, 0, Svm.W, 90));   // width follows the view mode in update()
 
         rctaL = image(157, 212, -2, -2);
         rctaR = image(1111, 212, -2, -2);
@@ -248,7 +248,7 @@ final class Overlays {
             Log.i(TAG, "rspa test: " + i.getExtras());
             if (i.hasExtra("door")) doorStatus(i.getIntExtra("door", 0));
             if (i.hasExtra("info")) rspaInfo(i.getIntExtra("info", 0), i.getIntExtra("value", 0));
-            if (i.hasExtra("vm")) avmStatus(i.getIntExtra("vm", 1), 1);
+            if (i.hasExtra("vm")) avmStatus(i.getIntExtra("vm", 1), i.getIntExtra("msg", 1));
             if (i.hasExtra("snap")) main.postDelayed(snap, 800);
         }
     };
@@ -306,7 +306,13 @@ final class Overlays {
         String cap = message == 2 ? string("camera_calibration_mode")
                 : message >= 60 && message <= 63 ? string("warning") : null;
         boolean showCap = cap != null && !err && v > 1 && (v < 25 || v > 27);
-        if (showCap) caption.setText(cap);
+        if (showCap) {
+            caption.setText(cap);
+            // split views (top view on the right): over the rear / front picture; every other view, and rear-only cars:
+            // over the whole picture
+            int w = v == 2 || v == 3 ? 1280 - Svm.X : Svm.W;
+            if (caption.getLayoutParams().width != w) caption.setLayoutParams(at(Svm.X, 0, w, 90));
+        }
         caption.setVisibility(showCap ? View.VISIBLE : View.GONE);
 
         int n = (doors[0] ? 1 : 0) + (doors[1] ? 2 : 0) + (doors[2] ? 4 : 0) + (mirrorsUnfolded ? 0 : 8);

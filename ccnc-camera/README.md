@@ -1,7 +1,7 @@
 # ccNC Camera
 
-The surround-view picture in a ccNC screen, while parked. Reverse stays with the stock camera app (its warnings,
-timing and gear trigger are untouched). Not part of the ccNC package yet: installed over adb for car testing.
+The surround-view picture in a ccNC screen, in P, R and D (the camview LivePatch step hands stock's screen to it; stock
+still runs the camera and shows its own screen if ccNC Camera isn't in front in time). In the ccNC package since 2.1.1.
 
 - Left rail: Home, Front / Rear, the module's three layouts (Wide, Top View, Corners: the stock view buttons'
   requestSelectMenu codes), Car Colour (a see-through colour over the top-view car, placed once by hand),

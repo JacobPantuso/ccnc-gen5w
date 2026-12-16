@@ -92,6 +92,29 @@ public class CameraActivity extends Activity {
     private boolean drawOnly;
     private int moduleOff;
     private boolean moduleSeen;             // draw only: the module has shown a view since this screen came up
+    /**
+     * Draw only, opened in P: invisible and not touchable until the module shows a view. Right after start-up the car
+     * delivers stock's camera broadcasts up to 20 s late (car log 2026-12-16), and such a late one in P would flash
+     * this screen open and closed; now it closes after 1 s without ever having been seen.
+     */
+    private boolean unseen;
+    /**
+     * Opened hidden in R at start-up, while the car's early camera still shows (Warm): the screen is built then, and
+     * shown at the handover (the module shows a view, its state can't be read, or stock's CAMERA_APP_START), so nothing
+     * (Home) is seen between the early camera and this screen. Hidden as a see-through, untouchable window, not no
+     * window: a focused app without one would hold the car's keys. Closes unseen if the car is back in P first, or after
+     * EARLY_MAX_MS from the open (then stock's own screen takes over, as without ccNC Camera).
+     */
+    private boolean early;
+    private long earlyAt;
+    private static final long EARLY_MAX_MS = 25 * 1000;
+    /**
+     * The task that was in front when this screen opened (not Home, not stock's camera app), brought back when this
+     * screen closes itself. Android 4.4 decides where a finishing task goes from which stack had focus last, not from
+     * the app the driver was in, so finish() alone sometimes went to Home instead of that app.
+     */
+    private int backTask = -1;
+    private String backPkg;
     private volatile boolean alphaReady;
     private long resumedAt;
     private SharedPreferences prefs;
@@ -137,12 +160,19 @@ public class CameraActivity extends Activity {
         svm = new Svm(this);
         car = svm.onCar();
         drawOnly = car && getIntent().getBooleanExtra("draw_only", false);
+        early = drawOnly && getIntent().getBooleanExtra("early", false);
+        if (early) {
+            earlyAt = SystemClock.uptimeMillis();
+            seeThrough(true);
+            Log.i(TAG, "early: opened hidden while the early camera shows, module view " + svm.viewMode());
+        }
         front = false;   // follows the module (follow()): rear in P and R, front when it shows one (D)
         threeD = prefs.getBoolean("3d", false);
         layout = Math.max(0, Math.min(2, prefs.getInt("layout", 1)));
         if (CamButton.art(this, "cam_btn_close_bg_n") == null) Log.w(TAG, "no ccNC camera art: run ./build-assets.sh");
         setContentView(build());
         refresh();
+        rememberBack();
         if (!car && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             // emulator check of the status screens (debuggable demo builds only): --es status parked|failed|paused
             String k = getIntent().getStringExtra("status");
@@ -160,6 +190,7 @@ public class CameraActivity extends Activity {
         resumedAt = SystemClock.uptimeMillis();
         moduleOff = 0;
         moduleSeen = false;
+        setUnseen(!early && drawOnly && svm.gear() == Svm.PARKED);
         if (clear != null) clear.onResume();
         brightTitle.setText(DayNight.night() ? "Brightness: Night" : "Brightness: Daylight");
         IntentFilter f = new IntentFilter("com.hkmc.intent.action.AVM_ON");
@@ -167,6 +198,36 @@ public class CameraActivity extends Activity {
         registerReceiver(avmOn, f);
         if (overlays != null) overlays.start();
         main.post(watch);
+    }
+
+    /**
+     * Activity.setVisible, not the decor's visibility: after onResume the framework's makeVisible() sets the decor
+     * VISIBLE again; setVisible(false) skips it, so the window isn't even added until setVisible(true).
+     */
+    /** The handover: the screen shows from now on, with the normal R rules. */
+    private void endEarly(String why) {
+        if (!early) return;
+        early = false;
+        seeThrough(false);
+        Log.i(TAG, "early: shown at the handover (" + why + ") after "
+                + (SystemClock.uptimeMillis() - earlyAt) + " ms");
+    }
+
+    /** Window alpha 0 and not touchable (the early wait), or back as it was. */
+    private void seeThrough(boolean on) {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.alpha = on ? 0f : 1f;
+        if (on) lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        else lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        getWindow().setAttributes(lp);
+    }
+
+    private void setUnseen(boolean u) {
+        if (u == unseen) return;
+        unseen = u;
+        setVisible(!u);
+        if (u) Log.i(TAG, "draw only: opened in P, hidden until the module shows a view");
+        else Log.i(TAG, "draw only: module shows a view, screen shown");
     }
 
     @Override protected void onPause() {
@@ -193,6 +254,7 @@ public class CameraActivity extends Activity {
     /** A stock camera screen is coming up: hand the camera over at once. */
     private final BroadcastReceiver avmOn = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
+            if (early && "com.hkmc.intent.action.CAMERA_APP_START".equals(i.getAction())) { endEarly("CAMERA_APP_START"); return; }
             if (drawOnly) { Log.i(TAG, "draw only: ignored " + i.getAction()); return; }
             stop("stock screen: " + i.getAction());
             finish();
@@ -212,6 +274,20 @@ public class CameraActivity extends Activity {
                 // in D) turns the module off. Give it 1 s to come on at the start.
                 int vm = svm.viewMode();
                 boolean r = mustStay();
+                if (early) {
+                    // Hidden until the handover: no module-off closing meanwhile (the module is off under the early
+                    // camera), only P or the time limit close it, unseen.
+                    if (vm > 1 || vm < 0) {
+                        endEarly(vm < 0 ? "module unreadable" : "module shows a view");
+                    } else if (g == Svm.PARKED || SystemClock.uptimeMillis() - earlyAt > EARLY_MAX_MS) {
+                        Log.i(TAG, "early: closed unseen (" + (g == Svm.PARKED ? "back in P" : "no handover") + ")");
+                        finish();
+                        return;
+                    } else {
+                        main.postDelayed(this, WATCH_MS);
+                        return;
+                    }
+                }
                 if (vm == 1) {
                     ++moduleOff;
                     // The picture has stopped: black over the picture area at once, so the screen behind doesn't show
@@ -220,12 +296,12 @@ public class CameraActivity extends Activity {
                     if (!r && cover.getVisibility() != View.VISIBLE) cover.setVisibility(View.VISIBLE);
                     if (moduleSeen && !r ? moduleOff >= 2 : moduleOff * WATCH_MS >= 1000) {
                         Log.i(TAG, "draw only: module off");
-                        finish();
+                        finishBack();
                         return;
                     }
                 } else {
                     moduleOff = 0;
-                    if (vm > 1) { moduleSeen = true; follow(vm); }
+                    if (vm > 1) { moduleSeen = true; setUnseen(false); follow(vm); }
                     if (overlays != null && (vm != lastVm || g != lastGear)) overlays.update();   // view or gear (RCTA's gate)
                     lastVm = vm; lastGear = g;
                 }
@@ -240,7 +316,7 @@ public class CameraActivity extends Activity {
                 return;
             }
             if (svm.isOpen()) {
-                if (g != Svm.PARKED) { stop(g == Svm.NOT_PARKED ? "gear" : "gear unknown"); finish(); return; }
+                if (g != Svm.PARKED) { stop(g == Svm.NOT_PARKED ? "gear" : "gear unknown"); finishBack(); return; }
             } else if (g == Svm.UNKNOWN) {
                 show("nogear");
             } else if (g != Svm.PARKED) {
@@ -393,10 +469,45 @@ public class CameraActivity extends Activity {
      * camera and the module, so the module is switched off as the camera button would (PgsManager.requestCameraOff,
      * the parking service's HU_AVM_CameraOff). Otherwise the next camera-button press only turns it off.
      */
-    private void close(String why) {
+    private void close(String why) { close(why, true); }
+
+    /** back: bring back the app this screen opened over; false when something else is opening on top (Home, Settings). */
+    private void close(String why, boolean back) {
         if (mustStay()) { Log.i(TAG, "draw only: " + why + " ignored in R"); return; }
         if (drawOnly && !offSent && svm.viewMode() > 1) { offSent = true; svm.cameraOff(); }
         stop(why);
+        if (back) finishBack(); else finish();
+    }
+
+    private void rememberBack() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            Intent h = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = getPackageManager().resolveActivity(h, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            String home = ri == null || ri.activityInfo == null ? null : ri.activityInfo.packageName;
+            for (android.app.ActivityManager.RunningTaskInfo t : am.getRunningTasks(6)) {
+                if (t.id == getTaskId() || t.topActivity == null) continue;
+                String pkg = t.topActivity.getPackageName();
+                if (pkg.equals(getPackageName()) || pkg.equals("com.hkmc.system.app.rearcamera")) continue;
+                if (pkg.equals(home)) break;   // Home was in front: finish() goes there by itself
+                backTask = t.id; backPkg = pkg;
+                break;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "back: can't read the tasks: " + t);
+        }
+    }
+
+    /** Closes this screen and brings back the app it opened over (see backTask). */
+    private void finishBack() {
+        if (backTask >= 0 && !isFinishing()) {
+            try {
+                ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).moveTaskToFront(backTask, 0);
+                Log.i(TAG, "back to " + backPkg);
+            } catch (Throwable t) {
+                Log.w(TAG, "back to " + backPkg + ": " + t);
+            }
+        }
         finish();
     }
 
@@ -404,7 +515,7 @@ public class CameraActivity extends Activity {
 
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (!isFinishing() && !mustStay()) close("home");
+        if (!isFinishing() && !mustStay()) close("home", false);   // another activity is starting: leave it in front
     }
 
     /**
@@ -615,7 +726,7 @@ public class CameraActivity extends Activity {
         });
         frontArrow = arrow(rail, 1);
         setBtn = cell(rail, 2, "cam_ic_setting", new View.OnClickListener() {
-            @Override public void onClick(View v) { beep(); close("settings"); openSettings(); }
+            @Override public void onClick(View v) { beep(); close("settings", false); openSettings(); }
         });
         CamButton back = backBtn = new CamButton(this, null, "cam_ic_back", true, 40);
         back.setOnClickListener(new View.OnClickListener() {
