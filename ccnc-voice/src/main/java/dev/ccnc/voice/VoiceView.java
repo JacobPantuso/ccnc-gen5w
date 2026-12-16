@@ -59,6 +59,8 @@ final class VoiceView extends View {
     private Act.Answer answer;
     private String[] reply = new String[0];
     private String replyText = "";
+    /** This open's language (VoiceOverlay; VoiceFiles.EN, FR, ES): the screen's own words in it. */
+    String lang = VoiceFiles.EN;
     // the reply laid out for the screen (layoutReply): its size, each word's x and line, the number of lines
     private String laidOut;
     private float replySize = 44;
@@ -249,7 +251,7 @@ final class VoiceView extends View {
         boolean compact = answer == null || !answer.hasCard();
         // status above the words while listening / thinking
         // only while it works something out: listening shows in the light, and getting ready is over in a moment
-        String st = answer != null ? null : thinking ? "Thinking…" : null;
+        String st = answer != null ? null : thinking ? dev.ccnc.common.VoiceText.t(lang, "Thinking…", "Je réfléchis…", "Pensando…") : null;
         if (st != null) {
             long tt = now - turnAt;
             text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));

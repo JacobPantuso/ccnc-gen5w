@@ -59,20 +59,28 @@ final class Kokoro {
     private final int rate = RATE;
 
     private static Kokoro instance;
+    /** A language pack's voice, by language (VoiceFiles.FR, ES). */
+    private static final Map<String, Kokoro> packs = new java.util.HashMap<String, Kokoro>();
 
-    /** The process's voice; null when this build has none. Main thread. */
-    static Kokoro get(Context c) {
-        if (instance == null) {   // looked for each time until found: the package may still be installing
+    /** The process's English voice; null when this build has none. Main thread. */
+    static Kokoro get(Context c) { return get(c, VoiceFiles.EN); }
+
+    /** The voice for a language (VoiceFiles.lang): English is Voice's own bank, French or Spanish its
+     *  pack's (ccnc.voice.fr: ff_siwis, ccnc.voice.es: ef_dora); null when there's none. Main thread. */
+    static Kokoro get(Context c, String lang) {
+        boolean pack = !VoiceFiles.EN.equals(lang);
+        if (pack ? packs.get(lang) == null : instance == null) {   // looked for each time until found: the package may still be installing
             try {
-                File pkg = VoiceFiles.dir(c, DIR);   // the package's copy first (ccnc.voice ships it)
-                String[] files = pkg != null ? pkg.list() : c.getAssets().list(DIR);
+                File pkg = VoiceFiles.dir(c, lang, DIR);   // the package's copy first (ccnc.voice ships it; a pack always)
+                String[] files = pkg != null ? pkg.list() : pack ? null : c.getAssets().list(DIR);
                 if (files != null && Arrays.asList(files).contains("bank.idx")) {
-                    instance = new Kokoro(c.getApplicationContext());
-                    instance.files = pkg;
+                    Kokoro k = new Kokoro(c.getApplicationContext());
+                    k.files = pkg;
+                    if (pack) packs.put(lang, k); else instance = k;
                 }
             } catch (Exception ignored) { }
         }
-        return instance;
+        return pack ? packs.get(lang) : instance;
     }
 
     private Kokoro(Context app) {

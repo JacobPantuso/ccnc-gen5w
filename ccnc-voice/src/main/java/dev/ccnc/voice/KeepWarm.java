@@ -39,11 +39,14 @@ public final class KeepWarm extends Service {
         final long t0 = android.os.SystemClock.uptimeMillis();
         Log.i(Brain.TAG, "getting ready in the background");
         try {
-            Brain.get(this);
+            String lang = VoiceFiles.lang(this);   // the unit's language, when its pack is installed
+            if (Brain.get(this, lang) == null) lang = VoiceFiles.EN;
             MediaControl.start(this);   // the now-playing feed, so "pause" knows whether it's playing
             Windows.watch(this);        // the windows' positions, for "are my windows closed?"
-            final Speaker speaker = new Speaker(this);   // the reply bank loads on the voice's own thread
-            new Hearing(this).prepare(new Runnable() { @Override public void run() {
+            final Speaker speaker = new Speaker(this, lang);   // the reply bank loads on the voice's own thread
+            Hearing h = new Hearing(this);
+            h.lang = lang;
+            h.prepare(new Runnable() { @Override public void run() {
                 // as on screen: the voice's model only after recognition, on its own low-priority thread
                 speaker.warm();
                 Log.i(Brain.TAG, "speech recognition ready in the background after " + (android.os.SystemClock.uptimeMillis() - t0) + " ms");

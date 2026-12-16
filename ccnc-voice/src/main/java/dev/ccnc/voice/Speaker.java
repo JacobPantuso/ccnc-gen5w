@@ -31,9 +31,12 @@ final class Speaker {
     private final CarAudio car;               // the car's media goes down while Voice listens and speaks
     private final Earcon earcon;              // the listening sounds, on the replies' stream
 
-    Speaker(Context c) {
+    Speaker(Context c) { this(c, VoiceFiles.EN); }
+
+    /** lang: the replies' language (VoiceFiles.lang), so the voice is that language's bank. */
+    Speaker(Context c, String lang) {
         car = new CarAudio(c);
-        voice = Kokoro.get(c);
+        voice = Kokoro.get(c, lang);
         if (voice != null) voice.stream = car.stream();
         earcon = new Earcon(c, car.stream());
         if (voice != null) voice.prepare();
@@ -49,9 +52,9 @@ final class Speaker {
                         } });
                         return;
                     }
-                    int lang = tts.setLanguage(Locale.getDefault());
-                    if (lang < 0) lang = tts.setLanguage(Locale.US);
-                    ready = lang >= 0;
+                    int set = tts.setLanguage(Locale.getDefault());
+                    if (set < 0) set = tts.setLanguage(Locale.US);
+                    ready = set >= 0;
                     Log.i(Brain.TAG, "text-to-speech " + tts.getDefaultEngine() + " ready=" + ready);
                     main.post(new Runnable() { @Override public void run() {
                         initDone = true;

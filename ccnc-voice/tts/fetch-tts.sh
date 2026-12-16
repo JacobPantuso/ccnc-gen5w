@@ -6,6 +6,13 @@
 #   - misaki's US English dictionaries (hexgrad/misaki, Apache 2.0): how words are said, in Kokoro's phonemes
 #   - CMUdict (BSD, Carnegie Mellon): words misaki doesn't have
 # Also makes tts/dl/venv (numpy, onnxruntime), which build.sh uses to make the replies (tts/prerender.py).
+#
+#   ./fetch-tts.sh fr   also what the French pack's replies are made with (livepatch/gen5w/mkvoicelang.sh VOICE_LANG=fr): Kokoro's
+#                       French voice "ff_siwis" (tts/dl/voice-fr.style), and in tts/dl/venv-fr espeak-ng (GPL-3, through
+#                       espeakng-loader) and phonemizer (GPL-3), which write a French sentence as Kokoro's phonemes. They
+#                       run on this computer only, at build time (tts/ipa_fr.py): nothing of them ships, only the sound.
+#   ./fetch-tts.sh es   the same for the Spanish pack: Kokoro's Spanish voice "ef_dora" (tts/dl/voice-es.style) and
+#                       tts/dl/venv-es (tts/ipa_es.py).
 set -euo pipefail
 cd "$(dirname "$0")"
 DL=dl
@@ -42,6 +49,19 @@ v = np.load(dl + "/voices-v1.0.bin")["af_heart"].astype("<f4").reshape(-1, 256)
 v.tofile(dl + "/voice.style")
 json.dump(json.load(open(dl + "/kokoro-config.json"))["vocab"], open(dl + "/vocab.json", "w"), ensure_ascii=False)
 EOF
+if [ "${1:-}" = fr ] || [ "${1:-}" = es ]; then
+  # a pack's language: the voice's style rows, and the phonemizer in its own venv (GPL, build-time only, kept apart from venv)
+  L=$1
+  VOICE=$([ "$L" = fr ] && echo ff_siwis || echo ef_dora)
+  "$DL/venv/bin/python" -I -c 'import sys, numpy as np; np.load(sys.argv[1] + "/voices-v1.0.bin")[sys.argv[2]].astype("<f4").reshape(-1, 256).tofile(sys.argv[1] + "/voice-" + sys.argv[3] + ".style")' "$DL" "$VOICE" "$L"
+  if [ ! -f "$DL/venv-$L/.ready" ]; then
+    rm -rf "$DL/venv-$L"
+    python3 -m venv "$DL/venv-$L"
+    "$DL/venv-$L/bin/pip" -q install "espeakng-loader==0.2.4" "phonemizer-fork==3.3.2"
+    touch "$DL/venv-$L/.ready"
+  fi
+  ls -l "$DL/voice-$L.style"
+fi
 # the model the replies are made with: small constants in aligned fields (tts/align.py; it once ran on the car, whose
 # kernel kills unaligned loads, and the made replies are kept by this file's bytes, so it stays)
 if [ ! -f "$DL/voice.onnx" ] || [ -L "$DL/voice.onnx" ] || [ "$DL/kokoro-v1.0.int8.onnx" -nt "$DL/voice.onnx" ] \

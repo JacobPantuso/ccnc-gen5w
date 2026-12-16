@@ -52,6 +52,7 @@ final class Hearing {
     private static HandlerThread thread;
     private static Handler worker;
     private static long model, commands, open;
+    private static String loadedLang;   // the language of model, commands and open (VoiceFiles.EN, FR, ES)
     private static boolean broken;   // the libraries won't load or crashed loading the model: don't try again
 
     private final Context app;
@@ -62,6 +63,9 @@ final class Hearing {
     volatile int lead;
     /** No speech for this long (ms): NOT_HEARD. Shorter for a follow-up, which nobody may want. */
     volatile long silentMs = SILENT_MS;
+    /** The language to hear (VoiceFiles.lang): English is Voice's own model, another its pack's. A change loads the
+     *  other model at the next listen (the one before is freed: two don't fit the unit's memory). */
+    volatile String lang = VoiceFiles.EN;
 
     Hearing(Context c) {
         app = c.getApplicationContext();
@@ -131,9 +135,18 @@ final class Hearing {
     // ---- on the worker thread ----
 
     private boolean ready(int s, Listener l) {
-        if (commands != 0) return true;
+        String want = lang;
+        if (commands != 0 && want.equals(loadedLang)) return true;
         if (broken) return false;
-        status(s, l, "Getting ready");
+        if (model != 0) {   // the other language's model: freed first
+            Log.i(Brain.TAG, "speech recognition: " + loadedLang + " -> " + want);
+            if (open != 0) Vosk.free(open);
+            if (commands != 0) Vosk.free(commands);
+            Vosk.freeModel(model);
+            open = commands = model = 0;
+            loadedLang = null;
+        }
+        status(s, l, dev.ccnc.common.VoiceText.t(want, "Getting ready", "Je me prépare", "Preparándome"));
         // a mark kept only while native code starts. Still there means the start was cut short: a crash, or the power going
         // off mid-start. Two in a row for this app version and it stays off until the app is updated.
         File loading = new File(app.getFilesDir(), LOADING);
@@ -142,7 +155,7 @@ final class Hearing {
             int tries = last != null && last.startsWith(stamp + "#") ? Integer.parseInt(last.substring(stamp.length() + 1).trim()) : 0;
             if (tries >= 2) { Log.e(Brain.TAG, "speech recognition crashed starting twice: off"); broken = true; return false; }
             long t0 = SystemClock.uptimeMillis();
-            File dir = unpack(stamp);
+            File dir = unpack(stamp, want);
             if (dir == null) return false;   // no model (yet: the package may still be installing): look again next time
             write(loading, stamp + "#" + (tries + 1));
             if (!Vosk.load()) { broken = true; loading.delete(); return false; }
@@ -156,6 +169,7 @@ final class Hearing {
             commands = Vosk.recognizer(model, RATE, read(new File(dir, "grammar.json")));
             loading.delete();
             if (commands == 0) return false;
+            loadedLang = want;
             Log.i(Brain.TAG, "speech recognition ready: model " + (t1 - t0) + " ms, phrases " + (SystemClock.uptimeMillis() - t1) + " ms");
             return true;
         } catch (Throwable t) {   // Java trouble (storage full, say): try again next time
@@ -304,7 +318,13 @@ final class Hearing {
      *  app's files, once per app version (a build for testing over adb); null if there's none (not installed yet). Each
      *  file is synced before the mark is written, so a power cut (ignition off) can't leave a half-written model marked
      *  done. */
-    private File unpack(String stamp) throws Exception {
+    private File unpack(String stamp, String lang) throws Exception {
+        if (!VoiceFiles.EN.equals(lang)) {   // a language pack: read where it's installed, never unpacked
+            File pack = VoiceFiles.dir(app, lang, MODEL_DIR);
+            if (pack == null || !new File(pack, "am/final.mdl").isFile()) return null;
+            Log.i(Brain.TAG, "speech model (" + lang + "): " + pack.getPath());
+            return pack;
+        }
         File pkg = VoiceFiles.dir(app, MODEL_DIR);
         if (pkg != null && new File(pkg, "am/final.mdl").isFile()) {
             File old = new File(app.getFilesDir(), MODEL_DIR);   // unpacked by a test build: about 70 MB of /data

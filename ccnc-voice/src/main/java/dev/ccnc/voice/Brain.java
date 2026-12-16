@@ -48,6 +48,9 @@ final class Brain {
         String colour, place, app;
         /** Air flow (climate.mode): face, face_feet, feet, feet_windshield; null when not said. */
         String mode;
+        /** The language it was said in (VoiceFiles.EN, FR, ES; a pack's for FR and ES): the values above are still
+         *  Brain's English ones. */
+        String lang = VoiceFiles.EN;
 
         @Override public String toString() {
             return intent + " " + String.format(Locale.US, "%.2f", confidence) + " side=" + side + " level=" + level
@@ -61,19 +64,35 @@ final class Brain {
     private final String[] labels;
     private final float[] scale, bias;
     private final byte[][] w;   // [intent][bucket]
+    /** The language (VoiceFiles.EN, FR, ES): its words and values are BrainFr's / BrainEs's for FR / ES. */
+    final String lang;
+    private final boolean fr, es;
 
-    private Brain(int buckets, String[] labels, float[] scale, float[] bias, byte[][] w) {
-        this.buckets = buckets; this.labels = labels; this.scale = scale; this.bias = bias; this.w = w;
+    private Brain(int buckets, String[] labels, float[] scale, float[] bias, byte[][] w, String lang) {
+        this.buckets = buckets; this.labels = labels; this.scale = scale; this.bias = bias; this.w = w; this.lang = lang;
+        fr = VoiceFiles.FR.equals(lang); es = VoiceFiles.ES.equals(lang);
     }
 
     private static Brain loaded;
+    private static final Map<String, Brain> loadedPacks = new HashMap<String, Brain>();
 
-    /** The model from the app's assets (read once), or null if it can't be read. */
-    static synchronized Brain get(Context c) {
-        if (loaded != null) return loaded;
+    /** The English model, from the app's assets. */
+    static Brain get(Context c) { return get(c, VoiceFiles.EN); }
+
+    /** The model for a language (VoiceFiles.lang): English from the app's assets, French or Spanish from its pack's
+     *  files (ccnc.voice.fr / ccnc.voice.es: brain/brain.bin); read once. Null if it can't be read. */
+    static synchronized Brain get(Context c, String lang) {
+        boolean pack = VoiceFiles.FR.equals(lang) || VoiceFiles.ES.equals(lang);
+        if (!pack) lang = VoiceFiles.EN;
+        if (!pack && loaded != null) return loaded;
+        if (pack && loadedPacks.get(lang) != null) return loadedPacks.get(lang);
         InputStream in = null;
         try {
-            in = c.getAssets().open("brain.bin");
+            if (pack) {
+                java.io.File d = VoiceFiles.dir(c, lang, "brain");
+                if (d == null) throw new IllegalStateException("no " + lang + " model");
+                in = new java.io.FileInputStream(new java.io.File(d, "brain.bin"));
+            } else in = c.getAssets().open("brain.bin");
             DataInputStream d = new DataInputStream(new BufferedInputStream(in));
             byte[] magic = new byte[4];
             d.readFully(magic);
@@ -89,14 +108,25 @@ final class Brain {
                 bias[i] = d.readFloat();
                 d.readFully(w[i]);
             }
-            loaded = new Brain(b, labels, scale, bias, w);
-            Log.i(TAG, "model: " + k + " intents, " + b + " buckets");
+            Brain made = new Brain(b, labels, scale, bias, w, lang);
+            if (pack) loadedPacks.put(lang, made); else loaded = made;
+            Log.i(TAG, "model" + (pack ? " (" + lang + ")" : "") + ": " + k + " intents, " + b + " buckets");
         } catch (Throwable t) {
-            Log.e(TAG, "model unreadable", t);
+            Log.e(TAG, "model unreadable" + (pack ? " (" + lang + ")" : ""), t);
         } finally {
             if (in != null) try { in.close(); } catch (Throwable ignored) { }
         }
-        return loaded;
+        return pack ? loadedPacks.get(lang) : loaded;
+    }
+
+    /** The words as the screen shows them, numbers as digits (digits(), or BrainFr / BrainEs.digits). */
+    String display(String words) { return fr ? BrainFr.digits(words) : es ? BrainEs.digits(words) : digits(words); }
+
+    /** Starts like a route request, in this model's language. */
+    boolean routeLikeHere(String text) { return routeLike(text, lang); }
+
+    static boolean routeLike(String text, String lang) {
+        return VoiceFiles.FR.equals(lang) ? BrainFr.routeLike(text) : VoiceFiles.ES.equals(lang) ? BrainEs.routeLike(text) : routeLike(text);
     }
 
     // ---- the intent model (same as train.py) ----
@@ -134,7 +164,7 @@ final class Brain {
     }
 
     Map<Integer, Float> features(String text) {
-        List<String> t = tokens(text);
+        List<String> t = fr ? BrainFr.tokens(text) : es ? BrainEs.tokens(text) : tokens(text);
         List<String> f = new ArrayList<String>();
         for (String x : t) f.add("w|" + x);
         List<String> seq = new ArrayList<String>();
@@ -176,7 +206,8 @@ final class Brain {
         for (int i = 0; i < k; i++) sum += Math.exp(z[i] - z[best]);
         m.intent = labels[best];
         m.confidence = (float) (1 / sum);
-        slots(c, m);
+        m.lang = lang;
+        if (fr) BrainFr.slots(c, m); else if (es) BrainEs.slots(c, m); else slots(c, m);
         return m;
     }
 

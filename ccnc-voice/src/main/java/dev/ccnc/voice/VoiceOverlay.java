@@ -14,6 +14,7 @@ import android.view.Gravity;
 import android.view.WindowManager;
 
 import dev.ccnc.common.Themes;
+import dev.ccnc.common.VoiceText;
 
 /**
  * ccNC Voice on screen: a see-through window over whatever is showing, CarPlay included, with ccNC's light along the
@@ -59,6 +60,9 @@ final class VoiceOverlay {
     private final WindowManager wm;
     private final VoiceView view;
     private final Brain brain;
+    /** This open's language (VoiceFiles.lang): French or Spanish when the unit is in it and its pack (ccnc.voice.fr,
+     *  ccnc.voice.es) is installed. Hearing, the model, the replies and the voice all follow it. */
+    private final String lang;
     private final Act act;
     private final Speaker speaker;
     private final Hearing hearing;
@@ -90,14 +94,15 @@ final class VoiceOverlay {
             if (!busy && !answered && !(followUp && s == null)) view.listening(s);   // a follow-up keeps the last answer up
         }
         @Override public void level(float v) { view.mic(v); }
-        @Override public void partial(String words) { view.heard(Brain.digits(words)); }
+        @Override public void partial(String words) { view.heard(shown(words)); }
         @Override public void heard(String text, short[] audio) { if (!followUp) speaker.chime(Earcon.DONE); understand(text, audio); }
         @Override public void nothing(int why) {
             wantEars = false;
             if (why == Hearing.NOT_HEARD && !followUp) speaker.chime(Earcon.DONE);
             if (followUp) { Log.i(Brain.TAG, "no follow-up: closing"); close(); return; }
-            show(new Act.Answer(why == Hearing.NOT_INSTALLED ? "Speech recognition isn't available."
-                    : why == Hearing.NO_MIC ? "The microphone isn't available." : "I didn't catch that."));
+            show(new Act.Answer(why == Hearing.NOT_INSTALLED ? VoiceText.t(lang, "Speech recognition isn't available.", "La reconnaissance vocale n'est pas disponible.", "El reconocimiento de voz no está disponible.")
+                    : why == Hearing.NO_MIC ? VoiceText.t(lang, "The microphone isn't available.", "Le micro n'est pas disponible.", "El micrófono no está disponible.")
+                    : VoiceText.t(lang, "I didn't catch that.", "Je n'ai pas compris.", "No te entendí.")));
         }
     };
 
@@ -106,10 +111,17 @@ final class VoiceOverlay {
         Themes.apply(app);
         wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         view = new VoiceView(app);
-        brain = Brain.get(app);
+        String lang = VoiceFiles.lang(app);
+        Brain b = Brain.get(app, lang);
+        if (b == null && !VoiceFiles.EN.equals(lang)) { Log.w(Brain.TAG, "no " + lang + " model: English"); lang = VoiceFiles.EN; b = Brain.get(app); }
+        brain = b;
+        this.lang = lang;
+        Log.i(Brain.TAG, "language: " + lang);
+        view.lang = lang;
         act = new Act(app);
-        speaker = new Speaker(app);
+        speaker = new Speaker(app, lang);
         hearing = new Hearing(app);
+        hearing.lang = lang;
         hearing.lead = speaker.chimeMs() + 60;   // the room tail too
         view.setOnTap(new VoiceView.Tap() { @Override public void tapped() {
             if (answered) listen(false); else close();
@@ -168,7 +180,7 @@ final class VoiceOverlay {
         if (!wantEars || !attached) return;
         if (Build.VERSION.SDK_INT >= 23 && app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             wantEars = false;
-            show(new Act.Answer("Voice needs the microphone."));
+            show(new Act.Answer(VoiceText.t(lang, "Voice needs the microphone.", "Voice a besoin du micro.", "Voice necesita el micrófono.")));
             return;
         }
         // debug builds: --es wav /path/to/16khz-mono.wav hears a recording instead of the microphone (for the emulator)
@@ -187,12 +199,12 @@ final class VoiceOverlay {
         speaker.stop();
         view.speaking(false);
         view.listening(null);
-        view.heard(Brain.digits(said));
+        view.heard(shown(said));
         view.thinking();
-        if (brain == null) { show(new Act.Answer("Voice isn't available.")); return; }
+        if (brain == null) { show(new Act.Answer(VoiceText.t(lang, "Voice isn't available.", "Voice n'est pas disponible.", "Voice no está disponible."))); return; }
         Brain.Meaning m = brain.understand(app, said);
         // a route request the phrase list turned into a car change or nothing ("take me to the light red"): hear it again too
-        boolean misheard = Brain.routeLike(said) && (Brain.CHANGES_CAR.matcher(m.intent).find() || "other".equals(m.intent)
+        boolean misheard = brain.routeLikeHere(said) && (Brain.CHANGES_CAR.matcher(m.intent).find() || "other".equals(m.intent)
                 || m.confidence < Brain.SURE);
         // a follow-up that isn't a request (the people in the car talking to each other): just close
         if (followUp && !misheard && ("other".equals(m.intent) || m.confidence < Brain.SURE)) {
@@ -206,13 +218,16 @@ final class VoiceOverlay {
                 if (t != turn || !attached) return;
                 Log.i(Brain.TAG, "heard again: " + text);
                 Brain.Meaning again = text == null || text.isEmpty() ? null : brain.understand(app, text);
-                if (again != null && "nav.place".equals(again.intent)) { view.heard(Brain.digits(text)); act(t, again); }
+                if (again != null && "nav.place".equals(again.intent)) { view.heard(shown(text)); act(t, again); }
                 else act(t, brain.understand(app, said));
             } });
             return;
         }
         act(t, m);
     }
+
+    /** The words heard as the screen shows them (numbers as digits), in this open's language. */
+    private String shown(String words) { return brain != null ? brain.display(words) : words; }
 
     private void act(final int t, Brain.Meaning m) {
         act.run(m, new Act.Done() { @Override public void answer(Act.Answer a) {

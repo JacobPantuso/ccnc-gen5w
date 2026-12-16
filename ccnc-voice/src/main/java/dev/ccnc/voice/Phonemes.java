@@ -398,7 +398,7 @@ final class Phonemes {
     static List<String> sentences(String text) {
         List<String> out = new ArrayList<String>();
         // not inside 21.5, nor after "p.m." mid-sentence, nor after St. / Dr. (St. Clair)
-        for (String s : text.split("(?<=[.?!])(?<!\\b(?:St|Dr|Mt|Ft)\\.)\\s+(?=[A-Z0-9“\"])")) {
+        for (String s : text.split("(?<=[.?!])(?<!\\b(?:St|Dr|Mt|Ft)\\.)\\s+(?=[\\p{Lu}0-9“\"«])")) {   // also É, À, « (French)
             s = s.trim();
             if (s.length() > 0) out.add(s);
         }

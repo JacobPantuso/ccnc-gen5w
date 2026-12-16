@@ -28,40 +28,45 @@ public final class VoiceReceiver extends BroadcastReceiver {
         final Context app = c.getApplicationContext();
         new Thread(new Runnable() { @Override public void run() {
             int code = FAILED;
-            String say = "That didn't work.", big = "";
+            String lang = dev.ccnc.common.VoiceText.lang(i);   // the replies in the language Voice heard
+            String say = T(lang, "That didn't work.", "Ça n'a pas marché.", "No funcionó."), big = "";
             try {
                 String cmd = String.valueOf(i.getStringExtra("cmd"));
                 Log.i(TAG, "voice: " + cmd);
                 VehicleSectionUsm u;
                 boolean running = ConditioningService.indicator(app) == 1 || ConditioningService.state() != ConditioningService.OFF;
                 if (cmd.equals("ev.condition_off")) {
-                    if (running) { ConditioningService.stop(app); code = DONE; say = "I've stopped battery preconditioning."; big = "Off"; }
-                    else { code = UNAVAILABLE; say = "Battery preconditioning isn't on."; big = "Off"; }
+                    if (running) { ConditioningService.stop(app); code = DONE; say = T(lang, "I've stopped battery preconditioning.", "J'ai arrêté le préconditionnement de la batterie.", "Detuve el preacondicionamiento de la batería."); big = T(lang, "Off", "Arrêt", "Apagado"); }
+                    else { code = UNAVAILABLE; say = T(lang, "Battery preconditioning isn't on.", "Le préconditionnement de la batterie n'est pas activé.", "El preacondicionamiento de la batería no está activado."); big = T(lang, "Off", "Arrêt", "Apagado"); }
                 } else if (cmd.equals("ev.condition_on")) {
-                    if (running) { code = UNAVAILABLE; say = "Battery preconditioning is already on."; big = "On"; }
-                    else if (EvConditioning.unsupported(app, u = usm(app), EvConditioning.KEY)) { code = UNAVAILABLE; say = "That didn't work."; big = "Off"; }
-                    else if (EvConditioning.modeOff(app, u, EvConditioning.KEY)) { code = UNAVAILABLE; say = "Battery conditioning mode is off in Setup."; big = "Off"; }
-                    else if (EvConditioning.notReady(app)) { code = UNAVAILABLE; say = "Turn the car on first."; big = "Off"; }
+                    if (running) { code = UNAVAILABLE; say = T(lang, "Battery preconditioning is already on.", "Le préconditionnement de la batterie est déjà activé.", "El preacondicionamiento de la batería ya está activado."); big = T(lang, "On", "Activé", "Encendido"); }
+                    else if (EvConditioning.unsupported(app, u = usm(app), EvConditioning.KEY)) { code = UNAVAILABLE; say = T(lang, "That didn't work.", "Ça n'a pas marché.", "No funcionó."); big = T(lang, "Off", "Arrêt", "Apagado"); }
+                    else if (EvConditioning.modeOff(app, u, EvConditioning.KEY)) { code = UNAVAILABLE; say = T(lang, "Battery conditioning mode is off in Setup.",
+                            "Le mode de conditionnement de la batterie est désactivé dans la configuration.", "El modo de acondicionamiento de la batería está desactivado en Setup."); big = T(lang, "Off", "Arrêt", "Apagado"); }
+                    else if (EvConditioning.notReady(app)) { code = UNAVAILABLE; say = T(lang, "Turn the car on first.", "Allumez d'abord la voiture.", "Primero enciende el auto."); big = T(lang, "Off", "Arrêt", "Apagado"); }
                     else {
                         ConditioningService.start(app);
                         code = DONE;
-                        say = "I've requested the vehicle to enable preconditioning. It may take about 2 minutes to activate.";
-                        big = "Requested";
+                        say = T(lang, "I've requested the vehicle to enable preconditioning. It may take about 2 minutes to activate.",
+                                "J'ai demandé le préconditionnement à la voiture. Il peut falloir environ 2 minutes.", "Le pedí al vehículo que active el preacondicionamiento. Puede tardar unos 2 minutos en activarse.");
+                        big = T(lang, "Requested", "Demandé", "Solicitado");
                     }
                 } else {
-                    code = UNAVAILABLE; say = "I can't do that with Setup yet.";
+                    code = UNAVAILABLE; say = T(lang, "I can't do that with Setup yet.", "Je ne sais pas encore faire ça avec la configuration.", "Todavía no puedo hacer eso con Setup.");
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "voice command failed", t);
             }
             android.os.Bundle card = new android.os.Bundle();
             card.putString("icon", "ev");
-            card.putString("title", "Battery Conditioning");
+            card.putString("title", T(lang, "Battery Conditioning", "Conditionnement de la batterie", "Acondicionamiento de la batería"));
             card.putString("sub", "");
             card.putString("big", big);
             try { r.setResult(code, say, big.isEmpty() ? null : card); } finally { r.finish(); }
         } }, "ccncSetupVoice").start();
     }
+
+    private static String T(String lang, String en, String fr, String es) { return dev.ccnc.common.VoiceText.t(lang, en, fr, es); }
 
     /** The stock EV app's table, given up to 1.5 s to answer for the Mode checkmark (it never does on a car without it). */
     private static VehicleSectionUsm usm(Context c) {

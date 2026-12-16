@@ -8,6 +8,11 @@ so the unit plays them at once instead of making them on its slow CPU. Run by bu
 The phonemes of each sentence come from Phonemes.java itself (tts/Ipa.java). Each sound is kept in the cache dir by its
 phonemes, so a build only makes the sentences that are new; sentences that sound the same share one. The unit has no
 dictionary, so it looks each sound up by its sentence's text (Phonemes.key). Needs macOS's afconvert for AAC.
+    prerender.py --lang fr|es <java classes> <venv-<lang> python> <model.onnx> <voice-fr.style> <vocab.json> <cache dir> <out dir>
+
+French (the ccnc.voice.fr pack): the replies are tts/phrases_fr.py, cut into pieces by Phonemes.java (Ipa --pieces) and
+written as phonemes by tts/ipa_fr.py with tts/dl/venv-fr's Python (espeak-ng, build-time only); use a cache dir of its
+own (sounds no reply uses are removed from it).
 Output: bank.<part>.dat (the AAC files one after another, a new part every PART bytes at most) and bank.idx
 ("key<TAB>part<TAB>offset<TAB>length" per line). Parts, because NEMESIS holds each file of a package in memory while it
 installs it, and the ccNC Voice package carries the bank as files.
@@ -74,12 +79,18 @@ def render(job):
     return ipa, path
 
 
-def main(classes, lexicon, model, style, vocab, cache, out):
+def main(classes, lexicon, model, style, vocab, cache, out, lang=None):
     here = os.path.dirname(os.path.abspath(__file__))
-    phrases = subprocess.run([sys.executable, "-I", os.path.join(here, "phrases.py")], check=True,
-                             capture_output=True, text=True).stdout
-    lines = subprocess.run(["java", "-cp", classes, "dev.ccnc.voice.Ipa", lexicon], input=phrases, check=True,
-                           capture_output=True, text=True, encoding="utf-8").stdout.splitlines()
+    phrases = subprocess.run([sys.executable, "-I", os.path.join(here, "phrases_%s.py" % lang if lang else "phrases.py")], check=True,
+                             capture_output=True, text=True, encoding="utf-8").stdout
+    if lang:   # lexicon: tts/dl/venv-<lang>'s Python, for ipa_<lang>.py
+        pieces = subprocess.run(["java", "-cp", classes, "dev.ccnc.voice.Ipa", "--pieces"], input=phrases, check=True,
+                                capture_output=True, text=True, encoding="utf-8").stdout
+        lines = subprocess.run([lexicon, "-I", os.path.join(here, "ipa_%s.py" % lang)], input=pieces, check=True,
+                               capture_output=True, text=True, encoding="utf-8").stdout.splitlines()
+    else:
+        lines = subprocess.run(["java", "-cp", classes, "dev.ccnc.voice.Ipa", lexicon], input=phrases, check=True,
+                               capture_output=True, text=True, encoding="utf-8").stdout.splitlines()
     keys = {}   # Phonemes.key -> phonemes: the app finds a sound by its sentence's text
     for line in lines:
         k, _, p = line.partition("\t")
@@ -133,4 +144,8 @@ def main(classes, lexicon, model, style, vocab, cache, out):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:8])
+    if sys.argv[1] == "--lang":
+        assert sys.argv[2] in ("fr", "es"), "no %s pack" % sys.argv[2]
+        main(*sys.argv[3:10], lang=sys.argv[2])
+    else:
+        main(*sys.argv[1:8])
