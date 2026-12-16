@@ -101,6 +101,7 @@ public final class VolumeOsdService extends Service {
             CallOverlay.install(this);
             VoiceKey.install(this);
             UsbWatch.install(this);
+            CamLaunch.install(this);
         }
         return START_STICKY;
     }
@@ -133,8 +134,13 @@ public final class VolumeOsdService extends Service {
         }
     }
 
+    /** ccNC Voice's amplifier channel while it listens or speaks (-1: none); poll thread reads it. */
+    private volatile int voiceChannel = -1;
+    private volatile long voiceUntil;
+
     /** The system's own name for the stream's volume group (what the stock strip showed, e.g. "Media"). */
     private String label(int st) {
+        if (st == voiceChannel && android.os.SystemClock.uptimeMillis() < voiceUntil) return "Voice";
         String n = names.get(st);
         if (n != null) return n;
         int group = -1, type = -1, typeGroup = -1;
@@ -255,6 +261,14 @@ public final class VolumeOsdService extends Service {
             @Override public void onPhoneChanged() { scheduleConn(); }
         });
         phoneInfo.start();
+        // ccNC Voice says which amplifier channel it is using: over CarPlay that's CarPlay's navigation-prompt channel,
+        // whose level Voice sets to its own while it talks, so the knob there is Voice's volume and says so.
+        registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                voiceChannel = i.getIntExtra("channel", -1);
+                voiceUntil = android.os.SystemClock.uptimeMillis() + 120000;   // never stuck if Voice dies mid-turn
+            }
+        }, new IntentFilter("dev.ccnc.voice.CHANNEL"), "dev.ccnc.permission.VOICE", null);
         IntentFilter f = new IntentFilter(Projection.ACTION_MODE_AVAILABLE);
         f.addAction(Projection.ACTION_PP_STATUS);
         registerReceiver(new BroadcastReceiver() {

@@ -10,6 +10,9 @@
     <!-- ccNC Voice's commands: only apps signed with ccNC's key can send them. -->
     <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
     <uses-permission android:name="dev.ccnc.permission.VOICE" />
+    <!-- CamLaunch opens ccNC Camera's screen (declared in both apps, so the install order doesn't matter). -->
+    <permission android:name="dev.ccnc.permission.CAMERA" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- UsbWatch: the file names on a USB stick. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
