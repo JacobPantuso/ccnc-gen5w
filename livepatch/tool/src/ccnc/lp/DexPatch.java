@@ -45,6 +45,12 @@
  *            site (EV_Service, "lunch Battery Warning Activity") becomes a broadcast with the same extras that ccNC Home
  *            answers with its own popup (see lowbattery() below), and its request that CarPlay give up the screen first
  *            becomes nops (ccNC's popup is an overlay over CarPlay).
+ *   voicekey the stock voice app (HKMC_VoiceHandler.odex) no longer answers the steering wheel voice button
+ *            (KEYCODE_SHORTCUT_PTT 264): ccNC Home opens ccNC Voice instead. See voicekey() below.
+ *   camview  the stock camera app's surround-view screen (HKMC_RearCamera.odex, AvmMode) stays hidden in P, R and D
+ *            while ccNC Camera is in front, which draws over the picture with RCTA and the door icon; stock still runs
+ *            the camera and the module, and shows its screen if ccNC Camera isn't in front, for parking assist or a
+ *            camera error. Test build, fitted to one firmware. See camview() below.
  *
  * Classes and methods are found by stable names, string constants and code shape, never by the
  * obfuscated names (ClimateManager.aa/mD, RightScreenHome k/r), so one tool fits any firmware where
@@ -87,7 +93,7 @@ public final class DexPatch {
                 System.exit(d.run(a[1], false));
             }
             if (a.length != 3) {
-                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery> <in> <out> | check <mode> <in>");
+                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|voicekey|camview> <in> <out> | check <mode> <in>");
                 System.exit(2);
             }
             Apk[] apk = new Apk[1];
@@ -123,6 +129,8 @@ public final class DexPatch {
         if (mode.equals("avoff")) return avoff(write);
         if (mode.equals("usbfiles")) return usbfiles(write);
         if (mode.equals("lowbattery")) return lowbattery(write);
+        if (mode.equals("voicekey")) return voicekey(write);
+        if (mode.equals("camview")) return camview(write);
         throw new Fail("unknown mode " + mode);
     }
 
@@ -314,6 +322,63 @@ public final class DexPatch {
         if (!ok) throw new Fail("usbfiles: another code shape");
         if (write) for (int i = 0; i < neu.length; i++) p2(at + 2 * (site + i), neu[i]);
         say("usbfiles: popup/a.show @" + site + (write ? " -> no dialog, close step only" : " patchable"));
+        return PATCHABLE;
+    }
+
+    static final int PTT = 0x108, PTT_REAR = 0x120, PTT_GONE = 0x7fff0108;
+
+    /*
+     * The stock voice app and the steering wheel voice button. The car (automotive-service, ModeKeyDispatcher.
+     * handleKeyForService) sends every key, this one included, to every listener of mode 0x76 with metaState 3, and the
+     * voice app acts on the button only there: its key listener posts a runnable whose execute()V (the one method with
+     * the log line "onKeyForService - no return") switches on the key code,
+     *     sparse-switch {0x6, 0x5b, 0x108 PTT, 0x120 rear PTT, 0x126}
+     * The 0x108 case is taken out of that table: its key becomes PTT_GONE (no key code; still the largest, so the
+     * keys stay sorted) with the same target. A front PTT then goes to the switch's default ("no return": nothing
+     * happens); the rear seat's PTT and every other key are handled as before, and so is the button inside the voice
+     * app's own screens (their own key handling). ccNC Home's VoiceKey opens ccNC Voice on the button.
+     */
+    int voicekey(boolean write) {
+        final String P = "Lcom/mobis/voicehandler/";
+        int sNo = stringIdx("onKeyForService - no return");
+        if (sNo < 0) throw new Fail("voicekey: not the stock voice app");
+        int[] exec = null;
+        for (int c = 0; c < cdefN; c++) {
+            if (!typeName(u4(cdefOff + c * 32)).startsWith(P)) continue;
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !methName(m[0]).equals("execute") || !protoStr(m[0]).equals("()V") || !refsString(m, sNo)) continue;
+                if (exec != null) throw new Fail("voicekey: two key handlers");
+                exec = m;
+            }
+        }
+        if (exec == null) throw new Fail("voicekey: no key handler");
+        int at = exec[2] + 16, n = u4(exec[2] + 12), stock = -1, done = -1;
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            if (u2(at + 2 * pc) != 0x0200) continue;
+            int k = u2(at + 2 * pc + 2);
+            boolean front = false, rear = false, gone = false;
+            for (int i = 0; i < k; i++) {
+                int key = u2(at + 2 * pc + 4 + 4 * i) | u2(at + 2 * pc + 6 + 4 * i) << 16;
+                if (key == PTT) front = true;
+                if (key == PTT_REAR) rear = true;
+                if (key == PTT_GONE) gone = true;
+            }
+            if (!rear) continue;
+            if (front && !gone) { if (stock >= 0) throw new Fail("voicekey: two PTT switches"); stock = pc; }
+            else if (gone && !front) { if (done >= 0) throw new Fail("voicekey: two PTT switches"); done = pc; }
+            else if (front) throw new Fail("voicekey: partly patched");
+        }
+        if (stock < 0 && done >= 0) return DONE;
+        if (stock < 0 || done >= 0) throw new Fail("voicekey: no PTT switch");
+        int k = u2(at + 2 * stock + 2), ko = at + 2 * stock + 4, to = ko + 4 * k;
+        int[] keys = new int[k], tg = new int[k];
+        for (int i = 0; i < k; i++) { keys[i] = u2(ko + 4 * i) | u2(ko + 4 * i + 2) << 16; tg[i] = u2(to + 4 * i) | u2(to + 4 * i + 2) << 16; }
+        for (int i = 1; i < k; i++) if (keys[i] <= keys[i - 1]) throw new Fail("voicekey: switch keys not sorted");
+        if (keys[k - 1] >= PTT_GONE) throw new Fail("voicekey: another switch shape");
+        int j = 0, t = 0;
+        for (int i = 0; i < k; i++) if (keys[i] == PTT) t = tg[i]; else { if (write) { p4(ko + 4 * j, keys[i]); p4(to + 4 * j, tg[i]); } j++; }
+        if (write) { p4(ko + 4 * j, PTT_GONE); p4(to + 4 * j, t); }
+        say("voicekey: " + typeName(methClass(exec[0])) + "execute switch @" + stock + (write ? " -> PTT 0x108 not handled" : " patchable"));
         return PATCHABLE;
     }
 
@@ -1153,6 +1218,392 @@ public final class DexPatch {
     }
 
     void p4(int o, int v) { p2(o, v & 0xffff); p2(o + 2, v >>> 16); }
+
+    // ---------------------------------------------------------------- camview
+
+    static final String AVM = "Lcom/hkmc/system/app/rearcamera/services/AvmMode;";
+    static final int CV_HIDDEN = 4;     // View.INVISIBLE: stock only ever sets 0 / 8 on the window, so 4 means "camview hid it"
+
+    /* AvmMode.aI()V, the one place stock shows its window (from E(int), on the UI thread). Stock:
+     *     if (fL()) c(17, 300) else aL.show-if-gone;  dJ();  if (mView GONE) mView.setVisibility(VISIBLE);  c(19, 500)
+     * camview, same 54 units and registers (v5 = this):
+     *     if (fL()) c(17, 300) else aL.setVisibility(VISIBLE);  dJ();
+     *     mView.setVisibility(fL() ? VISIBLE : INVISIBLE);  c(36, 0);  c(19, 500)
+     * fL() = vehicle-settings camera mode (left stock). Revisions 11..13 also left the parking-assist (RSPA) view (jX)
+     * shown; revision 14 hides it too: ccNC Camera draws stock's own RSPA screens (Rspa.java). setVisibility(VISIBLE) on a visible view, and on a visible SurfaceView, changes nothing.
+     * Message 36 starts the watchdog below. INVISIBLE takes the window off screen and out of touch like GONE does. */
+    static final int[] CV_AI_STOCK = {
+        0x0413, 0x0008, 0x0312, 0x1070, 0x08c5, 0x0005, 0x000a, 0x0038, 0x0021, 0x0013, 0x0011, 0x0116, 0x012c,
+        0x4070, 0x0889, 0x2105, 0x1070, 0x089c, 0x0005, 0x50f4, 0x0084, 0x10f8, 0x00fd, 0x0000, 0x000a, 0x4033, 0x0007,
+        0x50f4, 0x0084, 0x20f8, 0x023a, 0x0030, 0x0013, 0x0013, 0x0116, 0x01f4, 0x4070, 0x0889, 0x2105, 0x000e,
+        0x50f4, 0x0070, 0x10f8, 0x00fd, 0x0000, 0x000a, 0x4033, 0xffe2, 0x50f4, 0x0070, 0x20f8, 0x023a, 0x0030, 0xdb28};
+    static final int[] CV_AI_NEW = {
+        0x0312,                                 //  0 const/4 v3, 0
+        0x1070, 0x08c5, 0x0005,                 //  1 invoke-direct {v5} fL()Z
+        0x040a,                                 //  4 move-result v4
+        0x0438, 0x002b,                         //  5 if-eqz v4, 48
+        0x0013, 0x0011, 0x0116, 0x012c,         //  7 v0 = 17, v1:v2 = 300
+        0x4070, 0x0889, 0x2105,                 // 11 c(17, 300)
+        0x1070, 0x089c, 0x0005,                 // 14 dJ()
+        0x50f4, 0x0084,                         // 17 v0 = mView
+        0x0439, 0x000b,                         // 19 if-nez v4 (settings camera), 30
+        0x0000, 0x0000, 0x0000, 0x0000,         // 21 (was: P only) every gear
+        0x0000, 0x0000,                         // 25 (was: v1 = jX) RSPA too: ccNC Camera draws it (revision 14)
+        0x0000, 0x0000,                         // 27 (was: if-nez v1, 30)
+        0x4312,                                 // 29 const/4 v3, INVISIBLE
+        0x20f8, 0x023a, 0x0030,                 // 30 mView.setVisibility(v3)
+        0x0313, 0x0024, 0x0116, 0x0000,         // 33 v3 = 36, v1:v2 = 0
+        0x4070, 0x0889, 0x2135,                 // 37 c(36, 0): the watchdog's first tick, at once
+        0x0313, 0x0013, 0x0116, 0x01f4,         // 40 v3 = 19, v1:v2 = 500
+        0x4070, 0x0889, 0x2135,                 // 44 c(19, 500)
+        0x000e,                                 // 47 return-void
+        0x50f4, 0x0070,                         // 48 v0 = aL (the GL surface)
+        0x20f8, 0x023a, 0x0030,                 // 50 aL.setVisibility(VISIBLE)
+        0xd928};
+
+    /* aI() as revisions 11..13 wrote it: the RSPA view (jX) left stock's window shown. */
+    static final int[] CV_AI_V13 = {
+        0x0312, 0x1070, 0x08c5, 0x0005, 0x040a, 0x0438, 0x002b, 0x0013, 0x0011, 0x0116, 0x012c, 0x4070, 0x0889,
+        0x2105, 0x1070, 0x089c, 0x0005, 0x50f4, 0x0084, 0x0439, 0x000b, 0x0000, 0x0000, 0x0000, 0x0000, 0x51f2,
+        0x0298, 0x0139, 0x0003, 0x4312, 0x20f8, 0x023a, 0x0030, 0x0313, 0x0024, 0x0116, 0x0000, 0x4070, 0x0889,
+        0x2135, 0x0313, 0x0013, 0x0116, 0x01f4, 0x4070, 0x0889, 0x2135, 0x000e, 0x50f4, 0x0070, 0x20f8, 0x023a,
+        0x0030, 0xd928};
+
+    /* aI() as revisions 8..10 wrote it: hidden in P only, first watchdog tick after 200 ms. */
+    static final int[] CV_AI_V10 = {
+        0x0312, 0x1070, 0x08c5, 0x0005, 0x040a, 0x0438, 0x002b, 0x0013, 0x0011, 0x0116, 0x012c, 0x4070, 0x0889,
+        0x2105, 0x1070, 0x089c, 0x0005, 0x50f4, 0x0084, 0x0439, 0x000b, 0x51f2, 0x03dc, 0x0138, 0x0007, 0x51f2,
+        0x0298, 0x0139, 0x0003, 0x4312, 0x20f8, 0x023a, 0x0030, 0x0313, 0x0024, 0x0116, 0x00c8, 0x4070, 0x0889,
+        0x2135, 0x0313, 0x0013, 0x0116, 0x01f4, 0x4070, 0x0889, 0x2135, 0x000e, 0x50f4, 0x0070, 0x20f8, 0x023a,
+        0x0030, 0xd928};
+                                // 53 goto 14
+
+    /* AvmMode's UI handler (P.handleMessage), case 36: stock writes one EventLog entry (1555001) after startPreview.
+     * camview revision 11, units T..T+145 (T+146, the case's goto/16 to return, is kept). On entry v0 is the message's
+     * copy (Message.obtain(msg)), v8 = this; then v0 = AvmMode, v1 = mView, v2/v3 references or null, ints only in
+     * v4..v7 (the GC register maps mark v1 and, at some points, v2/v3). v7 = msg.arg1 = ticks since the watchdog started:
+     * aI() starts it at once (sendEmptyMessage: arg1 0), onGearPStatus kicks it when P ends, and it reposts itself every
+     * 200 ms with arg1 + 1 (Handler.obtainMessage(III), vtable 0x16; sendMessageDelayed, 0x2a; Message.arg1 @0x2c).
+     *   - window GONE: stop.
+     *   - module off (aM == 1): the first 10 ticks (2 s) as PARK (it may not be on yet); in R (pg, the reverse signal)
+     *     as PARK for as long as it lasts; in P and D the window is set GONE and the watchdog stops. Stock's own hide,
+     *     aJ(), only hides a VISIBLE window, so a window camview left INVISIBLE when the camera closed would otherwise
+     *     stay, and revision 11 showed it again in D with the module off (car, 2026-12-15 18:57).
+     *   - RSPA (jX): no rule of its own since revision 14 (ccNC Camera draws stock's RSPA screens); before, shown.
+     *   - error screen (jJ, no camera signal, which only stock's camera device can see): ERROR_SCREEN_ON is broadcast
+     *     every tick (stock's own d(String)); ccNC Camera draws the error screen while they keep coming, and stock's own
+     *     receiver only re-shows the error it already has (t(1)). The window stays as the other rules say.
+     *   - revision 13: RCTA (cB, cC), the door / mirror icon and the emergency-text modes 22/23 (cX) no longer show it;
+     *     ccNC Camera draws RCTA and the door icon from the same PgsStatusListener / AvmStatusListener callbacks.
+     *   - P (pi): left as it is; isAlphaReady kept set while hidden.
+     *   - R / D: ccNC Camera the top activity (stock's own
+     *     isTopActivity z.a(Context, String), class name "com.hkmc.intent.action.CAMERA_APP_START"; this odex can't hold a
+     *     new string): hidden. Otherwise, while hidden in the first 9 ticks (1.8 s, about 2 s from R; the grace for ccNC Camera to come up:
+     *     0.3 s with its process running, 0.9 s from a cold start on the car): CAMERA_APP_START is broadcast (stock's own d(String); ccNC Camera drops repeats) and it stays hidden;
+     *     after that it is shown, and the broadcast is sent while stock shows.
+     * aI() hides the window from the start in every gear (but the vehicle-settings camera), so out of P stock's
+     * screen shows only when ccNC Camera isn't in front 1.8 s after the camera starts, or later within 200 ms of it
+     * going (crash, close, focus), from stock's own handler. Hidden, the window's GL clear surface never
+     * draws and startPreview() waits for isAlphaReady (retry every 50 ms): the watchdog sets it from its first tick, so
+     * the picture starts as fast as with the window shown. Message 13 is stock's cover-down retry, which skips while the
+     * window isn't VISIBLE: resent when the window is shown again. */
+    static final int CV_W_LEN = 146;
+    static final int[] CV_W_NEW = {
+        0x07f2, 0x002c,                             //   0 v7 = msg.arg1 (ticks since the watchdog started; 0 from aI / onGearPStatus)
+        0x80f4, 0x001c,                             //   2 v0 = this.v (AvmMode)
+        0x01f4, 0x0084,                             //   4 v1 = mView
+        0x0212, 0x0312,                             //   6 v2 = v3 = null
+        0x10f8, 0x00fd, 0x0001, 0x040a,             //   8 v4 = mView.getVisibility()
+        0x0513, 0x0008,                             //  12 v5 = GONE
+        0x5432, 0x0084,                             //  14 if-eq v4, v5, END (window closed)
+        0x05f2, 0x0330, 0x1612,                     //  16 v5 = aM, v6 = 1
+        0x6533, 0x0010,                             //  19 if-ne v5, v6, ON
+        0x0613, 0x000a, 0x6734, 0x0039,             //  21 module off: the first 10 ticks (2 s, it may not be on yet) -> PARK
+        0x05f2, 0x03d4, 0x0539, 0x0035,             //  25 R (pg, the reverse signal): keep watching -> PARK
+        0x0513, 0x0008, 0x20f8, 0x023a, 0x0051,     //  29 P / D: mView.setVisibility(GONE), as stock's aJ() does only to a VISIBLE window
+        0x7028,                                     //  34 goto END
+        0x05f2, 0x0284, 0x0538, 0x0007,             //  35 jJ (camera error screen) off -> NOERR
+        0x031a, 0x0767,                             //  39 v3 = "com.hkmc.intent.action.ERROR_SCREEN_ON"
+        0x2071, 0x07ee, 0x0030,                     //  41 AvmMode.a(avm, v3): broadcast it; ccNC Camera draws the error screen (stock gets its own copy: t(1), already shown)
+        0x05f2, 0x03dc, 0x0539, 0x0022,             //  44 pi (gear P) -> PARK
+        0x031a, 0x075d,                             //  48 v3 = "com.hkmc.intent.action.CAMERA_APP_START"
+        0x2071, 0x0dbd, 0x0030, 0x050a,             //  50 v5 = z.a(avm, v3): isTopActivity
+        0x0538, 0x000c,                             //  54 if-eqz v5, NOTTOP
+        0x4512, 0x5432, 0x0005,                     //  56 ccNC Camera in front: hidden already -> SETAI
+        0x20f8, 0x023a, 0x0051,                     //  59 mView.setVisibility(INVISIBLE)
+        0x1512, 0x05f5, 0x0338,                     //  62 aI (isAlphaReady) = true: hidden, the GL clear surface never draws and startPreview() waits for it
+        0x1e28,                                     //  65 goto REPOST
+        0x0438, 0x000a,                             //  66 visible -> BC
+        0x0613, 0x0009, 0x6735, 0x000e,             //  68 hidden, grace (9 ticks, 1.8 s; about 2 s from R) over -> SHOW
+        0x2071, 0x07ee, 0x0030,                     //  72 AvmMode.a(avm, v3): d(String), broadcast CAMERA_APP_START (opens ccNC Camera)
+        0xf328,                                     //  75 goto SETAI
+        0x2071, 0x07ee, 0x0030,                     //  76 stock showing: broadcast CAMERA_APP_START
+        0x1028,                                     //  79 goto REPOST
+        0x4512, 0x5432, 0xffed,                     //  80 hidden -> SETAI
+        0x0c28,                                     //  83 goto REPOST
+        0x0438, 0x000b,                             //  84 visible already -> REPOST
+        0x0512, 0x20f8, 0x023a, 0x0051,             //  86 mView.setVisibility(VISIBLE)
+        0x0413, 0x000d, 0x2071, 0x0896, 0x0040,     //  90 AvmMode.d(avm, 13): f(13), cover-down retry
+        0x0413, 0x0024, 0x2071, 0x088c, 0x0040,     //  95 AvmMode.c(avm, 36): s(36), remove pending
+        0x05d8, 0x0107, 0x0612,                     // 100 v5 = ticks + 1, v6 = 0
+        0x40f8, 0x0016, 0x6548, 0x020c,             // 103 v2 = obtainMessage(36, ticks + 1, 0)
+        0x0616, 0x00c8, 0x40f8, 0x002a, 0x7628,     // 107 sendMessageDelayed(v2, 200)
+        0x2228};                                    // 112 goto END
+    /* case 36 as revision 13 wrote it (RSPA still showed stock's window). */
+    static final int[] CV_W_V6 = {
+        0x07f2, 0x002c, 0x80f4, 0x001c, 0x01f4, 0x0084, 0x0212, 0x0312, 0x10f8, 0x00fd, 0x0001, 0x040a, 0x0513,
+        0x0008, 0x5432, 0x0084, 0x05f2, 0x0330, 0x1612, 0x6533, 0x0010, 0x0613, 0x000a, 0x6734, 0x003d, 0x05f2,
+        0x03d4, 0x0539, 0x0039, 0x0513, 0x0008, 0x20f8, 0x023a, 0x0051, 0x7028, 0x05f2, 0x0298, 0x0539, 0x0033,
+        0x05f2, 0x0284, 0x0538, 0x0007, 0x031a, 0x0767, 0x2071, 0x07ee, 0x0030, 0x05f2, 0x03dc, 0x0539, 0x0022,
+        0x031a, 0x075d, 0x2071, 0x0dbd, 0x0030, 0x050a, 0x0538, 0x000c, 0x4512, 0x5432, 0x0005, 0x20f8, 0x023a,
+        0x0051, 0x1512, 0x05f5, 0x0338, 0x1e28, 0x0438, 0x000a, 0x0613, 0x0009, 0x6735, 0x000e, 0x2071, 0x07ee,
+        0x0030, 0xf328, 0x2071, 0x07ee, 0x0030, 0x1028, 0x4512, 0x5432, 0xffed, 0x0c28, 0x0438, 0x000b, 0x0512,
+        0x20f8, 0x023a, 0x0051, 0x0413, 0x000d, 0x2071, 0x0896, 0x0040, 0x0413, 0x0024, 0x2071, 0x088c, 0x0040,
+        0x05d8, 0x0107, 0x0612, 0x40f8, 0x0016, 0x6548, 0x020c, 0x0616, 0x00c8, 0x40f8, 0x002a, 0x7628, 0x1e28};
+                                    // 116 goto END                                    // 114 goto END                                    // 140 goto END                                    // 144 goto END                                    // 140 goto END                                    // 141 goto END
+                                                    // 113..145 nop; 146 = END (stock goto/16)
+
+    /* case 36 as revision 12 wrote it (RCTA and the door / mirror icon showed stock's window). */
+    static final int[] CV_W_V5 = {
+        0x07f2, 0x002c, 0x80f4, 0x001c, 0x01f4, 0x0084, 0x0212, 0x0312, 0x10f8, 0x00fd, 0x0001, 0x040a, 0x0513,
+        0x0008, 0x5432, 0x0084, 0x05f2, 0x0330, 0x1612, 0x6533, 0x0010, 0x0613, 0x000a, 0x6734, 0x0055, 0x05f2,
+        0x03d4, 0x0539, 0x0051, 0x0513, 0x0008, 0x20f8, 0x023a, 0x0051, 0x7028, 0x05f2, 0x026c, 0x0539, 0x004b,
+        0x05f2, 0x0264, 0x0539, 0x0047, 0x05f2, 0x0298, 0x0539, 0x0043, 0x05f2, 0x0284, 0x0539, 0x003f, 0x05f2,
+        0x0234, 0x0539, 0x003b, 0x05f2, 0x03dc, 0x0539, 0x0033, 0x02f4, 0x0120, 0x10f8, 0x000b, 0x0002, 0x020c,
+        0x10f8, 0x0030, 0x0002, 0x020c, 0x0238, 0x0008, 0x10f8, 0x00fd, 0x0002, 0x050a, 0x0538, 0x0025, 0x031a,
+        0x075d, 0x2071, 0x0dbd, 0x0030, 0x050a, 0x0538, 0x000c, 0x4512, 0x5432, 0x0005, 0x20f8, 0x023a, 0x0051,
+        0x1512, 0x05f5, 0x0338, 0x1d28, 0x0438, 0x0009, 0x5612, 0x6735, 0x000e, 0x2071, 0x07ee, 0x0030, 0xf428,
+        0x2071, 0x07ee, 0x0030, 0x1028, 0x4512, 0x5432, 0xffee, 0x0c28, 0x0438, 0x000b, 0x0512, 0x20f8, 0x023a,
+        0x0051, 0x0413, 0x000d, 0x2071, 0x0896, 0x0040, 0x0413, 0x0024, 0x2071, 0x088c, 0x0040, 0x05d8, 0x0107,
+        0x0612, 0x40f8, 0x0016, 0x6548, 0x020c, 0x0616, 0x00c8, 0x40f8, 0x002a, 0x7628, 0x0628};
+
+    /* case 36 as revision 11 wrote it (module off out of P for 1 s: a hidden window shown, which stock's aJ() never hides). */
+    static final int[] CV_W_V4 = {
+        0x07f2, 0x002c, 0x80f4, 0x001c, 0x01f4, 0x0084, 0x0212, 0x0312, 0x10f8, 0x00fd, 0x0001, 0x040a, 0x0513,
+        0x0008, 0x5432, 0x0084, 0x05f2, 0x0330, 0x1612, 0x6533, 0x0011, 0x5612, 0x6734, 0x0057, 0x05f2, 0x03dc,
+        0x0539, 0x0078, 0x4512, 0x5433, 0x0075, 0x0512, 0x20f8, 0x023a, 0x0051, 0x6f28, 0x05f2, 0x026c, 0x0539,
+        0x004b, 0x05f2, 0x0264, 0x0539, 0x0047, 0x05f2, 0x0298, 0x0539, 0x0043, 0x05f2, 0x0284, 0x0539, 0x003f,
+        0x05f2, 0x0234, 0x0539, 0x003b, 0x05f2, 0x03dc, 0x0539, 0x0033, 0x02f4, 0x0120, 0x10f8, 0x000b, 0x0002,
+        0x020c, 0x10f8, 0x0030, 0x0002, 0x020c, 0x0238, 0x0008, 0x10f8, 0x00fd, 0x0002, 0x050a, 0x0538, 0x0025,
+        0x031a, 0x075d, 0x2071, 0x0dbd, 0x0030, 0x050a, 0x0538, 0x000c, 0x4512, 0x5432, 0x0005, 0x20f8, 0x023a,
+        0x0051, 0x1512, 0x05f5, 0x0338, 0x1d28, 0x0438, 0x0009, 0x5612, 0x6735, 0x000e, 0x2071, 0x07ee, 0x0030,
+        0xf428, 0x2071, 0x07ee, 0x0030, 0x1028, 0x4512, 0x5432, 0xffee, 0x0c28, 0x0438, 0x000b, 0x0512, 0x20f8,
+        0x023a, 0x0051, 0x0413, 0x000d, 0x2071, 0x0896, 0x0040, 0x0413, 0x0024, 0x2071, 0x088c, 0x0040, 0x05d8,
+        0x0107, 0x0612, 0x40f8, 0x0016, 0x6548, 0x020c, 0x0616, 0x00c8, 0x40f8, 0x002a, 0x7628, 0x0528};
+
+    /* case 36 as revision 10 wrote it (out of P stock's window shown first, hidden once ccNC Camera is in front). */
+    static final int[] CV_W_V3 = {
+        0x80f4, 0x001c, 0x01f4, 0x0084, 0x0212, 0x0312, 0x10f8, 0x00fd, 0x0001, 0x040a, 0x0513, 0x0008, 0x5432,
+        0x0086, 0x05f2, 0x0330, 0x1612, 0x6533, 0x000e, 0x05f2, 0x03dc, 0x0539, 0x007d, 0x4512, 0x5433, 0x007a,
+        0x0512, 0x20f8, 0x023a, 0x0051, 0x7428, 0x05f2, 0x026c, 0x0539, 0x0044, 0x05f2, 0x0264, 0x0539, 0x0040,
+        0x05f2, 0x0298, 0x0539, 0x003c, 0x05f2, 0x0284, 0x0539, 0x0038, 0x05f2, 0x0234, 0x0539, 0x0034, 0x05f2,
+        0x03dc, 0x0539, 0x002c, 0x02f4, 0x0120, 0x10f8, 0x000b, 0x0002, 0x020c, 0x10f8, 0x0030, 0x0002, 0x020c,
+        0x0238, 0x0008, 0x10f8, 0x00fd, 0x0002, 0x050a, 0x0538, 0x001e, 0x031a, 0x075d, 0x2071, 0x0dbd, 0x0030,
+        0x050a, 0x0538, 0x000c, 0x4512, 0x5432, 0x0005, 0x20f8, 0x023a, 0x0051, 0x1512, 0x05f5, 0x0338, 0x1628,
+        0x0439, 0x000a, 0x2071, 0x07ee, 0x0030, 0x1028, 0x4512, 0x5432, 0xfff5, 0x0c28, 0x0438, 0x000b, 0x0512,
+        0x20f8, 0x023a, 0x0051, 0x0413, 0x000d, 0x2071, 0x0896, 0x0040, 0x0413, 0x0024, 0x2071, 0x088c, 0x0040,
+        0x0616, 0x00c8, 0x4071, 0x0854, 0x7640, 0x1828};
+
+    /* case 36 as revision 9 wrote it (P only: the window shown again as soon as P ends). Rewritten to CV_W_NEW. */
+    static final int[] CV_W_V2 = {
+        0x80f4, 0x001c, 0x01f4, 0x0084, 0x0212, 0x0312, 0x10f8, 0x00fd, 0x0001, 0x040a, 0x4512, 0x5433, 0x0087,
+        0x04f2, 0x03dc, 0x0438, 0x0024, 0x04f2, 0x026c, 0x0439, 0x0020, 0x04f2, 0x0264, 0x0439, 0x001c, 0x04f2,
+        0x0298, 0x0439, 0x0018, 0x04f2, 0x0284, 0x0439, 0x0014, 0x04f2, 0x0330, 0x1512, 0x5432, 0x006e, 0x05f5,
+        0x0338, 0x0413, 0x0024, 0x2071, 0x088c, 0x0040, 0x0616, 0x00c8, 0x4071, 0x0854, 0x7640, 0x6028, 0x0512,
+        0x20f8, 0x023a, 0x0051, 0x0413, 0x000d, 0x2071, 0x0896, 0x0040};
+
+    /* case 36 as the first camview (lp-ccnc revision 8, on the car 2026-12-15) wrote it: no isAlphaReady, so the picture
+     * never started while hidden. Recognised and rewritten to CV_W_NEW. */
+    static final int[] CV_W_V1 = {
+        0x80f4, 0x001c, 0x01f4, 0x0084, 0x0212, 0x0312, 0x10f8, 0x00fd, 0x0001, 0x040a, 0x4512, 0x5433, 0x0087,
+        0x04f2, 0x03dc, 0x0438, 0x0022, 0x04f2, 0x026c, 0x0439, 0x001e, 0x04f2, 0x0264, 0x0439, 0x001a,
+        0x04f2, 0x0298, 0x0439, 0x0016, 0x04f2, 0x0284, 0x0439, 0x0012, 0x04f2, 0x0330, 0x1512, 0x5432, 0x006e,
+        0x0413, 0x0024, 0x2071, 0x088c, 0x0040, 0x0616, 0x00c8, 0x4071, 0x0854, 0x7640, 0x6228,
+        0x0512, 0x20f8, 0x023a, 0x0051, 0x0413, 0x000d, 0x2071, 0x0896, 0x0040};
+
+    /* AvmMode's SystemListener (x.onGearPStatus(I)V, a binder thread): units 6..31 load the logger and build its log
+     * line ("onGearPStatus : " + i). camview: if (i != 1) f(36), so the watchdog runs at once when P ends (it runs on the UI
+     * thread; this one can't touch views). pi is set later in this method: if the watchdog runs first it sees P and
+     * looks again 200 ms later. */
+    static final int[] CV_G_STOCK = {
+        0x0512, 0x1412, 0x0313, 0x001d, 0x60f4, 0x0014, 0x00f4, 0x004c,
+        0x001a, 0x0168, 0x0122, 0x0199, 0x1070, 0x0e69, 0x0001, 0x021a, 0x0d26, 0x20f8, 0x003b, 0x0021, 0x010c,
+        0x20f8, 0x0036, 0x0071, 0x010c, 0x10f8, 0x0007, 0x0001, 0x010c, 0x2071, 0x0712, 0x0010,
+        0x4733, 0x0041};
+    static final int[] CV_G_NEW = {
+        0x0512, 0x1412, 0x0313, 0x001d, 0x60f4, 0x0014,      // 4: v0 = this.v (AvmMode)
+        0x4732, 0x0007,                         //  6 if-eq v7(i), v4(1), 13
+        0x0113, 0x0024,                         //  8 v1 = 36
+        0x2071, 0x0896, 0x0010,                 // 10 AvmMode.d(avm, 36): f(36)
+        0x0112, 0x0212,                         // 13 v1 = v2 = null (GC map: the log line's strings were here)
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,   // 15..31 nop
+        0x4733, 0x0041};
+
+    /*
+     * GC: this odex carries precise register maps (RMAP). At every point the maps list, each register they mark as a
+     * reference holds a reference or null in the new code (ints only in registers the maps never mark), and the new
+     * invokes sit where the maps have no line or a compatible one (no line: Dalvik scans that frame conservatively).
+     * Checked against the CAN 250818 maps when this was written.
+     *
+     * Fitted to one firmware (the CAN 250818 HKMC_RearCamera.odex): the method indexes, field offsets and vtable slots
+     * are this file's, every one is checked against its name or its stock accessor first, and all three methods must be
+     * stock (or all three camview) unit for unit. Anything else: no fit, the file stays stock.
+     */
+    int camview(boolean write) {
+        try {
+            return camview0(write);
+        } catch (Fail f) {
+            throw f;
+        } catch (RuntimeException e) {
+            throw new Fail("camview: unexpected code layout (" + e + "); left stock");
+        }
+    }
+
+    private int camview0(boolean write) {
+        final String X = "Lcom/hkmc/system/app/rearcamera/services/x;", P = "Lcom/hkmc/system/app/rearcamera/services/P;";
+        int cA = classDef(AVM), cX = classDef(X), cP = classDef(P);
+        if (cA < 0 || cX < 0 || cP < 0) throw new Fail("camview: not the stock camera app (AvmMode / x / P missing)");
+        // the method indexes the new code calls, by name
+        int[][] want = {
+            {0x08c5}, {0x0889}, {0x089c}, {0x088c}, {0x0896}, {0x0854}, {0x00da}};
+        String[][] wn = {
+            {AVM, "fL", "()Z"}, {AVM, "c", "(IJ)V"}, {AVM, "dJ", "()V"}, {AVM, "c", "(" + AVM + "I)V"},
+            {AVM, "d", "(" + AVM + "I)V"}, {AVM, "b", "(" + AVM + "IJ)V"}, {"Landroid/util/EventLog;", "writeEvent", "(I[Ljava/lang/Object;)I"}};
+        for (int i = 0; i < want.length; i++)
+            if (methodIdx(wn[i][0], wn[i][1], wn[i][2]) != want[i][0]) throw new Fail("camview: " + wn[i][1] + wn[i][2] + " is not where this firmware has it");
+        // field offsets, from stock's own accessors: bj = pi, w = jX, Z = cB, ac = cC, bd = jJ, S = aM, t = cX, O = pg (reverse)
+        String[][] acc = {{"bj", "Z", "03dc"}, {"w", "Z", "0298"}, {"Z", "I", "026c"}, {"ac", "I", "0264"}, {"bd", "Z", "0284"}, {"S", "I", "0330"}, {"t", "Z", "0234"}, {"O", "Z", "03d4"}};
+        for (String[] a : acc) {
+            int[] m = method(cA, a[0], "(" + AVM + ")" + a[1]);
+            if (m == null || u4(m[2] + 12) != 3 || u2(m[2] + 16) != 0x10f2 || u2(m[2] + 18) != Integer.parseInt(a[2], 16) || u2(m[2] + 20) != 0x000f)
+                throw new Fail("camview: accessor " + a[0] + " is not the expected field read");
+        }
+        // revision 10's calls: stock's isTopActivity z.a(Context, String)Z, d(String)'s accessor, and the class name string
+        final String Z = "Lcom/hkmc/system/app/rearcamera/z;";
+        int zc = classDef(Z);
+        int[] top = zc < 0 ? null : method(zc, "a", "(Landroid/content/Context;Ljava/lang/String;)Z");
+        int sTopErr = stringIdx("isTopActivity() : parameter error.");
+        if (methodIdx(Z, "a", "(Landroid/content/Context;Ljava/lang/String;)Z") != 0x0dbd || top == null || sTopErr < 0 || !refsString(top, sTopErr))
+            throw new Fail("camview: isTopActivity is not where this firmware has it");
+        int[] bc = method(cA, "a", "(" + AVM + "Ljava/lang/String;)V");
+        if (methodIdx(AVM, "a", "(" + AVM + "Ljava/lang/String;)V") != 0x07ee || methodIdx(AVM, "d", "(Ljava/lang/String;)V") != 0x0898
+                || bc == null || u4(bc[2] + 12) != 4 || u2(bc[2] + 16) != 0x2070 || u2(bc[2] + 18) != 0x0898 || u2(bc[2] + 20) != 0x0010)
+            throw new Fail("camview: the broadcast accessor is not where this firmware has it");
+        if (stringIdx("com.hkmc.intent.action.CAMERA_APP_START") != 0x075d) throw new Fail("camview: CAMERA_APP_START string moved");
+        if (stringIdx("com.hkmc.intent.action.ERROR_SCREEN_ON") != 0x0767) throw new Fail("camview: ERROR_SCREEN_ON string moved");
+        int[] door = method(cA, "aQ", "()V");                       // the door icon check: cg @0x120, iy() vtable 0x0b, hp() 0x30
+        if (door == null || !contains(door, new int[] {0x80f4, 0x0120, 0x10f8, 0x000b, 0x0000, 0x000c, 0x10f8, 0x0030, 0x0000, 0x000c, 0x10f8, 0x00fd}))
+            throw new Fail("camview: the door icon is not where this firmware has it");
+        // revision 11's tick counter: Handler.obtainMessage(III) vtable 0x16 (AvmMode.t(I)), sendMessageDelayed(Message, J)
+        // vtable 0x2a and Message.arg1 @0x2c (a.a(II)), and the handler's v0 = Message.obtain(msg) when it switches on what @0x30
+        int[] obt = method(cA, "t", "(I)V"), smd = classDef("Lcom/hkmc/system/app/rearcamera/a;") < 0 ? null
+                : method(classDef("Lcom/hkmc/system/app/rearcamera/a;"), "a", "(II)V");
+        if (obt == null || !contains(obt, new int[] {0x0113, 0x0016, 0x0212, 0x40f8, 0x0016, 0x2410, 0x000c})
+                || smd == null || !contains(smd, new int[] {0x05f5, 0x002c, 0x06f5, 0x0028}) || !contains(smd, new int[] {0x40f8, 0x002a, 0x3201})
+                || methodIdx("Landroid/os/Message;", "obtain", "(Landroid/os/Message;)Landroid/os/Message;") != 0x00c9)
+            throw new Fail("camview: Handler / Message are not where this firmware has them");
+        int[] setAI = method(cA, "i", "(" + AVM + "Z)Z");          // isAlphaReady's setter: iput-quick v1, v0, @0x338
+        if (setAI == null || u4(setAI[2] + 12) != 3 || u2(setAI[2] + 16) != 0x01f5 || u2(setAI[2] + 18) != 0x0338 || u2(setAI[2] + 20) != 0x010f)
+            throw new Fail("camview: isAlphaReady is not where this firmware has it");
+        // the three methods
+        int[] ai = method(cA, "aI", "()V"), g = method(cX, "onGearPStatus", "(I)V"), h = method(cP, "handleMessage", "(Landroid/os/Message;)V");
+        if (ai == null || g == null || h == null) throw new Fail("camview: aI / onGearPStatus / handleMessage not found");
+        int aiAt = ai[2] + 16, gAt = g[2] + 16, hAt = h[2] + 16;
+        if (u4(ai[2] + 12) != CV_AI_STOCK.length || u2(ai[2]) != 6 || u4(g[2] + 12) != 120 || u2(g[2]) != 8 || u2(h[2]) != 10)
+            throw new Fail("camview: method sizes / registers differ");
+        // case 36 of the handler's packed switch
+        int hN = u4(h[2] + 12), sw = -1;
+        for (int pc = 0; pc < hN; pc += width(hAt, pc, hN)) {
+            int op = u2(hAt + 2 * pc) & 0xff;
+            if (op == 0x2b) { if (sw >= 0) throw new Fail("camview: two switches in the handler"); sw = pc; }
+            if (op == 0x2c) throw new Fail("camview: sparse switch in the handler");
+        }
+        if (sw < 0) throw new Fail("camview: no switch in the handler");
+        if (!same(hAt, new int[] {0x3712, 0x2612, 0x1512, 0x0413, 0x0008, 0x0312, 0x0939, 0x0003, 0x000e, 0x1071, 0x00c9, 0x0009, 0x000c, 0x01f2, 0x0030, 0x012b})
+                || sw != 15)
+            throw new Fail("camview: the handler doesn't start as expected (v0 = the message's copy)");
+        int pay = sw + (u2(hAt + 2 * sw + 2) | u2(hAt + 2 * sw + 4) << 16);
+        if (u2(hAt + 2 * pay) != 0x0100) throw new Fail("camview: bad switch payload");
+        int size = u2(hAt + 2 * pay + 2), first = u2(hAt + 2 * pay + 4) | u2(hAt + 2 * pay + 6) << 16;
+        if (36 < first || 36 >= first + size) throw new Fail("camview: no case 36");
+        int k = 36 - first, T = sw + (u2(hAt + 2 * pay + 8 + 4 * k) | u2(hAt + 2 * pay + 10 + 4 * k) << 16);
+        if (T <= 0 || T + CV_W_LEN + 2 > pay || u2(hAt + 2 * (T + CV_W_LEN)) != 0x0029) throw new Fail("camview: case 36 not where expected");
+        // nothing else may jump into T+1 .. T+145
+        for (int pc = 0; pc < hN; pc += width(hAt, pc, hN)) {
+            if (pc >= T && pc < T + CV_W_LEN) continue;
+            int w = u2(hAt + 2 * pc), op = w & 0xff, tgt = -1;
+            if (op == 0x28) tgt = pc + (byte) (w >> 8);
+            else if (op == 0x29) tgt = pc + (short) u2(hAt + 2 * pc + 2);
+            else if (op == 0x2a) tgt = pc + (u2(hAt + 2 * pc + 2) | u2(hAt + 2 * pc + 4) << 16);
+            else if (op >= 0x32 && op <= 0x3d) tgt = pc + (short) u2(hAt + 2 * pc + 2);
+            if (tgt > T && tgt < T + CV_W_LEN) throw new Fail("camview: a jump into case 36");
+            if (pc == pay) break;     // payloads follow the code
+        }
+        for (int i = 0; i < size; i++) {
+            int t = sw + (u2(hAt + 2 * pay + 8 + 4 * i) | u2(hAt + 2 * pay + 10 + 4 * i) << 16);
+            if (i != k && t > T && t < T + CV_W_LEN) throw new Fail("camview: another case inside case 36");
+        }
+        boolean wStock = u2(hAt + 2 * T) == 0x0014 && u2(hAt + 2 * T + 2) == 0xba39 && u2(hAt + 2 * T + 4) == 0x0017
+                && u2(hAt + 2 * (T + 143)) == 0x2071 && u2(hAt + 2 * (T + 144)) == 0x00da && u2(hAt + 2 * (T + 145)) == 0x0010;
+        if (wStock) {                   // straight-line code with no branch from the const to the writeEvent
+            for (int pc = T; pc < T + CV_W_LEN; pc += width(hAt, pc, hN)) {
+                int op = u2(hAt + 2 * pc) & 0xff;
+                if (op >= 0x27 && op <= 0x3d) { wStock = false; break; }
+                if (pc + width(hAt, pc, hN) > T + CV_W_LEN) { wStock = false; break; }
+            }
+        }
+        boolean wNew = true, wV1 = true, wV2 = true, wV3 = true, wV4 = true, wV5 = true, wV6 = true;
+        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_NEW.length ? CV_W_NEW[i] : 0)) { wNew = false; break; }
+        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V1.length ? CV_W_V1[i] : 0)) { wV1 = false; break; }
+        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V2.length ? CV_W_V2[i] : 0)) { wV2 = false; break; }
+        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V3.length ? CV_W_V3[i] : 0)) { wV3 = false; break; }
+        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V4.length ? CV_W_V4[i] : 0)) { wV4 = false; break; }
+        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V5.length ? CV_W_V5[i] : 0)) { wV5 = false; break; }
+        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V6.length ? CV_W_V6[i] : 0)) { wV6 = false; break; }
+        boolean aiStock = same(aiAt, CV_AI_STOCK), aiNew = same(aiAt, CV_AI_NEW), aiOld = same(aiAt, CV_AI_V10), ai13 = same(aiAt, CV_AI_V13);
+        boolean gStock = same(gAt, CV_G_STOCK), gNew = same(gAt, CV_G_NEW);
+        if (((wV1 || wV2 || wV3) && aiOld || (wV4 || wV5 || wV6) && ai13) && gNew) {   // an earlier camview: onGearPStatus is right
+            say("camview: revision " + (wV1 ? 8 : wV2 ? 9 : wV3 ? 10 : wV4 ? 11 : wV5 ? 12 : 13) + " found, upgrading");
+            aiStock = gStock = wStock = true;
+        }
+        if (aiNew && wNew && gNew) { say("camview: AvmMode window already handed to ccNC Camera"); return DONE; }
+        if (!(aiStock && wStock && gStock))
+            throw new Fail("camview: not the stock shape (aI " + (aiStock ? "stock" : aiNew ? "camview" : "other") + ", case 36 "
+                    + (wStock ? "stock" : wNew ? "camview" : "other") + ", onGearPStatus " + (gStock ? "stock" : gNew ? "camview" : "other") + ")");
+        if (write) {
+            for (int i = 0; i < CV_AI_NEW.length; i++) p2(aiAt + 2 * i, CV_AI_NEW[i]);
+            for (int i = 0; i < CV_W_LEN; i++) p2(hAt + 2 * (T + i), i < CV_W_NEW.length ? CV_W_NEW[i] : 0);
+            for (int i = 0; i < CV_G_NEW.length; i++) p2(gAt + 2 * i, CV_G_NEW[i]);
+        }
+        say("camview: AvmMode.aI @" + ai[2] + ", handler case 36 @" + T + ", onGearPStatus @" + g[2] + (write ? " -> handed to ccNC Camera (P; R / D while it is in front)" : " patchable"));
+        return PATCHABLE;
+    }
+
+    /** Whether method m's code holds the code units u in a row. */
+    boolean contains(int[] m, int[] u) {
+        int n = u4(m[2] + 12), at = m[2] + 16;
+        for (int i = 0; i + u.length <= n; i++) {
+            int k = 0;
+            while (k < u.length && u2(at + 2 * (i + k)) == u[k]) k++;
+            if (k == u.length) return true;
+        }
+        return false;
+    }
+
+    boolean same(int at, int[] u) {
+        for (int i = 0; i < u.length; i++) if (u2(at + 2 * i) != u[i]) return false;
+        return true;
+    }
+
+    int[] method(int c, String name, String proto) {
+        int[] r = null;
+        for (int[] m : methods(c)) {
+            if (m[2] == 0 || !methName(m[0]).equals(name) || !protoStr(m[0]).equals(proto)) continue;
+            if (r != null) throw new Fail("camview: two " + name + proto);
+            r = m;
+        }
+        return r;
+    }
 
     /* Dalvik (4.4, odex) instruction width in code units, payload pseudo-instructions included */
     int width(int at, int pc, int n) {

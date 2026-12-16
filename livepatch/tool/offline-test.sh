@@ -55,6 +55,34 @@ else
   skip "HKMC_USBMusic.odex of 250818 not found: usbfiles tests"
 fi
 
+# 3b. voicekey (the stock voice app stops answering the steering wheel voice button), on CEEV.CAN 250818's
+# HKMC_VoiceHandler.odex: only the key handler's sparse-switch payload changes (0x108 out, 0x7fff0108 last, same target),
+# plus the dex checksum. GOLD_VK has NOT run on a car yet.
+VH=$UNIT/app/app/HKMC_VoiceHandler.odex STOCK_VK=d72d368135041892e55c5b0bb8b951d3 GOLD_VK=cd52f036fd1fbe31cffcd39e05aba625
+if [ -f "$VH" ] && [ "$(md5f "$VH")" = $STOCK_VK ]; then
+  [ "$(run voicekey "$VH" $T/vk.odex)" = 0 ] && [ "$(md5f $T/vk.odex)" = $GOLD_VK ] && ok "voicekey output = expected bytes" || bad "voicekey output ($(cat $T/log))"
+  [ "$(run voicekey $T/vk.odex $T/vk.2)" = 10 ] && [ ! -e $T/vk.2 ] && ok "voicekey re-run exits 10" || bad "voicekey re-run"
+  [ "$(run check voicekey "$VH")" = 0 ] && ok "voicekey: stock voice app is patchable" || bad "voicekey check"
+  [ -f "$USB" ] && { [ "$(run voicekey "$USB" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "voicekey refuses HKMC_USBMusic (1)" || bad "voicekey wrong file"; }
+  [ "$(cmp -l "$VH" $T/vk.odex | wc -l | tr -d ' ')" -le 24 ] && ok "voicekey changes only a few bytes" || bad "voicekey diff size"
+else
+  skip "HKMC_VoiceHandler.odex of 250818 not found: voicekey tests"
+fi
+
+# 3b2. camview (the stock surround-view screen handed to ccNC Camera: P, and R / D while it is in front), on CEEV.CAN
+# 250818's HKMC_RearCamera.odex: AvmMode.aI, its UI handler's case 36 and x.onGearPStatus change, plus the dex checksum.
+# GOLD_CV (revision 14) has NOT run on a car yet.
+RC=$UNIT/app/app/HKMC_RearCamera.odex STOCK_CV=aeb0294492f0920f8b9221236a76e7bc GOLD_CV=c6e0ec0c32dc30df574a8fd61bfe7c3a
+if [ -f "$RC" ] && [ "$(md5f "$RC")" = $STOCK_CV ]; then
+  [ "$(run camview "$RC" $T/cv.odex)" = 0 ] && [ "$(md5f $T/cv.odex)" = $GOLD_CV ] && ok "camview output = expected bytes" || bad "camview output ($(cat $T/log))"
+  [ "$(run camview $T/cv.odex $T/cv.2)" = 10 ] && [ ! -e $T/cv.2 ] && ok "camview re-run exits 10" || bad "camview re-run"
+  [ "$(run check camview "$RC")" = 0 ] && ok "camview: stock camera app is patchable" || bad "camview check"
+  [ -f "$VH" ] && { [ "$(run camview "$VH" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "camview refuses HKMC_VoiceHandler (1)" || bad "camview wrong file"; }
+  [ "$(cmp -l "$RC" $T/cv.odex | wc -l | tr -d ' ')" -le 420 ] && ok "camview changes only the three methods" || bad "camview diff size"
+else
+  skip "HKMC_RearCamera.odex of 250818 not found: camview tests"
+fi
+
 # 3c. lowbattery (the EV app's low-battery popup), on CEEV.CAN 250818's HKMC_TAppEV3.apk (a plain dex inside the APK), from
 # the unit image or $CCNC_STOCK/HKMC_TAppEV3.stock.apk. GOLD_LB is the host's output (the unit's zlib may deflate
 # classes.dex to other bytes; the checks below don't depend on that). It has NOT run on a car yet.

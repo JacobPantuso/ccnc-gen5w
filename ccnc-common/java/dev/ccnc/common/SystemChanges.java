@@ -16,8 +16,8 @@ import java.io.File;
  *                     which never takes a cached result) and the head unit restarts.
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
- *   Voice button      not a patch: Settings.Global ccnc_voicekey = 0 (ccNC Home's VoiceKey). Only offered with ccNC
- *                     Voice installed. Off at once; the stock voice app has the button again after a restart.
+ *   Voice button      LivePatch step voicekey (the stock voice app stops answering the button); ccNC Home's VoiceKey
+ *                     opens ccNC Voice while its record says applied. Only offered with ccNC Voice installed.
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
  */
 public final class SystemChanges {
@@ -31,8 +31,8 @@ public final class SystemChanges {
     static final String RESTART = OFF_DIR + "/.restart";
     static final String HARDKEYS = "ccnc_hardkeys";
     static final String CALLSCREEN = "ccnc_callscreen";
-    public static final String VOICEKEY = "ccnc_voicekey";
     static final String VOICE_PKG = "dev.ccnc.voice";
+    static final String CAMERA_PKG = "dev.ccnc.camera";
     static final String NEMESIS = "/system/xbin/nemesis";
 
     public static final int LIVEPATCH = 0, RUNTIME = 2;
@@ -55,7 +55,7 @@ public final class SystemChanges {
             new Step("hardkeys", RUNTIME, "NAV and MEDIA Keys Open ccNC Apps",
                     "Turning this off will open the stock Gen5W apps.",
                     "Turn this on to open ccNC Navigation and ccNC Media."),
-            new Step("voicekey", RUNTIME, "Voice Button Opens ccNC Voice",
+            new Step("voicekey", LIVEPATCH, "Voice Button Opens ccNC Voice",
                     "Turning this off will use the stock voice recognition after a restart.",
                     "Turn this on to open ccNC Voice with the steering wheel voice button."),
             new Step("callscreen", RUNTIME, "ccNC Call Screen",
@@ -82,6 +82,9 @@ public final class SystemChanges {
             new Step("rearcam", LIVEPATCH, "ccNC Camera Screen",
                     "Turning this off will use the stock camera buttons and car pictures.",
                     "Turn this on to use ccNC's camera buttons and your car colour."),
+            new Step("camview", LIVEPATCH, "ccNC Camera",
+                    "Turning this off will show the stock camera screen after a restart.",
+                    "Turn this on to use ccNC Camera in P, R and D."),
             new Step("valet", LIVEPATCH, "ccNC Valet Screen",
                     "Turning this off will use the stock Valet Mode screen and keypads.",
                     "Turn this on to use ccNC's Valet Mode screen and keypads."),
@@ -127,19 +130,19 @@ public final class SystemChanges {
 
     /** The Settings.Global key of a RUNTIME step: "0" = off, anything else (or nothing) = on. */
     private static String runtimeKey(String id) {
-        return id.equals("callscreen") ? CALLSCREEN : id.equals("voicekey") ? VOICEKEY : HARDKEYS;
+        return id.equals("callscreen") ? CALLSCREEN : HARDKEYS;
     }
 
-    /** ccNC Home: the steering wheel voice button opens ccNC Voice. A setting that can't be read counts as off. */
-    public static boolean voiceKeyOn(Context c) {
-        try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), VOICEKEY)); }
-        catch (Throwable t) { return false; }
-    }
+    /** ccNC Home: the steering wheel voice button opens ccNC Voice: the voicekey step's patch went in (the stock voice
+     *  app no longer answers the button). Its record is written when the files are built, so after a change it is ahead
+     *  of the running car until the restart. */
+    public static boolean voiceKeyOn() { return "applied".equals(record("voicekey")); }
 
     /** Setup lists this change (the voice button only with ccNC Voice installed). */
     public static boolean offered(Context c, Step s) {
-        if (!s.id.equals("voicekey")) return true;
-        try { return c.getPackageManager().getApplicationInfo(VOICE_PKG, 0) != null; }
+        String pkg = s.id.equals("voicekey") ? VOICE_PKG : s.id.equals("camview") ? CAMERA_PKG : null;
+        if (pkg == null) return true;
+        try { return c.getPackageManager().getApplicationInfo(pkg, 0) != null; }
         catch (Throwable t) { return false; }
     }
 

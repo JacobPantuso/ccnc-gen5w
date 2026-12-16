@@ -74,6 +74,8 @@ public final class DevMenu {
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
             {"rearcam", "Camera Screen Look", "/system/app/HKMC_RearCamera.apk", ""},
             {"valet", "Valet Screen Look", "/system/app/HKMC_TAppVRM.apk", ""},
+            {"voicekey", "Voice Button", "/system/app/HKMC_VoiceHandler.odex", ""},
+            {"camview", "ccNC Camera", "/system/app/HKMC_RearCamera.odex", ""},
     };
     private static final String LP_DIR = DIR + "/livepatch";
 

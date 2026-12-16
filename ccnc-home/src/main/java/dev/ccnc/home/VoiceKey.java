@@ -4,14 +4,12 @@ import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.database.ContentObserver;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.util.Log;
 
 import java.util.List;
@@ -27,7 +25,12 @@ import dev.ccnc.common.SystemChanges;
  * and/or CarPlay Siri, Android Auto, CarLife or Bluetooth Siri. A hold (500 ms) is the phone's assistant. The press is
  * dropped during a call and with the rear camera on.
  *
- * No file is patched. ModeKeyDispatcher.registerModeKeyListener fills its voice-app slot with whichever listener is
+ * Two parts. The stock voice app doesn't take the button from that slot: handleKeyForService also sends every key to
+ * every listener of mode 0x76 (metaState 3), and the voice app acts on the button only there. So the LivePatch step
+ * voicekey (DexPatch voicekey) takes the button out of the voice app's key handler; this class only works while that
+ * step's record says applied ({@link SystemChanges#voiceKeyOn}), else the stock voice app keeps the button.
+ *
+ * ModeKeyDispatcher.registerModeKeyListener fills its voice-app slot with whichever listener is
  * registered with that package name, and the name is the caller's own word (IModeManager.registerModeKeyListener(
  * listener, modes, className, packageName)). So ccNC Home registers a listener of its own under that name: the presses
  * the car would give the stock voice app come here instead, and a short one opens ccNC Voice. Holds still go where
@@ -37,8 +40,9 @@ import dev.ccnc.common.SystemChanges;
  * registers from its service, started at boot completed, so its process being up doesn't mean it has registered. So
  * this claims at once and claims again (unregister, register) every 15 s for the first 5 minutes after boot and for
  * 90 s after the stock app's process starts again: whichever registered last, ccNC's listener ends up in the slot.
- * Turning the switch off, or removing ccNC Voice, takes ccNC's listener back out; the stock voice app gets the button
- * again when it next registers, at the next restart.
+ * It registers with no modes, so it gets only the slot's presses (none of the mode-0x76 copies of every key).
+ * Turning the step off, or removing ccNC Voice, takes ccNC's listener back out; the stock voice app has the button
+ * again after the restart that puts its stock file back.
  *
  * Binder protocol, from the car's automotive.odex (IModeManager / IModeKeyListener stubs): service
  * com.hkmc.Service.MODE_SERVICE; register 0x4c (token, strong binder, int[] modes, String className, String package),
@@ -53,10 +57,13 @@ final class VoiceKey {
     private static final String MM = "com.hkmc.mode.IModeManager", KL = "com.hkmc.mode.IModeKeyListener";
     private static final int REGISTER = 0x4c, UNREGISTER = 0x4d;
     private static final String STOCK_PKG = "com.mobis.voicehandler";
-    /** The modes the stock voice app registers with (feature/t, array_4e2), so the car sees the same listener as before. */
-    private static final int[] MODES = {0x76, 0x3f};
+    /** None: only the voice-app slot's presses, not mode 0x76's copy of every key (the button would come twice). */
+    private static final int[] MODES = {};
     static final String VOICE_PKG = "dev.ccnc.voice";
     static final ComponentName VOICE = new ComponentName(VOICE_PKG, VOICE_PKG + ".VoiceActivity");
+    /** Voice's window is opened by its service, not an activity: CarPlay (or whatever is in front) is never paused. */
+    static final ComponentName VOICE_SERVICE = new ComponentName(VOICE_PKG, VOICE_PKG + ".KeepWarm");
+    static final String VOICE_OPEN = "dev.ccnc.voice.OPEN";
     /** Extra on the intent that opens ccNC Voice: it was the button (VoiceActivity ignores it during a call or reversing). */
     static final String EXTRA_KEY = "ccnc.key";
     private static final long CHECK_MS = 15000, RECLAIM_AFTER_BOOT_MS = 5 * 60000, RECLAIM_AFTER_RESTART_MS = 90000;
@@ -92,8 +99,6 @@ final class VoiceKey {
         HandlerThread t = new HandlerThread(TAG);
         t.start();
         work = new Handler(t.getLooper());
-        c.getContentResolver().registerContentObserver(Settings.Global.getUriFor(SystemChanges.VOICEKEY), false,
-                new ContentObserver(work) { @Override public void onChange(boolean self) { check(); } });
         work.post(tick);
     }
 
@@ -107,7 +112,7 @@ final class VoiceKey {
 
     private void check() {
         if (noService) return;
-        boolean want = SystemChanges.voiceKeyOn(ctx) && voiceInstalled(ctx);
+        boolean want = SystemChanges.voiceKeyOn() && voiceInstalled(ctx);
         int pid = pidOf(STOCK_PKG);
         long now = SystemClock.elapsedRealtime();
         if (pid != 0 && pid != stockPid) {
@@ -211,10 +216,12 @@ final class VoiceKey {
     }
 
     private void open() {
-        if (!claimed || !SystemChanges.voiceKeyOn(ctx)) return;
+        if (!claimed || !SystemChanges.voiceKeyOn()) return;
         try {
-            ctx.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(VOICE)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_KEY, "ptt"));
+            // a press while Voice is open closes it (Voice decides)
+            if (ctx.startService(new Intent(VOICE_OPEN).setComponent(VOICE_SERVICE).putExtra(EXTRA_KEY, "ptt")) == null)
+                ctx.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(VOICE)   // an older Voice
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_KEY, "ptt"));
             Log.i(TAG, "voice button -> ccNC Voice");
         } catch (Throwable t) { Log.w(TAG, "open ccNC Voice", t); }
     }

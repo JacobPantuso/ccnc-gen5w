@@ -102,6 +102,31 @@ engine=exec
 tool=bin/lp-rearcam
 optional=1
 
+; The steering wheel voice button opens ccNC Voice: the stock voice app (HKMC_VoiceHandler.odex) no longer answers a
+; front-seat PTT press (its key handler's 0x108 case is taken out; rear PTT and every other key unchanged). ccNC Home
+; opens ccNC Voice on the button while this step's record says applied. Left stock without ccNC Voice (exit 10).
+[patch.10]
+target=/system/app/HKMC_VoiceHandler.odex
+engine=exec
+tool=bin/lp-ccnc
+args=voicekey
+optional=1
+
+; ccNC Camera (test): the stock surround-view screen (HKMC_RearCamera.odex, AvmMode) hands its screen to ccNC Camera
+; while stock keeps the camera and the module running; ccNC Camera draws over the picture. Stock's screen starts hidden
+; and asks for ccNC Camera at once. In P it stays hidden. In R and D it stays hidden while ccNC Camera is the top activity
+; (stock's own check, every 200 ms; ccNC Camera draws rear cross-traffic alerts, the door icon, the camera error screen
+; and parking assist itself, the last with stock's own parking-assist code; stock passes its camera errors on);
+; otherwise stock shows its own screen, from its own code (no ccNC needed): 1.8 s after
+; the camera starts if ccNC Camera isn't in front by then, and within 200 ms if it goes later. The picture runs from the
+; start either way. With the module off (after 2 s) in P or D stock's window is closed, never shown. Fitted to one firmware (CEEV.CAN 250818); any other leaves the file stock (exit 10).
+[patch.11]
+target=/system/app/HKMC_RearCamera.odex
+engine=exec
+tool=bin/lp-ccnc
+args=camview
+optional=1
+
 ; The Bluelink app's Valet Mode lock screen and PIN keypads (HKMC_TAppVRM.apk): layouts, keypad images and one string.
 ; The odex (the window, the PIN check, the lockout and every way to end valet), the manifest and META-INF keep their
 ; content. The layouts go in only on the firmware they were compiled for. A failure leaves the app stock (exit 10).
