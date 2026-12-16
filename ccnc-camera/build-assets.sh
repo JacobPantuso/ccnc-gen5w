@@ -14,7 +14,7 @@ done
 for s in n p d; do cp "$SRC/btn/cam_btn_plus_$s.png" "$SRC/btn/cam_btn_minus_$s.png" "$OUT/"; done
 for s in n p s; do cp "$SRC/icon/cam_ic_back_$s.png" "$OUT/"; done
 for s in n s; do cp "$SRC/icon/cam_ic_setting_$s.png" "$OUT/"; done
-for v in rear_01 rear_02 rear_03 front_01 front_02 front_03; do
+for v in rear_01 rear_02 rear_03 front_01 front_02 front_03 3d_view; do
   for s in n s; do cp "$SRC/icon/Sedan/cam_ic_${v}_$s.png" "$OUT/"; done
 done
 cp "$SRC/icon/cam_ic_arrow_01_n.png" "$SRC/icon/cam_ic_arrow_02_n.png" "$SRC/icon/cam_ic_error.png" \

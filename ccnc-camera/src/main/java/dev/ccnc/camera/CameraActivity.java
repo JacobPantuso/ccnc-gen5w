@@ -8,6 +8,7 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.PixelFormat;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -65,7 +66,7 @@ import dev.ccnc.common.Palette;
  * Off the car (no camera service) it shows {@link DemoFeed} in place of the picture, so it can be judged on the
  * emulator. Art: ./build-assets.sh copies it from a ccNC firmware dump.
  */
-public final class CameraActivity extends Activity {
+public class CameraActivity extends Activity {
     private static final String TAG = Svm.TAG;
     private static final long WATCH_MS = 50, MAX_ON_MS = 3 * 60 * 1000, SURFACE_WAIT_MS = 3000,
             MENU_MS = 8000;
@@ -84,13 +85,20 @@ public final class CameraActivity extends Activity {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Svm svm;
+    private int lastVm = -2, lastGear = -2;
+    private Overlays overlays;              // what stock draws over the picture: RCTA, door icon, caption, zoom, error
     private boolean car, resumed, paused, failed;
+    /** Car test (--ez draw_only true): don't open the camera, only draw, with the picture area see-through. */
+    private boolean drawOnly;
+    private int moduleOff;
+    private boolean moduleSeen;             // draw only: the module has shown a view since this screen came up
     private volatile boolean alphaReady;
     private long resumedAt;
     private SharedPreferences prefs;
 
     private GLSurfaceView clear;
     private DemoFeed demo;
+    private View cover;                     // black over the picture area until the camera is on
     private CarTint tint;
     private CamButton rearBtn, frontBtn, setBtn;
     private ImageView rearArrow, frontArrow;
@@ -106,6 +114,14 @@ public final class CameraActivity extends Activity {
     private String shown = "";             // the status now on screen ("" = none)
 
     private boolean front;
+    /** The module's 3D view (requestSelectMenu 18, view_mode 19), turned by dragging on the picture. */
+    /** In front (CamView drops stock's repeated asks meanwhile). */
+    static volatile boolean showing;
+    private boolean threeD, offSent;
+    private long chosenAt;
+    private CamButton backBtn;
+    private long lastTouch;
+    private int touchX = -1, touchY = -1;
     private int layout;                     // 0 wide, 1 top view, 2 corners
 
     // ------------------------------------------------------------------ lifecycle
@@ -114,10 +130,15 @@ public final class CameraActivity extends Activity {
         super.onCreate(b);
         dev.ccnc.common.Themes.apply(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // As the stock camera windows (AvmMode / RearMode: PixelFormat.TRANSLUCENT): the picture is a video layer
+        // under the windows and shows only where every window above it is see-through.
+        getWindow().setFormat(PixelFormat.TRANSLUCENT);
         prefs = getSharedPreferences("camera", MODE_PRIVATE);
         svm = new Svm(this);
         car = svm.onCar();
-        front = prefs.getBoolean("front", false);
+        drawOnly = car && getIntent().getBooleanExtra("draw_only", false);
+        front = false;   // follows the module (follow()): rear in P and R, front when it shows one (D)
+        threeD = prefs.getBoolean("3d", false);
         layout = Math.max(0, Math.min(2, prefs.getInt("layout", 1)));
         if (CamButton.art(this, "cam_btn_close_bg_n") == null) Log.w(TAG, "no ccNC camera art: run ./build-assets.sh");
         setContentView(build());
@@ -134,22 +155,28 @@ public final class CameraActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        showing = true;
         paused = failed = false;
         resumedAt = SystemClock.uptimeMillis();
+        moduleOff = 0;
+        moduleSeen = false;
         if (clear != null) clear.onResume();
         brightTitle.setText(DayNight.night() ? "Brightness: Night" : "Brightness: Daylight");
         IntentFilter f = new IntentFilter("com.hkmc.intent.action.AVM_ON");
         f.addAction("com.hkmc.intent.action.CAMERA_APP_START");
         registerReceiver(avmOn, f);
+        if (overlays != null) overlays.start();
         main.post(watch);
     }
 
     @Override protected void onPause() {
         resumed = false;
+        showing = false;
         main.removeCallbacks(watch);
         main.removeCallbacks(closeMenu);
         stop("left the screen");
         try { unregisterReceiver(avmOn); } catch (IllegalArgumentException ignored) { }
+        if (overlays != null) overlays.stop();
         alphaReady = false;
         if (clear != null) clear.onPause();
         if (tint.adjusting()) adjust(false);
@@ -165,7 +192,11 @@ public final class CameraActivity extends Activity {
 
     /** A stock camera screen is coming up: hand the camera over at once. */
     private final BroadcastReceiver avmOn = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { stop("stock screen: " + i.getAction()); finish(); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (drawOnly) { Log.i(TAG, "draw only: ignored " + i.getAction()); return; }
+            stop("stock screen: " + i.getAction());
+            finish();
+        }
     };
 
     private final Runnable timeout = new Runnable() {
@@ -176,6 +207,38 @@ public final class CameraActivity extends Activity {
         @Override public void run() {
             if (!resumed || !car) return;   // demo: nothing to watch
             int g = svm.gear();
+            if (drawOnly) {
+                // P, R and D: stays while the module shows a view; the camera button again (or stock closing, or speed
+                // in D) turns the module off. Give it 1 s to come on at the start.
+                int vm = svm.viewMode();
+                boolean r = mustStay();
+                if (vm == 1) {
+                    ++moduleOff;
+                    // The picture has stopped: black over the picture area at once, so the screen behind doesn't show
+                    // through. Off after being on (the camera button, stock closing it): close after 2 reads (100 ms).
+                    // At the start, and in R, give it 1 s as before.
+                    if (!r && cover.getVisibility() != View.VISIBLE) cover.setVisibility(View.VISIBLE);
+                    if (moduleSeen && !r ? moduleOff >= 2 : moduleOff * WATCH_MS >= 1000) {
+                        Log.i(TAG, "draw only: module off");
+                        finish();
+                        return;
+                    }
+                } else {
+                    moduleOff = 0;
+                    if (vm > 1) { moduleSeen = true; follow(vm); }
+                    if (overlays != null && (vm != lastVm || g != lastGear)) overlays.update();   // view or gear (RCTA's gate)
+                    lastVm = vm; lastGear = g;
+                }
+                if (setBtn.getVisibility() != (r ? View.GONE : View.VISIBLE)) refresh();
+                if ((moduleOff == 0 || r) && cover.getVisibility() != View.GONE) {
+                    cover.setVisibility(View.GONE);
+                    show("");
+                    Log.i(TAG, "draw only: picture area see-through, rear view " + svm.rearView()
+                            + ", module: " + svm.moduleState() + ", window format " + getWindow().getAttributes().format);
+                }
+                main.postDelayed(this, WATCH_MS);
+                return;
+            }
             if (svm.isOpen()) {
                 if (g != Svm.PARKED) { stop(g == Svm.NOT_PARKED ? "gear" : "gear unknown"); finish(); return; }
             } else if (g == Svm.UNKNOWN) {
@@ -218,18 +281,22 @@ public final class CameraActivity extends Activity {
             return;
         }
         show("");
+        cover.setVisibility(View.GONE);
         main.removeCallbacks(timeout);
         main.postDelayed(timeout, MAX_ON_MS);
         refresh();
         int[] at = new int[2];
         clear.getLocationOnScreen(at);
         Log.i(TAG, "camera on in " + (SystemClock.uptimeMillis() - t0) + " ms, video signal " + svm.videoSignal()
-                + ", picture area at " + at[0] + "," + at[1] + " (overlay " + Svm.X + "," + Svm.Y + ")");
+                + ", picture area at " + at[0] + "," + at[1] + " (overlay " + Svm.X + "," + Svm.Y + ")"
+                + ", window format " + getWindow().getAttributes().format + ", surround view " + svm.surround()
+                + ", rear view " + svm.rearView() + ", module: " + svm.moduleState());
     }
 
     private void stop(String why) {
         main.removeCallbacks(timeout);
         if (tint.adjusting()) adjust(false);
+        if (cover != null && car) cover.setVisibility(View.VISIBLE);
         if (svm.isOpen()) {
             svm.close();
             Log.i(TAG, "camera off: " + why);
@@ -270,21 +337,25 @@ public final class CameraActivity extends Activity {
 
     /** Puts the cells, the open menu, the panel and the colour layer in step with the state. */
     private void refresh() {
-        rearBtn.setIcon(REAR_ICONS[front ? 1 : layout]);
-        frontBtn.setIcon(FRONT_ICONS[front ? layout : 1]);
-        rearBtn.setOn(!front);
-        frontBtn.setOn(front);
+        rearBtn.setIcon((front ? FRONT_ICONS : REAR_ICONS)[layout]);
+        frontBtn.setIcon("cam_ic_3d_view");
+        rearBtn.setOn(!threeD);
+        frontBtn.setOn(threeD);
         setBtn.setOn(panel.getVisibility() == View.VISIBLE);
         boolean open = menu.getVisibility() == View.VISIBLE;
-        rearArrow.setImageBitmap(CamButton.art(this, open && !menuFront ? "cam_ic_arrow_02_n" : "cam_ic_arrow_01_n"));
-        frontArrow.setImageBitmap(CamButton.art(this, open && menuFront ? "cam_ic_arrow_02_n" : "cam_ic_arrow_01_n"));
+        rearArrow.setImageBitmap(CamButton.art(this, open ? "cam_ic_arrow_02_n" : "cam_ic_arrow_01_n"));
+        int leave = mustStay() ? View.GONE : View.VISIBLE;   // R: the camera stays
+        setBtn.setVisibility(leave);
+        backBtn.setVisibility(leave);
+        frontArrow.setVisibility(View.GONE);
         for (int i = 0; i < 3; i++) {
             menuItems[i].setIcon((menuFront ? FRONT_ICONS : REAR_ICONS)[i]);
-            menuItems[i].setOn(menuFront == front && i == layout);
+            menuItems[i].setOn(!threeD && menuFront == front && i == layout);
         }
         // the colour sits on the top view's car: not in the wide view (no car there), only over a live picture
-        boolean picture = car ? svm.isOpen() : shown.length() == 0;
-        tint.setVisibility(picture && (layout != 0 || tint.adjusting()) ? View.VISIBLE : View.GONE);
+        // Off (car 2026-12-15): the car in the picture is drawn by the module, in the video; a window can only lay a
+        // translucent shape over it, never recolour it, and its outline changes with every view.
+        tint.setVisibility(View.GONE);
         tint.setLayout((front ? Svm.FRONT : Svm.REAR)[layout]);
         if (demo != null) demo.show(layout);
     }
@@ -308,12 +379,93 @@ public final class CameraActivity extends Activity {
     private void chooseView(boolean f, int i) {
         front = f;
         layout = i;
-        prefs.edit().putInt("layout", i).putBoolean("front", f).apply();
+        threeD = false;
+        chosenAt = SystemClock.uptimeMillis();
+        prefs.edit().putInt("layout", i).putBoolean("front", f).putBoolean("3d", false).apply();
         menu.setVisibility(View.GONE);
         main.removeCallbacks(closeMenu);
         refresh();
-        if (car && svm.isOpen() && svm.gear() == Svm.PARKED) svm.selectView((f ? Svm.FRONT : Svm.REAR)[i]);
+        if (car && live() && (drawOnly || svm.gear() == Svm.PARKED)) svm.selectView((f ? Svm.FRONT : Svm.REAR)[i]);
     }
+
+    /**
+     * Closed by the driver (Back, the settings button, Home), not by the gear: in draw-only mode the stock app holds the
+     * camera and the module, so the module is switched off as the camera button would (PgsManager.requestCameraOff,
+     * the parking service's HU_AVM_CameraOff). Otherwise the next camera-button press only turns it off.
+     */
+    private void close(String why) {
+        if (mustStay()) { Log.i(TAG, "draw only: " + why + " ignored in R"); return; }
+        if (drawOnly && !offSent && svm.viewMode() > 1) { offSent = true; svm.cameraOff(); }
+        stop(why);
+        finish();
+    }
+
+    @Override public void onBackPressed() { close("back key"); }
+
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!isFinishing() && !mustStay()) close("home");
+    }
+
+    /**
+     * Draw-only out of P with a rear view: R (the module shows front views in D). The camera can't be closed there, as
+     * on the stock screen: Back, Settings and Home are left out, and stock's window comes back if this one goes.
+     */
+    private boolean mustStay() {
+        return drawOnly && !front && svm.gear() != Svm.PARKED;
+    }
+
+    /** Draw-only: the rail follows the view the module shows (the gear picks front or rear; stock can change it too). */
+    private void follow(int vm) {
+        if (SystemClock.uptimeMillis() - chosenAt < 1500) return;   // a choice of ours is on its way to the module
+        int r = indexOf(Svm.REAR_MODES, vm), f = indexOf(Svm.FRONT_MODES, vm);
+        boolean nf = f >= 0 || (r < 0 && front), n3 = vm == Svm.MODE_3D;
+        int nl = f >= 0 ? f : r >= 0 ? r : layout;
+        if (nf == front && nl == layout && n3 == threeD) return;
+        Log.i(TAG, "draw only: module shows view_mode " + vm + (nf ? " (front)" : " (rear)"));
+        front = nf; layout = nl; threeD = n3;
+        refresh();
+    }
+
+    private static int indexOf(int[] a, int v) {
+        for (int i = 0; i < a.length; i++) if (a[i] == v) return i;
+        return -1;
+    }
+
+    private void choose3d() {
+        threeD = true;
+        chosenAt = SystemClock.uptimeMillis();
+        prefs.edit().putBoolean("3d", true).apply();
+        menu.setVisibility(View.GONE);
+        main.removeCallbacks(closeMenu);
+        refresh();
+        if (car && live() && (drawOnly || svm.gear() == Svm.PARKED)) svm.selectView(Svm.VIEW_3D);
+    }
+
+    /**
+     * Turning the 3D view: the stock screen's protocol (AvmMode's touch listener and drag thread): the touch point in
+     * screen pixels, x kept within 140..1280, sent as 1 (down), 2 (moved, at most every 40 ms) and 3 (up).
+     */
+    private boolean turn3d(MotionEvent e) {
+        if (!threeD || !car || !live()) return false;
+        int x = Math.max(140, Math.min(1280, (int) e.getRawX())), y = (int) e.getRawY();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                svm.touch(1, x, y); touchX = x; touchY = y; lastTouch = SystemClock.uptimeMillis();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                long now = SystemClock.uptimeMillis();
+                if (now - lastTouch >= 40 && (x != touchX || y != touchY)) { svm.touch(2, x, y); touchX = x; touchY = y; lastTouch = now; }
+                return true;
+            case MotionEvent.ACTION_UP: case MotionEvent.ACTION_CANCEL:
+                svm.touch(3, x, y); touchX = touchY = -1;
+                return true;
+        }
+        return true;
+    }
+
+    /** A live picture: the camera this screen opened, or in draw-only mode the one stock runs (module view on). */
+    private boolean live() { return drawOnly ? svm.viewMode() > 1 : svm.isOpen(); }
 
     private void togglePanel() {
         boolean open = panel.getVisibility() == View.VISIBLE;
@@ -364,8 +516,9 @@ public final class CameraActivity extends Activity {
     // ------------------------------------------------------------------ layout
 
     private View build() {
+        // No background: the picture area must stay see-through (the window is translucent, see onCreate). The
+        // column and the panel draw their own black; the cover is black over the picture until the camera is on.
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF000000);
 
         // the picture
         FrameLayout pic = new FrameLayout(this);
@@ -383,18 +536,39 @@ public final class CameraActivity extends Activity {
             cl.topMargin = 20; cl.rightMargin = 24;
             pic.addView(chip, cl);
         }
+        cover = new View(this);
+        cover.setBackgroundColor(0xFF000000);
+        cover.setVisibility(car ? View.VISIBLE : View.GONE);
+        pic.addView(cover, new FrameLayout.LayoutParams(-1, -1));
         tint = new CarTint(this);
         tint.setColour(PAINTS[paint()]);
         if (car) tint.fallback(new RectF(Svm.W * 0.13f, Svm.H * 0.30f, Svm.W * 0.21f, Svm.H * 0.70f));
         pic.addView(tint, new FrameLayout.LayoutParams(-1, -1));
+        pic.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (overlays != null && e.getActionMasked() == MotionEvent.ACTION_DOWN) overlays.touched((int) e.getRawX());
+                return turn3d(e) || overlays != null;
+            }
+        });
         pic.addView(buildStatus(), new FrameLayout.LayoutParams(-1, -1));
         FrameLayout.LayoutParams al = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         al.bottomMargin = 40;
         pic.addView(buildAdjustBar(), al);
 
+        if (car || Rspa.testing(this)) {
+            overlays = new Overlays(this, new Overlays.Host() {
+                @Override public boolean threeD() { return threeD; }
+                @Override public boolean parked() { return svm.gear() == Svm.PARKED; }
+                @Override public int viewMode() { return svm.viewMode(); }
+                @Override public void handOver() { finish(); }
+            });
+            root.addView(overlays.layer, new FrameLayout.LayoutParams(-1, -1));
+        }
         root.addView(buildRail(), at(0, 0, RAIL, 720));
         root.addView(buildMenu(), at(RAIL, TOP, 25 + 3 * 100 + 2 * 28 + 25, CELL));
         root.addView(buildPanel(), at(1920 - PANEL, 0, PANEL, 720));
+        // stock's parking-assist screens, over everything (stock's cover its own buttons too); see-through elsewhere
+        if (overlays != null && overlays.rspa != null) root.addView(overlays.rspa.root, new FrameLayout.LayoutParams(-1, -1));
         return root;
     }
 
@@ -433,19 +607,19 @@ public final class CameraActivity extends Activity {
         FrameLayout rail = new FrameLayout(this);
         rail.setBackgroundColor(0xFF000000);
         rearBtn = cell(rail, 0, REAR_ICONS[1], new View.OnClickListener() {
-            @Override public void onClick(View v) { beep(); toggleMenu(false); }
+            @Override public void onClick(View v) { beep(); toggleMenu(front); }
         });
         rearArrow = arrow(rail, 0);
-        frontBtn = cell(rail, 1, FRONT_ICONS[1], new View.OnClickListener() {
-            @Override public void onClick(View v) { beep(); toggleMenu(true); }
+        frontBtn = cell(rail, 1, "cam_ic_3d_view", new View.OnClickListener() {
+            @Override public void onClick(View v) { beep(); choose3d(); }
         });
         frontArrow = arrow(rail, 1);
         setBtn = cell(rail, 2, "cam_ic_setting", new View.OnClickListener() {
-            @Override public void onClick(View v) { beep(); togglePanel(); }
+            @Override public void onClick(View v) { beep(); close("settings"); openSettings(); }
         });
-        CamButton back = new CamButton(this, null, "cam_ic_back", true, 40);
+        CamButton back = backBtn = new CamButton(this, null, "cam_ic_back", true, 40);
         back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { beep(); stop("back"); finish(); }
+            @Override public void onClick(View v) { beep(); close("back"); }
         });
         rail.addView(back, at(0, 720 - 20 - 68, RAIL, 68));
         return rail;
@@ -514,24 +688,6 @@ public final class CameraActivity extends Activity {
         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, -2);
         rl.topMargin = 16;
         p.addView(row, rl);
-
-        p.addView(divider(), divLp());
-
-        p.addView(text("Car Colour", 32, LABEL));
-        Swatches sw = new Swatches(this, PAINTS, PAINT_LABELS, paint(), new Swatches.Pick() {
-            @Override public void onPick(int i) {
-                prefs.edit().putInt("paint", i).apply();
-                tint.setColour(PAINTS[i]);
-            }
-        });
-        LinearLayout.LayoutParams swl = new LinearLayout.LayoutParams(-1, -2);
-        swl.topMargin = 14;
-        p.addView(sw, swl);
-        LinearLayout.LayoutParams al = new LinearLayout.LayoutParams(-1, 76);
-        al.topMargin = 10;
-        p.addView(textButton("Adjust Position", new View.OnClickListener() {
-            @Override public void onClick(View v) { adjust(true); }
-        }), al);
 
         p.addView(divider(), divLp());
 

@@ -24,7 +24,13 @@ final class Svm {
      * Surround-view layouts, the codes the stock view buttons send (AvmMode.d(int,int) -> AvmManager.requestSelectMenu).
      * Index 0..2: wide, top view with the camera, corners. FRONT for the front camera, REAR for the rear one.
      */
-    static final int[] FRONT = {11, 1, 13}, REAR = {12, 2, 14};
+    /** requestSelectMenu codes, buttons 01/02/03 (the stock screen's own requests, car log 2026-12-15 18:01). */
+    static final int[] REAR = {11, 1, 13}, FRONT = {12, 2, 14};
+    /** The 3D view's requestSelectMenu code (view_mode 19). */
+    static final int VIEW_3D = 18;
+    /** The module's view_mode for each of REAR / FRONT's views, and for 3D (1 = off). */
+    static final int[] REAR_MODES = {16, 2, 20}, FRONT_MODES = {17, 3, 21};
+    static final int MODE_3D = 19;
 
     /** Camera brightness, as the stock camera settings store it (Settings.System, 0..10, 5 = middle). */
     static final String DAY = "camera_bright_setting_day", NIGHT = "camera_bright_setting_night";
@@ -67,16 +73,24 @@ final class Svm {
     static final String GEAR = "\u0000gear";
 
 
-    /** PARKED only when the car says P and not reversing (the stock wrapper's getGearPStatus / requestReverseStatus). */
+    /**
+     * PARKED only when the car says P (PgsManager.getGearPStatus). Not requestReverseStatus: on this car that is
+     * "rear view on", which turns true in P too as soon as the surround-view module shows a view (car log
+     * 2026-12-15, camera button in P: setReverseStatus true with GearP true).
+     */
     int gear() {
-        if (gearP == null || reverse == null) return UNKNOWN;
+        if (gearP == null) return UNKNOWN;
         try {
-            boolean p = (Boolean) gearP.invoke(pgs);
-            boolean r = (Boolean) reverse.invoke(pgs);
-            return p && !r ? PARKED : NOT_PARKED;
+            return (Boolean) gearP.invoke(pgs) ? PARKED : NOT_PARKED;
         } catch (Throwable t) {
             return UNKNOWN;
         }
+    }
+
+    /** The parking service's "rear view on" (requestReverseStatus), for the log; -1 if it can't be read. */
+    int rearView() {
+        if (reverse == null) return -1;
+        try { return (Boolean) reverse.invoke(pgs) ? 1 : 0; } catch (Throwable t) { return -1; }
     }
 
     // ------------------------------------------------------------------ camera
@@ -100,11 +114,16 @@ final class Svm {
             cam = c;
             errorCallback(rc, c, onError);
             if (!ok.stillOk()) { close(); return GEAR; }
-            Object prm = rc.getMethod("getParameters").invoke(c);
-            prm.getClass().getMethod("setPreviewSize", int.class, int.class).invoke(prm, W, H);
-            prm.getClass().getMethod("setPreviewOverlay", int.class, int.class).invoke(prm, X, Y);
-            rc.getMethod("setParameters", prm.getClass()).invoke(c, prm);
-            if (!ok.stillOk()) { close(); return GEAR; }
+            if (!surround()) {
+                // RearMode (rear camera only) places the picture; AvmMode (surround view) sets no parameters at
+                // all: it goes from open straight to startPreview (car log 2026-12-06), and setting them on this
+                // car makes the V4L2 driver log "Invalid argument".
+                Object prm = rc.getMethod("getParameters").invoke(c);
+                prm.getClass().getMethod("setPreviewSize", int.class, int.class).invoke(prm, W, H);
+                prm.getClass().getMethod("setPreviewOverlay", int.class, int.class).invoke(prm, X, Y);
+                rc.getMethod("setParameters", prm.getClass()).invoke(c, prm);
+                if (!ok.stillOk()) { close(); return GEAR; }
+            }
             rc.getMethod("startPreview").invoke(c);
             return null;
         } catch (Throwable t) {
@@ -112,6 +131,48 @@ final class Svm {
             Log.w(TAG, "camera open failed", e);
             close();
             return String.valueOf(e.getMessage() != null ? e.getMessage() : e);
+        }
+    }
+
+    /**
+     * A surround-view car: PgsManager.getCameraVariantCode() == 3, as the stock CameraService picks its surround-view
+     * screen (AvmMode, or AvmModeLowCam when isSVideoSVM). False if it can't be read.
+     */
+    boolean surround() {
+        if (pgs == null) return false;
+        try { return (Integer) pgs.getClass().getMethod("getCameraVariantCode").invoke(pgs) == 3; } catch (Throwable t) { return false; }
+    }
+
+    /**
+     * The surround-view module's state, for the log: AvmManager.getAvmStatus()'s int getters. The stock app opens the
+     * camera only once the module reports a view on (onAvmStatus view_mode other than 1, which is off); while it is
+     * off the module's picture may be black.
+     */
+    /** The module's view mode (AvmManager.getAvmStatus().getmViewMode(): 1 = off), or -1 if it can't be read. */
+    int viewMode() {
+        if (avm == null) return -1;
+        try {
+            Object st = avm.getClass().getMethod("getAvmStatus").invoke(avm);
+            return st == null ? -1 : (Integer) st.getClass().getMethod("getmViewMode").invoke(st);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    String moduleState() {
+        if (avm == null) return "no AvmManager";
+        try {
+            Object st = avm.getClass().getMethod("getAvmStatus").invoke(avm);
+            if (st == null) return "null";
+            StringBuilder b = new StringBuilder();
+            for (Method m : st.getClass().getMethods()) {
+                if (m.getParameterTypes().length != 0 || m.getReturnType() != int.class) continue;
+                if (!m.getName().startsWith("get")) continue;
+                try { b.append(m.getName()).append('=').append(m.invoke(st)).append(' '); } catch (Throwable ignored) { }
+            }
+            return b.toString().trim();
+        } catch (Throwable t) {
+            return "unreadable: " + t;
         }
     }
 
@@ -168,6 +229,28 @@ final class Svm {
         } catch (Throwable t) {
             Log.w(TAG, "requestSelectMenu", t);
             return false;
+        }
+    }
+
+    /** Switches the surround-view module off (PgsManager.requestCameraOff: the parking service's HU_AVM_CameraOff). */
+    void cameraOff() {
+        if (pgs == null) return;
+        try {
+            pgs.getClass().getMethod("requestCameraOff").invoke(pgs);
+            Log.i(TAG, "requestCameraOff");
+        } catch (Throwable t) {
+            Log.w(TAG, "requestCameraOff", t);
+        }
+    }
+
+    /** The 3D view's drag (AvmManager.requestAllTouchInfo(state, x, y): 1 down, 2 move, 3 up), as the stock screen. */
+    void touch(int state, int x, int y) {
+        if (avm == null) return;
+        try {
+            avm.getClass().getMethod("requestAllTouchInfo", int.class, int.class, int.class).invoke(avm, state, x, y);
+            if (state != 2) Log.i(TAG, "requestAllTouchInfo " + state + " " + x + "," + y);
+        } catch (Throwable t) {
+            Log.w(TAG, "requestAllTouchInfo", t);
         }
     }
 

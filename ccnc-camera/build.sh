@@ -31,11 +31,17 @@ rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 
+# stubs/: compile-only stand-ins for the car's com.hkmc.pgs listener classes (framework automotive.jar, on the car's
+# boot class path). Compiled on their own and never put in the APK: the car's classes are used at run time.
+mkdir -p build/stubs
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -bootclasspath "$PLATFORM" -classpath "$PLATFORM" \
+  -bootclasspath "$PLATFORM" -classpath "$PLATFORM" -d build/stubs $(find stubs -name '*.java')
+
+javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
+  -bootclasspath "$PLATFORM" -classpath "$PLATFORM:build/stubs" \
   -d build/classes $(find src/main/java "$COMMON/java" build/gen -name '*.java')
 
-"$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')
+"$BT/d8" --min-api 19 --release --lib "$PLATFORM" --classpath build/stubs --output build $(find build/classes -name '*.class')
 
 (cd build && zip -q -j unsigned.apk classes.dex)
 "$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
