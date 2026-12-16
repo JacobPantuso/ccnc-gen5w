@@ -31,10 +31,10 @@ import dev.ccnc.settings.api.Skin;
  * from E-GMP charging behaviour: DC power is cut hard below about 5 C, still limited below 20 C (Hyundai quotes its
  * charge times at a 25 C pack), full between 20 and 40 C, and the pack starts protecting itself from about 45-50 C.
  *
- * Activate is the stock EV3's own Battery Conditioning switch (setting key 30003 in its table, written through its
- * smart-control receiver, which calls HEVManager.setBatteryConditioning(2 on / 1 off), HEVFlag EV_BATTERYCONDITIONING
- * 0x5e). On this EV3 the switch is the manual start: the car heats or cools the pack while it's on and clears it when
- * the car is switched off. Whether it is actually running comes from the VCU, BCMManager.getBattCondIndSta() (1 on).
+ * Two controls, as on the car: the stock Battery Conditioning Mode checkmark (EV3 table key 30003, written through its
+ * smart-control receiver -> HEVManager.setBatteryConditioning 2 on / 1 off) only allows the feature; Activate, in the
+ * bottom bar, starts conditioning now with the navigation's route signal (ConditioningService). The button follows the
+ * car's VCU indicator, BCMManager.getBattCondIndSta(): Deactivate only while it is on.
  */
 final class EvConditioning {
     private EvConditioning() { }
@@ -45,6 +45,8 @@ final class EvConditioning {
 
     /** Status bands, in C: below COLD Cold, below COOL Cool, below WARM Normal, below HOT Warm, else Hot. */
     static final int COLD = 5, COOL = 20, WARM = 40, HOT = 50;
+    /** At or above this the car usually doesn't heat the pack (Ioniq 6 / EV6 20 C, Ioniq 5 21 C, owners' reports). */
+    static final int WARM_SKIP = 20;
     static final String[] WORDS = {"Cold", "Cool", "Normal", "Warm", "Hot"};
     static final int[] COLOURS = {0xFF5AA9FF, 0xFF7FD3F0, 0, 0xFFFFB547, 0xFFFF6A5C};   // 0: the accent
 
@@ -72,7 +74,7 @@ final class EvConditioning {
 
     // ---- the page ----------------------------------------------------------------------------------
 
-    static void build(final Page p, final VehicleSectionUsm u, final int key, final String title) {
+    static void build(final Page p, final VehicleSectionUsm u, final int key, final String title, final String modeTitle) {
         final Context x = p.context();
         u.attach(p.host());
 
@@ -110,48 +112,84 @@ final class EvConditioning {
         cl.leftMargin = 44; cl.topMargin = 16 + 104 + 4;
         panel.addView(cap, cl);
 
-        // Activate sits in the middle of the bottom bar (Chrome.action), accent-filled while the car's switch is on.
+        // Activate sits in the middle of the bottom bar (Chrome.action). It starts conditioning now (ConditioningService);
+        // it reads Deactivate only while the car says it is conditioning, Cancel while the car hasn't confirmed yet.
         final android.app.Activity act = p.host().activity();
         final Object[] click = new Object[1];
         final Runnable show = new Runnable() {
             @Override public void run() {
                 int c = Temp.celsius(), b = band(c);
-                boolean on = u.value(key) == 1;
-                int running = Demo.on() ? (on ? 1 : 0) : Indicator.read(x);
-                icon.set(b, colour(b), running == 1);
+                int svc = dev.ccnc.settings.ConditioningService.state();
+                boolean running = dev.ccnc.settings.ConditioningService.indicator(x) == 1;
+                icon.set(b, colour(b), running);
                 // no reading yet on a fresh open: blank, not Unavailable, while the first answer comes
                 word.setText(b >= 0 ? WORDS[b] : Temp.waiting() ? "" : "Unavailable");
                 word.setTextColor(colour(b));
-                deg.setText(b < 0 ? "" : c + "°C");
+                deg.setText(b < 0 ? "" : c + "\u00B0C");
                 deg.setVisibility(b < 0 ? View.GONE : View.VISIBLE);
-                dev.ccnc.common.Chrome.action(act, panel, on ? "Deactivate" : "Activate", on, (Runnable) click[0]);
+                String label = running ? "Deactivate" : svc != dev.ccnc.settings.ConditioningService.OFF ? "Cancel" : "Activate";
+                dev.ccnc.common.Chrome.action(act, panel, label, running || svc != dev.ccnc.settings.ConditioningService.OFF, (Runnable) click[0]);
             }
         };
         click[0] = new Runnable() {
             @Override public void run() {
-                boolean on = u.value(key) == 1;
-                u.set(key, on ? 0 : 1);
-                Log.i(TAG, "ev: battery conditioning " + (on ? "off" : "on"));
-                show.run();
+                boolean busy = dev.ccnc.settings.ConditioningService.indicator(x) == 1
+                        || dev.ccnc.settings.ConditioningService.state() != dev.ccnc.settings.ConditioningService.OFF;
+                if (busy) {
+                    dev.ccnc.settings.ConditioningService.stop(x);
+                } else if (modeOff(x, u, key)) {
+                    dev.ccnc.common.Notice.warn(x, "Turn on " + dev.ccnc.common.Lang.t(modeTitle) + " first.");
+                    return;
+                } else if (notReady(x)) {
+                    dev.ccnc.common.Notice.warn(x, "Turn the car on first.");
+                    return;
+                } else {
+                    int c = Temp.celsius();
+                    if (c != UNKNOWN && c >= WARM_SKIP) dev.ccnc.common.Notice.show(x, "The battery is warm. The car may not heat it.");
+                    dev.ccnc.settings.ConditioningService.start(x);
+                }
+                Log.i(TAG, "ev: Activate pressed (" + (busy ? "stop" : "start") + ")");
+                panel.postDelayed(show, 300);
             }
         };
         panel.show = show;
         panel.setMinimumHeight(16 + 104 + 4 + 120);
         p.view(panel, -2);
         show.run();   // after the panel is on the page, so its detach always takes the bar's Activate away
+        // The car's own switch: with it off the car never conditions the battery (navigation or Activate).
+        p.toggle(dev.ccnc.common.Lang.t(modeTitle), "When off, the car never conditions the battery.",
+                new dev.ccnc.settings.api.Fn.Bool() { @Override public boolean get() { return u.value(key) == 1; } },
+                new dev.ccnc.settings.api.Fn.SetBool() { @Override public void set(boolean on) {
+                    u.set(key, on ? 1 : 0);
+                    if (!on) dev.ccnc.settings.ConditioningService.stopIfRunning(x);   // off: the car won't do it anyway
+                } });
     }
 
 
+    /** The Mode checkmark is off: the stock app's answer, or (no answer yet) HEVFlag EV_BATTERYCONDITIONING 1. */
+    static boolean modeOff(Context x, VehicleSectionUsm u, int key) {
+        int v = u.value(key);
+        if (v >= 0) return v == 0;
+        return dev.ccnc.settings.ConditioningService.hevFlag(x, "EV_BATTERYCONDITIONING") == 1;
+    }
+
+    /** EV_RDY readable and not 1 (as EV Routing's Precondition reads it); unreadable never blocks. */
+    static boolean notReady(Context x) {
+        int r = dev.ccnc.settings.ConditioningService.hevFlag(x, "EV_RDY");
+        return r >= 0 && r != 1;
+    }
+
     /**
      * The page's panel: while it is on screen (attached and its window visible) it listens for the temperature and
-     * asks every 10 s; it stops when Setup goes to the background or the page goes, and takes its Activate off the bar.
+     * asks every 9 s (the button every 3 s); it stops when Setup goes to the background or the page goes, and takes its Activate off the bar.
      */
     private static final class Panel extends FrameLayout {
         private final Handler h = new Handler(Looper.getMainLooper());
         Runnable show;
         private boolean live;
-        private final Runnable loop = new Runnable() {
-            @Override public void run() { Temp.request(); if (show != null) show.run(); h.postDelayed(this, 10000); }
+        private int n;
+        private final Runnable loop = new Runnable() {   // every 3 s (the button follows the car); temperature every 9 s
+            @Override public void run() { if (++n % 3 == 0) Temp.request(); if (show != null) show.run(); h.postDelayed(this, 3000); }
         };
 
         Panel(Context c) { super(c); }
@@ -163,7 +201,7 @@ final class EvConditioning {
             if (on) {
                 Temp.start(getContext(), show);
                 if (show != null) show.run();
-                h.postDelayed(loop, 10000);
+                h.postDelayed(loop, 3000);
             } else Temp.stop(show);
         }
 
@@ -173,17 +211,6 @@ final class EvConditioning {
             live(false);
             if (getContext() instanceof android.app.Activity) dev.ccnc.common.Chrome.clearAction((android.app.Activity) getContext(), this);
             super.onDetachedFromWindow();
-        }
-    }
-
-    /** BCMManager.getBattCondIndSta (1 conditioning), -1 when unreadable; a unit without it is asked once. */
-    private static final class Indicator {
-        private static boolean missing;
-        static int read(Context x) {
-            if (missing) return -1;
-            Object m = Car.manager(x, "com.hkmc.bcm.BCMManager");
-            if (m == null || !Car.hasMethod(m, "getBattCondIndSta")) { missing = true; return -1; }
-            return Car.getInt(m, "getBattCondIndSta", -1);
         }
     }
 
@@ -255,7 +282,7 @@ final class EvConditioning {
      * XEV_MIN_BATT_TEMP through the car's NavigationCluster. The listener is added while the page is on screen and
      * removed when it goes (the cluster service keeps a list of listeners, so the stock navigation's own is untouched;
      * it also gets the answers to these requests and only keeps the latest values, as when it asks itself). Requested
-     * on open and every 10 s. A cluster that couldn't be made is tried again next time. Emulator demo:
+     * on open and every 9 s. A cluster that couldn't be made is tried again next time. Emulator demo:
      * debug.ccnc.batttemp (default 25; not a number: unavailable).
      */
     static final class Temp {

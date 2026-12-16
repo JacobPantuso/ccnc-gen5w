@@ -85,15 +85,20 @@ public final class VoiceReceiver extends BroadcastReceiver {
             int dr = side.equals("passenger") ? 0 : up ? steps : -steps;
             // with SYNC on (not dual) the driver's steps move the passenger too, as DatcSource.send counts them
             int ps = side.equals("passenger") || side.equals("both") && (now == null || now.dual) ? (up ? steps : -steps) : 0;
-            if (front != null && !temperatureSteps(front, dr, ps)) return failed();
             String shown = "";
-            if (now != null) {
-                boolean pass = side.equals("passenger");
-                if (front == null) { demoState.driverTemp = now.range.moved(now.driverTemp, dr, cel); demoState.passengerTemp = now.range.moved(now.passengerTemp, ps, cel); }
+            boolean pass = side.equals("passenger");
+            if (front != null && now == null) { if (!temperatureSteps(front, dr, ps)) return failed(); }   // blind: no reading to follow
+            else if (front != null) {
+                Climate.State got = stepTo(front, now, dr == 0 ? Float.NaN : now.range.moved(now.driverTemp, dr, cel),
+                        ps == 0 ? Float.NaN : now.range.moved(now.passengerTemp, ps, cel));
+                if (got == null) return failed();
+                shown = degrees(now.range, pass ? got.passengerTemp : got.driverTemp, 0, cel);
+            } else {
+                demoState.driverTemp = now.range.moved(now.driverTemp, dr, cel); demoState.passengerTemp = now.range.moved(now.passengerTemp, ps, cel);
                 shown = degrees(now.range, pass ? now.passengerTemp : now.driverTemp, pass ? ps : dr, cel);
             }
             return new Reply(DONE, "I've turned the " + whose(side) + "temperature " + (up ? "up" : "down") + (shown.isEmpty() ? "." : " to " + shown + "."))
-                    .card(up ? "climate/clm_ic_up_red" : "climate/clm_ic_down_blue", up ? "Warmer" : "Cooler", sideName(side), shown);
+                    .card(up ? "climate/clm_ic_up_red" : "climate/clm_ic_down_blue", up ? "Warmer" : "Cooler", sideName(c, side, now), shown);
         }
         if (!frontOk) return new Reply(UNAVAILABLE, "This car's climate is set with its own buttons.");
         boolean on = !i.hasExtra("on") || i.getBooleanExtra("on", true);
@@ -110,15 +115,38 @@ public final class VoiceReceiver extends BroadcastReceiver {
             float target = r.normalize(toC, cel);
             int dr = side.equals("passenger") ? 0 : clampSteps(r.steps(now.driverTemp, target, cel));
             int ps = side.equals("passenger") || side.equals("both") && now.dual ? clampSteps(r.steps(now.passengerTemp, target, cel)) : 0;
-            if (front != null && !temperatureSteps(front, dr, ps)) return failed();
-            if (front == null) { demoState.driverTemp = r.moved(now.driverTemp, dr, cel); demoState.passengerTemp = r.moved(now.passengerTemp, ps, cel); }
-            String shown = degrees(r, side.equals("passenger") ? now.passengerTemp : now.driverTemp, side.equals("passenger") ? ps : dr, cel);
+            String shown;
+            if (front != null) {
+                // the temperature the car reached, which is what's said
+                Climate.State got = stepTo(front, now, side.equals("passenger") ? Float.NaN : target, ps == 0 && !side.equals("passenger") ? Float.NaN : target);
+                if (got == null) return failed();
+                shown = degrees(r, side.equals("passenger") ? got.passengerTemp : got.driverTemp, 0, cel);
+            } else {
+                demoState.driverTemp = r.moved(now.driverTemp, dr, cel); demoState.passengerTemp = r.moved(now.passengerTemp, ps, cel);
+                shown = degrees(r, side.equals("passenger") ? now.passengerTemp : now.driverTemp, side.equals("passenger") ? ps : dr, cel);
+            }
             return new Reply(DONE, "I've set the " + whose(side) + "temperature to " + shown + ".").card("climate/clm_ic_" + ((side.equals("passenger") ? ps : dr) >= 0 ? "up_red" : "down_blue"),
-                    "Temperature", sideName(side), shown);
+                    "Temperature", sideName(c, side, now), shown);
         }
         if (cmd.equals("climate.ac")) {
             if (front != null && !front.control(DatcSource.C_AC, on ? 1 : 0)) return failed();
             return new Reply(DONE, on ? "I've turned the A/C on." : "I've turned the A/C off.").card("A/C", "", on ? "On" : "Off");
+        }
+        if (cmd.equals("climate.sync")) {
+            // SYNC: the passenger side follows the driver's temperature (stock onClickSyncButton: 2 on, 1 off)
+            Climate.State now = front != null ? live(front) : null;
+            if (now != null && !Equipment.of(c, now).dual) return new Reply(UNAVAILABLE, "This car has one temperature for everyone.");
+            if (front != null && !front.control(DatcSource.C_SYNC, on ? 2 : 1)) return failed();
+            return new Reply(DONE, on ? "I've turned on Sync. The passenger side follows yours." : "I've turned off Sync.")
+                    .card("Sync", "", on ? "On" : "Off");
+        }
+        if (cmd.equals("climate.driver_only")) {
+            // Driver Only: the air goes to the driver alone (stock onClickDriverOnlyButton: 1 on, 0 off)
+            Climate.State now = front != null ? live(front) : null;
+            if (now != null && !now.driverOnlyAvail) return new Reply(UNAVAILABLE, "This car doesn't have Driver Only.");
+            if (front != null && !front.control(DatcSource.C_DRV_ONLY, on ? 1 : 0)) return failed();
+            return new Reply(DONE, on ? "I've set the climate to the driver only." : "I've turned off Driver Only.")
+                    .card("Driver Only", "", on ? "On" : "Off");
         }
         if (cmd.equals("climate.power")) {
             if (front != null && !front.control(on ? DatcSource.C_AUTO : DatcSource.C_OFF_REQ, 1)) return failed();
@@ -213,7 +241,53 @@ public final class VoiceReceiver extends BroadcastReceiver {
     /** At most LO to HI on any car's scale (TempRange.steps already counts between them): only a guard. */
     private static int clampSteps(int n) { return Math.max(-32, Math.min(32, n)); }
 
-    /** Up (+) or down (-) requests for each side, one at a time: the car may drop a burst. */
+    /**
+     * Steps each side's setpoint to its target (NaN: that side isn't sent) one request at a time, each once the car
+     * shows the last: it drops requests that come faster than it takes them (3 of 6 sent 120 ms apart). A request it
+     * doesn't show within 700 ms is sent again; 3 misses in a row, or 8 s, end it (a broadcast has 10 s to answer).
+     * The car's climate as it ended up, or null when a request couldn't be sent.
+     */
+    private static Climate.State stepTo(Front front, Climate.State now, float drTo, float psTo) {
+        synchronized (liveSource) {
+            if (!liveSource.running()) liveSource.start(IGNORE);
+            try {
+                TempRange r = now.range;
+                boolean cel = now.celsius;
+                Climate.State s = now;
+                long end = android.os.SystemClock.uptimeMillis() + 8000;
+                int misses = 0, sent = 0;
+                while (android.os.SystemClock.uptimeMillis() < end) {
+                    int dr = Float.isNaN(drTo) ? 0 : r.steps(s.driverTemp, drTo, cel);
+                    int ps = Float.isNaN(psTo) ? 0 : r.steps(s.passengerTemp, psTo, cel);
+                    if (dr == 0 && ps == 0) break;
+                    if (dr != 0 && !front.control(DatcSource.C_TEMP_DR_UPDN, dr > 0 ? 1 : 2)) return null;
+                    if (ps != 0 && !front.control(DatcSource.C_TEMP_PS_UPDN, ps > 0 ? 1 : 2)) return null;
+                    sent++;
+                    Climate.State before = s;
+                    long wait = android.os.SystemClock.uptimeMillis() + 700;
+                    boolean moved = false;
+                    while (!moved && android.os.SystemClock.uptimeMillis() < wait) {
+                        Thread.sleep(60);
+                        Climate.State n = liveSource.snapshot();
+                        if (n == null) continue;
+                        s = n;
+                        moved = !r.same(before.driverTemp, n.driverTemp, cel) || !r.same(before.passengerTemp, n.passengerTemp, cel);
+                    }
+                    if (moved) misses = 0;
+                    else if (++misses >= 3) { Log.w(TAG, "voice: the car stopped taking temperature steps"); break; }
+                }
+                Log.i(TAG, "voice: temperature steps sent " + sent + ", now driver " + s.driverTemp + " passenger " + s.passengerTemp);
+                return s;
+            } catch (InterruptedException e) {
+                return now;
+            } finally {
+                liveSource.idle();
+            }
+        }
+    }
+
+    /** Up (+) or down (-) requests for each side, one at a time, when the car's reading isn't known: the car may drop
+     *  a burst. */
     private static boolean temperatureSteps(Front front, int dr, int ps) {
         for (int n = 0; n < Math.max(Math.abs(dr), Math.abs(ps)); n++) {
             if (n > 0) try { Thread.sleep(120); } catch (InterruptedException ignored) { }
@@ -350,6 +424,12 @@ public final class VoiceReceiver extends BroadcastReceiver {
 
     /** "passenger " / "" for a reply: "I've set the passenger temperature to 72°." */
     private static String whose(String side) { return side.equals("passenger") ? "passenger " : ""; }
+
+    /** The temperature card's caption: with Sync on, the driver's temperature is the passenger's too. */
+    private static String sideName(Context c, String side, Climate.State now) {
+        if (!side.equals("passenger") && now != null && !now.dual && Equipment.of(c, now).dual) return "Driver & Passenger";
+        return sideName(side);
+    }
 
     private static String sideName(String side) {
         return side.equals("passenger") ? "Passenger" : side.equals("both") ? "Both Sides" : "Driver";

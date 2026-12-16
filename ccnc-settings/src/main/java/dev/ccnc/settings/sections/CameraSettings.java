@@ -23,12 +23,18 @@ import dev.ccnc.settings.api.Sys;
  * send here still takes effect next time. The per-driver copies (_dr1 / _dr2) are left to the stock profile backup,
  * as the stock settings screen does.
  *
- * Demo mode (the emulator) also shows a layout preview of the rest, kept only in the demo store. Those rows are NOT
- * on a car, on purpose: the display contents (guide lines, distance warning) and default views are sent to the
- * surround-view module as bundled AvmManager.requestOption / requestOption2 / PgsManager.requestGuideLineState
- * commands built from its current state, so one wrong argument could switch off the parking distance warning
- * display. They need mapping from the stock code and a test on the car first. The stock contrast isn't saved: it is set live
- * on the open camera stream (DisplayTuning.W), so it can't be set from here.
+ * Display contents, as the stock app's CCVRManager.setValueByKeyID (a.b(Context,int,int), keys 0x75fb..0x75fd). The
+ * module keeps them; stock reads them back as four bits (a.a()): PgsManager.getAvmOption() bit 0 = rear view guide
+ * lines, bit 1 = parking distance warning; getAvmOption2() as a byte (out of -128..127 = -1), bit 0 = top view guide
+ * lines, bit 1 = the rear view distance guide. Each change resends a pair with the other bit as read:
+ *   top view guide lines      AvmManager.requestOption2(on, bit1 of option2, 0, 0)
+ *   rear view guide lines     AvmManager.requestOption(on, distance warning, 0, 0)
+ *   parking distance warning  AvmManager.requestOption(rear guide lines, on, 0, 0)
+ * Only on a surround-view car (PgsManager.isSvmVehicleSetting(), as stock); a rear-camera-only car (stock's RVM path,
+ * PgsManager.requestGuideLineState) gets none. Nothing is sent if the current options can't be read.
+ *
+ * The stock contrast isn't saved: it is set live on the open camera stream (DisplayTuning.W), so it is only in the
+ * demo preview.
  */
 final class CameraSettings {
     private CameraSettings() {}
@@ -49,9 +55,16 @@ final class CameraSettings {
                     toggle(p, "Rear View Parking Guide Lines", "cam.rearGuide");
                     toggle(p, "Parking Distance Warning", "cam.pdw");
                     p.heading("Display Settings");
+                } else if (surround(x) && options(x) != null) {
+                    p.heading("Display Contents");
+                    option(p, x, "Top View Parking Guide Lines", 2);
+                    option(p, x, "Rear View Parking Guide Lines", 0);
+                    option(p, x, "Parking Distance Warning", 1);
+                    p.heading("Display Settings");
                 }
                 brightness(p, x, "Brightness: Daylight", DAY);
                 brightness(p, x, "Brightness: Night", NIGHT);
+                p.note("Brightness changes show the next time the camera opens.");
                 if (demo) {
                     p.slider("Contrast", MIN - DEF, MAX - DEF,
                             new Fn.Int() { @Override public int get() { return Demo.getInt("cam.contrast", 0); } },
@@ -94,6 +107,76 @@ final class CameraSettings {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    private static Object pgs(Context x) throws Exception {
+        return Class.forName("com.hkmc.pgs.PgsManager").getConstructor(Context.class).newInstance(x.getApplicationContext());
+    }
+
+    /** PgsManager.isSvmVehicleSetting(): the surround-view module's settings apply (stock's check). */
+    private static boolean surround(Context x) {
+        try {
+            Object g = pgs(x);
+            return (Boolean) g.getClass().getMethod("isSvmVehicleSetting").invoke(g);
+        } catch (Throwable t) {
+            Log.w(TAG, "isSvmVehicleSetting: " + t);
+            return false;
+        }
+    }
+
+    /**
+     * What was last sent for each bit, and when: the module answers over CAN a moment later, so for 3 s the sent value
+     * stands in for the read one (the row shows it, and a second change resends it, not the old value).
+     */
+    private static final int[] sent = new int[4];
+    private static final long[] sentAt = new long[4];
+    private static final long SENT_MS = 3000;
+
+    /**
+     * Stock's a.a(): {rear view guide lines, parking distance warning, top view guide lines, rear view distance guide},
+     * each 0 / 1, or null if they can't be read.
+     */
+    static int[] options(Context x) {
+        try {
+            Object g = pgs(x);
+            int o1 = (Integer) g.getClass().getMethod("getAvmOption").invoke(g);
+            int o2 = (Integer) g.getClass().getMethod("getAvmOption2").invoke(g);
+            byte b = o2 < -128 || o2 > 127 ? (byte) -1 : (byte) o2;   // stock's z.bm(int)
+            int[] o = { o1 & 1, (o1 >> 1) & 1, b & 1, ((b & 0xff) >> 1) & 1 };
+            long now = android.os.SystemClock.uptimeMillis();
+            for (int i = 0; i < 4; i++) if (sentAt[i] != 0 && now - sentAt[i] < SENT_MS) o[i] = sent[i];
+            return o;
+        } catch (Throwable t) {
+            Log.w(TAG, "getAvmOption: " + t);
+            return null;
+        }
+    }
+
+    /** Stock's setValueByKeyID for one bit (index into options()): resends its pair with the other bit as read. */
+    static boolean setOption(Context x, int i, boolean on) {
+        int[] o = options(x);
+        if (o == null) return false;
+        int v = on ? 1 : 0;
+        try {
+            Object avm = Class.forName("com.hkmc.pgs.AvmManager").getConstructor(Context.class)
+                    .newInstance(x.getApplicationContext());
+            String m = i == 2 ? "requestOption2" : "requestOption";
+            int a = i == 0 ? v : i == 1 ? o[0] : v, b = i == 0 ? o[1] : i == 1 ? v : o[3];
+            avm.getClass().getMethod(m, int.class, int.class, int.class, int.class).invoke(avm, a, b, 0, 0);
+            Log.i(TAG, m + "(" + a + ", " + b + ", 0, 0), options were " + o[0] + o[1] + o[2] + o[3]);
+            sent[i] = v;
+            sentAt[i] = android.os.SystemClock.uptimeMillis();
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "option " + i + " failed: " + t);
+            return false;
+        }
+    }
+
+    private static void option(Page p, final Context x, String t, final int i) {
+        p.toggle(t,
+                new Fn.Bool() { @Override public boolean get() { int[] o = options(x); return o != null && o[i] == 1; } },
+                new Fn.SetBool() { @Override public void set(boolean on) { setOption(x, i, on); } });
     }
 
     private static void toggle(Page p, String t, final String key) {
