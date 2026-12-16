@@ -14,6 +14,7 @@ CLAUDE.md
 **/CLAUDE.md
 .claude/
 keys/
+/keys
 *.keystore
 *.jks
 *.pem

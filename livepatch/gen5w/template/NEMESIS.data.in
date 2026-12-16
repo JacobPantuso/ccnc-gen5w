@@ -7,7 +7,7 @@ type=application
 package-version=@VERSION@
 favicon=icon.png
 short-desc="ccNC-style home screen and apps for Gen5W, all in one."
-detailed-desc="ccNC Home and ccNC apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Voice Memo and Profile. Also a ccNC start-up profile screen, ccNC volume and climate popups, ccNC Climate on the climate buttons and the ccNC start-up video."
+detailed-desc="ccNC Home and ccNC apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Camera, Voice Memo and Profile. Also the ccNC start-up profile screen, volume and climate popups, ccNC Climate on the climate buttons and start-up video."
 os=any
 models=any
 depends=usb-handler@>=@NEMESIS_MIN@,!ccnc.apps,!ccnc.home,!ccnc.volume,!ccnc.sideosd,!ccnc.climatebtn,!ccnc.welcome,!ccnc.volume.restore,!ccnc.sideosd.restore,!ccnc.climatebtn.restore
@@ -104,14 +104,14 @@ optional=1
 
 ; (patch.10, the voice button, moved to ccNC Voice's own package in 2.1.1: livepatch/gen5w/voice.)
 
-; ccNC Camera (test): the stock surround-view screen (HKMC_RearCamera.odex, AvmMode) hands its screen to ccNC Camera
+; ccNC Camera: the stock surround-view screen (HKMC_RearCamera.odex, AvmMode) hands its screen to ccNC Camera
 ; while stock keeps the camera and the module running; ccNC Camera draws over the picture. Stock's screen starts hidden
 ; and asks for ccNC Camera at once. In P it stays hidden. In R and D it stays hidden while ccNC Camera is the top activity
 ; (stock's own check, every 200 ms; ccNC Camera draws rear cross-traffic alerts, the door icon, the camera error screen
 ; and parking assist itself, the last with stock's own parking-assist code; stock passes its camera errors on);
 ; otherwise stock shows its own screen, from its own code (no ccNC needed): 1.8 s after
 ; the camera starts if ccNC Camera isn't in front by then, and within 200 ms if it goes later. The picture runs from the
-; start either way. With the module off (after 2 s) in P or D stock's window is closed, never shown. Fitted to one firmware (CEEV.CAN 250818); any other leaves the file stock (exit 10).
+; start either way. With the module off (after 2 s) in P or D stock's window is closed, never shown. Found by what the code does, not by firmware numbers; a file where any check fails stays stock (exit 10).
 [patch.11]
 target=/system/app/HKMC_RearCamera.odex
 engine=exec

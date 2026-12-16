@@ -8,11 +8,11 @@
 [nemesis]
 version=1.2
 id=ccnc.voice
-name=ccNC Voice
+name=ccNC Voice: English
 type=application
 package-version=@VERSION@
 favicon=icon.png
-short-desc="Offline voice control for ccNC: climate, media, windows and more."
+short-desc="Offline voice control: climate, media, windows and more."
 detailed-desc="ccNC Voice for Gen5W, opened with the steering wheel voice button. Speech is recognised on the head unit; nothing is sent anywhere. Needs ccNC for Gen5W."
 os=any
 models=any

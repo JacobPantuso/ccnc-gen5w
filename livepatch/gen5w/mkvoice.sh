@@ -53,7 +53,7 @@ W=$(mktemp -d); P=$W/ccnc.voice; trap 'rm -rf "$W"' EXIT
 mkdir -p "$P/files"
 cp -R "$H/voice/scripts" "$H/voice/bin" "$P/"
 cp "$J" "$P/files/ccnc-lp.jar"
-cp "$H/template/icon.png" "$P/icon.png"
+cp "$H/voice/icon.png" "$P/icon.png"   # ccNC tile with a microphone
 sed -e "s/@VERSION@/$V/g" -e "s/@NEMESIS_MIN@/$NEMESIS_MIN/g" -e "s/@GEN5W_MIN@/$GEN5W_MIN/g" \
     "$H/voice/NEMESIS.data.in" > "$P/NEMESIS.data"
 cp "$A" "$P/files/voice.apk"

@@ -85,6 +85,8 @@ fi
 toast "ccNC installed. Restart the head unit to finish, then press Home and choose ccNC Home."
 # The seat key reaches ccNC Climate as a broadcast, which a never-opened ("stopped") app doesn't get: wake it (flag 32 = include stopped).
 am broadcast -f 32 -n dev.ccnc.climate/.SeatKeyReceiver -a dev.ccnc.climate.WAKE >/dev/null 2>&1
+# The same for ccNC Camera: the camera button in P reaches it only as stock's REVERSE_ON broadcast (CamView ignores WAKE).
+am broadcast -f 32 -n dev.ccnc.camera/.CamView -a dev.ccnc.camera.WAKE >/dev/null 2>&1
 # The restart: inside a NEMESIS job (1.17+: a queue job or a direct `nemesis install`) `nemesis reboot` only asks, and
 # once the job and the queue are done NEMESIS counts down (Restart Now / Later). Run by hand, outside NEMESIS, it would
 # restart at once, so then only Home asks. Home waits while the request is there (/data/nemesis/queue/reboot.req) and

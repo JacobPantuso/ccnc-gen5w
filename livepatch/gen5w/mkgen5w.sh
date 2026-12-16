@@ -18,7 +18,7 @@ if [ -z "${NO_VOICE:-}" ]; then
 fi
 NEMESIS_MIN=${NEMESIS_MIN:-1.17.1}
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../.." && pwd)
-APPS="settings climate media weather phone radio voicememo profile ev phev navi storage home"
+APPS="settings climate media weather phone radio voicememo profile ev phev navi storage camera home"
 KEYSTORE=${CCNC_KEYSTORE:-$R/keys/ccnc-apps.keystore}
 KEYSTORE_PASS=${CCNC_KEYSTORE_PASS:-android}
 KEYSTORE_ALIAS=${CCNC_KEYSTORE_ALIAS:-androiddebugkey}
@@ -127,8 +127,8 @@ EOS
 
 [package.1]
 path=packages/ccnc.voice.zip
-name=ccNC Voice
-short-desc=Offline voice control for ccNC: climate, media, windows and more.
+name=ccNC Voice: English
+short-desc=Offline voice control: climate, media, windows and more.
 published=$(date -u +%F)
 EOS
 STICK=$H/dist/ccnc.gen5w-$V-nemesis.zip; rm -f "$STICK"
