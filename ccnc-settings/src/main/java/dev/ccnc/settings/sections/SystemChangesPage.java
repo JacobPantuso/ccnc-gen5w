@@ -64,23 +64,35 @@ public final class SystemChangesPage {
             }, new Fn.SetBool() {
                 @Override public void set(final boolean on) {
                     if (applying) return;
-                    synchronized (writing) { if (writing.containsKey(s.id)) return; writing.put(s.id, on); }
-                    host.refresh();
-                    new Thread(new Runnable() { @Override public void run() {
-                        String r = SystemChanges.set(s, on);
-                        if (r != null) Log.w(TAG, s.id + " -> " + on + ": " + r);
-                        problem = r == null ? null : firstLine(r);
-                        synchronized (writing) { writing.remove(s.id); }
-                        UI.post(new Runnable() { @Override public void run() {
-                            host.refresh();
-                            if (!open) left(host);   // left while this was being saved
-                        } });
-                    } }, "ccncChange").start();
+                    if (s.kind == SystemChanges.PACKAGE && !on) {   // uninstalls ccNC Voice: only after a yes
+                        host.refresh();
+                        ask(host.activity(), "Uninstall ccNC Voice?", "Install it again from the NEMESIS Store.",
+                                "Cancel", "Uninstall",
+                                new Runnable() { @Override public void run() { save(host, s, false); } });
+                        return;
+                    }
+                    save(host, s, on);
                 }
-            }).enabled(!applying);
+            }).enabled(!applying && (s.kind != SystemChanges.PACKAGE || SystemChanges.wanted(x, s)));   // can't install
             if (s.id.equals("rearcam")) paintRow(p, x, host);
         }
 
+    }
+
+    private static void save(final Host host, final SystemChanges.Step s, final boolean on) {
+        if (applying) return;
+        synchronized (writing) { if (writing.containsKey(s.id)) return; writing.put(s.id, on); }
+        host.refresh();
+        new Thread(new Runnable() { @Override public void run() {
+            String r = SystemChanges.set(s, on);
+            if (r != null) Log.w(TAG, s.id + " -> " + on + ": " + r);
+            problem = r == null ? null : firstLine(r);
+            synchronized (writing) { writing.remove(s.id); }
+            UI.post(new Runnable() { @Override public void run() {
+                host.refresh();
+                if (!open) left(host);   // left while this was being saved
+            } });
+        } }, "ccncChange").start();
     }
 
     /** Under the camera switch: the car colour in the camera screens' car pictures (built on Apply, like a switch). */
@@ -162,15 +174,20 @@ public final class SystemChangesPage {
     }
 
     private static void ask(Activity a, String title, String message, String action, final Runnable yes) {
+        ask(a, title, message, "Later", action, yes);
+    }
+
+    private static void ask(Activity a, String title, String message, String no, String action, final Runnable yes) {
         try {
-            new Popup(a, title, message).buttons(new String[]{"Later", action}, new Popup.Pick() {
+            new Popup(a, title, message).buttons(new String[]{no, action}, new Popup.Pick() {
                 @Override public void onPick(int i) { if (i == 1) yes.run(); }
             }).show();
         } catch (Throwable t) { Log.w(TAG, "popup", t); /* activity gone */ }
     }
 
     private static String groupOf(String id) {
-        if (id.equals("climate") || id.equals("hardkeys") || id.equals("voicekey")) return "Buttons";
+        if (id.equals("climate") || id.equals("hardkeys")) return "Buttons";
+        if (id.equals("voice")) return "Voice";
         if (id.equals("callscreen")) return "Phone";
         if (id.equals("volume") || id.equals("sideosd")) return "Volume and Popups";
         if (id.equals("consent") || id.equals("welcome")) return "Start-Up";

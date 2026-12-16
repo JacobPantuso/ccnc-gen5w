@@ -1,7 +1,10 @@
 #!/bin/bash
 # Builds the ccNC for Gen5W release package. Always from a clean car build, so a stale or emulator APK can't slip in.
-#   V=2.0.3 ./mkgen5w.sh   -> dist/ccnc.gen5w-<V>-nemesis-package.zip (Package Store), -nemesis.zip (USB stick),
-#                             ccnc.gen5w-<V>.sha256
+#   V=2.0.3 VV=1.0.0 ./mkgen5w.sh   -> dist/ccnc.gen5w-<V>-nemesis-package.zip (Package Store), -nemesis.zip (USB
+#                             stick: ccNC and ccNC Voice <VV>), ccnc.gen5w-<V>.sha256
+# ccNC Voice is its own package with its own version (ccnc.voice, mkvoice.sh), which depends on ccNC. VV names the one
+# the stick carries: dist/ccnc.voice-<VV>-nemesis-package.zip, built by mkvoice.sh first if it isn't there.
+# NO_VOICE=1 instead: a stick with ccNC alone.
 # Needs the release key keys/ccnc-apps.keystore (private; the same key every ccNC release since 1.0 is signed with,
 # so updates install over the apps already on a car). CCNC_KEYSTORE / _PASS / _ALIAS override it.
 # Checks every APK (car build: targetSdk 19, not debuggable, signed with that key), the descriptor and the scripts
@@ -9,6 +12,10 @@
 set -euo pipefail
 V=${V:?set the package version, e.g. V=2.0.3 ./mkgen5w.sh}
 case $V in *[!0-9.]*|.*|*.) echo "V must be dotted numbers, got '$V'"; exit 1;; esac
+if [ -z "${NO_VOICE:-}" ]; then
+    VV=${VV:?set the ccNC Voice version for the stick, e.g. VV=1.0.0 (or NO_VOICE=1)}
+    case $VV in *[!0-9.]*|.*|*.) echo "VV must be dotted numbers, got '$VV'"; exit 1;; esac
+fi
 NEMESIS_MIN=${NEMESIS_MIN:-1.17.1}
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../.." && pwd)
 APPS="settings climate media weather phone radio voicememo profile ev phev navi storage home"
@@ -83,6 +90,8 @@ s = open(sys.argv[1]).read()
 d = re.search(r'detailed-desc="(.*?)"', s, re.S).group(1)
 assert len(d) <= 256, "detailed-desc is %d chars (max 256)" % len(d)
 assert '@' not in re.sub(r'(?m)^;.*$', '', s).replace('usb-handler@', ''), "unreplaced @placeholder@ in NEMESIS.data"
+# ccNC Voice depends on ccNC, never the other way round (NEMESIS would then refuse to uninstall either)
+assert not re.search(r'(?m)^depends=.*ccnc\.voice', s), "ccnc.gen5w must not depend on ccnc.voice"
 PY
 grep -rl 'DRAFT\|UNTESTED' "$P/NEMESIS.data" "$P/scripts" "$P/bin" && fail "DRAFT/UNTESTED text in the package"
 for f in "$P"/scripts/*.sh "$P"/bin/*; do sh -n "$f" || fail "syntax: $f"; done
@@ -92,6 +101,17 @@ mkdir -p "$H/dist"
 OUT=$H/dist/ccnc.gen5w-$V-nemesis-package.zip; rm -f "$OUT"
 (cd "$P" && zip -qrX "$OUT" .)
 S=$W/stick; mkdir -p "$S/packages"; cp "$OUT" "$S/packages/ccnc.gen5w.zip"
+OUTV=
+if [ -z "${NO_VOICE:-}" ]; then
+    OUTV=$H/dist/ccnc.voice-$VV-nemesis-package.zip
+    [ -f "$OUTV" ] || env -u NEMESIS_MIN -u GEN5W_MIN V=$VV "$H/mkvoice.sh" || fail "mkvoice.sh failed"
+    # the Voice on the stick must accept this ccNC (an older zip in dist may ask for a newer one)
+    vmin=$(unzip -p "$OUTV" NEMESIS.data | sed -n 's/^depends=.*ccnc\.gen5w@>=\([0-9.]*\).*/\1/p')
+    [ -n "$vmin" ] || fail "${OUTV##*/}: no ccnc.gen5w minimum in its NEMESIS.data"
+    [ "$(printf '%s\n%s\n' "$vmin" "$V" | sort -V | tail -1)" = "$V" ] \
+        || fail "${OUTV##*/} needs ccNC $vmin or later, this is $V"
+    cp "$OUTV" "$S/packages/ccnc.voice.zip"
+fi
 cat > "$S/NEMESIS.data" <<EOS
 [nemesis]
 version=1.1
@@ -103,8 +123,16 @@ name=ccNC for Gen5W
 short-desc=ccNC-style home screen and apps for Gen5W, all in one.
 published=$(date -u +%F)
 EOS
+[ -z "$OUTV" ] || cat >> "$S/NEMESIS.data" <<EOS
+
+[package.1]
+path=packages/ccnc.voice.zip
+name=ccNC Voice
+short-desc=Offline voice control for ccNC: climate, media, windows and more.
+published=$(date -u +%F)
+EOS
 STICK=$H/dist/ccnc.gen5w-$V-nemesis.zip; rm -f "$STICK"
 (cd "$S" && zip -qrX "$STICK" .)
-(cd "$H/dist" && shasum -a 256 "${OUT##*/}" "${STICK##*/}" > "ccnc.gen5w-$V.sha256")
+(cd "$H/dist" && shasum -a 256 "${OUT##*/}" ${OUTV:+"${OUTV##*/}"} "${STICK##*/}" > "ccnc.gen5w-$V.sha256")
 rm -rf "$H/dist/tree"; cp -R "$P" "$H/dist/tree"   # for the NEMESIS checker / inspection
 ls -l "$OUT" "$STICK" "$H/dist/ccnc.gen5w-$V.sha256"

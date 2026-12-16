@@ -16,8 +16,11 @@ import java.io.File;
  *                     which never takes a cached result) and the head unit restarts.
  *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
- *   Voice button      LivePatch step voicekey (the stock voice app stops answering the button); ccNC Home's VoiceKey
- *                     opens ccNC Voice while its record says applied. Only offered with ccNC Voice installed.
+ *   ccNC Voice        its own NEMESIS package (ccnc.voice, which depends on ccNC), with the voice button's LivePatch
+ *                     step (voicekey: the stock voice app stops answering the button; ccNC Home's VoiceKey opens ccNC
+ *                     Voice while its record says applied). Off = uninstalled: the switch runs `nemesis uninstall
+ *                     ccnc.voice`, which takes the app, the files and the patch out; the patch at the restart, which
+ *                     Setup then asks for. On = installed; the switch can't install it (the NEMESIS Store does).
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
  */
 public final class SystemChanges {
@@ -35,7 +38,10 @@ public final class SystemChanges {
     static final String CAMERA_PKG = "dev.ccnc.camera";
     static final String NEMESIS = "/system/xbin/nemesis";
 
-    public static final int LIVEPATCH = 0, RUNTIME = 2;
+    public static final int LIVEPATCH = 0, RUNTIME = 2, PACKAGE = 3;
+    /** ccNC Voice's NEMESIS package: installed while NEMESIS keeps its folder. */
+    static final String VOICE_ID = "ccnc.voice";
+    static final String VOICE_DIR = "/data/nemesis/apps/" + VOICE_ID;
 
     public static final class Step {
         public final String id, title;
@@ -55,9 +61,9 @@ public final class SystemChanges {
             new Step("hardkeys", RUNTIME, "NAV and MEDIA Keys Open ccNC Apps",
                     "Turning this off will open the stock Gen5W apps.",
                     "Turn this on to open ccNC Navigation and ccNC Media."),
-            new Step("voicekey", LIVEPATCH, "Voice Button Opens ccNC Voice",
-                    "Turning this off will use the stock voice recognition after a restart.",
-                    "Turn this on to open ccNC Voice with the steering wheel voice button."),
+            new Step("voice", PACKAGE, "ccNC Voice",
+                    "Turning this off will uninstall ccNC Voice.",
+                    "Install ccNC Voice from the NEMESIS Store."),
             new Step("callscreen", RUNTIME, "ccNC Call Screen",
                     "Turning this off will use the stock Gen5W call screens.",
                     "Turn this on to use ccNC's call screens for Bluetooth calls."),
@@ -133,16 +139,17 @@ public final class SystemChanges {
         return id.equals("callscreen") ? CALLSCREEN : HARDKEYS;
     }
 
-    /** ccNC Home: the steering wheel voice button opens ccNC Voice: the voicekey step's patch went in (the stock voice
-     *  app no longer answers the button). Its record is written when the files are built, so after a change it is ahead
-     *  of the running car until the restart. */
+    /** ccNC Home: the steering wheel voice button opens ccNC Voice: ccNC Voice's voicekey step's patch went in (the
+     *  stock voice app no longer answers the button). Its record is written when the files are built (and removed by
+     *  Voice's uninstall), so after a change it is ahead of the running car until the restart. */
     public static boolean voiceKeyOn() { return "applied".equals(record("voicekey")); }
 
-    /** Setup lists this change (the voice button only with ccNC Voice installed). */
+    /** Setup lists this change (ccNC Voice only where it's installed or can be; ccNC Camera's only with it). */
     public static boolean offered(Context c, Step s) {
-        String pkg = s.id.equals("voicekey") ? VOICE_PKG : s.id.equals("camview") ? CAMERA_PKG : null;
-        if (pkg == null) return true;
-        try { return c.getPackageManager().getApplicationInfo(pkg, 0) != null; }
+        // ccNC Voice: not installed, only where it can be (NEMESIS's storage on /oem_data, which its package needs)
+        if (s.id.equals("voice")) return voiceInstalled() || mounts().contains(" /data/nemesis/storage ");
+        if (!s.id.equals("camview")) return true;
+        try { return c.getPackageManager().getApplicationInfo(CAMERA_PKG, 0) != null; }
         catch (Throwable t) { return false; }
     }
 
@@ -158,6 +165,7 @@ public final class SystemChanges {
             try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), runtimeKey(s.id))); }
             catch (Throwable t) { return true; }
         }
+        if (s.kind == PACKAGE) return voiceInstalled();
         return !new File(OFF_DIR + "/" + s.id).exists();
     }
 
@@ -166,6 +174,9 @@ public final class SystemChanges {
         String r = DevMenu.read(REC_DIR + "/" + id);
         return r == null ? "" : r.trim();
     }
+
+    /** ccNC Voice's package is installed (NEMESIS keeps its folder until it's uninstalled). */
+    public static boolean voiceInstalled() { return new File(VOICE_DIR).isDirectory(); }
 
     /** ccNC Home: the volume step is turned off and was rebuilt that way, so the stock strip is back and ccNC's bar stays out. */
     public static boolean volumeBarOff() { return "off".equals(record("volume")); }
@@ -217,7 +228,8 @@ public final class SystemChanges {
     public static String caption(Context c, Step s, String mounts) {
         final String later = "Takes effect after a restart.";
         boolean want = wanted(c, s);
-        if (s.kind == RUNTIME) return want ? s.whenOn : s.whenOff;
+        if (s.kind == PACKAGE && !want && restartPending(s.id)) return later;   // uninstalled: the patch goes at the restart
+        if (s.kind == RUNTIME || s.kind == PACKAGE) return want ? s.whenOn : s.whenOff;
         String r = record(s.id);
         if (needsApply(c, s)) return later;
         if (s.kind == LIVEPATCH && restartPending(s.id) && (r.equals("off") || r.equals("applied"))) return later;
@@ -235,6 +247,22 @@ public final class SystemChanges {
      */
     public static String set(Step s, boolean on) {
         String cmd;
+        if (s.kind == PACKAGE) {   // ccNC Voice: off uninstalls it, the voice button's patch with it
+            if (on) return s.whenOff;   // the switch can't install it
+            // As a NEMESIS job (NEMESIS_JOB set): the patch's file stays as it is until the restart (outside a job
+            // NEMESIS would swap it at once, with ccNC Home still holding the button), and NEMESIS only notes the
+            // restart (queue/reboot.req) instead of counting it down: Setup asks for it. That note is removed unless
+            // one was already waiting (as ccNC Home's ThemeVideo does).
+            String req = "/data/nemesis/queue/reboot.req";
+            String busy = "case \"$(" + NEMESIS + " queue list 2>/dev/null)\" in *\" running \"*|*\" queued \"*) ";
+            cmd = busy + "echo \"NEMESIS is busy installing; try again when it's done\"; exit 3 ;; esac; "
+                    + "had=0; [ -f " + req + " ] && had=1; "
+                    + "NEMESIS_JOB=" + VOICE_ID + " " + NEMESIS + " uninstall " + VOICE_ID + " || exit $?; "
+                    + "[ $had = 0 ] && " + busy + "had=1 ;; esac; [ $had = 0 ] && rm -f " + req + "; "
+                    + touchRestart(s.id);
+            String r = DevMenu.rootOnce(cmd, 5 * 60 * 1000L);
+            return r.startsWith("Ran through") ? null : r;
+        }
         if (s.kind == RUNTIME) {
             cmd = "settings put global " + runtimeKey(s.id) + " " + (on ? "1" : "0");
         } else {

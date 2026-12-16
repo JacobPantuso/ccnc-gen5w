@@ -8,9 +8,10 @@
 2. [Install from the NEMESIS Package Store](#install-from-the-nemesis-package-store)
 3. [Install from a USB stick](#install-from-a-usb-stick)
 4. [First setup](#first-setup)
-5. [Updating](#updating)
-6. [Updating from ccNC 1.x](#updating-from-ccnc-1x)
-7. [Uninstalling](#uninstalling)
+5. [ccNC Voice](#ccnc-voice)
+6. [Updating](#updating)
+7. [Updating from ccNC 1.x](#updating-from-ccnc-1x)
+8. [Uninstalling](#uninstalling)
 
 ---
 
@@ -37,7 +38,8 @@
 1. Download **`ccnc.gen5w-<version>-nemesis.zip`** from the
    [releases page](https://github.com/JacobPantuso/ccnc-gen5w/releases) (the newest version at the top).
 2. Unzip it onto the **root** of a FAT32 USB stick. You should see `NEMESIS.data` and a `packages` folder.
-3. Plug the stick in, open **NEMESIS Manager > Package Store** and install **ccNC for Gen5W**.
+3. Plug the stick in, open **NEMESIS Manager > Package Store** and install **ccNC for Gen5W**. The stick also
+   offers **ccNC Voice** (see [ccNC Voice](#ccnc-voice)); install it after ccNC if you want it.
 4. Tap **Restart Now** when the queue finishes.
 
 ## First setup
@@ -46,6 +48,21 @@
 2. Optional: pick a theme in **Settings > Screen Theme > ccNC Theme**, or get more from the **Theme Store**.
 3. Chose the wrong home screen, or **Always** by mistake? Go to **Settings > Screen Theme > Home Screen** and tap
    **Choose Home Screen**: Android asks again.
+
+## ccNC Voice
+
+ccNC Voice (voice control with the steering wheel voice button, recognised on the head unit) is a separate package
+that needs ccNC for Gen5W. It updates on its own, without a new ccNC.
+
+| | |
+|---|---|
+| NEMESIS | **1.17.4 or newer**, keeping packages on `/oem_data`: its speech files (about 120 MB) go there |
+| Space | About 150 MB free on `/oem_data`, plus Android's reserve on `/data` |
+
+1. Install **ccNC for Gen5W** first, then **ccNC Voice** from the **Package Store** or the ccNC USB stick.
+2. Restart when NEMESIS asks. The steering wheel voice button then opens ccNC Voice.
+3. To remove it, turn off **ccNC Voice** in **Settings > General > ccNC System Changes** (or uninstall it in
+   NEMESIS Manager) and restart. The voice button goes back to the car's own voice recognition.
 
 ## Updating
 
@@ -64,8 +81,9 @@ Your home-screen layout and theme are reset by this one-time move.
 
 ## Uninstalling
 
-1. In **NEMESIS Manager**, uninstall **ccNC for Gen5W**.
-2. **Restart the head unit straight away.** The stock files, buttons and pop-ups come back with the restart. Until
+1. With **ccNC Voice** installed, uninstall it first (NEMESIS won't remove ccNC while Voice needs it).
+2. In **NEMESIS Manager**, uninstall **ccNC for Gen5W**.
+3. **Restart the head unit straight away.** The stock files, buttons and pop-ups come back with the restart. Until
    then ccNC Climate and ccNC Home stay installed, so the climate and seat buttons keep working; ccNC Home removes
    them both, and its files in `/data/ccnc`, by itself after the restart.
 

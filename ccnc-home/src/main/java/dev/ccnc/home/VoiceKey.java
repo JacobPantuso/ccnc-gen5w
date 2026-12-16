@@ -4,6 +4,7 @@ import android.app.ActivityManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Binder;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -12,12 +13,15 @@ import android.os.Parcel;
 import android.os.SystemClock;
 import android.util.Log;
 
+import java.io.BufferedReader;
+import java.io.FileReader;
 import java.util.List;
 
+import dev.ccnc.common.Notice;
 import dev.ccnc.common.SystemChanges;
 
 /**
- * The steering wheel voice button opens ccNC Voice (ccNC Setup > System Changes > "Voice Button Opens ccNC Voice").
+ * The steering wheel voice button opens ccNC Voice, while ccNC Voice (its own NEMESIS package, ccnc.voice) is installed.
  *
  * How the car delivers the button (automotive-service, com.hkmc.micom.ModeKeyDispatcher, firmware 250818): the key is
  * KEYCODE_SHORTCUT_PTT (264). determineWhichAppToSendPttKey picks the receivers: the stock voice app's key listener
@@ -26,9 +30,11 @@ import dev.ccnc.common.SystemChanges;
  * dropped during a call and with the rear camera on.
  *
  * Two parts. The stock voice app doesn't take the button from that slot: handleKeyForService also sends every key to
- * every listener of mode 0x76 (metaState 3), and the voice app acts on the button only there. So the LivePatch step
- * voicekey (DexPatch voicekey) takes the button out of the voice app's key handler; this class only works while that
- * step's record says applied ({@link SystemChanges#voiceKeyOn}), else the stock voice app keeps the button.
+ * every listener of mode 0x76 (metaState 3), and the voice app acts on the button only there. So ccNC Voice's package
+ * has the LivePatch step voicekey (its bin/lp-voicekey: DexPatch voicekey), which takes the button out of the voice
+ * app's key handler; this class only works while that patch is in the running car ({@link #liveOn}: the step's record
+ * as it was at this boot, since the record changes when Voice is installed or uninstalled but the car only at the
+ * restart), else the stock voice app keeps the button.
  *
  * ModeKeyDispatcher.registerModeKeyListener fills its voice-app slot with whichever listener is
  * registered with that package name, and the name is the caller's own word (IModeManager.registerModeKeyListener(
@@ -41,8 +47,9 @@ import dev.ccnc.common.SystemChanges;
  * this claims at once and claims again (unregister, register) every 15 s for the first 5 minutes after boot and for
  * 90 s after the stock app's process starts again: whichever registered last, ccNC's listener ends up in the slot.
  * It registers with no modes, so it gets only the slot's presses (none of the mode-0x76 copies of every key).
- * Turning the step off, or removing ccNC Voice, takes ccNC's listener back out; the stock voice app has the button
- * again after the restart that puts its stock file back.
+ * Uninstalling ccNC Voice (NEMESIS's My Packages, or ccNC Setup's ccNC Voice switch) takes the patch out and its record
+ * away; the restart puts the stock file back, and ccNC's listener stays out. Until then the stock app doesn't answer
+ * the button either, so the listener stays and a press says to restart.
  *
  * Binder protocol, from the car's automotive.odex (IModeManager / IModeKeyListener stubs): service
  * com.hkmc.Service.MODE_SERVICE; register 0x4c (token, strong binder, int[] modes, String className, String package),
@@ -112,7 +119,7 @@ final class VoiceKey {
 
     private void check() {
         if (noService) return;
-        boolean want = SystemChanges.voiceKeyOn() && voiceInstalled(ctx);
+        boolean want = liveOn();   // with or without ccNC Voice: the patched stock app doesn't answer the button
         int pid = pidOf(STOCK_PKG);
         long now = SystemClock.elapsedRealtime();
         if (pid != 0 && pid != stockPid) {
@@ -121,7 +128,7 @@ final class VoiceKey {
             stockPid = pid;
         }
         if (!want) {
-            if (claimed) { release(); Log.i(TAG, "released: the stock voice app gets the button again at the next restart"); }
+            if (claimed) { release(); Log.i(TAG, "released: the stock voice app has the button"); }
             return;
         }
         if (!claimed) claim();
@@ -194,6 +201,24 @@ final class VoiceKey {
         return 0;
     }
 
+    /** The voicekey patch is in the running car: its record ({@link SystemChanges#voiceKeyOn}) as at this boot's first
+     *  look, kept per boot id (Home's process can restart; a rebuild changes the record, the car only at the restart). */
+    private boolean liveOn() {
+        String boot = bootId();
+        SharedPreferences p = ctx.getSharedPreferences("voicekey", Context.MODE_PRIVATE);
+        if (boot == null) return SystemChanges.voiceKeyOn();
+        if (!boot.equals(p.getString("boot", null)))
+            p.edit().putString("boot", boot).putBoolean("on", SystemChanges.voiceKeyOn()).commit();
+        return p.getBoolean("on", false);
+    }
+
+    private static String bootId() {
+        try {
+            BufferedReader r = new BufferedReader(new FileReader("/proc/sys/kernel/random/boot_id"));
+            try { String s = r.readLine(); return s == null ? null : s.trim(); } finally { r.close(); }
+        } catch (Throwable t) { return null; }
+    }
+
     static boolean voiceInstalled(Context c) {
         try { return c.getPackageManager().getActivityInfo(VOICE, 0) != null; }
         catch (Throwable t) { return false; }
@@ -216,7 +241,13 @@ final class VoiceKey {
     }
 
     private void open() {
-        if (!claimed || !SystemChanges.voiceKeyOn()) return;
+        if (!claimed || !liveOn()) return;
+        if (!voiceInstalled(ctx)) {
+            // uninstalled: its patch (the stock app doesn't answer the button) stays in until the restart
+            Log.i(TAG, "voice button: ccNC Voice isn't installed; the car's button comes back at the restart");
+            Notice.show(ctx, "ccNC Voice was uninstalled. Restart to use the car's voice button.");
+            return;
+        }
         try {
             // a press while Voice is open closes it (Voice decides)
             if (ctx.startService(new Intent(VOICE_OPEN).setComponent(VOICE_SERVICE).putExtra(EXTRA_KEY, "ptt")) == null)

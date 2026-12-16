@@ -8,7 +8,9 @@ so the unit plays them at once instead of making them on its slow CPU. Run by bu
 The phonemes of each sentence come from Phonemes.java itself (tts/Ipa.java). Each sound is kept in the cache dir by its
 phonemes, so a build only makes the sentences that are new; sentences that sound the same share one. The unit has no
 dictionary, so it looks each sound up by its sentence's text (Phonemes.key). Needs macOS's afconvert for AAC.
-Output: bank.dat (the AAC files one after another) and bank.idx ("key<TAB>offset<TAB>length" per line).
+Output: bank.<part>.dat (the AAC files one after another, a new part every PART bytes at most) and bank.idx
+("key<TAB>part<TAB>offset<TAB>length" per line). Parts, because NEMESIS holds each file of a package in memory while it
+installs it, and the ccNC Voice package carries the bank as files.
 """
 import hashlib
 import json
@@ -25,6 +27,9 @@ RATE, STYLE, MAX_TOKENS = 24000, 256, 510
 TRIM_LEVEL, TRIM_KEEP = 0.003, 1200   # as the app once made them on the unit
 AAC_RATE = 40000
 _session = _style = _vocab = None
+
+
+PART = 16 << 20   # bytes per bank part, at most
 
 
 def init(model, style, vocab):
@@ -99,20 +104,32 @@ def main(classes, lexicon, model, style, vocab, cache, out):
         if f.endswith(".m4a") and f not in keep:
             os.remove(os.path.join(cache, f))
     os.makedirs(out, exist_ok=True)
-    offset = 0
+    for f in os.listdir(out):
+        if f.startswith("bank.") and f.endswith(".dat"):
+            os.remove(os.path.join(out, f))
+    part, offset, total = 0, 0, 0
     at = {}
-    with open(os.path.join(out, "bank.dat"), "wb") as dat, open(os.path.join(out, "bank.idx"), "w", encoding="utf-8") as idx:
+    dat = open(os.path.join(out, "bank.0.dat"), "wb")
+    try:
         for p in ipa:
             if not os.path.isfile(path[p]):
                 continue
             b = open(path[p], "rb").read()
+            if offset and offset + len(b) > PART:
+                dat.close()
+                part, offset = part + 1, 0
+                dat = open(os.path.join(out, "bank.%d.dat" % part), "wb")
             dat.write(b)
-            at[p] = (offset, len(b))
+            at[p] = (part, offset, len(b))
             offset += len(b)
+            total += len(b)
+    finally:
+        dat.close()
+    with open(os.path.join(out, "bank.idx"), "w", encoding="utf-8") as idx:
         for k in sorted(keys):
             if keys[k] in at:
-                idx.write("%s\t%d\t%d\n" % ((k,) + at[keys[k]]))
-    print("bank: %d sentences, %d KB" % (len(ipa), offset // 1024))
+                idx.write("%s\t%d\t%d\t%d\n" % ((k,) + at[keys[k]]))
+    print("bank: %d sentences, %d KB in %d parts" % (len(ipa), total // 1024, part + 1))
 
 
 if __name__ == "__main__":

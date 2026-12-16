@@ -2,6 +2,10 @@
 # Builds ccnc-voice.apk (ccNC Voice) with the plain SDK tools and the NDK (no Gradle). Output: build/ccnc-voice.apk
 #   ./build.sh                               car build (Android 4.4 / API 19, 32-bit ARM), signed with the SDK debug key
 #   TARGET_SDK=28 DEBUGGABLE=1 ./build.sh    a copy for a modern arm64 emulator (1920 x 720 AVD); never ship it
+#   VOICE_FILES=1 ./build.sh                 for the ccNC Voice package (livepatch/gen5w/mkvoice.sh): the speech model
+#                                            and the replies go to build/voice-files/ (the package's files/voice/,
+#                                            which Voice reads on the unit) instead of the app. Without it they're in
+#                                            the app, for testing over adb.
 #   KEYSTORE=... KEYSTORE_PASS=... KEYSTORE_ALIAS=... ./build.sh    sign with your own key
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -74,6 +78,16 @@ if ls $TTS_FILES >/dev/null 2>&1; then
   fi
 else
   echo "note: tts/dl missing (run ./tts/fetch-tts.sh): building without ccNC Voice's own voice"
+fi
+
+# The package's files: NEMESIS holds each file of a package in memory while it installs it, so none may be big.
+if [ -n "${VOICE_FILES:-}" ]; then
+  mkdir -p build/voice-files/tts
+  [ -d build/assets/vosk ] && mv build/assets/vosk build/voice-files/vosk
+  for f in build/assets/tts/bank.*; do [ -e "$f" ] && mv "$f" build/voice-files/tts/; done
+  big=$(find build/voice-files -type f -size +24M)
+  [ -z "$big" ] || { echo "error: package files over 24 MB: $big"; exit 1; }
+  du -sk build/voice-files | awk '{printf "voice files for the package: %d MB\n", $1/1024}'
 fi
 
 "$BT/aapt2" compile --dir src/main/res -o build/res/

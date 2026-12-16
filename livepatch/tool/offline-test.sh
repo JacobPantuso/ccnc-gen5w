@@ -250,6 +250,22 @@ for c in "0:0:out" "10:10:in" "1:10:none" "3:1:none"; do
   [ "$got" = $want ] && [ "$(cat $T/lp/consent.md5 2>/dev/null)" = "$exp" ] && ok "lp-ccnc consent: tool exit $rc -> $want, md5 record ${rec}" || bad "lp-ccnc consent: tool exit $rc gave $got, record '$(cat $T/lp/consent.md5 2>/dev/null)'"
 done
 
+# 4c. ccNC Voice's lp-voicekey (the voice button step, in its own package since 2.1.1): the same exit mapping and
+# record, DexPatch run in voicekey mode, and ccNC's off switches don't apply to it
+LV=../gen5w/voice/bin/lp-voicekey
+for c in "0:0:applied" "10:10:applied" "1:10:unsupported" "3:1:error"; do
+  rc=${c%%:*}; rest=${c#*:}; want=${rest%%:*}; mark=${rest#*:}
+  printf '#!/bin/sh\necho "$*" > %s/dvm-args\nfor a; do o=$a; done\n[ %s = 0 ] && echo out > "$o"\nexit %s\n' $T $rc $rc > $T/dvm; chmod +x $T/dvm
+  rm -rf $T/lp $T/off; mkdir -p $T/off; echo off > $T/off/voicekey
+  got=$(cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp CCNC_LP_OFF=$T/off sh "$OLDPWD/$LV" $T/in $T/out >/dev/null 2>&1; echo $?)
+  case "$(cat $T/dvm-args 2>/dev/null)" in *"ccnc.lp.DexPatch voicekey $T/in $T/out") m=1 ;; *) m= ;; esac
+  [ "$got" = $want ] && [ "$(cat $T/lp/voicekey 2>/dev/null)" = $mark ] && [ -n "$m" ] && ok "lp-voicekey: tool exit $rc -> $want ($mark)" || bad "lp-voicekey: tool exit $rc gave $got ($(cat $T/lp/voicekey 2>/dev/null); $(cat $T/dvm-args 2>/dev/null))"
+done
+rm -f $T/pkg/files/ccnc-lp.jar
+got=$(cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp sh "$OLDPWD/$LV" $T/in $T/out >/dev/null 2>&1; echo $?)
+[ "$got" = 1 ] && ok "lp-voicekey: no ccnc-lp.jar stops the install" || bad "lp-voicekey without the jar gave $got"
+echo jar > $T/pkg/files/ccnc-lp.jar
+
 # 5. every other app/framework odex of the unit: no mode may match anything it shouldn't
 if [ -d "$UNIT" ]; then
   n=0

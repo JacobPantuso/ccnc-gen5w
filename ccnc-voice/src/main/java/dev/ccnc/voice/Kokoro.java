@@ -15,6 +15,8 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -51,19 +53,23 @@ final class Kokoro {
 
     // the worker thread's
     private boolean tried;                     // the bank: tried to load
-    private Map<String, long[]> bank;          // Phonemes.key(sentence) -> {offset, length} in tts/bank.dat
+    private Map<String, long[]> bank;          // Phonemes.key(sentence) -> {part, offset, length} in tts/bank.<part>.dat
+    /** The package's copy of the bank (VoiceFiles), or null: the app's assets. Set by get(). */
+    private File files;
     private final int rate = RATE;
 
     private static Kokoro instance;
-    private static boolean looked;
 
     /** The process's voice; null when this build has none. Main thread. */
     static Kokoro get(Context c) {
-        if (!looked) {
-            looked = true;
+        if (instance == null) {   // looked for each time until found: the package may still be installing
             try {
-                String[] files = c.getAssets().list(DIR);
-                if (files != null && Arrays.asList(files).contains("bank.idx")) instance = new Kokoro(c.getApplicationContext());
+                File pkg = VoiceFiles.dir(c, DIR);   // the package's copy first (ccnc.voice ships it)
+                String[] files = pkg != null ? pkg.list() : c.getAssets().list(DIR);
+                if (files != null && Arrays.asList(files).contains("bank.idx")) {
+                    instance = new Kokoro(c.getApplicationContext());
+                    instance.files = pkg;
+                }
             } catch (Exception ignored) { }
         }
         return instance;
@@ -120,7 +126,7 @@ final class Kokoro {
         // one ready-made sound as a test: if this unit can't decode them, none count as ready
         if (!b.isEmpty()) {
             long[] first = b.values().iterator().next();
-            if (decode(first[0], first[1]) == null) { Log.w(Brain.TAG, "voice: ready-made replies don't play here"); b.clear(); }
+            if (decode(first) == null) { Log.w(Brain.TAG, "voice: ready-made replies don't play here"); b.clear(); }
         }
         bank = b;
         Log.i(Brain.TAG, "voice: " + bank.size() + " ready-made sentences, loaded in " + (SystemClock.uptimeMillis() - t0) + " ms");
@@ -221,34 +227,44 @@ final class Kokoro {
     private short[] sentence(String text) {
         long[] at = bank.get(Phonemes.key(text));
         if (at == null) { Log.i(Brain.TAG, "voice: not ready-made, left unsaid: " + text); return null; }
-        return decode(at[0], at[1]);
+        return decode(at);
     }
 
     // ---- the bank ----
 
-    /** tts/bank.idx: one line per sentence, "Phonemes.key<TAB>offset<TAB>length" into tts/bank.dat (stored uncompressed). */
+    /** tts/bank.idx: one line per sentence, "Phonemes.key<TAB>part<TAB>offset<TAB>length" into tts/bank.<part>.dat (in
+     *  the APK stored uncompressed). The bank is in parts of at most 16 MB: the package's installer holds each file in
+     *  memory while it unpacks it. */
     private Map<String, long[]> readBank() {
         Map<String, long[]> m = new HashMap<String, long[]>();
         try {
-            String idx = new String(asset(DIR + "/bank.idx"), "UTF-8");
+            String idx = new String(files != null ? read(new File(files, "bank.idx")) : asset(DIR + "/bank.idx"), "UTF-8");
             for (String line : idx.split("\n")) {
                 String[] p = line.split("\t");
-                if (p.length == 3) m.put(p[0], new long[] { Long.parseLong(p[1]), Long.parseLong(p[2]) });
+                if (p.length == 4) m.put(p[0], new long[] { Long.parseLong(p[1]), Long.parseLong(p[2]), Long.parseLong(p[3]) });
             }
+            Log.i(Brain.TAG, "voice: bank from " + (files != null ? files.getPath() : "the app"));
         } catch (Exception e) {
             Log.i(Brain.TAG, "voice: no ready-made replies in this build");
         }
         return m;
     }
 
-    /** One AAC sound from the bank as 16-bit samples at RATE; null if it won't decode here. */
-    private short[] decode(long offset, long length) {
+    /** One AAC sound from the bank ({part, offset, length}) as 16-bit samples at RATE; null if it won't decode here. */
+    private short[] decode(long[] where) {
         MediaExtractor ex = new MediaExtractor();
         MediaCodec codec = null;
         AssetFileDescriptor afd = null;
+        FileInputStream fin = null;
         try {
-            afd = app.getAssets().openFd(DIR + "/bank.dat");
-            ex.setDataSource(afd.getFileDescriptor(), afd.getStartOffset() + offset, length);
+            String name = "bank." + where[0] + ".dat";
+            if (files != null) {
+                fin = new FileInputStream(new File(files, name));
+                ex.setDataSource(fin.getFD(), where[1], where[2]);
+            } else {
+                afd = app.getAssets().openFd(DIR + "/" + name);
+                ex.setDataSource(afd.getFileDescriptor(), afd.getStartOffset() + where[1], where[2]);
+            }
             if (ex.getTrackCount() < 1) return null;
             MediaFormat in = ex.getTrackFormat(0);
             ex.selectTrack(0);
@@ -323,6 +339,19 @@ final class Kokoro {
             if (codec != null) try { codec.release(); } catch (Throwable ignored) { }
             ex.release();
             if (afd != null) try { afd.close(); } catch (Exception ignored) { }
+            if (fin != null) try { fin.close(); } catch (Exception ignored) { }
+        }
+    }
+
+    private static byte[] read(File f) throws Exception {
+        FileInputStream in = new FileInputStream(f);
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] b = new byte[64 * 1024];
+            for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+            return out.toByteArray();
+        } finally {
+            in.close();
         }
     }
 

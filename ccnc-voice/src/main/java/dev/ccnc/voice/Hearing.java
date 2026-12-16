@@ -21,7 +21,8 @@ import java.util.Arrays;
 
 /**
  * Hearing: the microphone into Vosk, on the head unit itself (nothing is recorded to storage or sent anywhere). The
- * model ships in the app's assets and is unpacked into its files on first use (about 70 MB, once per app version).
+ * model (about 70 MB) is read from the ccNC Voice package's files (VoiceFiles); a build for testing over adb carries
+ * it in its assets instead and unpacks it into its files on first use, once per app version.
  *
  * The recogniser listens for ccNC's own phrases (assets/vosk/grammar.json, written by model/grammar.py), which keeps
  * it accurate in a noisy car. A place name isn't in that list, so for a navigation search the same audio is heard
@@ -142,13 +143,13 @@ final class Hearing {
             if (tries >= 2) { Log.e(Brain.TAG, "speech recognition crashed starting twice: off"); broken = true; return false; }
             long t0 = SystemClock.uptimeMillis();
             File dir = unpack(stamp);
-            if (dir == null) { broken = true; return false; }   // this build has no model
+            if (dir == null) return false;   // no model (yet: the package may still be installing): look again next time
             write(loading, stamp + "#" + (tries + 1));
             if (!Vosk.load()) { broken = true; loading.delete(); return false; }
             model = Vosk.model(dir.getPath());
             if (model == 0) {   // damaged files (power lost while unpacking?): unpack again next time
                 loading.delete();
-                new File(dir, MARK).delete();
+                new File(dir, MARK).delete();   // (none in the package's copy: that one is as installed)
                 return false;
             }
             long t1 = SystemClock.uptimeMillis();
@@ -299,9 +300,18 @@ final class Hearing {
 
     // ---- the model files ----
 
-    /** assets/vosk unpacked into the app's files, once per app version; null if the app has no model. Each file is
-     *  synced before the mark is written, so a power cut (ignition off) can't leave a half-written model marked done. */
+    /** The model: the ccNC Voice package's copy (VoiceFiles), read where it is; else assets/vosk unpacked into the
+     *  app's files, once per app version (a build for testing over adb); null if there's none (not installed yet). Each
+     *  file is synced before the mark is written, so a power cut (ignition off) can't leave a half-written model marked
+     *  done. */
     private File unpack(String stamp) throws Exception {
+        File pkg = VoiceFiles.dir(app, MODEL_DIR);
+        if (pkg != null && new File(pkg, "am/final.mdl").isFile()) {
+            File old = new File(app.getFilesDir(), MODEL_DIR);   // unpacked by a test build: about 70 MB of /data
+            if (old.exists()) { delete(old); Log.i(Brain.TAG, "speech model: the app's own copy removed"); }
+            Log.i(Brain.TAG, "speech model: " + pkg.getPath());
+            return pkg;
+        }
         AssetManager am = app.getAssets();
         String[] top = am.list(MODEL_DIR);
         if (top == null || top.length == 0) return null;

@@ -18,6 +18,10 @@ v=; while IFS= read -r l; do case $l in package-version=*) v=${l#package-version
 # restarted, ccNC Home asks for it (dev.ccnc.home.Intro); after it, Home shows What's New (or the welcome tour).
 { echo "${v:-?}"; echo "boot $(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"; } > "$CCNC_DIR/updated" && chmod 644 "$CCNC_DIR/updated"
 
+# The voice button's step is ccNC Voice's since 2.1.1 (its own package): an older ccNC's record of it goes when Voice
+# isn't installed (this update takes that ccNC's patch out at the restart), so ccNC Home leaves the button alone.
+[ -d /data/nemesis/apps/ccnc.voice ] || rm -f "$CCNC_DIR/livepatch/voicekey"
+
 # Step records for the developer menu: a step's tool writes its own, but when NEMESIS reuses a cached result the
 # tool doesn't run. Fill in a missing one: a step turned off in ccNC Setup is off, else from LivePatch's table
 # (/data/nemesis/livepatch/table, one row per target: target output stock-md5 out-md5). A copy that differs from stock

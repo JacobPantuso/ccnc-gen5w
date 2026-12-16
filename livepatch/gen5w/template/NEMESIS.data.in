@@ -102,15 +102,7 @@ engine=exec
 tool=bin/lp-rearcam
 optional=1
 
-; The steering wheel voice button opens ccNC Voice: the stock voice app (HKMC_VoiceHandler.odex) no longer answers a
-; front-seat PTT press (its key handler's 0x108 case is taken out; rear PTT and every other key unchanged). ccNC Home
-; opens ccNC Voice on the button while this step's record says applied. Left stock without ccNC Voice (exit 10).
-[patch.10]
-target=/system/app/HKMC_VoiceHandler.odex
-engine=exec
-tool=bin/lp-ccnc
-args=voicekey
-optional=1
+; (patch.10, the voice button, moved to ccNC Voice's own package in 2.1.1: livepatch/gen5w/voice.)
 
 ; ccNC Camera (test): the stock surround-view screen (HKMC_RearCamera.odex, AvmMode) hands its screen to ccNC Camera
 ; while stock keeps the camera and the module running; ccNC Camera draws over the picture. Stock's screen starts hidden

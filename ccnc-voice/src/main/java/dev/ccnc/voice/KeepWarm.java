@@ -40,8 +40,8 @@ public final class KeepWarm extends Service {
         Log.i(Brain.TAG, "getting ready in the background");
         try {
             Brain.get(this);
-            MediaControl.start(this);
-            Windows.watch(this);        // the windows' positions, for "are my windows closed?"   // the now-playing feed, so "pause" knows whether it's playing
+            MediaControl.start(this);   // the now-playing feed, so "pause" knows whether it's playing
+            Windows.watch(this);        // the windows' positions, for "are my windows closed?"
             final Speaker speaker = new Speaker(this);   // the reply bank loads on the voice's own thread
             new Hearing(this).prepare(new Runnable() { @Override public void run() {
                 // as on screen: the voice's model only after recognition, on its own low-priority thread
