@@ -23,15 +23,31 @@ AAPT=$(ls "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)
 fail() { echo "mkgen5w: $*"; exit 1; }
 
 # 1. clean car builds of every app and both on-unit tools (no emulator/debug/preview settings from the environment)
+#    Fast mode for in-car iteration: FAST="home camera" rebuilds only the apps named (FAST=" " none) and reuses the
+#    others' last car builds, which step 2 still checks. The patch tools below are always rebuilt.
 for a in $APPS; do
+    if [ -n "${FAST+x}" ]; then
+        case " $FAST " in *" $a "*) ;; *)
+            [ -f "$R/ccnc-$a/build/ccnc-$a.apk" ] || fail "FAST: no earlier build of ccnc-$a (rebuild it: FAST=\"... $a\")"
+            echo "reusing ccnc-$a"; continue;;
+        esac
+    fi
     echo "building ccnc-$a"
     (cd "$R/ccnc-$a" && env -u TARGET_SDK -u DEBUGGABLE -u PREVIEW -u ABI \
         KEYSTORE="$KEYSTORE" KEYSTORE_PASS="$KEYSTORE_PASS" KEYSTORE_ALIAS="$KEYSTORE_ALIAS" ./build.sh >/dev/null)
 done
+if [ -n "${FAST+x}" ]; then
+    # fast mode: rebuild the patch tool without its (slow) offline suite, reuse the other patch builds as they are
+    SKIP_TEST=1 "$R/livepatch/tool/build.sh" >/dev/null
+    for f in "$R/ccnc-welcome/build/patch.jar" "$R/ccnc-rearcam/build/rearcam.jar" "$R/ccnc-valet/build/valet.jar"; do
+        [ -f "$f" ] || fail "FAST: no earlier build of $f"
+    done
+else
 "$R/livepatch/tool/build.sh" >/dev/null          # also runs the offline tests when the stock files are there
 "$R/ccnc-welcome/build-patch.sh" >/dev/null
 "$R/ccnc-rearcam/build.sh" >/dev/null             # also runs its offline tests when the stock app is there
 "$R/ccnc-valet/build.sh" >/dev/null               # also runs its offline tests when the stock app is there
+fi
 
 # 2. every APK must be a car build signed with the release key
 for a in $APPS; do
