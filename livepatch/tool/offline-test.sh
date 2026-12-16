@@ -83,6 +83,23 @@ else
   skip "HKMC_RearCamera.odex of 250818 not found: camview tests"
 fi
 
+# 3b3. camview on other firmware: $CCNC_CAMVIEW_VARIANTS = a folder of HKMC_RearCamera.odex files from other Gen5W builds
+# (not in the repository: Hyundai firmware). Each must fit by name, and write output that re-reads as done and touches
+# only the three methods.
+if [ -n "${CCNC_CAMVIEW_VARIANTS:-}" ] && [ -d "$CCNC_CAMVIEW_VARIANTS" ]; then
+  n=0; nb=0
+  for f in "$CCNC_CAMVIEW_VARIANTS"/*.odex; do
+    [ -f "$f" ] || continue
+    if [ "$(run camview "$f" $T/cvv.odex)" = 0 ] && [ "$(run check camview $T/cvv.odex)" = 10 ] \
+        && [ "$(cmp -l "$f" $T/cvv.odex | wc -l | tr -d ' ')" -le 420 ]; then n=$((n+1))
+    else bad "camview on $(basename "$f") ($(tail -1 $T/log))"; nb=$((nb+1)); fi
+    rm -f $T/cvv.odex
+  done
+  [ $n -gt 0 ] && [ $nb = 0 ] && ok "camview fits $n other-firmware files by name"
+else
+  skip "CCNC_CAMVIEW_VARIANTS not set: camview on other firmware"
+fi
+
 # 3c. lowbattery (the EV app's low-battery popup), on CEEV.CAN 250818's HKMC_TAppEV3.apk (a plain dex inside the APK), from
 # the unit image or $CCNC_STOCK/HKMC_TAppEV3.stock.apk. GOLD_LB is the host's output (the unit's zlib may deflate
 # classes.dex to other bytes; the checks below don't depend on that). It has NOT run on a car yet.
@@ -122,24 +139,27 @@ fi
 # 3b. consent (SystemUI's start-up profile screen): /system/priv-app/SystemUI.odex of CEEV.CAN 250818, from the unit
 # image ($CCNC_UNIT) or $CCNC_STOCK/SystemUI.stock.odex. GOLD_CON is the tool's output on that file; it has NOT run on
 # a car yet (private/systemui/DESIGN.txt has the on-car test plan). OLD_CON is the first version's output (2.0.7 test
-# build): on the car it crashed SystemUI 12 s after start-up when the screen had already closed.
+# build): on the car it crashed SystemUI 12 s after start-up when the screen had already closed. PREV_CON is the 2.1
+# version's output (what cars have now): its reveal showed the stock screen over the rear camera picture in R.
 SUI=$UNIT/priv-app/priv-app/SystemUI.odex
 [ -f "$SUI" ] || SUI=${CCNC_STOCK:-$G/private/systemui}/SystemUI.stock.odex
-STOCK_CON=942ff036a190a058980fde2829a9e11c GOLD_CON=e536f115767bb979100295ce4863a5ac OLD_CON=786254847b9322f77fa4352297d4c6c4
+STOCK_CON=942ff036a190a058980fde2829a9e11c GOLD_CON=fa3cac9e06cf24a48ddfaa136311ba87 OLD_CON=786254847b9322f77fa4352297d4c6c4 PREV_CON=e536f115767bb979100295ce4863a5ac
 if [ -f "$SUI" ] && [ "$(md5f "$SUI")" = $STOCK_CON ]; then
   [ "$(run check consent "$SUI")" = 0 ] && ok "consent: stock SystemUI is patchable" || bad "consent check ($(cat $T/log))"
   [ "$(run consent "$SUI" $T/con.odex)" = 0 ] && [ "$(md5f $T/con.odex)" = $GOLD_CON ] && ok "consent output = expected bytes" || bad "consent output ($(cat $T/log))"
   [ "$(run consent $T/con.odex $T/con.2)" = 10 ] && [ ! -e $T/con.2 ] && ok "consent re-run exits 10" || bad "consent re-run"
   # exactly these bytes change (file offsets): the dex adler32, the window type, message 1's log line -> the gate,
   # the HIDE_CONSENT_SCREEN branch, init's two log lines (root view invisible; the reveal timer), message 1's end and
-  # message 2's log line -> the reveal stub, the switch's default, and three switch targets. Everything else, the size included, is stock.
+  # message 2's log line -> the reveal stub, message 9's log line -> the camera wait, the switch's default, and three
+  # switch targets. Everything else, the size included, is stock.
   python3 - "$SUI" $T/con.odex <<'PY' && ok "consent changes only the expected bytes" || bad "consent byte diff"
 import sys
 a = open(sys.argv[1], 'rb').read(); b = open(sys.argv[2], 'rb').read()
 assert len(a) == len(b)
 d = [i for i in range(len(a)) if a[i] != b[i]]
-want = (list(range(0x30, 0x34)) + [0x329f0] + list(range(0x35038, 0x35045)) + list(range(0x35108, 0x35115))
-        + list(range(0x35bcd, 0x35bdb)) + list(range(0x35be2, 0x35be7)) + [0x35be8] + list(range(0x35bea, 0x35bf4)) + [0x35e68, 0x35e6c, 0x35e74]
+room = [i for i in range(0x35c12, 0x35c46) if a[i] != b[i]]        # message 9's log line (its content is checked below)
+want = (list(range(0x31, 0x34)) + [0x329f0] + list(range(0x35038, 0x35045)) + list(range(0x35108, 0x35115))
+        + list(range(0x35bcd, 0x35bdb)) + list(range(0x35be2, 0x35be7)) + [0x35be8] + list(range(0x35bea, 0x35bf4)) + room + [0x35e68, 0x35e6c, 0x35e74]
         + list(range(0x37a6e, 0x37a75)) + [0x37a76, 0x37a77])
 assert d == want, [hex(x) for x in d]
 u = lambda o: b[o] | b[o + 1] << 8
@@ -151,12 +171,19 @@ assert [u(0x37a6e + 2 * i) for i in range(5)] == [0x4112, 0x2071, 0x0a1b, 0x0010
 assert [u(0x35038 + 2 * i) for i in range(7)] == [0x60f4, 0x00bc, 0x4112, 0x206e, 0x0661, 0x0010, 0x0000]
 # init: const/4 v3, -1; const-wide/16 v1, 12000; invoke-direct {this, v3, v1, v2}, a(IJ)V; nop
 assert [u(0x35108 + 2 * i) for i in range(7)] == [0xf312, 0x0116, 12000, 0x4070, 0x09cb, 0x2136, 0x0000]
-# handleMessage: default -> goto +0x0c (the stub); message 1's end: goto +0x0c (message 2's move + goto); stub:
+# handleMessage: default -> goto +0x24 (the camera wait); message 1's end: goto +0x0c (message 2's move + goto); stub:
 # iget-object-quick v2, this, root; if-eqz v2, <return v0>; invoke-virtual {v2, v0}, View.setVisibility; goto <return v0>
-assert u(0x35bcc) == 0x0c28
+assert u(0x35bcc) == 0x2428
 assert [u(0x35be2 + 2 * i) for i in range(9)] == [0x0c28, 0x92f4, 0x00bc, 0x0238, 0xffe8, 0x206e, 0x0661, 0x0002, 0xe328]
 assert [u(0x35bfa + 2 * i) for i in range(2)] == [0x1001, 0xde28]                # message 2's move v0, v1; goto <return v0>, untouched
 assert [u(0x35bf4 + 2 * i) for i in range(3)] == [0x10f8, 0x000f, 0x0009]        # message 2: enable, untouched
+# message 9's log line: goto +26 (message 9 goes on as before); the camera wait: iget-object-quick v2, this, root;
+# if-eqz v2, <return v0>; iget-quick v2, this, mIsEarlyCamOn; if-nez v2, :again; iget-quick v2, this, mIsReverseOn;
+# if-eqz v2, <the stub>; :again const/4 v2, -1; const-wide/16 v3, 1000; invoke-direct {this, v2, v3, v4}, a(IJ)V;
+# goto <return v0>; 6 nops
+assert [u(0x35c12 + 2 * i) for i in range(26)] == [0x1a28, 0x92f4, 0x00bc, 0x0238, 0xffd0, 0x92f2, 0x00d0, 0x0239, 0x0006,
+        0x92f2, 0x0140, 0x0238, 0xffde, 0xf212, 0x0316, 1000, 0x4070, 0x09cb, 0x4329, 0xc028] + [0] * 6
+assert [u(0x35c46 + 2 * i) for i in range(10)] == [0x90f2, 0x00cc, 0x0039, 0x0005, 0x10f8, 0x000f, 0x0009, 0x1001, 0xb128, 0x001a]   # message 9 goes on, untouched
 PY
   # a file with only some of the six edits is refused (1) and nothing is written
   python3 - "$SUI" $T/con.odex $T <<'PY'
@@ -164,7 +191,7 @@ import sys
 a = bytearray(open(sys.argv[1], 'rb').read()); b = open(sys.argv[2], 'rb').read()
 parts = {'type': [(0x329f0, 0x329f2)], 'gate': [(0x35bce, 0x35bdc), (0x35e68, 0x35e6a), (0x35e74, 0x35e78)],
          'hide': [(0x37a6e, 0x37a78)], 'invisible': [(0x35038, 0x35046)], 'timer': [(0x35108, 0x35116)],
-         'reveal': [(0x35bcc, 0x35bce), (0x35be2, 0x35bf4), (0x35e6c, 0x35e70)]}
+         'reveal': [(0x35bcc, 0x35bce), (0x35be2, 0x35bf4), (0x35e6c, 0x35e70), (0x35c12, 0x35c46)]}
 for name, spans in parts.items():
     c = bytearray(a)
     for s, e in spans: c[s:e] = b[s:e]
@@ -178,20 +205,33 @@ c = bytearray(b); c[0x35be2:0x35be4] = a[0x35be2:0x35be4]; w('miss-end', c)     
 c = bytearray(b); p2(c, 0x35bea, 0xffe9); w('bad-branch', c)                              # the null check goes elsewhere
 c = bytearray(a); p2(c, 0x35bae, 0x1012); w('bad-zero', c)                                # v0 isn't 0 at the switch
 c = bytearray(a); c[0x35e70:0x35e74] = a[0x35e6c:0x35e70]; w('bad-case', c)               # another message shares message 2's log line
-# the first version's output, rebuilt from this one: its stub at message 2's log line, message 1's end stock
+c = bytearray(b); c[0x35c12:0x35c46] = a[0x35c12:0x35c46]; w('miss-wait', c)             # default -> message 9's (stock) log line
+c = bytearray(b); p2(c, 0x35bcc, 0x0c28); w('wait-unused', c)                             # the camera wait there, the default -> the stub
+c = bytearray(b); p2(c, 0x35c30, 2000); w('bad-wait', c)                                  # a camera wait that isn't ours (2 s)
+c = bytearray(b); p2(c, 0x35c1e, 0x0140); w('bad-flag', c)                                 # reads reverse twice, early camera never
+c = bytearray(a); p2(c, 0x35c54, 0x2001); w('bad-tail', c)                                 # message 9 reads v2 after its log line
+c = bytearray(a); p2(c, 0x35e88, 0x37 - 0xf); w('bad-case9', c)                            # message 9's case jumps into its log line (stock)
 import zlib
-c = bytearray(b)
+def fix(c):
+    base = int.from_bytes(c[8:12], 'little'); size = int.from_bytes(c[base + 32:base + 36], 'little')
+    c[base + 8:base + 12] = (zlib.adler32(bytes(c[base + 12:base + size])) & 0xffffffff).to_bytes(4, 'little')
+    return c
+# the 2.1 version's output (on cars now), rebuilt from this one: message 9's log line stock, the default -> the stub
+c = bytearray(b); c[0x35c12:0x35c46] = a[0x35c12:0x35c46]; p2(c, 0x35bcc, 0x0c28); w('prev', fix(c))
+c = bytearray(c); c[0x37a6e:0x37a78] = a[0x37a6e:0x37a78]; w('prev-nohide', c)           # 2.1 version, another edit missing
+# the first version's output, rebuilt from this one: its stub at message 2's log line, message 1's end stock
+c = bytearray(b); c[0x35c12:0x35c46] = a[0x35c12:0x35c46]
 c[0x35be2:0x35be6] = a[0x35be2:0x35be6]; p2(c, 0x35bcc, 0x0d28)
 for i, v in enumerate([0x0012, 0x92f4, 0x00bc, 0x206e, 0x0661, 0x0002, 0xe328]): p2(c, 0x35be6 + 2 * i, v)
-base = int.from_bytes(c[8:12], 'little'); size = int.from_bytes(c[base + 32:base + 36], 'little')
-c[base + 8:base + 12] = (zlib.adler32(bytes(c[base + 12:base + size])) & 0xffffffff).to_bytes(4, 'little')
-w('old', c)
+w('old', fix(c))
 c = bytearray(c); c[0x37a6e:0x37a78] = a[0x37a6e:0x37a78]; w('old-nohide', c)             # first version, another edit missing
 PY
   [ "$(md5f $T/old.odex)" = $OLD_CON ] && ok "consent: first version's output rebuilt byte for byte" || bad "consent: rebuilt first version is $(md5f $T/old.odex)"
   [ "$(run check consent $T/old.odex)" = 0 ] && [ "$(run consent $T/old.odex $T/fixed.odex)" = 0 ] && [ "$(md5f $T/fixed.odex)" = $GOLD_CON ] && ok "consent: first version isn't 'done', repaired to the expected bytes" || bad "consent: first version ($(cat $T/log))"
-  python3 consent-run.py "$SUI" $T/con.odex $T/old.odex && ok "consent: handleMessage run: -1 with and without a root view, 1-10 as before" || bad "consent: handleMessage behaviour"
-  for p in part-type part-gate part-hide part-invisible part-timer part-reveal miss-type miss-gate miss-hide miss-invisible miss-timer miss-reveal miss-end bad-branch bad-zero bad-case old-nohide; do
+  [ "$(md5f $T/prev.odex)" = $PREV_CON ] && ok "consent: 2.1 version's output rebuilt byte for byte" || bad "consent: rebuilt 2.1 version is $(md5f $T/prev.odex)"
+  [ "$(run check consent $T/prev.odex)" = 0 ] && [ "$(run consent $T/prev.odex $T/fixed2.odex)" = 0 ] && [ "$(md5f $T/fixed2.odex)" = $GOLD_CON ] && ok "consent: 2.1 version isn't 'done', upgraded to the expected bytes" || bad "consent: 2.1 version ($(cat $T/log))"
+  python3 consent-run.py "$SUI" $T/con.odex $T/old.odex $T/prev.odex && ok "consent: handleMessage run: -1 with and without a root view, early camera / reverse on and off; 1-10 as before" || bad "consent: handleMessage behaviour"
+  for p in part-type part-gate part-hide part-invisible part-timer part-reveal miss-type miss-gate miss-hide miss-invisible miss-timer miss-reveal miss-end bad-branch bad-zero bad-case miss-wait wait-unused bad-wait bad-flag bad-tail bad-case9 old-nohide prev-nohide; do
     [ "$(run consent $T/$p.odex $T/x)" = 1 ] && [ ! -e $T/x ] && ok "consent refuses a half-patched or different file ($p)" || bad "consent $p ($(cat $T/log))"
   done
   python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)//2])" "$SUI" $T/trunc2.odex
@@ -272,9 +312,9 @@ if [ -d "$UNIT" ]; then
   for f in "$UNIT"/app/app/*.odex "$UNIT"/priv-app/priv-app/*.odex; do
     [ -f "$f" ] || continue
     b=$(basename "$f" .odex)
-    for m in volume sideosd climate consent usbfiles lowbattery; do
+    for m in volume sideosd climate consent usbfiles lowbattery camview; do
       r=$(run $m "$f" $T/y); rm -f $T/y
-      case "$m:$b:$r" in lowbattery:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
+      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
     done
     n=$((n+1))
   done
@@ -288,11 +328,13 @@ if [ -d "$UNIT" ]; then
   done
   ok "scanned $n APKs: lowbattery fits the EV app only"
   for f in "$UNIT"/framework/*.odex; do
+    [ -f "$f" ] || continue
     b=$(basename "$f" .odex); r=$(run volume "$f" $T/y); rm -f $T/y
     case "$b:$r" in automotive-service:0|automotive-service:10|*:1) ;; *) bad "volume on framework $b gave $r";; esac
   done
   ok "framework odex: volume fits automotive-service only"
   for f in "$UNIT"/framework/*.odex; do
+    [ -f "$f" ] || continue
     b=$(basename "$f" .odex); r=$(run consent "$f" $T/y); rm -f $T/y
     [ "$r" = 1 ] || bad "consent on framework $b gave $r"
   done

@@ -39,6 +39,11 @@
  *                 behind an invisible screen for longer than REVEAL_MS. Nothing happens when the screen has closed
  *                 (root view null). The first version had no such check and crashed SystemUI when the driver
  *                 continued within REVEAL_MS; its output is recognised and repaired to the same bytes as from stock.
+ *                 While the screen's own early-camera or reverse flag is set (the two the gate logs as
+ *                 "mIsEarlyCamOn : " / "mIsReverseOn : "), MSG_REVEAL is posted again REVEAL_RETRY_MS later instead:
+ *                 that check sits in the room of message 9's debug log line (see consentRoom). The 2.1 version had
+ *                 no such wait and showed the stock screen over the rear camera picture in R (car, 2026-12-16); its
+ *                 output is recognised and upgraded in place to the same bytes as from stock.
  *   usbfiles the stock USB Music app's "No supported files" dialog (popup/a.show(), the branch with that string's id)
  *            -> the dialog's own close step (its listener's onDismiss) without the dialog. ccNC Home shows the message.
  *   lowbattery the EV app's low-battery popup (HKMC_TAppEV3.apk, a plain dex in an APK: see Apk below). Its one launch
@@ -50,7 +55,8 @@
  *   camview  the stock camera app's surround-view screen (HKMC_RearCamera.odex, AvmMode) stays hidden in P, R and D
  *            while ccNC Camera is in front, which draws over the picture with RCTA and the door icon; stock still runs
  *            the camera and the module, and shows its screen if ccNC Camera isn't in front, for parking assist or a
- *            camera error. Test build, fitted to one firmware. See camview() below.
+ *            camera error. Finds everything by what it does, so one tool fits every Gen5W build whose camera app
+ *            has stock's shape; anything else stays stock. See camview() below.
  *
  * Classes and methods are found by stable names, string constants and code shape, never by the
  * obfuscated names (ClimateManager.aa/mD, RightScreenHome k/r), so one tool fits any firmware where
@@ -656,6 +662,11 @@ public final class DexPatch {
      *  chooser opens about 3 s after init() and is drawn above it by then, so the reveal is only ever seen when the
      *  chooser isn't there. */
     static final int REVEAL_MS = 12000;
+    /** While the screen's early-camera or reverse flag is set, MSG_REVEAL is posted again this much later instead of
+     *  showing the screen (it would cover the camera picture, a video plane under every window, and can't confirm in R). */
+    static final int REVEAL_RETRY_MS = 1000;
+    /** Code units of message 9's log line, the room of the camera wait (see consentRoom). */
+    static final int ROOM = 26;
 
     /**
      * SystemUI's ConsentScreen (the agreement, the three profiles and Done at start-up). After this:
@@ -668,8 +679,12 @@ public final class DexPatch {
      *     no language dialog, no update view, no valet, profile known. Otherwise nothing happens.
      *   - message 1 (the stock timer, and the firmware-update path) calls confirm() as before; only its debug log
      *     line is gone, because the gate sits in those 7 code units.
-     * Everything is found by strings and shape. All three edits must be in the stock shape (-> patch) or all in
-     * the patched shape (-> done); anything else leaves the file alone.
+     *   - the root view starts invisible and MSG_REVEAL shows it REVEAL_MS later, unless the screen has closed; while
+     *     its early-camera or reverse flag is set it waits (MSG_REVEAL again in REVEAL_RETRY_MS), so it never covers
+     *     the rear camera picture.
+     * Everything is found by strings and shape. All edits must be in the stock shape (-> patch) or all in the
+     * patched shape (-> done); ccNC's own older outputs (first version, 2.1) only have the reveal replaced; anything
+     * else leaves the file alone.
      */
     int consent(boolean write) {
         try {
@@ -688,13 +703,13 @@ public final class DexPatch {
         if (sGate < 0 || sClose < 0 || sHide < 0 || sTitle < 0 || sConfirm < 0) throw new Fail("consent: not SystemUI's consent screen (strings missing)");
 
         // the screen's class and its gate: the one ()Z method that logs "mScreenEnabled : "
-        int cls = -1, mGate = -1;
+        int cls = -1, mGate = -1, gateCode = 0;
         for (int c = 0; c < cdefN; c++) {
             if (!typeName(u4(cdefOff + c * 32)).startsWith(CS_PKG)) continue;
             for (int[] m : methods(c)) {
                 if (m[2] == 0 || !protoStr(m[0]).equals("()Z") || !refsString(m, sGate)) continue;
                 if (mGate >= 0) throw new Fail("consent: more than one gate method");
-                cls = c; mGate = m[0];
+                cls = c; mGate = m[0]; gateCode = m[2];
             }
         }
         if (mGate < 0) throw new Fail("consent: no gate method (\"mScreenEnabled : \")");
@@ -748,17 +763,35 @@ public final class DexPatch {
         if (mPost < 0) throw new Fail("consent: no delayed-message helper (\"sendEmptyMessageDelayed - ..\")");
         int[] inv = consentInvisible(cls, params[0], mSetVis, sAddView);          // {site, A, B, pt op, pt CCCC, this, state, init code_off}
         int[] post = consentPost(inv[7], mEwm, mPost, sListen);                  // {site, I, W, this, state}
-        int[] rev = consentReveal(handle, gate[0], gate[1], gate[2], inv[3], inv[4], mSetVis, sEnable);   // {stub T2, A, R, ret, this, state}
+        // the reveal waits while the rear camera is up: the gate's two camera flags, and message 9's log line as room
+        int sEarly = stringIdx(", mIsEarlyCamOn : "), sReverse = stringIdx(", mIsReverseOn : ");
+        int sForce = stringIdx("handleMessage : MSG_ENABLE_CONSENTSCREEN_FORCE mScreenEnabled=");
+        if (sEarly < 0 || sReverse < 0 || sForce < 0) throw new Fail("consent: the gate's camera flags or message 9's log line are missing");
+        int[] cam = consentCamFlags(gateCode, sEarly, sReverse);                  // {early op, early CCCC, reverse op, reverse CCCC}
+        int[] room = consentRoom(handle, gate, inv[3], inv[4], cam, mPost, sForce);   // {L, state, A, W}
+        int[] rev = consentReveal(handle, gate[0], gate[1], gate[2], inv[3], inv[4], mSetVis, sEnable,
+                room[1] == 1 ? room[0] + 1 : -1);                                // {stub T2, A, R, ret, this, state, default target}
 
-        int st = type[1] + gate[6] + hide[3] + inv[6] + post[4] + (rev[5] == 0 ? 0 : 1);   // each 0 stock, 1 patched
-        if (st == 6 && rev[5] == 1) return DONE;
-        if (st == 6) {                                               // our own first version: only the reveal stub is replaced
-            if (write) writeReveal(handle, gate, inv, rev, mSetVis);
-            say("consent: " + E + " has ccNC's first version of the reveal (no null check)" + (write ? "; repaired" : ", repairable"));
+        // the reveal as a whole: 0 stock, 1 this version, 2 the 2.1 version (shows over the rear camera), 3 the first version
+        int rs;
+        if (rev[5] == 0 && room[1] == 0) rs = 0;
+        else if (rev[5] == 1 && room[1] == 1 && rev[6] == room[0] + 1 && room[2] == rev[1]) rs = 1;
+        else if (rev[5] == 1 && room[1] == 0) rs = 2;
+        else if (rev[5] == 2 && room[1] == 0) rs = 3;
+        else throw new Fail("consent: partly patched reveal (stub " + rev[5] + ", camera wait " + room[1] + "); left as it is");
+        int st = type[1] + gate[6] + hide[3] + inv[6] + post[4] + (rs == 0 ? 0 : 1);   // each 0 stock, 1 patched
+        if (st == 6 && rs == 1) return DONE;
+        if (st == 6) {                                               // our own older versions: only the reveal changes
+            if (write) {
+                if (rs == 3) writeReveal(handle, gate, inv, rev, mSetVis);
+                writeRoom(handle, gate, rev, room, cam, inv, mPost);
+            }
+            say("consent: " + E + " has ccNC's " + (rs == 3 ? "first version of the reveal (no null check)" : "2.1 reveal (shows over the rear camera)")
+                    + (write ? "; repaired" : ", repairable"));
             return PATCHABLE;
         }
         if (st != 0) throw new Fail("consent: partly patched file (type " + type[1] + ", gate " + gate[6] + ", hide " + hide[3]
-                + ", invisible " + inv[6] + ", reveal timer " + post[4] + ", reveal " + rev[5] + "); left as it is");
+                + ", invisible " + inv[6] + ", reveal timer " + post[4] + ", reveal " + rs + "); left as it is");
         if (write) {
             p2(type[0], TYPE_SYSTEM_ALERT);
             int at = handle[2] + 16, T = gate[0], S = gate[1], pl = gate[2], R = gate[3];
@@ -785,11 +818,13 @@ public final class DexPatch {
             p2(q + 6, 0x4070); p2(q + 8, mPost); p2(q + 10, post[3] | I << 4 | W << 8 | (W + 1) << 12);   // invoke-direct {this, vI, vW, vW+1}
             p2(q + 12, 0x0000);                                                                   // nop
             writeReveal(handle, gate, inv, rev, mSetVis);
+            writeRoom(handle, gate, rev, room, cam, inv, mPost);
         }
         say("consent: " + E + " window type " + TYPE_CONSENT + " -> " + TYPE_SYSTEM_ALERT + (write ? "" : " patchable"));
         say("consent: handleMessage: message " + MSG_GATED + " = if (" + methName(mGate) + "()) " + methName(mConfirm) + "(); message 1 unchanged" + (write ? "" : " (patchable)"));
         say("consent: HIDE_CONSENT_SCREEN -> message " + MSG_GATED + " instead of " + methName(mConfirm) + "()" + (write ? "" : " (patchable)"));
-        say("consent: the screen's root view starts invisible; message " + MSG_REVEAL + " shows it again after " + REVEAL_MS + " ms" + (write ? "" : " (patchable)"));
+        say("consent: the screen's root view starts invisible; message " + MSG_REVEAL + " shows it again after " + REVEAL_MS + " ms (every "
+                + REVEAL_RETRY_MS + " ms more while the rear camera is up)" + (write ? "" : " (patchable)"));
         return PATCHABLE;
     }
 
@@ -1080,7 +1115,8 @@ public final class DexPatch {
      *     T+10: move vR, vK; goto <return vR>                                          (message 1, after confirm())
      *     T2:   const-string vR, tag; const-string vA, "handleMessage : MSG_ENABLE_CONSENTSCREEN"; invoke-static {vR, vA}, log
      *     T2+7: invoke{-quick} {this}, enable; move vR, vK; goto <return vR>           (T2 = T+12)
-     * Patched: message 1 ends with message 2's identical last two instructions, message 2 -> T2+7, the default -> T+11:
+     * Patched: message 1 ends with message 2's identical last two instructions, message 2 -> T2+7, the default -> T+11
+     * (2.1) or to the camera wait in message 9's log line, which comes here when the camera is down (see consentRoom):
      *     T+10: goto T2+10
      *     T+11: iget-object[-quick] vA, this, root; if-eqz vA, <return vR>;
      *           invoke-virtual {vA, vR}, View.setVisibility(I)V; goto <return vR>      (8 units, up to T2+6)
@@ -1088,10 +1124,11 @@ public final class DexPatch {
      * when the screen has closed and dropped it, and returns false, as the default did. vR holds 0 there (zeroAt):
      * View.VISIBLE and false. Nothing after the default reads vA; message 2 writes vR before reading it.
      *
+     * viaRoom: the camera wait's entry when message 9's log line holds it (else -1); the default may go there instead.
      * state: 0 stock, 1 patched, 2 the first version of this edit: no null check, the stub at T2 and message 1's end stock:
      *     T2:   const/4 vR, 0; iget-object[-quick] vA, this, root; invoke-virtual {vA, vR}, setVisibility; goto <return vR>
      */
-    int[] consentReveal(int[] m, int T, int S, int pl, int rootOp, int rootC, int mSetVis, int sEnable) {
+    int[] consentReveal(int[] m, int T, int S, int pl, int rootOp, int rootC, int mSetVis, int sEnable, int viaRoom) {
         int insns = m[2] + 16, n = u4(m[2] + 12), self = u2(m[2]) - u2(m[2] + 2), D = S + 3, T2 = T + 12;
         if (u2(insns + pl * 2 + 2) < MSG_ENABLE) throw new Fail("consent: handleMessage has no message 2");
         if (T2 + 12 > n) throw new Fail("consent: message 2 is out of range");
@@ -1113,7 +1150,7 @@ public final class DexPatch {
             A = s2[0];
             if (A > 15 || s1[0] != R || u2(insns + (T2 + 6) * 2) != (R | A << 4)) throw new Fail("consent: message 2's log line has another shape");
             state = 0;
-        } else if (t2 == T2 + 7 && dt == T + 11) {
+        } else if (t2 == T2 + 7 && (dt == T + 11 || dt == viaRoom)) {
             int g = u2(insns + (T2 + 6) * 2);
             A = (e1 >> 8) & 0xf;
             if (e0 != (0x28 | 12 << 8) || (e1 & 0xf0ff) != (rootOp | self << 12) || u2(insns + T2 * 2) != rootC
@@ -1140,7 +1177,156 @@ public final class DexPatch {
             in++;
         }
         if (in != 1) throw new Fail("consent: " + in + " ways into message 2's log line");
-        return new int[] {T2, A, R, ret, self, state};
+        return new int[] {T2, A, R, ret, self, state, dt};
+    }
+
+    /*
+     * The gate's two start-up camera flags, from its log line:
+     *     const-string vS, ", mIsEarlyCamOn : " (", mIsReverseOn : "); invoke{-quick} {vSB, vS}, append; move-result-object vSB;
+     *     iget-boolean / iget-quick vX, this, <flag>; invoke{-quick} {vSB, vX}, append(Z)
+     * Both appends must be the same call, and the gate must refuse while the flag is set (iget the same way; if-nez):
+     * then the flag is the screen's own "the rear camera is up". -> {early op, early CCCC, reverse op, reverse CCCC}
+     */
+    int[] consentCamFlags(int code, int sEarly, int sReverse) {
+        int insns = code + 16, n = u4(code + 12), self = u2(code) - u2(code + 2), app = -1;
+        int[] out = {-1, -1, -1, -1};
+        for (int pc = 0; pc < n; pc += width(insns, pc, n)) {
+            int[] cs = constString(insns, pc, n);
+            if (cs == null || (cs[1] != sEarly && cs[1] != sReverse)) continue;
+            int k = cs[1] == sEarly ? 0 : 2, q = pc + cs[2];
+            if (out[k] >= 0) throw new Fail("consent: the gate logs a camera flag twice");
+            if (q + 9 > n) throw new Fail("consent: the gate's camera flag is out of range");
+            int a1 = u2(insns + q * 2), SB = u2(insns + q * 2 + 4) & 0xf;
+            if (((a1 & 0xff) != 0x6e && (a1 & 0xff) != 0xf8) || (a1 >> 12) != 2 || u2(insns + q * 2 + 4) != (SB | cs[0] << 4)
+                    || u2(insns + (q + 3) * 2) != (0x0c | SB << 8)) throw new Fail("consent: the gate's camera flag log has another shape");
+            int ig = u2(insns + (q + 4) * 2), op = ig & 0xff, X = (ig >> 8) & 0xf, off = u2(insns + (q + 5) * 2);
+            if ((op != 0xf2 && op != 0x55) || (ig >> 12) != self || self > 15) throw new Fail("consent: the gate doesn't read a camera flag of its own");
+            if (op == 0x55 && !typeName(u2(u4(84) + 8 * off + 2)).equals("Z")) throw new Fail("consent: a camera flag isn't a boolean");
+            int a2 = u2(insns + (q + 6) * 2);
+            if (a2 != (a1 & 0xff | 2 << 12) || u2(insns + (q + 8) * 2) != (SB | X << 4) || (app >= 0 && u2(insns + (q + 7) * 2) != app))
+                throw new Fail("consent: the gate's camera flags aren't appended the same way");
+            app = u2(insns + (q + 7) * 2);
+            out[k] = op; out[k + 1] = off;
+        }
+        if (out[0] < 0 || out[2] < 0) throw new Fail("consent: the gate doesn't log both camera flags");
+        for (int k = 0; k < 4; k += 2) {
+            boolean refuses = false;
+            for (int pc = 0; pc + 4 <= n; pc += width(insns, pc, n)) {
+                int ig = u2(insns + pc * 2), Y = (ig >> 8) & 0xf;
+                if ((ig & 0xf0ff) == (out[k] | self << 12) && u2(insns + pc * 2 + 2) == out[k + 1] && (u2(insns + pc * 2 + 4) & 0xf0ff) == (0x39 | Y << 8)) refuses = true;
+            }
+            if (!refuses) throw new Fail("consent: the gate doesn't refuse while a camera flag is set");
+        }
+        return out;
+    }
+
+    /*
+     * Message 9 (MSG_ENABLE_CONSENTSCREEN_FORCE), after its event-log call (c(IJ)V): the debug log line
+     *     L:    const-string vT, tag; new-instance vSB, StringBuilder; invoke-direct {vSB}, <init>;
+     *           const-string vC, "handleMessage : MSG_ENABLE_CONSENTSCREEN_FORCE mScreenEnabled=";
+     *           append(vC); iget vC, this, mScreenEnabled; append(vC); toString; invoke-static {vT, vSB}, Slog.d     (ROOM units)
+     *     L+26: iget vZ, this, mScreenEnabled; if-nez vZ, +5; invoke {this}, enable; move vR, vK; goto <return vR>
+     * The log line only writes vT, vSB, vC and calls the StringBuilder and Slog.d; L+26 reads none of them before
+     * writing it (vK is none of them). Patched (the camera wait, entered from the switch's default):
+     *     L:    goto L+26                                                  (message 9 skips the room: only its log line is gone)
+     *     L+1:  iget-object[-quick] vA, this, root; if-eqz vA, <return vR>  (the screen has closed: nothing, never re-posted)
+     *     L+5:  iget vA, this, early camera; if-nez vA, L+13
+     *     L+9:  iget vA, this, reverse; if-eqz vA, T+11                    (camera down: the 2.1 stub shows the root view)
+     *     L+13: const/4 vA, MSG_REVEAL; const-wide/16 vW, REVEAL_RETRY_MS; invoke-direct {this, vA, vW, vW+1}, post(IJ)V;
+     *           goto <return vR>; nop...
+     * vA is the stub's register; vA, vW, vW+1 are locals other than vR. On the default's path only our own code runs,
+     * which writes them before reading them, and "return vR" (0: false, as stock's default) reads vR only.
+     * -> {L, state (0 stock, 1 patched), A, W} (A, W -1 when stock)
+     */
+    int[] consentRoom(int[] m, int[] gate, int rootOp, int rootC, int[] cam, int mPost, int sForce) {
+        int insns = m[2] + 16, n = u4(m[2] + 12), S = gate[1], R = gate[3], self = gate[4], ret = gate[5], D = S + 3, stub = gate[0] + 11;
+        int L = -1, state = -1, A = -1, V = -1;
+        for (int pc = 0; pc < n; pc += width(insns, pc, n)) {
+            int[] cs = constString(insns, pc, n);
+            if (cs != null && cs[1] == sForce) {
+                if (L >= 0) throw new Fail("consent: message 9's log line found twice");
+                L = pc - 7; state = 0;
+            }
+            if (u2(insns + pc * 2) == (0x28 | ROOM << 8) && pc + ROOM <= n && (u2(insns + (pc + 1) * 2) & 0xf0ff) == (rootOp | self << 12)
+                    && u2(insns + (pc + 2) * 2) == rootC) {
+                if (L >= 0) throw new Fail("consent: message 9's log line found twice");
+                L = pc; state = 1;
+            }
+        }
+        if (L < 0 || L + ROOM + 10 > n) throw new Fail("consent: no message 9 log line in handleMessage");
+        if (u2(m[2] + 4) < 4) throw new Fail("consent: handleMessage has fewer than 4 outgoing slots");
+        if (L < gate[0] + 24 && L + ROOM > gate[0]) throw new Fail("consent: message 9's log line overlaps message 1 or 2");
+        if (ret >= L && ret < L + ROOM || stub >= L && stub < L + ROOM) throw new Fail("consent: message 9's log line holds the return");
+        Set<Integer> wr = new HashSet<Integer>();
+        if (state == 0) {
+            int pc = L, sb = -1;
+            boolean log = false;
+            while (pc < L + ROOM) {
+                int w = u2(insns + pc * 2), op = w & 0xff, a = (w >> 8) & 0xff, wd = width(insns, pc, n);
+                if (log) throw new Fail("consent: message 9's log line goes on after Slog.d");
+                if (op == 0x1a && a != sb) wr.add(a);
+                else if (op == 0x22 && sb < 0 && typeName(u2(insns + pc * 2 + 2)).equals("Ljava/lang/StringBuilder;")) { sb = a; wr.add(a); }
+                else if (op == 0x0c && a == sb) wr.add(a);
+                else if ((op == 0xf2 || op >= 0x52 && op <= 0x58) && (w >> 12) == self && (a & 0xf) != sb) wr.add(a & 0xf);
+                else if ((op == 0x70 || op == 0x6e || op == 0xf8) && sb >= 0 && (u2(insns + pc * 2 + 4) & 0xf) == sb && (w >> 12) >= 1
+                        && (op != 0x70 || typeName(methClass(u2(insns + pc * 2 + 2))).equals("Ljava/lang/StringBuilder;"))) { }
+                else if (op == 0x71 && (w >> 12) == 2 && typeName(methClass(u2(insns + pc * 2 + 2))).equals("Landroid/util/Slog;")
+                        && methName(u2(insns + pc * 2 + 2)).equals("d") && ((u2(insns + pc * 2 + 4) >> 4) & 0xf) == sb) log = true;
+                else throw new Fail("consent: message 9's log line has another shape (0x" + Integer.toHexString(op) + ")");
+                pc += wd;
+            }
+            if (pc != L + ROOM || !log || sb < 0) throw new Fail("consent: message 9's log line has another shape");
+        }
+        // L+ROOM, the rest of message 9 (the same in both states)
+        int t = L + ROOM, ig = u2(insns + t * 2), Z = (ig >> 8) & 0xf, iv = u2(insns + (t + 4) * 2), mv = u2(insns + (t + 7) * 2), gt = u2(insns + (t + 8) * 2);
+        if (!((ig & 0xff) == 0xf2 || (ig & 0xff) >= 0x52 && (ig & 0xff) <= 0x58) || (ig >> 12) != self
+                || u2(insns + (t + 2) * 2) != (0x39 | Z << 8) || u2(insns + (t + 3) * 2) != 5
+                || (iv >> 12) != 1 || W[iv & 0xff] != 3 || ((iv & 0xff) < 0x6e || (iv & 0xff) > 0x72) && ((iv & 0xff) < 0xf8 || (iv & 0xff) > 0xfa)
+                || (u2(insns + (t + 6) * 2) & 0xf) != self || (mv & 0xff) != 0x01 || ((mv >> 8) & 0xf) != R || wr.contains(mv >> 12)
+                || (gt & 0xff) != 0x28 || t + 8 + (byte) (gt >> 8) != ret)
+            throw new Fail("consent: message 9 doesn't end with 'iget; if-nez; enable; move; goto return' after its log line");
+        if (state == 1) {
+            A = (u2(insns + (L + 1) * 2) >> 8) & 0xf; V = u2(insns + (L + 14) * 2) >> 8;
+            int[] u = roomCode(L, A, V, R, self, ret, stub, D, rootOp, rootC, cam, mPost);
+            for (int i = 0; i < ROOM; i++) if (u2(insns + (L + i) * 2) != u[i]) throw new Fail("consent: message 9's log line holds code that isn't ours");
+        }
+        for (int[] j : jumps(m)) {
+            if (j[1] <= L || j[1] >= L + ROOM) continue;
+            if (state == 1 && (j[0] == L + 7 && j[1] == L + 13 || j[0] == D && j[1] == L + 1)) continue;
+            throw new Fail("consent: something jumps into message 9's log line");
+        }
+        return new int[] {L, state, A, V};
+    }
+
+    /* The camera wait's ROOM units at L (see consentRoom); Fail when a register or branch doesn't fit. */
+    int[] roomCode(int L, int A, int W, int R, int self, int ret, int stub, int D, int rootOp, int rootC, int[] cam, int mPost) {
+        if (A == R || A >= self || W == R || W + 1 == R || W == A || W + 1 == A || W + 1 >= self || W < 0 || self > 15)
+            throw new Fail("consent: the camera wait's registers clash");
+        if (L + 1 - D < -128 || L + 1 - D > 127 || ret - (L + 19) < -128 || ret - (L + 19) > 127
+                || ret - (L + 3) < -32768 || stub - (L + 11) < -32768 || ret - (L + 3) > 32767 || stub - (L + 11) > 32767)
+            throw new Fail("consent: message 9's log line is too far from the default");
+        int[] u = new int[ROOM];
+        u[0] = 0x28 | ROOM << 8;                                                    // goto L+26 (message 9)
+        u[1] = rootOp | A << 8 | self << 12; u[2] = rootC;                          // iget-object[-quick] vA, this, root
+        u[3] = 0x38 | A << 8; u[4] = (ret - (L + 3)) & 0xffff;                      // if-eqz vA, <return vR>
+        u[5] = cam[0] | A << 8 | self << 12; u[6] = cam[1];                         // iget vA, this, early camera
+        u[7] = 0x39 | A << 8; u[8] = 6;                                             // if-nez vA, L+13
+        u[9] = cam[2] | A << 8 | self << 12; u[10] = cam[3];                        // iget vA, this, reverse
+        u[11] = 0x38 | A << 8; u[12] = (stub - (L + 11)) & 0xffff;                  // if-eqz vA, <the stub: show the root view>
+        u[13] = 0x12 | A << 8 | (MSG_REVEAL & 0xf) << 12;                           // const/4 vA, MSG_REVEAL
+        u[14] = 0x16 | W << 8; u[15] = REVEAL_RETRY_MS;                             // const-wide/16 vW, REVEAL_RETRY_MS
+        u[16] = 0x4070; u[17] = mPost; u[18] = self | A << 4 | W << 8 | (W + 1) << 12;   // invoke-direct {this, vA, vW, vW+1}, post(IJ)V
+        u[19] = 0x28 | ((ret - (L + 19)) & 0xff) << 8;                              // goto <return vR>
+        return u;                                                                   // nop...
+    }
+
+    /* The camera wait into message 9's log line, and the switch's default to it. */
+    private void writeRoom(int[] handle, int[] gate, int[] rev, int[] room, int[] cam, int[] inv, int mPost) {
+        int at = handle[2] + 16, L = room[0], A = rev[1], R = rev[2], self = rev[4], D = gate[1] + 3, W = 0;
+        while (W == R || W + 1 == R || W == A || W + 1 == A) W++;
+        int[] u = roomCode(L, A, W, R, self, rev[3], gate[0] + 11, D, inv[3], inv[4], cam, mPost);
+        for (int i = 0; i < ROOM; i++) p2(at + 2 * (L + i), u[i]);
+        p2(at + 2 * D, 0x28 | ((L + 1 - D) & 0xff) << 8);                            // the switch's default -> L+1
     }
 
     /*
@@ -1440,15 +1626,441 @@ public final class DexPatch {
         0x4733, 0x0041};
 
     /*
-     * GC: this odex carries precise register maps (RMAP). At every point the maps list, each register they mark as a
-     * reference holds a reference or null in the new code (ints only in registers the maps never mark), and the new
-     * invokes sit where the maps have no line or a compatible one (no line: Dalvik scans that frame conservatively).
-     * Checked against the CAN 250818 maps when this was written.
+     * Any firmware: the CV_* arrays above are the CEEV.CAN 250818 file's code units, kept as the reference. Their
+     * operand units (method, string and type indexes, iget/iput-quick field offsets, invoke-virtual-quick vtable slots)
+     * differ between firmwares, so each one becomes a symbol (CV_OP: its 250818 value -> what it is), and every symbol is
+     * found in the file at hand: methods, strings and types by name; field offsets from stock's own accessor of that field
+     * (named) or from the stock instruction that reads it; vtable slots from a stock call of the same method. Opcodes,
+     * registers, branches and constants must match unit for unit, so the three methods have stock's shape exactly.
+     * A few symbols are "bound": taken from the stock method being rewritten itself (aI's mView / aL reads and its
+     * View calls, the log line's operands, the handler's Message.what), and they must then be the same at every use.
      *
-     * Fitted to one firmware (the CAN 250818 HKMC_RearCamera.odex): the method indexes, field offsets and vtable slots
-     * are this file's, every one is checked against its name or its stock accessor first, and all three methods must be
-     * stock (or all three camview) unit for unit. Anything else: no fit, the file stays stock.
+     * GC: this odex carries precise register maps (RMAP). cvGc() checks the new code against the file's own maps on
+     * every path: at each GC point a map line lists, every register it marks holds a reference or null, a fresh
+     * reference (an invoke's result) that is still used is marked, and where the new code leaves stock code the
+     * registers it changed are not read, nor marked while still holding an int, before stock writes them.
+     * Anything not found, not the same, or not proven: no fit, the file stays stock.
      */
+    static final int CV_M = 0, CV_S = 1, CV_T = 2, CV_F = 3, CV_V = 4;
+    /* {kind, the CEEV.CAN 250818 value, bound from the rewritten stock code (1) or resolved first (0)} */
+    static final int[][] CV_OP = {
+        {CV_M, 0x08c5, 1}, {CV_M, 0x0889, 1}, {CV_M, 0x089c, 1}, {CV_M, 0x088c, 0}, {CV_M, 0x0896, 0},          //  0..4
+        {CV_M, 0x0854, 0}, {CV_M, 0x00da, 0}, {CV_M, 0x0dbd, 0}, {CV_M, 0x07ee, 0}, {CV_M, 0x00c9, 0},          //  5..9
+        {CV_M, 0x0e69, 0}, {CV_M, 0x0712, 1},                                                                   // 10, 11
+        {CV_S, 0x075d, 0}, {CV_S, 0x0767, 0}, {CV_S, 0x0d26, 0}, {CV_S, 0x0168, 1}, {CV_T, 0x0199, 0},          // 12..16
+        {CV_F, 0x0084, 1}, {CV_F, 0x0070, 1}, {CV_F, 0x03dc, 0}, {CV_F, 0x0298, 0}, {CV_F, 0x026c, 0},          // 17..21
+        {CV_F, 0x0264, 0}, {CV_F, 0x0284, 0}, {CV_F, 0x0330, 0}, {CV_F, 0x0234, 0}, {CV_F, 0x03d4, 0},          // 22..26
+        {CV_F, 0x0338, 0}, {CV_F, 0x0120, 0}, {CV_F, 0x004c, 1}, {CV_F, 0x001c, 0}, {CV_F, 0x0014, 1},          // 27..31
+        {CV_F, 0x002c, 0}, {CV_F, 0x0030, 1},                                                                   // 32, 33
+        {CV_V, 0x00fd, 1}, {CV_V, 0x023a, 1}, {CV_V, 0x0016, 0}, {CV_V, 0x002a, 0}, {CV_V, 0x000b, 0},          // 34..38
+        {CV_V, 0x0030, 0}, {CV_V, 0x003b, 1}, {CV_V, 0x0036, 1}, {CV_V, 0x0007, 1}};                            // 39..42
+    static final String[] CV_NAME = {
+        "AvmMode.fL()Z", "AvmMode.c(IJ)V", "AvmMode.dJ()V", "AvmMode.c(AvmMode, I)", "AvmMode.d(AvmMode, I)",
+        "AvmMode.b(AvmMode, I, J)", "EventLog.writeEvent", "isTopActivity z.a(Context, String)", "AvmMode.a(AvmMode, String)",
+        "Message.obtain(Message)", "StringBuilder.<init>()", "onGearPStatus's log call",
+        "CAMERA_APP_START", "ERROR_SCREEN_ON", "\"onGearPStatus : \"", "onGearPStatus's log tag", "StringBuilder",
+        "mView", "aL", "pi (gear P)", "jX (RSPA)", "cB (RCTA)", "cC (RCTA)", "jJ (camera error)", "aM (view mode)",
+        "cX", "pg (reverse)", "isAlphaReady", "cg (door icon)", "AvmMode's logger", "P's AvmMode", "x's AvmMode",
+        "Message.arg1", "Message.what",
+        "View.getVisibility", "View.setVisibility", "Handler.obtainMessage(III)", "Handler.sendMessageDelayed",
+        "the door icon's iy()", "the door icon's hp()", "StringBuilder.append(String)", "StringBuilder.append(int)",
+        "StringBuilder.toString()"};
+    static final int CV_FL = 0, CV_CIJ = 1, CV_DJ = 2, CV_CAI = 3, CV_DAI = 4, CV_BAIJ = 5, CV_WE = 6, CV_TOP = 7, CV_BC = 8,
+        CV_OBT = 9, CV_SBI = 10, CV_CAS = 12, CV_ESO = 13, CV_GPS = 14, CV_SB = 16, CV_PI = 19, CV_JX = 20, CV_CB = 21,
+        CV_CC = 22, CV_JJ = 23, CV_AM = 24, CV_CX = 25, CV_PG = 26, CV_AR = 27, CV_CG = 28, CV_PV = 30, CV_XV = 31,
+        CV_ARG1 = 32, CV_WHAT = 33, CV_MVIEW = 17, CV_AL = 18, CV_OMSG = 36, CV_SMD = 37, CV_IY = 38, CV_HP = 39;
+
+    /* the handler's first 16 units on 250818: v7..v3 = 3, 2, 1, 8, 0; return if msg is null; v0 = Message.obtain(msg);
+     * v1 = v0.what; packed-switch v1 */
+    static final int[] CV_H_START = {0x3712, 0x2612, 0x1512, 0x0413, 0x0008, 0x0312, 0x0939, 0x0003, 0x000e, 0x1071, 0x00c9,
+        0x0009, 0x000c, 0x01f2, 0x0030, 0x012b};
+
+    /** template -> the same units with every operand unit replaced by 0x10000 | its symbol */
+    static int[] cvSym(int[] t) {
+        int[] r = t.clone();
+        for (int pc = 0; pc < t.length; ) {
+            int op = t[pc] & 0xff, k = -1;
+            if (op == 0x1a) k = CV_S;
+            else if (op == 0x22) k = CV_T;
+            else if (op >= 0x6e && op <= 0x72 || op >= 0x74 && op <= 0x78) k = CV_M;
+            else if (op >= 0xf2 && op <= 0xf7) k = CV_F;
+            else if (op >= 0xf8 && op <= 0xfb) k = CV_V;
+            else if (op == 0x1b || op == 0x1c || op == 0x1f || op == 0x20 || op >= 0x23 && op <= 0x26 || op >= 0x52 && op <= 0x6d || op >= 0xe3)
+                throw new IllegalStateException("camview template: op " + Integer.toHexString(op) + " has an operand with no symbol");
+            if (k >= 0) {
+                int s = -1;
+                for (int i = 0; i < CV_OP.length; i++) if (CV_OP[i][0] == k && CV_OP[i][1] == t[pc + 1]) s = i;
+                if (s < 0) throw new IllegalStateException("camview template: no symbol for " + Integer.toHexString(t[pc + 1]));
+                r[pc + 1] = 0x10000 | s;
+            }
+            pc += op == 0 ? 1 : W[op];
+        }
+        return r;
+    }
+
+    /** Does the code at <at> hold template t (len units, nops past its end)? Binds what it may; env changes only on a match. */
+    boolean cvMatch(int at, int[] t, int len, int[] env) {
+        int[] e = env.clone();
+        for (int i = 0; i < len; i++) {
+            int want = i < t.length ? t[i] : 0, got = u2(at + 2 * i);
+            if (want < 0x10000) { if (got != want) return false; continue; }
+            int s = want & 0xffff;
+            if (e[s] < 0) { if (CV_OP[s][2] == 0) return false; e[s] = got; }
+            else if (e[s] != got) return false;
+        }
+        System.arraycopy(e, 0, env, 0, e.length);
+        return true;
+    }
+
+    /** template t's units for this file (len units, nops past its end) */
+    int[] cvEmit(int[] t, int len, int[] env) {
+        int[] r = new int[len];
+        for (int i = 0; i < len && i < t.length; i++) {
+            if (t[i] < 0x10000) { r[i] = t[i]; continue; }
+            int s = t[i] & 0xffff;
+            if (env[s] < 0 || env[s] > 0xffff) throw new Fail("camview: " + CV_NAME[s] + " not found in this firmware");
+            r[i] = env[s];
+        }
+        return r;
+    }
+
+    /** template t with any operand not found as 0: for the GC check, which only looks at opcodes and registers */
+    static int[] cvEmitLoose(int[] t, int[] env) {
+        int[] r = new int[t.length];
+        for (int i = 0; i < t.length; i++) r[i] = t[i] < 0x10000 ? t[i] : Math.max(0, env[t[i] & 0xffff]) & 0xffff;
+        return r;
+    }
+
+    /** the one class that defines name+proto (with code) shaped like one of the templates (n units, regs registers, ins
+     *  in) and holds an AvmMode as its only reference field, or -1 */
+    int cvOwner(String name, String proto, int n, int regs, int ins, int[][] shapes, int[] env) {
+        int r = -1;
+        for (int c = 0; c < cdefN; c++) {
+            boolean like = false;
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !methName(m[0]).equals(name) || !protoStr(m[0]).equals(proto)) continue;
+                if (n >= 0 && u4(m[2] + 12) != n || u2(m[2]) != regs || u2(m[2] + 2) != ins) continue;
+                for (int[] t : shapes) like |= cvMatch(m[2] + 16, t, t.length, env.clone());
+            }
+            if (!like) continue;
+            List<String> refs = cvRefFields(c);
+            if (refs.size() != 1 || !refs.get(0).equals(AVM)) continue;
+            if (r >= 0) return -1;
+            r = c;
+        }
+        return r;
+    }
+
+    /* Stock case 36, after startPreview: one EventLog entry (1555001) of the camera state, read through AvmMode's
+     * getters; its op codes as on every known firmware. */
+    static final String CV_W_OPS = "14 13 23 f4 71 0a 71 0c 4d f4 71 0c f8 0c 44 71 0c 4d f4 71 0c f8 0c 44 71 0c 4d f4 71 0c "
+            + "f8 0c 44 71 0c 4d 12 f4 71 0c f8 0c 44 71 0c 4d 12 f4 71 0a 71 0c 4d 12 f4 71 0a 71 0c 4d 12 f4 71 0a 71 0c 4d f4 71 "
+            + "0b 71 0c 4d 71";
+
+    /** Is stock case 36 (units T..T+146 of handler h) that log line and nothing else? The op codes must be CV_W_OPS; its
+     *  static calls only AvmMode getters (iget-quick off its argument, return it), valueOf boxing and writeEvent; its
+     *  one-word virtual calls only on what a getter returned. Removing it then removes no side effect. */
+    boolean cvEventOnly(int cA, int[] h, int T, int mWE) {
+        int at = h[2] + 16, n = u4(h[2] + 12);
+        StringBuilder ops = new StringBuilder();
+        for (int pc = T; pc < T + CV_W_LEN; pc += width(at, pc, n)) {
+            int w = u2(at + 2 * pc), op = w & 0xff;
+            ops.append(ops.length() == 0 ? "" : " ").append(String.format("%02x", op));
+            if (op == 0xf8 && (w >> 12 != 1 || (u2(at + 2 * (pc + 3)) & 0xff) != 0x0c)) return false;
+            if (op != 0x71) continue;
+            int mi = u2(at + 2 * pc + 2);
+            String cl = typeName(methClass(mi)), nm = methName(mi);
+            if (mi == mWE || nm.equals("valueOf") && (cl.equals("Ljava/lang/Integer;") || cl.equals("Ljava/lang/Long;") || cl.equals("Ljava/lang/Boolean;"))) continue;
+            int[] g = null;
+            if (methClass(mi) == u4(cdefOff + cA * 32)) for (int[] m : methods(cA)) if (m[0] == mi) g = m;
+            if (g == null || g[2] == 0 || (g[1] & 8) == 0 || u4(g[2] + 12) != 3) return false;
+            int u0 = u2(g[2] + 16), u2r = u2(g[2] + 20), arg = u2(g[2]) - u2(g[2] + 2), o = u0 & 0xff;   // vX = arg.f; return vX
+            if (u2(g[2] + 2) != 1 || (u0 >> 8 & 15) != 0 || u0 >> 12 != arg
+                    || !(o == 0xf2 && u2r == 0x000f || o == 0xf3 && u2r == 0x0010 || o == 0xf4 && u2r == 0x0011)) return false;
+        }
+        return ops.toString().equals(CV_W_OPS);
+    }
+
+    /** class c's instance field layout for a known superclass size base: offset -> "name:type" */
+    java.util.Map<Integer, String> cvLayoutOf(int c, int base) {
+        List<String> nm = new ArrayList<String>(), ty = new ArrayList<String>();
+        int cd = u4(cdefOff + c * 32 + 24), fieldOff = u4(84);
+        if (cd == 0) return new java.util.HashMap<Integer, String>();
+        pos = cd;
+        int sf = uleb(), inf = uleb();
+        uleb(); uleb();
+        for (int i = 0; i < sf; i++) { uleb(); uleb(); }
+        int idx = 0;
+        for (int i = 0; i < inf; i++) {
+            idx += uleb(); uleb();
+            int save = pos;
+            nm.add(str(u4(fieldOff + 8 * idx + 4)));
+            ty.add(typeName(u2(fieldOff + 8 * idx + 2)));
+            pos = save;
+        }
+        return cvLayoutAt(nm.toArray(new String[0]), ty.toArray(new String[0]), base);
+    }
+
+    /** does method m call (invoke-static) one of the setters (method idx -> field) that writes field off? */
+    boolean cvSets(int[] m, java.util.Map<Integer, Integer> setters, int off) {
+        if (m == null || off < 0) return false;
+        int at = m[2] + 16, n = u4(m[2] + 12);
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            Integer f = (u2(at + 2 * pc) & 0xff) == 0x71 ? setters.get(u2(at + 2 * pc + 2)) : null;
+            if (f != null && f == off) return true;
+        }
+        return false;
+    }
+
+    /** does AvmMode's one method that loads string s write field off on this (iput-quick)? */
+    boolean cvWrites(String s, int off) {
+        int str = stringIdx(s), cA = classDef(AVM);
+        int[] mm = null;
+        for (int[] m : methods(cA)) {
+            if (m[2] == 0 || !refsString(m, str)) continue;
+            if (mm != null) return false;
+            mm = m;
+        }
+        if (mm == null) return false;
+        int at = mm[2] + 16, n = u4(mm[2] + 12), self = u2(mm[2]) - u2(mm[2] + 2);
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            int w = u2(at + 2 * pc);
+            if ((w & 0xff) == 0xf5 && w >> 12 == self && u2(at + 2 * pc + 2) == off) return true;
+        }
+        return false;
+    }
+
+    /** the method index of the one method, in any class, with this proto that loads string s, or -1 */
+    int cvByString(String s, String proto) {
+        int str = stringIdx(s), r = -1;
+        if (str < 0) return -1;
+        for (int c = 0; c < cdefN; c++)
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !protoStr(m[0]).equals(proto) || !refsString(m, str)) continue;
+                if (r >= 0 || (m[1] & 8) == 0) return -1;            // static: the new code calls it with invoke-static
+                r = m[0];
+            }
+        return r;
+    }
+
+    /** class c's one method (of proto, if not null) whose code starts with u (whole: is exactly u), -1 units = any; or null */
+    int[] cvOnly(int c, String proto, int[] u, boolean whole) {
+        int[] r = null;
+        for (int[] m : methods(c)) {
+            if (m[2] == 0 || proto != null && !protoStr(m[0]).equals(proto)) continue;
+            int n = u4(m[2] + 12);
+            if (whole && n != u.length) continue;
+            if (proto != null ? !cvStarts(m, u) : cvFindIn(m, u) < 0) continue;
+            if (r != null) return null;
+            r = m;
+        }
+        return r;
+    }
+
+    boolean cvStarts(int[] m, int[] u) {
+        if (u4(m[2] + 12) < u.length) return false;
+        for (int i = 0; i < u.length; i++) if (u[i] >= 0 && u2(m[2] + 16 + 2 * i) != u[i]) return false;
+        return true;
+    }
+
+    /** the one method in the whole file holding u once (-1 units = any): {method idx, access, code_off, where}, or null */
+    int[] cvAny(int[] u) {
+        int[] r = null;
+        for (int c = 0; c < cdefN; c++)
+            for (int[] m : methods(c)) {
+                if (m[2] == 0) continue;
+                int at = cvFindIn(m, u);
+                if (at < 0) continue;
+                if (r != null) return null;
+                r = new int[] {m[0], m[1], m[2], at};
+            }
+        return r;
+    }
+
+    /** dump(): label; the field printed after it: const-string vX, label; invoke-virtual-quick append; move-result-object;
+     *  iget-quick vY, this, @off. The offset, or -1 (none, or the label twice) */
+    int cvDumped(int[] dump, String label) {
+        int s = stringIdx(label), r = -1;
+        if (dump == null || s < 0) return -1;
+        int at = dump[2] + 16, n = u4(dump[2] + 12), self = u2(dump[2]) - u2(dump[2] + 2);
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            if ((u2(at + 2 * pc) & 0xff) != 0x1a || u2(at + 2 * pc + 2) != s) continue;
+            int q = pc + 2;
+            if (q + 6 > n || (u2(at + 2 * q) & 0xff) != 0xf8 || (u2(at + 2 * (q + 3)) & 0xff) != 0x0c) return -1;
+            int w = u2(at + 2 * (q + 4));
+            if ((w & 0xff) != 0xf2 || w >> 12 != self || r >= 0) return -1;
+            r = u2(at + 2 * (q + 5));
+        }
+        return r;
+    }
+
+    /** In AvmMode's one method that loads string s: op 0xf5 = the one field it writes on this (from a const/4 0 register);
+     *  op 0xf2 = the first field it reads on this right after the string (within 4 instructions). The offset, or -1. */
+    int cvFieldNear(String s, int op) {
+        int str = stringIdx(s), cA = classDef(AVM);
+        int[] mm = null;
+        for (int[] m : methods(cA)) {
+            if (m[2] == 0 || !refsString(m, str)) continue;
+            if (mm != null) return -1;
+            mm = m;
+        }
+        if (mm == null) return -1;
+        int at = mm[2] + 16, n = u4(mm[2] + 12), self = u2(mm[2]) - u2(mm[2] + 2), r = -1, after = -1;
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            int w = u2(at + 2 * pc), o = w & 0xff;
+            if (o == 0x1a && u2(at + 2 * pc + 2) == str) { after = 0; continue; }
+            if (op == 0xf2) {
+                if (after < 0) continue;
+                if (o == 0xf2 && w >> 12 == self) return u2(at + 2 * pc + 2);
+                if (++after > 4) return -1;
+            } else if ((o == 0xf5 || o == 0xf4 || o == 0xf6 || o == 0xf7) && w >> 12 == self && o == 0xf5) {
+                if (r >= 0) return -1;
+                int A = (w >> 8) & 15;
+                boolean zero = false;                                 // const/4 vA, 0 somewhere before
+                for (int q = 0; q < pc; q += width(at, q, n)) if (u2(at + 2 * q) == (0x12 | A << 8)) zero = true;
+                if (!zero) return -1;
+                r = u2(at + 2 * pc + 2);
+            } else if ((o == 0xf6 || o == 0xf7) && w >> 12 == self) return -1;
+        }
+        return r;
+    }
+
+    /**
+     * AvmMode's instance fields as Dalvik lays them out (Class.cpp computeFieldOffsets: references first, then one
+     * 32-bit field to align, then 64-bit fields, then the rest; swaps as it goes). The superclass's size isn't in this
+     * file: it is the one that puts field <anchor> at offset <at>. offset -> "name:type"
+     */
+    java.util.Map<Integer, String> cvLayout(int c, String anchor, int at) {
+        List<String> nm = new ArrayList<String>(), ty = new ArrayList<String>();
+        int cd = u4(cdefOff + c * 32 + 24), fieldOff = u4(84);
+        pos = cd;
+        int sf = uleb(), inf = uleb();
+        uleb(); uleb();
+        for (int i = 0; i < sf; i++) { uleb(); uleb(); }
+        int idx = 0;
+        for (int i = 0; i < inf; i++) {
+            idx += uleb(); uleb();
+            int save = pos;
+            nm.add(str(u4(fieldOff + 8 * idx + 4)));
+            ty.add(typeName(u2(fieldOff + 8 * idx + 2)));
+            pos = save;
+        }
+        java.util.Map<Integer, String> r = null;
+        for (int base = 8; base <= 0x2000; base += 4) {
+            java.util.Map<Integer, String> l = cvLayoutAt(nm.toArray(new String[0]), ty.toArray(new String[0]), base);
+            String a = l.get(at);
+            if (a == null || !a.startsWith(anchor + ":")) continue;
+            if (r != null && !r.equals(l)) throw new Fail("camview: AvmMode's field layout is ambiguous");
+            r = l;
+        }
+        if (r == null) throw new Fail("camview: AvmMode's field layout doesn't put " + anchor + " where stock reads it");
+        return r;
+    }
+
+    static java.util.Map<Integer, String> cvLayoutAt(String[] nm, String[] ty, int base) {
+        int n = ty.length, fo = base, i, j = n - 1;
+        String[] t = ty.clone(), na = nm.clone();
+        int[] off = new int[n];
+        for (i = 0; i < n; i++) {
+            char c = t[i].charAt(0);
+            if (c != '[' && c != 'L') {
+                while (j > i) {
+                    int k = j--;
+                    char rc = t[k].charAt(0);
+                    if (rc == '[' || rc == 'L') { cvSwap(t, na, i, k); c = rc; break; }
+                }
+            }
+            if (c != '[' && c != 'L') break;
+            off[i] = fo; fo += 4;
+        }
+        if (i != n && (fo & 4) != 0) {
+            char c = t[i].charAt(0);
+            if (c != 'J' && c != 'D') { off[i] = fo; fo += 4; i++; }
+            else {
+                boolean found = false;
+                j = n - 1;
+                while (j > i) {
+                    int k = j--;
+                    char rc = t[k].charAt(0);
+                    if (rc != 'J' && rc != 'D') { cvSwap(t, na, i, k); off[i] = fo; fo += 4; found = true; i++; break; }
+                }
+                if (!found) fo += 4;
+            }
+        }
+        j = n - 1;
+        for (; i < n; i++) {
+            char c = t[i].charAt(0);
+            if (c != 'D' && c != 'J') {
+                while (j > i) {
+                    int k = j--;
+                    char rc = t[k].charAt(0);
+                    if (rc == 'D' || rc == 'J') { cvSwap(t, na, i, k); c = rc; break; }
+                }
+            }
+            off[i] = fo; fo += 4;
+            if (c == 'J' || c == 'D') fo += 4;
+        }
+        java.util.Map<Integer, String> r = new java.util.HashMap<Integer, String>();
+        for (i = 0; i < n; i++) r.put(off[i], na[i] + ":" + t[i]);
+        return r;
+    }
+
+    static void cvSwap(String[] t, String[] na, int a, int b) {
+        String x = t[a]; t[a] = t[b]; t[b] = x;
+        x = na[a]; na[a] = na[b]; na[b] = x;
+    }
+
+    /** the field at offset off in layout l has type t */
+    static boolean cvTyped(java.util.Map<Integer, String> l, int off, String t) {
+        String f = l.get(off);
+        return f != null && f.endsWith(":" + t);
+    }
+
+    /** where u (with -1 = any unit) occurs in method m: the code unit index of the only match, or -1 (none or several) */
+    int cvFindIn(int[] m, int[] u) {
+        if (m == null) return -1;
+        int n = u4(m[2] + 12), at = m[2] + 16, r = -1;
+        for (int i = 0; i + u.length <= n; i++) {
+            int k = 0;
+            while (k < u.length && (u[k] < 0 || u2(at + 2 * (i + k)) == u[k])) k++;
+            if (k == u.length) { if (r >= 0) return -1; r = i; }
+        }
+        return r;
+    }
+
+    /** the type descriptors of class c's instance fields that hold references */
+    List<String> cvRefFields(int c) {
+        List<String> r = new ArrayList<String>();
+        int cd = u4(cdefOff + c * 32 + 24), fieldOff = u4(84);
+        if (cd == 0) return r;
+        pos = cd;
+        int sf = uleb(), inf = uleb();
+        uleb(); uleb();
+        for (int i = 0; i < sf; i++) { uleb(); uleb(); }
+        int idx = 0;
+        for (int i = 0; i < inf; i++) {
+            idx += uleb(); uleb();
+            int save = pos;
+            String t = typeName(u2(fieldOff + 8 * idx + 2));
+            pos = save;
+            if (t.startsWith("L") || t.startsWith("[")) r.add(t);
+        }
+        return r;
+    }
+
+    /** the one offset every iget-object-quick on <this> in method m uses, or -1 */
+    int cvThisField(int[] m) {
+        int at = m[2] + 16, n = u4(m[2] + 12), self = u2(m[2]) - u2(m[2] + 2), r = -1;
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            int w = u2(at + 2 * pc);
+            if ((w & 0xff) != 0xf4 || w >> 12 != self) continue;
+            int off = u2(at + 2 * pc + 2);
+            if (r >= 0 && r != off) return -1;
+            r = off;
+        }
+        return r;
+    }
+
     int camview(boolean write) {
         try {
             return camview0(write);
@@ -1460,57 +2072,109 @@ public final class DexPatch {
     }
 
     private int camview0(boolean write) {
-        final String X = "Lcom/hkmc/system/app/rearcamera/services/x;", P = "Lcom/hkmc/system/app/rearcamera/services/P;";
-        int cA = classDef(AVM), cX = classDef(X), cP = classDef(P);
-        if (cA < 0 || cX < 0 || cP < 0) throw new Fail("camview: not the stock camera app (AvmMode / x / P missing)");
-        // the method indexes the new code calls, by name
-        int[][] want = {
-            {0x08c5}, {0x0889}, {0x089c}, {0x088c}, {0x0896}, {0x0854}, {0x00da}};
-        String[][] wn = {
-            {AVM, "fL", "()Z"}, {AVM, "c", "(IJ)V"}, {AVM, "dJ", "()V"}, {AVM, "c", "(" + AVM + "I)V"},
-            {AVM, "d", "(" + AVM + "I)V"}, {AVM, "b", "(" + AVM + "IJ)V"}, {"Landroid/util/EventLog;", "writeEvent", "(I[Ljava/lang/Object;)I"}};
-        for (int i = 0; i < want.length; i++)
-            if (methodIdx(wn[i][0], wn[i][1], wn[i][2]) != want[i][0]) throw new Fail("camview: " + wn[i][1] + wn[i][2] + " is not where this firmware has it");
-        // field offsets, from stock's own accessors: bj = pi, w = jX, Z = cB, ac = cC, bd = jJ, S = aM, t = cX, O = pg (reverse)
-        String[][] acc = {{"bj", "Z", "03dc"}, {"w", "Z", "0298"}, {"Z", "I", "026c"}, {"ac", "I", "0264"}, {"bd", "Z", "0284"}, {"S", "I", "0330"}, {"t", "Z", "0234"}, {"O", "Z", "03d4"}};
-        for (String[] a : acc) {
-            int[] m = method(cA, a[0], "(" + AVM + ")" + a[1]);
-            if (m == null || u4(m[2] + 12) != 3 || u2(m[2] + 16) != 0x10f2 || u2(m[2] + 18) != Integer.parseInt(a[2], 16) || u2(m[2] + 20) != 0x000f)
-                throw new Fail("camview: accessor " + a[0] + " is not the expected field read");
+        int cA = classDef(AVM);
+        if (cA < 0) throw new Fail("camview: not the stock camera app (no AvmMode)");
+        int[] env = new int[CV_OP.length];
+        java.util.Arrays.fill(env, -1);
+        // framework methods, strings and types: by name
+        env[CV_WE] = methodIdx("Landroid/util/EventLog;", "writeEvent", "(I[Ljava/lang/Object;)I");
+        env[CV_OBT] = methodIdx("Landroid/os/Message;", "obtain", "(Landroid/os/Message;)Landroid/os/Message;");
+        env[CV_SBI] = methodIdx("Ljava/lang/StringBuilder;", "<init>", "()V");
+        env[CV_CAS] = stringIdx("com.hkmc.intent.action.CAMERA_APP_START");
+        env[CV_ESO] = stringIdx("com.hkmc.intent.action.ERROR_SCREEN_ON");
+        env[CV_GPS] = stringIdx("onGearPStatus : ");
+        env[CV_SB] = typeIdx("Ljava/lang/StringBuilder;");
+        env[CV_BAIJ] = methodIdx(AVM, "b", "(" + AVM + "IJ)V");    // revisions 8..10 only (they only ever ran on 250818)
+        // ProGuard's names (classes x and P, AvmMode's methods and fields) differ between firmwares: everything below is
+        // found by what it does. x: AvmMode's SystemListener; P: its UI handler (each holds the AvmMode, nothing else)
+        int cP = cvOwner("handleMessage", "(Landroid/os/Message;)V", -1, 10, 2, new int[][] {cvSym(CV_H_START)}, env);
+        if (cP < 0) throw new Fail("camview: AvmMode's UI handler not found");
+        // stock's isTopActivity(Context, String): the method that logs "isTopActivity() : parameter error."
+        env[CV_TOP] = cvByString("isTopActivity() : parameter error.", "(Landroid/content/Context;Ljava/lang/String;)Z");
+        if (env[CV_TOP] < 0) throw new Fail("camview: isTopActivity is not in this firmware");
+        // AvmMode's own message helpers on its handler field H: s(i) = if (H.hasMessages(i)) H.removeMessages(i);
+        // f(i) = if (!H.sendEmptyMessage(i)) log; d(s) = send the broadcast Intent(s); and the static accessors that
+        // call them (c(avm, i), d(avm, i), a(avm, s) on 250818)
+        int[] fM = cvOnly(cA, "(I)V", new int[] {0x20f4, -1, 0x20f8, -1, 0x0030, 0x000a, 0x0039, 0x000b, 0x20f4}, false);
+        int hF = fM == null ? -1 : u2(fM[2] + 18);              // H: AvmMode has other handlers, f's is the UI handler's
+        int[] sM = hF < 0 ? null : cvOnly(cA, "(I)V", new int[] {0x10f4, hF, 0x20f8, -1, 0x0020, 0x000a, 0x0038, 0x0007, 0x10f4, hF, 0x20f8, -1, 0x0020, 0x000e}, true);
+        int tIntent = typeIdx("Landroid/content/Intent;"), mIntent = methodIdx("Landroid/content/Intent;", "<init>", "(Ljava/lang/String;)V");
+        int[] dM = tIntent < 0 || mIntent < 0 ? null : cvOnly(cA, "(Ljava/lang/String;)V",
+                new int[] {0x0022, tIntent, 0x2070, mIntent, 0x0050, 0x10f8, -1, 0x0004, 0x010c, 0x20f8, -1, 0x0001}, false);
+        if (sM == null || fM == null || dM == null) throw new Fail("camview: AvmMode's message helpers not found");
+        int slotSend = u2(fM[2] + 22);                          // sendEmptyMessage is neither hasMessages nor removeMessages
+        if (slotSend == u2(sM[2] + 22) || slotSend == u2(sM[2] + 38) || u2(sM[2] + 22) == u2(sM[2] + 38))
+            throw new Fail("camview: AvmMode's message helpers call the same Handler method");
+        int[] cM = cvOnly(cA, "(" + AVM + "I)V", new int[] {0x2070, sM[0], 0x0010, 0x000e}, true);
+        int[] dAM = cvOnly(cA, "(" + AVM + "I)V", new int[] {0x2070, fM[0], 0x0010, 0x000e}, true);
+        int[] aM = cvOnly(cA, "(" + AVM + "Ljava/lang/String;)V", new int[] {0x2070, dM[0], 0x0010, 0x000e}, true);
+        if (cM == null || dAM == null || aM == null) throw new Fail("camview: AvmMode's accessors of its message helpers not found");
+        env[CV_CAI] = cM[0]; env[CV_DAI] = dAM[0]; env[CV_BC] = aM[0];
+        int cX = cvOwner("onGearPStatus", "(I)V", 120, 8, 2, new int[][] {cvSym(CV_G_STOCK), cvSym(CV_G_NEW)}, env);
+        if (cX < 0) throw new Fail("camview: AvmMode's gear listener not found");
+        // fields, from AvmMode.dump()'s labels: pi, pg, aM; jX, cB, cC, cX for earlier revisions only
+        String[][] lab = {{"\n mIsAutoGearP : ", "Z"}, {"\n isGearR : ", "Z"}, {"\n mPrevViewMode : ", "I"},
+            {"\n isRspaView : ", "Z"}, {"\n mIsRctaLeftWarning : ", "I"}, {"\n mIsRctaRightWarning : ", "I"}, {"\n mDrivingRearModeOn : ", "Z"}};
+        int[] labSym = {CV_PI, CV_PG, CV_AM, CV_JX, CV_CB, CV_CC, CV_CX};
+        int[] dump = method(cA, "dump", "(Ljava/io/FileDescriptor;Ljava/io/PrintWriter;[Ljava/lang/String;)V");
+        for (int i = 0; i < lab.length; i++) {
+            env[labSym[i]] = cvDumped(dump, lab[i][0]);
+            if (i < 3 && env[labSym[i]] < 0) throw new Fail("camview: AvmMode.dump() doesn't show" + lab[i][0].substring(2, lab[i][0].length() - 3));
         }
-        // revision 10's calls: stock's isTopActivity z.a(Context, String)Z, d(String)'s accessor, and the class name string
-        final String Z = "Lcom/hkmc/system/app/rearcamera/z;";
-        int zc = classDef(Z);
-        int[] top = zc < 0 ? null : method(zc, "a", "(Landroid/content/Context;Ljava/lang/String;)Z");
-        int sTopErr = stringIdx("isTopActivity() : parameter error.");
-        if (methodIdx(Z, "a", "(Landroid/content/Context;Ljava/lang/String;)Z") != 0x0dbd || top == null || sTopErr < 0 || !refsString(top, sTopErr))
-            throw new Fail("camview: isTopActivity is not where this firmware has it");
-        int[] bc = method(cA, "a", "(" + AVM + "Ljava/lang/String;)V");
-        if (methodIdx(AVM, "a", "(" + AVM + "Ljava/lang/String;)V") != 0x07ee || methodIdx(AVM, "d", "(Ljava/lang/String;)V") != 0x0898
-                || bc == null || u4(bc[2] + 12) != 4 || u2(bc[2] + 16) != 0x2070 || u2(bc[2] + 18) != 0x0898 || u2(bc[2] + 20) != 0x0010)
-            throw new Fail("camview: the broadcast accessor is not where this firmware has it");
-        if (stringIdx("com.hkmc.intent.action.CAMERA_APP_START") != 0x075d) throw new Fail("camview: CAMERA_APP_START string moved");
-        if (stringIdx("com.hkmc.intent.action.ERROR_SCREEN_ON") != 0x0767) throw new Fail("camview: ERROR_SCREEN_ON string moved");
-        int[] door = method(cA, "aQ", "()V");                       // the door icon check: cg @0x120, iy() vtable 0x0b, hp() 0x30
-        if (door == null || !contains(door, new int[] {0x80f4, 0x0120, 0x10f8, 0x000b, 0x0000, 0x000c, 0x10f8, 0x0030, 0x0000, 0x000c, 0x10f8, 0x00fd}))
-            throw new Fail("camview: the door icon is not where this firmware has it");
-        // revision 11's tick counter: Handler.obtainMessage(III) vtable 0x16 (AvmMode.t(I)), sendMessageDelayed(Message, J)
-        // vtable 0x2a and Message.arg1 @0x2c (a.a(II)), and the handler's v0 = Message.obtain(msg) when it switches on what @0x30
-        int[] obt = method(cA, "t", "(I)V"), smd = classDef("Lcom/hkmc/system/app/rearcamera/a;") < 0 ? null
-                : method(classDef("Lcom/hkmc/system/app/rearcamera/a;"), "a", "(II)V");
-        if (obt == null || !contains(obt, new int[] {0x0113, 0x0016, 0x0212, 0x40f8, 0x0016, 0x2410, 0x000c})
-                || smd == null || !contains(smd, new int[] {0x05f5, 0x002c, 0x06f5, 0x0028}) || !contains(smd, new int[] {0x40f8, 0x002a, 0x3201})
-                || methodIdx("Landroid/os/Message;", "obtain", "(Landroid/os/Message;)Landroid/os/Message;") != 0x00c9)
-            throw new Fail("camview: Handler / Message are not where this firmware has them");
-        int[] setAI = method(cA, "i", "(" + AVM + "Z)Z");          // isAlphaReady's setter: iput-quick v1, v0, @0x338
-        if (setAI == null || u4(setAI[2] + 12) != 3 || u2(setAI[2] + 16) != 0x01f5 || u2(setAI[2] + 18) != 0x0338 || u2(setAI[2] + 20) != 0x010f)
-            throw new Fail("camview: isAlphaReady is not where this firmware has it");
-        // the three methods
-        int[] ai = method(cA, "aI", "()V"), g = method(cX, "onGearPStatus", "(I)V"), h = method(cP, "handleMessage", "(Landroid/os/Message;)V");
+        // jJ (the camera error screen): the one field the "-hide Error Screen-" method writes (jJ = false);
+        // isAlphaReady: the field "RearCamera.startPreview() retry. isAlphaReady is" logs
+        env[CV_JJ] = cvFieldNear("-hide Error Screen-", 0xf5);
+        env[CV_AR] = cvFieldNear("RearCamera.startPreview() retry. isAlphaReady is", 0xf2);
+        if (env[CV_JJ] < 0 || env[CV_AR] < 0) throw new Fail("camview: the error screen / isAlphaReady fields not found");
+        // the door icon (earlier revisions only): aQ() reads cg and calls iy(), hp(), getVisibility() on it
+        int dI = cvFindIn(method(cA, "aQ", "()V"), new int[] {0x80f4, -1, 0x10f8, -1, 0x0000, 0x000c, 0x10f8, -1, 0x0000, 0x000c, 0x10f8});
+        if (dI >= 0) {
+            int[] aq = method(cA, "aQ", "()V");
+            env[CV_CG] = u2(aq[2] + 16 + 2 * (dI + 1)); env[CV_IY] = u2(aq[2] + 16 + 2 * (dI + 3)); env[CV_HP] = u2(aq[2] + 16 + 2 * (dI + 7));
+        }
+        // the three methods: aI() is AvmMode's one ()V method shaped like stock's (or camview's) aI
+        int[] ai = null;
+        int[][] aiShapes = {cvSym(CV_AI_STOCK), cvSym(CV_AI_NEW), cvSym(CV_AI_V10), cvSym(CV_AI_V13)};
+        for (int[] m : methods(cA)) {
+            if (m[2] == 0 || !protoStr(m[0]).equals("()V") || u4(m[2] + 12) != CV_AI_STOCK.length) continue;
+            boolean like = false;
+            for (int[] t : aiShapes) like |= cvMatch(m[2] + 16, t, CV_AI_STOCK.length, env.clone());
+            if (!like) continue;
+            if (ai != null) throw new Fail("camview: two methods shaped like aI");
+            ai = m;
+        }
+        int[] g = method(cX, "onGearPStatus", "(I)V"), h = method(cP, "handleMessage", "(Landroid/os/Message;)V");
         if (ai == null || g == null || h == null) throw new Fail("camview: aI / onGearPStatus / handleMessage not found");
         int aiAt = ai[2] + 16, gAt = g[2] + 16, hAt = h[2] + 16;
-        if (u4(ai[2] + 12) != CV_AI_STOCK.length || u2(ai[2]) != 6 || u4(g[2] + 12) != 120 || u2(g[2]) != 8 || u2(h[2]) != 10)
+        if (u4(ai[2] + 12) != CV_AI_STOCK.length || u2(ai[2]) != 6 || u2(ai[2] + 2) != 1 || u4(g[2] + 12) != 120 || u2(g[2]) != 8
+                || u2(g[2] + 2) != 2 || u2(h[2]) != 10 || u2(h[2] + 2) != 2)
             throw new Fail("camview: method sizes / registers differ");
+        if (u2(ai[2] + 6) != 0 || u2(g[2] + 6) != 0) throw new Fail("camview: aI / onGearPStatus have try blocks");
+        for (int[] j : jumps(g))                               // onGearPStatus: units 0..33 are rewritten, entered only at 0
+            if (j[0] >= CV_G_NEW.length && j[1] >= 0 && j[1] < CV_G_NEW.length) throw new Fail("camview: a jump into onGearPStatus's log line");
+        // the handler: v0 = Message.obtain(msg), switch on its what; P's AvmMode is the one field it reads off this
+        if (!cvMatch(hAt, cvSym(CV_H_START), CV_H_START.length, env))
+            throw new Fail("camview: the handler doesn't start as expected (v0 = the message's copy)");
+        env[CV_PV] = cvThisField(h);
+        if (env[CV_PV] < 0) throw new Fail("camview: P's AvmMode field not found");
+        // Handler.obtainMessage(III) (AvmMode: H.obtainMessage(22, i, 0).sendToTarget()), and Message.arg1 and
+        // Handler.sendMessageDelayed(Message, J) (m = Message.obtain(); m.arg1 = i; m.arg2 = j; h.sendMessageDelayed(m, 500));
+        // what, arg1, arg2 lie 4 apart
+        int[] obt = cvOnly(cA, null, new int[] {0x30f4, hF, 0x0113, 0x0016, 0x0212, 0x40f8, -1, 0x2410, 0x000c}, false);
+        int mObt0 = methodIdx("Landroid/os/Message;", "obtain", "()Landroid/os/Message;");
+        int[] aa = mObt0 < 0 ? null : cvAny(new int[] {0x0071, mObt0, 0x0000, 0x000c, 0x05f5, -1, 0x06f5, -1, 0x41f4, -1, 0x0216, -1, 0x40f8, -1, 0x3201});
+        if (obt == null || aa == null) throw new Fail("camview: Handler / Message are not where this firmware has them");
+        int iO = cvFindIn(obt, new int[] {0x30f4, hF, 0x0113, 0x0016, 0x0212, 0x40f8}), iA = aa[3];
+        env[CV_OMSG] = u2(obt[2] + 16 + 2 * (iO + 6));
+        env[CV_ARG1] = u2(aa[2] + 16 + 2 * (iA + 5));
+        env[CV_SMD] = u2(aa[2] + 16 + 2 * (iA + 13));
+        // its receiver is a Handler: the field read before the call (in a class straight off Object, so its layout is known)
+        int cAa = classDef(typeName(methClass(aa[0])));
+        if (cAa < 0 || !typeName(u4(cdefOff + cAa * 32 + 8)).equals("Ljava/lang/Object;")
+                || !cvTyped(cvLayoutOf(cAa, 8), u2(aa[2] + 16 + 2 * (iA + 9)), "Landroid/os/Handler;"))
+            throw new Fail("camview: sendMessageDelayed isn't called on a Handler");
+        if (env[CV_ARG1] != env[CV_WHAT] - 4 || u2(aa[2] + 16 + 2 * (iA + 7)) != env[CV_WHAT] - 8)
+            throw new Fail("camview: Message's what / arg1 / arg2 don't line up");
         // case 36 of the handler's packed switch
         int hN = u4(h[2] + 12), sw = -1;
         for (int pc = 0; pc < hN; pc += width(hAt, pc, hN)) {
@@ -1518,33 +2182,33 @@ public final class DexPatch {
             if (op == 0x2b) { if (sw >= 0) throw new Fail("camview: two switches in the handler"); sw = pc; }
             if (op == 0x2c) throw new Fail("camview: sparse switch in the handler");
         }
-        if (sw < 0) throw new Fail("camview: no switch in the handler");
-        if (!same(hAt, new int[] {0x3712, 0x2612, 0x1512, 0x0413, 0x0008, 0x0312, 0x0939, 0x0003, 0x000e, 0x1071, 0x00c9, 0x0009, 0x000c, 0x01f2, 0x0030, 0x012b})
-                || sw != 15)
-            throw new Fail("camview: the handler doesn't start as expected (v0 = the message's copy)");
+        if (sw != 15) throw new Fail("camview: the handler's switch is not where expected");
         int pay = sw + (u2(hAt + 2 * sw + 2) | u2(hAt + 2 * sw + 4) << 16);
         if (u2(hAt + 2 * pay) != 0x0100) throw new Fail("camview: bad switch payload");
         int size = u2(hAt + 2 * pay + 2), first = u2(hAt + 2 * pay + 4) | u2(hAt + 2 * pay + 6) << 16;
         if (36 < first || 36 >= first + size) throw new Fail("camview: no case 36");
         int k = 36 - first, T = sw + (u2(hAt + 2 * pay + 8 + 4 * k) | u2(hAt + 2 * pay + 10 + 4 * k) << 16);
-        if (T <= 0 || T + CV_W_LEN + 2 > pay || u2(hAt + 2 * (T + CV_W_LEN)) != 0x0029) throw new Fail("camview: case 36 not where expected");
-        // nothing else may jump into T+1 .. T+145
-        for (int pc = 0; pc < hN; pc += width(hAt, pc, hN)) {
-            if (pc >= T && pc < T + CV_W_LEN) continue;
-            int w = u2(hAt + 2 * pc), op = w & 0xff, tgt = -1;
-            if (op == 0x28) tgt = pc + (byte) (w >> 8);
-            else if (op == 0x29) tgt = pc + (short) u2(hAt + 2 * pc + 2);
-            else if (op == 0x2a) tgt = pc + (u2(hAt + 2 * pc + 2) | u2(hAt + 2 * pc + 4) << 16);
-            else if (op >= 0x32 && op <= 0x3d) tgt = pc + (short) u2(hAt + 2 * pc + 2);
-            if (tgt > T && tgt < T + CV_W_LEN) throw new Fail("camview: a jump into case 36");
-            if (pc == pay) break;     // payloads follow the code
+        if (T <= sw || T + CV_W_LEN + 2 > pay || u2(hAt + 2 * (T + CV_W_LEN)) != 0x0029) throw new Fail("camview: case 36 not where expected");
+        if (inTry(h, T, T + CV_W_LEN + 2)) throw new Fail("camview: case 36 is inside a try block");
+        // nothing else may jump into T .. T+146 (only the switch enters it)
+        for (int[] j : jumps(h)) {
+            boolean fromSwitch = j[0] == sw;
+            if (j[0] >= T && j[0] < T + CV_W_LEN) continue;
+            if (j[1] >= T && j[1] < T + CV_W_LEN && !(fromSwitch && j[1] == T)) throw new Fail("camview: a jump into case 36");
         }
         for (int i = 0; i < size; i++) {
             int t = sw + (u2(hAt + 2 * pay + 8 + 4 * i) | u2(hAt + 2 * pay + 10 + 4 * i) << 16);
-            if (i != k && t > T && t < T + CV_W_LEN) throw new Fail("camview: another case inside case 36");
+            if (i != k && t >= T && t < T + CV_W_LEN) throw new Fail("camview: another case inside case 36");
         }
-        boolean wStock = u2(hAt + 2 * T) == 0x0014 && u2(hAt + 2 * T + 2) == 0xba39 && u2(hAt + 2 * T + 4) == 0x0017
-                && u2(hAt + 2 * (T + 143)) == 0x2071 && u2(hAt + 2 * (T + 144)) == 0x00da && u2(hAt + 2 * (T + 145)) == 0x0010;
+        int[] sAiStock = cvSym(CV_AI_STOCK), sAiNew = cvSym(CV_AI_NEW), sAiV10 = cvSym(CV_AI_V10), sAi13 = cvSym(CV_AI_V13);
+        int[] sGStock = cvSym(CV_G_STOCK), sGNew = cvSym(CV_G_NEW), sWNew = cvSym(CV_W_NEW);
+        int[][] sWOld = {cvSym(CV_W_V1), cvSym(CV_W_V2), cvSym(CV_W_V3), cvSym(CV_W_V4), cvSym(CV_W_V5), cvSym(CV_W_V6)};
+        // stock: aI and onGearPStatus as stock (binding mView, aL, the View calls and the log line's operands), case 36 =
+        // one EventLog write, straight-line
+        int[] eS = env.clone();
+        boolean aiStock = cvMatch(aiAt, sAiStock, CV_AI_STOCK.length, eS), gStock = cvMatch(gAt, sGStock, CV_G_STOCK.length, eS);
+        boolean wStock = eS[CV_WE] >= 0 && u2(hAt + 2 * T) == 0x0014 && u2(hAt + 2 * T + 2) == 0xba39 && u2(hAt + 2 * T + 4) == 0x0017
+                && u2(hAt + 2 * (T + 143)) == 0x2071 && u2(hAt + 2 * (T + 144)) == eS[CV_WE] && u2(hAt + 2 * (T + 145)) == 0x0010;
         if (wStock) {                   // straight-line code with no branch from the const to the writeEvent
             for (int pc = T; pc < T + CV_W_LEN; pc += width(hAt, pc, hN)) {
                 int op = u2(hAt + 2 * pc) & 0xff;
@@ -1552,31 +2216,318 @@ public final class DexPatch {
                 if (pc + width(hAt, pc, hN) > T + CV_W_LEN) { wStock = false; break; }
             }
         }
-        boolean wNew = true, wV1 = true, wV2 = true, wV3 = true, wV4 = true, wV5 = true, wV6 = true;
-        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_NEW.length ? CV_W_NEW[i] : 0)) { wNew = false; break; }
-        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V1.length ? CV_W_V1[i] : 0)) { wV1 = false; break; }
-        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V2.length ? CV_W_V2[i] : 0)) { wV2 = false; break; }
-        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V3.length ? CV_W_V3[i] : 0)) { wV3 = false; break; }
-        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V4.length ? CV_W_V4[i] : 0)) { wV4 = false; break; }
-        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V5.length ? CV_W_V5[i] : 0)) { wV5 = false; break; }
-        for (int i = 0; i < CV_W_LEN; i++) if (u2(hAt + 2 * (T + i)) != (i < CV_W_V6.length ? CV_W_V6[i] : 0)) { wV6 = false; break; }
-        boolean aiStock = same(aiAt, CV_AI_STOCK), aiNew = same(aiAt, CV_AI_NEW), aiOld = same(aiAt, CV_AI_V10), ai13 = same(aiAt, CV_AI_V13);
-        boolean gStock = same(gAt, CV_G_STOCK), gNew = same(gAt, CV_G_NEW);
-        if (((wV1 || wV2 || wV3) && aiOld || (wV4 || wV5 || wV6) && ai13) && gNew) {   // an earlier camview: onGearPStatus is right
-            say("camview: revision " + (wV1 ? 8 : wV2 ? 9 : wV3 ? 10 : wV4 ? 11 : wV5 ? 12 : 13) + " found, upgrading");
-            aiStock = gStock = wStock = true;
+        if (wStock) wStock = cvEventOnly(cA, h, T, eS[CV_WE]);
+        // camview's own code (this revision, or an earlier one to upgrade): it binds what it uses
+        int[] eN = env.clone();
+        boolean done = cvMatch(aiAt, sAiNew, CV_AI_NEW.length, eN) && cvMatch(hAt + 2 * T, sWNew, CV_W_LEN, eN) && cvMatch(gAt, sGNew, CV_G_NEW.length, eN);
+        if (done) { say("camview: AvmMode window already handed to ccNC Camera"); return DONE; }
+        int rev = 0;
+        int[] eU = null;
+        for (int i = 0; i < sWOld.length && rev == 0; i++) {
+            int[] e = env.clone();
+            if (cvMatch(aiAt, i < 3 ? sAiV10 : sAi13, CV_AI_STOCK.length, e) && cvMatch(hAt + 2 * T, sWOld[i], CV_W_LEN, e)
+                    && cvMatch(gAt, sGNew, CV_G_NEW.length, e)) { rev = new int[] {8, 9, 10, 11, 12, 13}[i]; eU = e; }
         }
-        if (aiNew && wNew && gNew) { say("camview: AvmMode window already handed to ccNC Camera"); return DONE; }
-        if (!(aiStock && wStock && gStock))
-            throw new Fail("camview: not the stock shape (aI " + (aiStock ? "stock" : aiNew ? "camview" : "other") + ", case 36 "
-                    + (wStock ? "stock" : wNew ? "camview" : "other") + ", onGearPStatus " + (gStock ? "stock" : gNew ? "camview" : "other") + ")");
+        if (rev > 0) { say("camview: revision " + rev + " found, upgrading"); env = eU; }
+        else if (aiStock && wStock && gStock) env = eS;
+        else throw new Fail("camview: not the stock shape (aI " + (aiStock ? "stock" : "other") + ", case 36 "
+                    + (wStock ? "stock" : "other") + ", onGearPStatus " + (gStock ? "stock" : "other") + ")");
+        // x's AvmMode: the one field onGearPStatus reads off this (stock binds it at unit 4; camview's code keeps that read)
+        if (env[CV_XV] < 0 || cvThisField(g) != env[CV_XV]) throw new Fail("camview: x's AvmMode field not found");
+        // second anchors for the fields the new code reads: x.onGearPStatus sets pi and x.onReverseStatus sets pg through
+        // AvmMode's static setters (avm.f = z; return z), the method that logs "Error String : " sets jJ, and isAlphaReady
+        // has such a setter (the other renderers' callbacks set it)
+        java.util.Map<Integer, Integer> setters = new java.util.HashMap<Integer, Integer>();
+        for (int[] m : methods(cA))
+            if (m[2] != 0 && protoStr(m[0]).equals("(" + AVM + "Z)Z") && u4(m[2] + 12) == 3 && u2(m[2] + 16) == 0x01f5 && u2(m[2] + 20) == 0x010f)
+                setters.put(m[0], u2(m[2] + 18));
+        if (!cvSets(method(cX, "onGearPStatus", "(I)V"), setters, env[CV_PI]) || !cvSets(method(cX, "onReverseStatus", "(Z)V"), setters, env[CV_PG])
+                || !setters.containsValue(env[CV_AR]) || !cvWrites("Error String : ", env[CV_JJ]))
+            throw new Fail("camview: gear P / reverse / error screen / isAlphaReady don't check out against stock's setters");
+        // Dalvik's own field layout of AvmMode, placed by mView (the field stock's aI reads, a name ProGuard kept): every
+        // field found above must have the type it should
+        java.util.Map<Integer, String> lay = cvLayout(cA, "mView", env[CV_MVIEW]);
+        if (!cvTyped(lay, env[CV_AL], "Landroid/opengl/GLSurfaceView;") || !cvTyped(lay, env[CV_PI], "Z") || !cvTyped(lay, env[CV_PG], "Z")
+                || !cvTyped(lay, env[CV_AM], "I") || !cvTyped(lay, env[CV_JJ], "Z") || !cvTyped(lay, env[CV_AR], "Z")
+                || !cvTyped(lay, hF, typeName(u4(cdefOff + cP * 32))))
+            throw new Fail("camview: a field found for the new code doesn't have the expected type");
+        if (Boolean.getBoolean("ccnc.lp.camview.syms")) {                // host check: what was found, for review
+            StringBuilder sb = new StringBuilder("camview symbols:");
+            for (int i = 0; i < env.length; i++) if (env[i] >= 0) sb.append(' ').append(CV_NAME[i].replace(' ', '_')).append('=').append(Integer.toHexString(env[i]));
+            say(sb.toString());
+        }
+        // c(IJ) (aI's c(17, 300) / c(19, 500), and the new c(36, 0)) posts to the UI handler H: AvmMode has look-alikes on others
+        int[] cij = null;
+        for (int[] m : methods(cA)) if (m[0] == env[CV_CIJ]) cij = m;
+        if (cij == null || cij[2] == 0 || u2(cij[2] + 16) != (0xf4 | (u2(cij[2]) - u2(cij[2] + 2)) << 12) || u2(cij[2] + 18) != hF)
+            throw new Fail("camview: aI's c(IJ) doesn't post to AvmMode's UI handler");
+        int[] nAi = cvEmit(sAiNew, CV_AI_NEW.length, env), nW = cvEmit(sWNew, CV_W_LEN, env), nG = cvEmit(sGNew, CV_G_NEW.length, env);
+        // GC register maps, checked on the new code; the stock onGearPStatus (operands don't matter) gives the registers
+        // as stock leaves them where the new code rejoins it
+        int[] stockG = cvEmitLoose(sGStock, env);
+        cvGc("aI", cA, ai, nAi, 0, nAi.length, null);
+        cvGc("onGearPStatus", cX, g, nG, 0, nG.length, stockG);
+        cvGc("handler case 36", cP, h, nW, T, T + CV_W_LEN + 2, null);   // with the case's goto/16 to the return
         if (write) {
-            for (int i = 0; i < CV_AI_NEW.length; i++) p2(aiAt + 2 * i, CV_AI_NEW[i]);
-            for (int i = 0; i < CV_W_LEN; i++) p2(hAt + 2 * (T + i), i < CV_W_NEW.length ? CV_W_NEW[i] : 0);
-            for (int i = 0; i < CV_G_NEW.length; i++) p2(gAt + 2 * i, CV_G_NEW[i]);
+            for (int i = 0; i < nAi.length; i++) p2(aiAt + 2 * i, nAi[i]);
+            for (int i = 0; i < CV_W_LEN; i++) p2(hAt + 2 * (T + i), nW[i]);
+            for (int i = 0; i < nG.length; i++) p2(gAt + 2 * i, nG[i]);
         }
-        say("camview: AvmMode.aI @" + ai[2] + ", handler case 36 @" + T + ", onGearPStatus @" + g[2] + (write ? " -> handed to ccNC Camera (P; R / D while it is in front)" : " patchable"));
+        say("camview: AvmMode.aI @" + ai[2] + ", handler case 36 @" + T + ", onGearPStatus @" + g[2]
+                + (write ? " -> handed to ccNC Camera (P; R / D while it is in front)" : " patchable"));
         return PATCHABLE;
+    }
+
+    // ---------------------------------------------------------------- camview: GC register maps
+
+    int rawU2(int o) { return (b[o] & 0xff) | (b[o + 1] & 0xff) << 8; }
+
+    /** The precise register map of method m (of class def c): code unit address -> the registers it marks as references. */
+    java.util.Map<Integer, Integer> cvMap(int c, int[] m) {
+        if (base == 0) throw new Fail("camview: not an odex (no register maps)");
+        int optOff = rawU4(24), optEnd = optOff + rawU4(28), p = optOff, pool = -1;
+        while (p + 8 <= optEnd && p + 8 <= b.length) {
+            int tag = rawU4(p), sz = rawU4(p + 4);
+            if (tag == 0x524d4150) { pool = p + 8; break; }
+            if (tag == 0x41454e44 || sz < 0) break;
+            p += 8 + ((sz + 7) & ~7);
+        }
+        if (pool < 0) throw new Fail("camview: this odex has no register maps");
+        if (c >= rawU4(pool) || rawU4(pool + 4 + 4 * c) == 0) throw new Fail("camview: no register maps for " + typeName(u4(cdefOff + c * 32)));
+        int q = pool + rawU4(pool + 4 + 4 * c);
+        List<int[]> ms = methods(c);
+        if (rawU2(q) != ms.size()) throw new Fail("camview: register maps don't list the class's methods");
+        q += 4;
+        for (int[] x : ms) {
+            int fmt = b[q] & 0xff, rw = b[q + 1] & 0xff, ne = rawU2(q + 2), sz;
+            if (fmt == 1) sz = 4;
+            else if (fmt == 2) sz = 4 + ne * (1 + rw);
+            else if (fmt == 3) sz = 4 + ne * (2 + rw);
+            else if (fmt == 4) { pos = q + 4 - base; int len = uleb(); sz = pos + base - q + len; }
+            else throw new Fail("camview: unknown register map format " + fmt);
+            if (x[0] != m[0]) { q += sz; continue; }
+            if (fmt == 1 || rw > 4 || rw * 8 < u2(m[2])) throw new Fail("camview: no usable register map for " + methName(m[0]));
+            java.util.Map<Integer, Integer> r = new java.util.HashMap<Integer, Integer>();
+            if (fmt != 4) {
+                int aw = fmt == 2 ? 1 : 2, e = q + 4;
+                for (int i = 0; i < ne; i++, e += aw + rw) r.put(aw == 1 ? b[e] & 0xff : rawU2(e), cvBits(e + aw, rw));
+                return r;
+            }
+            pos = q + 4 - base; uleb();
+            int d = pos + base, addr = b[d] & 0x7f;
+            d++;
+            int bits = cvBits(d, rw);
+            d += rw;
+            r.put(addr, bits);
+            for (int i = 1; i < ne; i++) {
+                int key = b[d++] & 0xff, dl;
+                if ((key & 7) == 7) { pos = d - base; dl = uleb(); d = pos + base; } else dl = (key & 7) + 1;
+                addr += dl;
+                int cnt = key >> 4;
+                if ((key & 8) == 0) bits ^= 1 << cnt;
+                else if (cnt == 15) { bits = cvBits(d, rw); d += rw; }
+                else for (int j = 0; j < cnt; j++) { pos = d - base; int ix = uleb(); d = pos + base; if (ix >= 32) throw new Fail("camview: register map index"); bits ^= 1 << ix; }
+                r.put(addr, bits);
+            }
+            if (d != q + sz) throw new Fail("camview: register map of " + methName(m[0]) + " doesn't decode");
+            return r;
+        }
+        throw new Fail("camview: no register map for " + methName(m[0]));
+    }
+
+    int cvBits(int o, int rw) { int v = 0; for (int i = 0; i < rw; i++) v |= (b[o + i] & 0xff) << (8 * i); return v; }
+
+    static int cvW(int[] c, int pc) {
+        int w = c[pc], op = w & 0xff;
+        if (op != 0) return W[op];
+        if (w == 0x0100) return 4 + 2 * c[pc + 1];
+        if (w == 0x0200) return 2 + 4 * c[pc + 1];
+        if (w == 0x0300) return (int) (4 + ((long) (c[pc + 2] | c[pc + 3] << 16) * c[pc + 1] + 1) / 2);
+        return 1;
+    }
+
+    /* the register kinds the GC check tracks */
+    static final int K_UNK = 0, K_INT = 1, K_NUL = 2, K_REF = 3, K_FRESH = 4, K_ENTRY = 8, K_KNOWN = 16;
+
+    /** Can a GC happen with the frame stopped here? Everything but nops, moves, constants and add-int/lit8 counts. */
+    static boolean cvGcPoint(int op) { return !(op <= 0x0d || op >= 0x12 && op <= 0x19 && op != 0x1a || op == 0xd8); }
+
+    /**
+     * The GC check of new code nu, put at unit at of method m (class def c): every path through it from its first unit
+     * (for case 36, from the method's start through the handler's prefix and switch). stockNu: the stock code it
+     * replaces, when the new code falls back into stock code (onGearPStatus), to compare the registers there.
+     */
+    void cvGc(String what, int c, int[] m, int[] nu, int at, int hi, int[] stockNu) {
+        java.util.Map<Integer, Integer> map = cvMap(c, m);
+        int n = u4(m[2] + 12), regs = u2(m[2]), ins = u2(m[2] + 2);
+        int[] code = new int[n];
+        for (int i = 0; i < n; i++) code[i] = u2(m[2] + 16 + 2 * i);
+        int[] st0 = new int[2 * regs];
+        st0[2 * (regs - ins)] = K_REF | K_ENTRY;                     // this
+        for (int r = regs - ins + 1; r < regs; r++) st0[2 * r] = (what.equals("onGearPStatus") ? K_INT : K_REF) | K_ENTRY;
+        List<Object[]> exits = new ArrayList<Object[]>();
+        if (at > 0) {                                           // case 36: the state the switch hands over (stock prefix)
+            cvRun(code, 0, 15, st0, null, null, exits, m);
+            if (exits.size() != 1 || (Integer) exits.get(0)[0] != 15) throw new Fail("camview: GC check: the handler's prefix");
+            st0 = (int[]) exits.get(0)[1];
+            exits.clear();
+        }
+        System.arraycopy(nu, 0, code, at, nu.length);
+        List<String> bad = new ArrayList<String>();
+        cvRun(code, at, hi, st0, map, bad, exits, m);
+        List<Object[]> sExits = new ArrayList<Object[]>();
+        if (stockNu != null) {
+            int[] sc = code.clone();
+            System.arraycopy(stockNu, 0, sc, at, stockNu.length);
+            cvRun(sc, at, hi, st0, null, null, sExits, m);
+        }
+        for (Object[] x : exits) {
+            int pc = (Integer) x[0];
+            int[] st = (int[]) x[1], ss = null;
+            for (Object[] y : sExits) if ((Integer) y[0] == pc) ss = (int[]) y[1];
+            int diff = 0, ints = 0;
+            for (int r = 0; r < regs; r++) {
+                int kd = st[2 * r] & 3;
+                if (kd == K_INT || kd == K_UNK) ints |= 1 << r;
+                boolean same = ss != null && ((st[2 * r] & K_ENTRY) != 0 && st[2 * r] == ss[2 * r]
+                        || (st[2 * r] & K_KNOWN) != 0 && st[2 * r] == ss[2 * r] && st[2 * r + 1] == ss[2 * r + 1]);
+                if (!same) diff |= 1 << r;
+            }
+            String p = cvWalk(code, pc, diff, ints, map, m);
+            if (p != null) bad.add("after the new code (" + pc + "): " + p);
+        }
+        if (!bad.isEmpty()) throw new Fail("camview: GC register maps don't fit the new " + what + ": " + bad.get(0));
+    }
+
+    /** Forward over every path of code [lo, hi) from state st0; leaving it records {pc, state} in exits. */
+    void cvRun(int[] code, int lo, int hi, int[] st0, java.util.Map<Integer, Integer> map, List<String> bad, List<Object[]> exits, int[] m) {
+        java.util.ArrayDeque<Object[]> work = new java.util.ArrayDeque<Object[]>();
+        Set<String> seen = new HashSet<String>();
+        work.push(new Object[] {lo, st0});
+        int regs = st0.length / 2;
+        while (!work.isEmpty()) {
+            Object[] it = work.pop();
+            int pc = (Integer) it[0];
+            int[] st = (int[]) it[1];
+            String key = pc + java.util.Arrays.toString(st);
+            if (!seen.add(key)) continue;
+            if (pc < lo || pc >= hi) { exits.add(new Object[] {pc, st}); continue; }
+            if (seen.size() > 20000) throw new Fail("camview: GC check: too many paths");
+            int w = code[pc], op = w & 0xff, A = (w >> 8) & 15, B = w >> 12, AA = w >> 8;
+            Integer line = map == null ? null : map.get(pc);
+            if (line != null && cvGcPoint(op)) {
+                for (int r = 0; r < regs; r++) {
+                    int kd = st[2 * r] & 3;
+                    if ((line >> r & 1) != 0 && kd != K_REF && kd != K_NUL) bad.add("@" + pc + " v" + r + " is marked as a reference but holds " + (kd == K_INT ? "an int" : "anything"));
+                    // only fresh references (an invoke's result, new-instance) are held by this frame alone; the ones read
+                    // off fields (AvmMode, mView) stay reachable through their owners while this runs on the UI thread
+                    if ((line >> r & 1) == 0 && kd == K_REF && (st[2 * r] & K_FRESH) != 0 && cvWalk(code, pc, 1 << r, 0, null, m) != null)
+                        bad.add("@" + pc + " v" + r + " holds a new reference that is still used but isn't marked");
+                }
+            }
+            int[] ns = st.clone();
+            int[] next = {pc + (op == 0 ? 1 : W[op])};
+            switch (op) {
+                case 0x00: if (w != 0) throw new Fail("camview: GC check: payload in the new code"); break;
+                case 0x0a: cvSet(ns, AA, K_INT, 0); break;
+                case 0x0b: cvSet(ns, AA, K_INT, 0); cvSet(ns, AA + 1, K_INT, 0); break;
+                case 0x0c: cvSet(ns, AA, K_REF | K_FRESH, 0); break;
+                case 0x0e: next = new int[0]; break;
+                case 0x12: { int v = B << 28 >> 28; cvSet(ns, A, (v == 0 ? K_NUL : K_INT) | K_KNOWN, v); break; }
+                case 0x13: { int v = (short) code[pc + 1]; cvSet(ns, AA, (v == 0 ? K_NUL : K_INT) | K_KNOWN, v); break; }
+                case 0x16: { int v = (short) code[pc + 1]; cvSet(ns, AA, K_INT | K_KNOWN, v); cvSet(ns, AA + 1, K_INT | K_KNOWN, v < 0 ? -1 : 0); break; }
+                case 0x1a: cvSet(ns, AA, K_REF, 0); break;
+                case 0x22: cvSet(ns, AA, K_REF | K_FRESH, 0); break;
+                case 0x28: next = new int[] {pc + (byte) AA}; break;
+                case 0x29: next = new int[] {pc + (short) code[pc + 1]}; break;
+                case 0x2b: next = cvSwitch(code, pc); break;
+                case 0xd8: cvSet(ns, AA, K_INT, 0); break;
+                case 0xf2: cvSet(ns, A, K_INT, 0); break;
+                case 0xf4: cvSet(ns, A, K_REF, 0); break;
+                case 0xf5: case 0xf7: break;
+                default:
+                    if (op >= 0x32 && op <= 0x3d) next = new int[] {pc + 2, pc + (short) code[pc + 1]};
+                    else if (!(op >= 0x6e && op <= 0x72 || op >= 0xf8 && op <= 0xf9)) throw new Fail("camview: GC check can't follow op " + Integer.toHexString(op));
+            }
+            for (int x : next) work.push(new Object[] {x, ns});
+        }
+    }
+
+    static void cvSet(int[] st, int r, int kind, int v) { st[2 * r] = kind; st[2 * r + 1] = v; }
+
+    static int[] cvSwitch(int[] code, int pc) {
+        int p = pc + (code[pc + 1] | code[pc + 2] << 16), cnt = code[p + 1];
+        boolean packed = (code[pc] & 0xff) == 0x2b;
+        int[] r = new int[cnt + 1];
+        r[0] = pc + 3;
+        for (int i = 0; i < cnt; i++) {
+            int e = packed ? p + 4 + 2 * i : p + 2 + 2 * cnt + 2 * i;
+            r[i + 1] = pc + (code[e] | code[e + 1] << 16);
+        }
+        return r;
+    }
+
+    /**
+     * Every path of code from pc: is a register of <reads> read, or one of <ints> marked by a map line at a GC point,
+     * before it is written? The problem, or null. Stops at a return; any op it can't follow, or a try block: Fail.
+     */
+    String cvWalk(int[] code, int pc0, int reads, int ints, java.util.Map<Integer, Integer> map, int[] m) {
+        java.util.ArrayDeque<int[]> work = new java.util.ArrayDeque<int[]>();
+        Set<String> seen = new HashSet<String>();
+        work.push(new int[] {pc0, reads, ints});
+        while (!work.isEmpty()) {
+            int[] it = work.pop();
+            int pc = it[0], rd = it[1], in = it[2];
+            if ((rd | in) == 0 || !seen.add(pc + ":" + rd + ":" + in)) continue;
+            if (pc < 0 || pc >= code.length) throw new Fail("camview: GC check: walked off the method");
+            if (inTry(m, pc, pc + 1)) throw new Fail("camview: GC check: stock code after the new code is in a try block");
+            int w = code[pc], op = w & 0xff, A = (w >> 8) & 15, B = w >> 12, AA = w >> 8, R = 0, Wr = 0;
+            int[] next = {pc + cvW(code, pc)};
+            Integer line = map == null ? null : map.get(pc);
+            if (line != null && cvGcPoint(op) && (line & in) != 0) return "@" + pc + " a map marks v" + Integer.numberOfTrailingZeros(line & in) + " while it holds an int";
+            if (op == 0x00) { if (w != 0) throw new Fail("camview: GC check walked into a payload"); }
+            else if (op == 0x0e) next = new int[0];
+            else if (op == 0x0f || op == 0x11) { R = 1 << AA; next = new int[0]; }
+            else if (op == 0x10) { R = 3 << AA; next = new int[0]; }
+            else if (op == 0x27) { R = 1 << AA; next = new int[0]; }
+            else if (op == 0x01 || op == 0x07) { R = 1 << B; Wr = 1 << A; }
+            else if (op == 0x04) { R = 3 << B; Wr = 3 << A; }
+            else if (op == 0x0a || op == 0x0c || op == 0x0d) Wr = 1 << AA;
+            else if (op == 0x0b) Wr = 3 << AA;
+            else if (op == 0x12) Wr = 1 << A;
+            else if (op >= 0x13 && op <= 0x15 || op == 0x1a || op == 0x1b || op == 0x1c || op == 0x22 || op >= 0x60 && op <= 0x66 && op != 0x61) Wr = 1 << AA;
+            else if (op >= 0x16 && op <= 0x19 || op == 0x61) Wr = 3 << AA;
+            else if (op == 0x1d || op == 0x1e || op >= 0x67 && op <= 0x6d && op != 0x68 || op == 0x26) R = 1 << AA;
+            else if (op == 0x68) R = 3 << AA;
+            else if (op == 0x1f) { R = 1 << AA; Wr = 1 << AA; }
+            else if (op == 0x20 || op == 0x21 || op == 0x23 || op >= 0x52 && op <= 0x58 && op != 0x53 || op == 0xf2 || op == 0xf4) { R = 1 << B; Wr = 1 << A; }
+            else if (op == 0x53 || op == 0xf3) { R = 1 << B; Wr = 3 << A; }
+            else if (op >= 0x59 && op <= 0x5f && op != 0x5a || op == 0xf5 || op == 0xf7) R = 1 << A | 1 << B;
+            else if (op == 0x5a || op == 0xf6) R = 3 << A | 1 << B;
+            else if (op == 0x28) next = new int[] {pc + (byte) AA};
+            else if (op == 0x29) next = new int[] {pc + (short) code[pc + 1]};
+            else if (op == 0x2a) next = new int[] {pc + (code[pc + 1] | code[pc + 2] << 16)};
+            else if (op == 0x2b || op == 0x2c) { R = 1 << AA; next = cvSwitch(code, pc); }
+            else if (op >= 0x32 && op <= 0x37) { R = 1 << A | 1 << B; next = new int[] {pc + 2, pc + (short) code[pc + 1]}; }
+            else if (op >= 0x38 && op <= 0x3d) { R = 1 << AA; next = new int[] {pc + 2, pc + (short) code[pc + 1]}; }
+            else if (op >= 0x6e && op <= 0x72 || op == 0x24 || op >= 0xf8 && op <= 0xf9 || op == 0xee) {
+                int cnt = B, u = code[pc + 2];
+                int[] rs = {u & 15, u >> 4 & 15, u >> 8 & 15, u >> 12 & 15, A};
+                for (int i = 0; i < cnt; i++) R |= 1 << rs[i];
+            }
+            else if (op >= 0x74 && op <= 0x78 || op == 0x25 || op == 0xfa || op == 0xfb || op == 0xef || op == 0xf0) {
+                for (int i = 0; i < AA; i++) { if (code[pc + 2] + i >= 32) throw new Fail("camview: GC check: register > 31"); R |= 1 << (code[pc + 2] + i); }
+            }
+            else if (op >= 0xd8 && op <= 0xe2) { R = 1 << (code[pc + 1] & 0xff); Wr = 1 << AA; }
+            else if (op >= 0xd0 && op <= 0xd7) { R = 1 << B; Wr = 1 << A; }
+            else if (op >= 0x90 && op <= 0x9a) { R = 1 << (code[pc + 1] & 0xff) | 1 << (code[pc + 1] >> 8); Wr = 1 << AA; }
+            else if (op >= 0xb0 && op <= 0xba) { R = 1 << A | 1 << B; Wr = 1 << A; }
+            else throw new Fail("camview: GC check can't follow op " + Integer.toHexString(op) + " in stock code");
+            if ((R & rd) != 0) return "@" + pc + " stock code reads v" + Integer.numberOfTrailingZeros(R & rd) + ", which the new code changed";
+            rd &= ~Wr; in &= ~Wr;
+            for (int x : next) work.push(new int[] {x, rd, in});
+        }
+        return null;
     }
 
     /** Whether method m's code holds the code units u in a row. */
