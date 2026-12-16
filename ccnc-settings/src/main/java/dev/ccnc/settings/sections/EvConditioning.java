@@ -137,6 +137,9 @@ final class EvConditioning {
                         || dev.ccnc.settings.ConditioningService.state() != dev.ccnc.settings.ConditioningService.OFF;
                 if (busy) {
                     dev.ccnc.settings.ConditioningService.stop(x);
+                } else if (unsupported(x, u, key)) {
+                    dev.ccnc.common.Notice.warn(x, "This car can't start conditioning.");
+                    return;
                 } else if (modeOff(x, u, key)) {
                     dev.ccnc.common.Notice.warn(x, "Turn on " + dev.ccnc.common.Lang.t(modeTitle) + " first.");
                     return;
@@ -166,11 +169,26 @@ final class EvConditioning {
     }
 
 
-    /** The Mode checkmark is off: the stock app's answer, or (no answer yet) HEVFlag EV_BATTERYCONDITIONING 1. */
+    /**
+     * The Mode checkmark is off: the stock app's answer, or (no answer) HEVFlag EV_BATTERYCONDITIONING 1 (2 on, 0 the
+     * car has no battery conditioning). 0 only counts once the stock app has said the car has no Mode switch: right
+     * after start-up the flag may read 0 before the car has reported anything. Unreadable never blocks.
+     */
     static boolean modeOff(Context x, VehicleSectionUsm u, int key) {
         int v = u.value(key);
         if (v >= 0) return v == 0;
-        return dev.ccnc.settings.ConditioningService.hevFlag(x, "EV_BATTERYCONDITIONING") == 1;
+        int f = dev.ccnc.settings.ConditioningService.hevFlag(x, "EV_BATTERYCONDITIONING");
+        return f == 1 || (f == 0 && u.known(key) == -1);
+    }
+
+    /**
+     * The car can't condition its battery from here: the framework lacks the start calls, or the stock EV app has no
+     * Mode switch (it answered, not just late) and the car reports no battery conditioning (HEVFlag 0, e.g. Ioniq 5
+     * firmware with only Winter Mode).
+     */
+    static boolean unsupported(Context x, VehicleSectionUsm u, int key) {
+        if (!dev.ccnc.settings.ConditioningService.supported(x)) return true;
+        return u.known(key) == -1 && dev.ccnc.settings.ConditioningService.hevFlag(x, "EV_BATTERYCONDITIONING") == 0;
     }
 
     /** EV_RDY readable and not 1 (as EV Routing's Precondition reads it); unreadable never blocks. */

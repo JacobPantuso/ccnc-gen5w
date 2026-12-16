@@ -77,8 +77,15 @@ public final class EvSection extends Section {
             if (u.visible(m).isEmpty()) continue;
             if (m.key == 0) items.addAll(u.visible(m)); else items.add(m);
         }
-        // Winter Mode is in the EV3 table but does nothing on this car (the owner's finding on the Ioniq 6): hidden.
-        for (java.util.Iterator<VehicleSectionUsm.Node> it = items.iterator(); it.hasNext(); ) if (isWinter(it.next())) it.remove();
+        // Winter Mode is in the EV3 table but did nothing on an Ioniq 6 that has Battery Conditioning (the owner's finding):
+        // hidden there. On a car without Battery Conditioning (some Ioniq 5 firmware) it is the only battery heating: shown.
+        boolean hasCond = u.known(EvConditioning.KEY) == -2;   // no answer yet: keep it hidden, as before
+        for (VehicleSectionUsm.Node n : items) {
+            if (isConditioning(n)) hasCond = true;
+            else if (n.key < 10000) for (VehicleSectionUsm.Node k : u.visible(n)) if (isConditioning(k)) hasCond = true;
+        }
+        hideWinter = hasCond;
+        if (hasCond) for (java.util.Iterator<VehicleSectionUsm.Node> it = items.iterator(); it.hasNext(); ) if (isWinter(it.next())) it.remove();
         final java.util.List<java.util.List<VehicleSectionUsm.Node>> groups = new java.util.ArrayList<java.util.List<VehicleSectionUsm.Node>>();
         for (int i = 0; i < 4; i++) groups.add(new java.util.ArrayList<VehicleSectionUsm.Node>());
         for (VehicleSectionUsm.Node n : items) groups.get(group(n)).add(n);
@@ -131,7 +138,10 @@ public final class EvSection extends Section {
         return n.key >= 30000 && n.key < 40000 && t.contains("conditioning") && !t.contains("winter");
     }
 
-    /** Winter Mode (key 30004, or a switch worded so): not applicable on this car, never shown. */
+    /** Set when the EV page is built: this car has Battery Conditioning, so Winter Mode rows are left out. */
+    private static volatile boolean hideWinter = true;
+
+    /** Winter Mode (key 30004, or a switch worded so): hidden when the car has Battery Conditioning. */
     static boolean isWinter(VehicleSectionUsm.Node n) {
         return n.key == 30004 || (n.text != null && n.text.toLowerCase(java.util.Locale.US).contains("winter"));
     }
@@ -171,7 +181,7 @@ public final class EvSection extends Section {
     /** The tab's guide picture: Charging the charger, Battery conditioning, Driving the regeneration level. */
     private static String tabArt(VehicleSectionUsm u, int group) {
         if (group == 0) return "ev_bg_charger";
-        if (group == 1) return "ev_bg_conditioning_mode";   // whatever else the car files under Battery (Winter Mode is hidden)
+        if (group == 1) return hideWinter ? "ev_bg_conditioning_mode" : null;   // without conditioning: Winter Mode, no picture
         if (group == 2) { String r = optionArt(10010, u.value(10010)); return r != null ? r : "ev_bg_smart_regeneration_distance_02"; }
         return null;
     }
@@ -219,7 +229,7 @@ public final class EvSection extends Section {
 
     /** One setting: a switch (3xxxx), a choice of options (1xxxx, with its picture), a charge limit (4xxxx) or a menu. */
     private static void row(final VehicleSectionUsm u, Page p, final VehicleSectionUsm.Node n) {
-        if (isWinter(n)) return;
+        if (hideWinter && isWinter(n)) return;
         final int k = n.key;
         final Context x = p.context();
         if (k >= 30000 && k < 40000) {

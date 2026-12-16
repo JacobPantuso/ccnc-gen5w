@@ -22,7 +22,10 @@ import dev.ccnc.settings.api.Demo;
  * setBattCondEvStation(0, 0).
  *
  * Whether the car took it: the VCU's conditioning indicator, BCMManager.getBattCondIndSta() (1 on). It must come on
- * within 2 minutes, or the request is stopped. Once on, the car going back to 0 means the BMS finished, so the
+ * within 2 minutes (5 on the US EV6, which owners have seen take that long), or the request is stopped; a car whose
+ * indicator can't be read gets the same deadline, since nothing could ever confirm it (so there it never runs
+ * longer). A call the car's framework refuses (missing class or method on another firmware, or a throw) stops the
+ * request and says so. The managers catch their own RemoteExceptions, so a dead micom service isn't seen here. Once on, the car going back to 0 means the BMS finished, so the
  * request ends. The car only conditions when READY and with the Mode on. A pack at 20 C or more usually isn't heated.
  *
  * A started service, so it keeps running after Setup is closed; the page reads state(). Never started on its own.
@@ -32,7 +35,7 @@ public final class ConditioningService extends Service {
     private static final String TAG = "ccncSetup";
     static final String START = "dev.ccnc.settings.CONDITIONING_START", STOP = "dev.ccnc.settings.CONDITIONING_STOP";
     static final int ROUTE_KM = 9, ROUTE_MIN = 18, KM_OFF = 2047, MIN_OFF = 1023;
-    static final long KEEP_MS = 5000, ACTIVATION_MS = 2 * 60000, MAX_MS = 60 * 60000;
+    static final long KEEP_MS = 5000, ACTIVATION_MS = 2 * 60000, ACTIVATION_SLOW_MS = 5 * 60000, MAX_MS = 60 * 60000;
 
     /** off, waiting (sent, the car hasn't confirmed), active (the car's indicator is on). */
     public static final int OFF = 0, WAITING = 1, ACTIVE = 2;
@@ -48,6 +51,7 @@ public final class ConditioningService extends Service {
     private HandlerThread thread;
     private long startedAt;
     private boolean lit;
+    private int failed;   // keep-alives in a row the framework refused
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -83,10 +87,11 @@ public final class ConditioningService extends Service {
     private void begin() {
         if (state != OFF) return;
         Log.i(TAG, "ev: conditioning start");
-        send(ROUTE_KM, ROUTE_MIN, 2, 3);
         startedAt = SystemClock.elapsedRealtime();
         lit = false;
+        failed = 0;
         state = WAITING;
+        if (!send(ROUTE_KM, ROUTE_MIN, 2, 3)) { refused(); return; }
         if (Demo.on()) Demo.put("demo.battcond.at", startedAt);
         io.postDelayed(tick, KEEP_MS);
     }
@@ -98,14 +103,17 @@ public final class ConditioningService extends Service {
             int ind = indicator(ConditioningService.this);
             if (ind == 1 && !lit) { lit = true; state = ACTIVE; Log.i(TAG, "ev: conditioning on, " + (now - startedAt) / 1000 + " s"); }
             else if (ind == 0 && lit) { end("the car finished"); return; }
-            else if (ind == 0 && !lit && now - startedAt >= ACTIVATION_MS) {   // unreadable: no deadline
-                end("the car didn't start it");
-                dev.ccnc.common.Notice.warn(ConditioningService.this, "The car didn't start conditioning.");
+            else if (ind != 1 && !lit && now - startedAt >= activationMs()) {   // unreadable too: nothing could confirm it
+                end(ind == 0 ? "the car didn't start it" : "the indicator can't be read");
+                dev.ccnc.common.Notice.warn(ConditioningService.this,
+                        ind == 0 ? "The car didn't start conditioning." : "The car didn't confirm conditioning.");
                 return;
             }
             if (now - startedAt >= MAX_MS) { end("an hour passed"); return; }
-            call("setBattCondRouteDis", ROUTE_KM);   // the keep-alive: route values only
-            call("setBattCondRemainTime", ROUTE_MIN);
+            boolean ok = call("setBattCondRouteDis", ROUTE_KM);   // the keep-alive: route values only
+            ok &= call("setBattCondRemainTime", ROUTE_MIN);
+            failed = ok ? 0 : failed + 1;
+            if (failed >= 3) { refused(); return; }
             io.postDelayed(this, KEEP_MS);
         }
     };
@@ -122,19 +130,34 @@ public final class ConditioningService extends Service {
         stopSelfResult(lastId);   // a START queued after this stop keeps the service
     }
 
-    /** As the navigation sends it: distance, time, a short gap, then the station event. */
-    private void send(int km, int min, int a, int b) {
-        call("setBattCondRouteDis", km);
-        call("setBattCondRemainTime", min);
-        SystemClock.sleep(10);
-        Object h = hev(this);
-        if (h != null) Car.call(h, "setBattCondEvStation", new Class<?>[]{int.class, int.class}, a, b);
-        SystemClock.sleep(130);
+    /** The car's framework refused a call: stop (sends "no route", best effort) and say so. */
+    private void refused() {
+        end("the framework refused a call");
+        dev.ccnc.common.Notice.warn(this, "The car didn't accept the request.");
     }
 
-    private void call(String m, int v) {
-        Object h = hev(this);
-        if (h != null) Car.call(h, m, new Class<?>[]{int.class}, v);
+    /** As the navigation sends it: distance, time, a short gap, then the station event. False when any call failed. */
+    private boolean send(int km, int min, int a, int b) {
+        boolean ok = call("setBattCondRouteDis", km);
+        ok &= call("setBattCondRemainTime", min);
+        SystemClock.sleep(10);
+        ok &= Car.invoke(hev(this), "setBattCondEvStation", new Class<?>[]{int.class, int.class}, a, b);
+        SystemClock.sleep(130);
+        return ok;
+    }
+
+    private boolean call(String m, int v) { return Car.invoke(hev(this), m, new Class<?>[]{int.class}, v); }
+
+    /** How long the car gets to confirm: the US EV6 (wp_daudioplus_cvev_us) has been seen to take up to 5 minutes. */
+    static long activationMs() {
+        return Car.prop("ro.build.product").toLowerCase(java.util.Locale.US).contains("cvev_us") ? ACTIVATION_SLOW_MS : ACTIVATION_MS;
+    }
+
+    /** This unit's framework has the three calls a start needs (another firmware might not). */
+    public static boolean supported(Context c) {
+        Object h = hev(c);
+        return h != null && Car.hasMethod(h, "setBattCondRouteDis") && Car.hasMethod(h, "setBattCondRemainTime")
+                && Car.hasMethod(h, "setBattCondEvStation");
     }
 
     private static Object hev(Context c) { return Car.manager(c, "com.hkmc.hev.HEVManager"); }
@@ -156,7 +179,8 @@ public final class ConditioningService extends Service {
         return v == 0 || v == 1 ? v : -1;
     }
 
-    /** HEVManager.getHEVStatus(HEVFlag.name), -1 when unreadable. EV_RDY 1 ready; EV_BATTERYCONDITIONING 2 on, 1 off. */
+    /** HEVManager.getHEVStatus(HEVFlag.name), -1 when unreadable. EV_RDY 1 ready; EV_BATTERYCONDITIONING 2 on, 1 off, 0 the car has no
+     *  battery conditioning (some Ioniq 5 firmware, which only has Winter Mode). */
     public static int hevFlag(Context c, String name) {
         if (Demo.on()) return "EV_RDY".equals(name) ? 1 : -1;
         try {

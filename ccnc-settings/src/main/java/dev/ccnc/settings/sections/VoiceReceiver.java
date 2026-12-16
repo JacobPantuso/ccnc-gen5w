@@ -10,7 +10,8 @@ import dev.ccnc.settings.ConditioningService;
 /**
  * ccNC Voice's battery conditioning commands (dev.ccnc.action.VOICE_COMMAND, only from ccNC apps:
  * dev.ccnc.permission.VOICE), carried out exactly as Battery Conditioning's Activate / Deactivate (EvConditioning):
- *  - ev.condition_on: refused while the Battery Conditioning Mode checkmark is off or the car isn't on; otherwise
+ *  - ev.condition_on: refused on a car that can't condition its battery from here, while the Battery Conditioning Mode
+ *    checkmark is off or while the car isn't on; otherwise
  *    ConditioningService starts it, as the car's navigation does when it routes to a fast charger;
  *  - ev.condition_off: ConditioningService stops it.
  * Answers with the sentence to say (result data), a card (result extras) and a code: 1 done, 0 failed, 2 not now.
@@ -31,13 +32,15 @@ public final class VoiceReceiver extends BroadcastReceiver {
             try {
                 String cmd = String.valueOf(i.getStringExtra("cmd"));
                 Log.i(TAG, "voice: " + cmd);
+                VehicleSectionUsm u;
                 boolean running = ConditioningService.indicator(app) == 1 || ConditioningService.state() != ConditioningService.OFF;
                 if (cmd.equals("ev.condition_off")) {
                     if (running) { ConditioningService.stop(app); code = DONE; say = "I've stopped battery preconditioning."; big = "Off"; }
                     else { code = UNAVAILABLE; say = "Battery preconditioning isn't on."; big = "Off"; }
                 } else if (cmd.equals("ev.condition_on")) {
                     if (running) { code = UNAVAILABLE; say = "Battery preconditioning is already on."; big = "On"; }
-                    else if (modeOff(app)) { code = UNAVAILABLE; say = "Battery conditioning mode is off in Setup."; big = "Off"; }
+                    else if (EvConditioning.unsupported(app, u = usm(app), EvConditioning.KEY)) { code = UNAVAILABLE; say = "That didn't work."; big = "Off"; }
+                    else if (EvConditioning.modeOff(app, u, EvConditioning.KEY)) { code = UNAVAILABLE; say = "Battery conditioning mode is off in Setup."; big = "Off"; }
                     else if (EvConditioning.notReady(app)) { code = UNAVAILABLE; say = "Turn the car on first."; big = "Off"; }
                     else {
                         ConditioningService.start(app);
@@ -60,13 +63,14 @@ public final class VoiceReceiver extends BroadcastReceiver {
         } }, "ccncSetupVoice").start();
     }
 
-    /** The checkmark, as Activate reads it: the stock EV app's answer (asked now, given up to 1.5 s), else HEVFlag. */
-    private static boolean modeOff(Context c) {
+    /** The stock EV app's table, given up to 1.5 s to answer for the Mode checkmark (it never does on a car without it). */
+    private static VehicleSectionUsm usm(Context c) {
         VehicleSectionUsm u = VehicleSectionUsm.ev(c);
         long end = System.currentTimeMillis() + 1500;
         while (u.value(EvConditioning.KEY) < 0 && System.currentTimeMillis() < end) {
             try { Thread.sleep(300); } catch (InterruptedException e) { break; }
         }
-        return EvConditioning.modeOff(c, u, EvConditioning.KEY);
+        return u;
     }
+
 }
