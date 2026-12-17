@@ -38,6 +38,20 @@ public final class Warm extends BroadcastReceiver {
         final Context app = c.getApplicationContext();
         openEarly(app);
         final PendingResult pr = goAsync();
+        preload(app, new Runnable() { @Override public void run() { pr.finish(); } });
+    }
+
+    private static boolean loaded;
+
+    /**
+     * Loads what the camera screen's first open needs, once per process, on its own thread; then runs done (if any).
+     * Also from {@link KeepWarm}, which keeps this process running so a later R doesn't start it cold.
+     */
+    static void preload(final Context app, final Runnable done) {
+        synchronized (Warm.class) {
+            if (loaded) { if (done != null) done.run(); return; }
+            loaded = true;
+        }
         new Thread(new Runnable() {
             @Override public void run() {
                 long t0 = SystemClock.uptimeMillis();
@@ -61,7 +75,7 @@ public final class Warm extends BroadcastReceiver {
                 } catch (Throwable t) {
                     Log.w(Svm.TAG, "warm: failed: " + t);
                 } finally {
-                    pr.finish();
+                    if (done != null) done.run();
                 }
             }
         }, "ccnc-camera-warm").start();

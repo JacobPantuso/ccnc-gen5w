@@ -53,6 +53,8 @@
                 <action android:name="com.hkmc.intent.action.REVERSE_ON" />
             </intent-filter>
         </receiver>
+        <!-- ccNC Home binds to this so the process stays running and loaded (KeepWarm). Only ccNC-signed callers. -->
+        <service android:name=".KeepWarm" android:exported="true" android:permission="dev.ccnc.permission.CAMERA" />
         <!-- ccNC's start-up screen in R: load ahead of the camera screen (Warm). Only ccNC-signed senders. -->
         <receiver android:name=".Warm" android:exported="true" android:permission="dev.ccnc.permission.CAMERA">
             <intent-filter>

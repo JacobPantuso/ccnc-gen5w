@@ -5,6 +5,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.ServiceConnection;
+import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -48,5 +50,25 @@ final class CamLaunch {
                 }
             }
         }, new IntentFilter("com.hkmc.intent.action.CAMERA_APP_START"));
+        keepWarm(app);
+    }
+
+    /**
+     * Binds to ccNC Camera's KeepWarm service while the camview step is applied: its process then ranks with Home's and
+     * stays loaded, so R doesn't wait for a cold start (a black screen of up to a second, Forte log 2026-12-17). If the
+     * camera process dies, the binding (BIND_AUTO_CREATE) brings it back.
+     */
+    private static void keepWarm(Context app) {
+        if (!"applied".equals(SystemChanges.record("camview"))) return;
+        try {
+            boolean ok = app.bindService(new Intent().setComponent(new ComponentName("dev.ccnc.camera", "dev.ccnc.camera.KeepWarm")),
+                    new ServiceConnection() {
+                        @Override public void onServiceConnected(ComponentName n, IBinder b) { Log.i(TAG, "ccNC Camera kept warm"); }
+                        @Override public void onServiceDisconnected(ComponentName n) { Log.w(TAG, "ccNC Camera process gone; restarting"); }
+                    }, Context.BIND_AUTO_CREATE);
+            if (!ok) Log.w(TAG, "ccNC Camera's KeepWarm not found");
+        } catch (Throwable t) {
+            Log.w(TAG, "ccNC Camera not kept warm: " + t);
+        }
     }
 }
