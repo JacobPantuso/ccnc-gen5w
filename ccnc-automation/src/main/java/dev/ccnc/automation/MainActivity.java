@@ -60,7 +60,9 @@ public final class MainActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
-        col.addView(Chrome.topBar(this, "Automation"));
+        LinearLayout bar = Chrome.topBar(this, "Automation");
+        col.addView(bar);
+        if (!Signals.onCar(this)) bar.addView(demoButton(), new LinearLayout.LayoutParams(-2, -1));   // emulator only
         HorizontalScrollView sc = new HorizontalScrollView(this);
         sc.setHorizontalScrollBarEnabled(false);
         sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -73,7 +75,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
         open.add(new WeakReference<MainActivity>(this));
         watch = Profiles.watch(this, new Profiles.Listener() { @Override public void onProfilesChanged() { fill(); } });
-        if (!Signals.onCar(this)) Chrome.action(this, this, "Demo", false, new Runnable() { @Override public void run() { demo(); } });
+        Chrome.action(this, this, "New Routine", false, new Runnable() { @Override public void run() { edit(0); } });
     }
 
     @Override protected void onResume() {
@@ -93,7 +95,7 @@ public final class MainActivity extends Activity {
         profile = Store.profile(this);
         row.removeAllViews();
         for (final Model.Routine r : Store.visible(this, profile)) row.addView(new Card(this, r), lp(row.getChildCount() == 0));
-        row.addView(new NewCard(this), lp(row.getChildCount() == 0));
+        if (row.getChildCount() == 0) row.addView(new NewCard(this), lp(true));   // the empty list; otherwise New Routine is the bottom button
     }
 
     private static LinearLayout.LayoutParams lp(boolean first) {
@@ -101,6 +103,20 @@ public final class MainActivity extends Activity {
         lp.leftMargin = first ? 0 : GAP / 2;
         lp.rightMargin = GAP / 2;
         return lp;
+    }
+
+    /** Demo (off the car): fires a trigger by hand, next to the title, so the bottom button stays New Routine. */
+    private View demoButton() {
+        android.widget.TextView t = new android.widget.TextView(this);
+        t.setText("Demo");
+        t.setTextSize(18f);
+        t.setTextColor(Look.sub());
+        t.setTypeface(Fonts.get(this, Fonts.SEMIBOLD));
+        t.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        t.setPadding(40, 0, 40, 0);
+        t.setSoundEffectsEnabled(false);
+        t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Chrome.beep(MainActivity.this); demo(); } });
+        return t;
     }
 
     void edit(long id) { startActivity(new Intent(this, EditorActivity.class).putExtra("id", id).putExtra("profile", profile)); }
@@ -238,7 +254,7 @@ public final class MainActivity extends Activity {
                 p.setColor(Palette.alpha(Look.sub(), (int) (255 * a)));
                 c.drawCircle(x + 6, y - 9, 4, p);
                 p.setColor(Palette.alpha(Look.fg(), (int) (230 * a)));
-                c.drawText(Views.fit(p, Text.step(s), w - 2 * x - 24), x + 24, y, p);
+                c.drawText(Views.fit(p, Text.brief(s), w - 2 * x - 24), x + 24, y, p);
                 y += 44;
                 shown++;
             }

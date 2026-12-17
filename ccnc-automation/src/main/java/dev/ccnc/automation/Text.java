@@ -155,8 +155,8 @@ final class Text {
 
     // ---- steps ----
 
-    static final String[] GROUPS = {"Climate", "Seats and Wheel", "Windows", "Media", "Battery", "Other", "Conditions"};
-    static final String[] GROUP_ICONS = {"climate", "customization_frs", "vehicle", "media", "ev", "setup", "general"};
+    static final String[] GROUPS = {"Climate", "Seats and Windows", "Media", "Battery", "Other", "Conditions"};
+    static final String[] GROUP_ICONS = {"climate", "customization_frs", "media", "ev", "setup", "general"};
 
     /** Per group: type, a, s, label (a and s are the defaults the step starts with). */
     static final Object[][][] STEPS = {
@@ -174,8 +174,6 @@ final class Text {
                     {"seat_heat", 3, "driver", "Seat Heat"},
                     {"seat_vent", 3, "driver", "Seat Ventilation"},
                     {"wheel", 1, "", "Steering Wheel Heat"},
-            },
-            {
                     // a: Windows.UP / QUARTER / HALF / DOWN; s: driver / passenger / both
                     {"window", 6, "both", "Close Front Windows"},
                     {"window", 5, "both", "Open Front Windows"},
@@ -264,6 +262,33 @@ final class Text {
         if (y.equals("else")) return "Otherwise";
         if (y.equals("end")) return "End If";
         return y;
+    }
+
+    /**
+     * A step's line on a routine card (about 22 characters fit): what it sets first, then where, so the end that gets
+     * cut off is the least important part. The editor shows step()'s full wording.
+     */
+    static String brief(Model.Step x) {
+        String y = x.type;
+        if (y.equals("temp")) return "Temp " + degrees(x.a) + " · " + (x.s.equals("both") ? "Both Sides" : sideName(x.s));
+        if (y.equals("seat_heat") || y.equals("seat_vent"))
+            return (y.equals("seat_heat") ? "Seat Heat " : "Seat Vent ") + LEVELS[Math.max(0, Math.min(3, x.a))] + " · " + sideName(x.s).replace("Both Front", "Both");
+        if (y.equals("wheel")) return "Wheel Heat " + onOff(x.a);
+        if (y.equals("window")) {
+            int c = Windows.cmd(x.a);
+            String which = x.s.equals("driver") ? "Driver Window" : x.s.equals("passenger") ? "Passenger Window" : "Front Windows";
+            if (c == Windows.UP) return "Close " + which;
+            if (c == Windows.DOWN) return "Open " + which;
+            return "Open " + (c == Windows.QUARTER ? "a Little" : "Halfway") + " · " + which;
+        }
+        if (y.equals("battery")) return "Battery Conditioning " + onOff(x.a);
+        if (y.equals("if")) {
+            boolean not = x.s.startsWith("!");
+            String k = not ? x.s.substring(1) : x.s;
+            if (k.equals("carplay")) return not ? "If No CarPlay" : "If CarPlay";
+            if (k.equals("aa")) return not ? "If No Android Auto" : "If Android Auto";
+        }
+        return step(x);
     }
 
     /** An If step's line. A condition key with "!" in front is its opposite. */

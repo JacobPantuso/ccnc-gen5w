@@ -72,7 +72,7 @@ public final class ChooseActivity extends Activity {
         col.addView(Chrome.topBar(this, title == null ? "Choose" : title));
 
         LinearLayout body = new LinearLayout(this);
-        body.setPadding(64, 30, 64, 120);
+        body.setPadding(24, 30, 24, 120);   // 24 from both edges; the routine list starts 24 in too
         col.addView(body, new LinearLayout.LayoutParams(-1, -1));
 
         side = new LinearLayout(this);
@@ -196,8 +196,10 @@ public final class ChooseActivity extends Activity {
             }
             p.setTypeface(Fonts.get(getContext(), on ? Fonts.SEMIBOLD : Fonts.REGULAR));
             p.setTextSize(29);
+            float room = w - x - 30, tw = p.measureText(label);
+            if (tw > room) p.setTextSize(Math.max(25, 29 * room / tw));   // a long group name shrinks a little before it's cut
             p.setColor(on ? Look.onAccent() : Look.fg());
-            c.drawText(Views.fit(p, label, w - x - 30), x, h / 2 + 10, p);
+            c.drawText(Views.fit(p, label, room), x, h / 2 + 10, p);
         }
     }
 
