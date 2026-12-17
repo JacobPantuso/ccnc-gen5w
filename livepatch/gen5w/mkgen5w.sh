@@ -24,6 +24,10 @@ KEYSTORE_PASS=${CCNC_KEYSTORE_PASS:-android}
 KEYSTORE_ALIAS=${CCNC_KEYSTORE_ALIAS:-androiddebugkey}
 CERT_SHA256=${CCNC_CERT_SHA256:-66b4aeed24b4dca6c0e15b87078049be8d206ec6ca507c6f5f1146407c227848}
 [ -f "$KEYSTORE" ] || { echo "no release key at $KEYSTORE (see BUILDING.md)"; exit 1; }
+[ ! -e "$R/ccnc-common/assets/.ccnc-stub" ] || { echo "ci/stub-assets.sh ran in this tree: blank stand-ins for the artwork, never package it"; exit 1; }
+# ci/stub-assets.sh's blank 1x1 images (67 bytes) in place of ccNC Home's OSD images
+[ -z "$(find "$R"/ccnc-*/src/main/res/raw -name '*.png' -size -100c 2>/dev/null || true)" ] \
+    || { echo "blank stand-in images in res/raw (ci/stub-assets.sh): put the real ones back"; exit 1; }
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
 AAPT=$(ls "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)
