@@ -151,6 +151,13 @@ public final class ThemeSection extends Section {
     private static final String[] CLUSTER_FALLBACK = {"Theme a", "Theme B", "Theme C", "Theme D", "Theme E", "Theme F",
             "Classic a", "Classic B", "Classic C", "Cube", "Dynamic"};
 
+    @Override public boolean ready(Context x) { return dev.ccnc.settings.api.Scontrol.of(x, PKG, 15).anyAnswer(); }
+    @Override public void prepare(Context x) {
+        dev.ccnc.settings.api.Scontrol sc = dev.ccnc.settings.api.Scontrol.of(x, PKG, 15);
+        sc.prefetch(K_DAY, K_SAVER, K_CLUSTER, K_CLUSTER_LINK);
+        if (!sc.anyAnswer() && ButtonSectionStock.open(x, PKG, null, null) != null) sc.await(1200);
+    }
+
     @Override public void build(Category c) {
         ccncTabs(c);
         final Context x = c.context();
@@ -159,7 +166,6 @@ public final class ThemeSection extends Section {
         // Stock gating members as named in THIS car's ThemeSettings build (obfuscated; logged when missing).
         final ButtonSectionStock s = ButtonSectionStock.open(x, PKG, null, null);
         if (s == null) return; // no stock app (emulator): only the ccNC tabs
-        if (!sc.anyAnswer()) sc.await(1200);
         if (s.is(I, "dm")) {
             final String title = c.word(4052, s.str("day_theme"));
             if (title != null) c.tab(title, new Fn.Build() {

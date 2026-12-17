@@ -72,12 +72,19 @@ public final class SoundSection extends Section {
 
     private static boolean any(Scontrol s, int[] keys) { for (int k : keys) if (s.has(k)) return true; return false; }
 
-    @Override public void build(Category c) {
-        final Context x = c.context();
-        final Scontrol sc = Scontrol.of(x, PKG, 10);
+    private static Scontrol ask(Context x) {
+        Scontrol sc = Scontrol.of(x, PKG, 10);
         sc.prefetch(PREMIUM); sc.prefetch(VOLUMES); sc.prefetch(ACTIVE); sc.prefetch(DA);
         sc.prefetch(K_VOICE_TYPE, K_CVP, K_WEATHER, K_WELCOME, K_RNC);
-        if (!sc.anyAnswer()) sc.await(1500);
+        return sc;
+    }
+
+    @Override public boolean ready(Context x) { return Scontrol.of(x, PKG, 10).anyAnswer(); }
+    @Override public void prepare(Context x) { Scontrol sc = ask(x); if (!sc.anyAnswer()) sc.await(1500); }
+
+    @Override public void build(Category c) {
+        final Context x = c.context();
+        final Scontrol sc = ask(x);
         final Audio a = Audio.get(x);
         if (a == null) { smartTabs(c, x, sc, null, false, false); return; } // no MicomAudioManager (emulator)
 
