@@ -50,8 +50,9 @@ if [ "$mode" = camview ]; then
 fi
 [ -s files/ccnc-lp.jar ] || { echo "lp-ccnc: missing files/ccnc-lp.jar"; exit 1; }
 [ -r "$in" ] || { echo "lp-ccnc: cannot read $in"; exit 1; }
-# dalvikvm needs a writable dalvik-cache for the tool's own jar (never /data/dalvik-cache)
-D=$PWD/lp-dalvik
+# dalvikvm needs a writable dalvik-cache for the tool's own jar (never /data/dalvik-cache). One per run: NEMESIS runs up
+# to three steps at once from this folder, and a run that ends must not delete the cache of one still starting.
+D=$PWD/lp-dalvik.$$
 mkdir -p "$D/dalvik-cache" || { echo "lp-ccnc: cannot make $D"; exit 1; }
 if [ -z "${BOOTCLASSPATH:-}" ]; then
     while read a b c; do
