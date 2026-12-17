@@ -25,7 +25,13 @@ final class Signals {
     private static final int FAST_CHARGING = 0x28, STD_CHARGING = 0x1c;
 
     /** Demo values (emulator only). */
-    static volatile int demoParked = 1, demoReady = 0, demoCharging = 0, demoCarPlay = 0, demoAa = 0, demoNight = 0;
+    static volatile int demoParked = 1, demoReady = 0, demoCharging = 0, demoCarPlay = 0, demoAa = 0, demoNight = 0,
+            demoSoc = 60, demoRange = 250, demoCall = 0, demoSource = 0x2;
+
+    /** The car shows distances in miles (its TRIP_UNIT, read with the range). */
+    static volatile boolean miles;
+
+    private static final int DISPLAY_SOC = 0x19, ELECTRIC_DTE = 0x9, TOTAL_DTE = 0xb, TRIP_UNIT = 0xc;
 
     private static Object pgs, hev;
     private static Method gearP, hevGet;
@@ -82,11 +88,56 @@ final class Signals {
 
     /** 1 charging, 0 not, -1 unknown. */
     static int charging(Context c) {
-        if (!onCar(c)) return demoCharging;
+        if (!onCar(c)) return demoCharging > 0 ? 1 : 0;
         init(c);
         int f = hev(FAST_CHARGING), s = hev(STD_CHARGING);
         if (f < 0 && s < 0) return UNKNOWN;
         return f > 0 || s > 0 ? 1 : 0;
+    }
+
+    /** 0 not charging, 1 AC, 2 DC fast, -1 unknown. */
+    static int chargeKind(Context c) {
+        if (!onCar(c)) return demoCharging;
+        init(c);
+        int f = hev(FAST_CHARGING), s = hev(STD_CHARGING);
+        if (f < 0 && s < 0) return UNKNOWN;
+        return f > 0 ? 2 : s > 0 ? 1 : 0;
+    }
+
+    /** Battery %, as the cluster shows it (the half percent dropped), or -1 (ccNC EV's EvData reads it the same way). */
+    static int soc(Context c) {
+        if (!onCar(c)) return demoSoc;
+        init(c);
+        int raw = hev(DISPLAY_SOC);
+        return raw < 0 || raw > 200 ? UNKNOWN : raw / 2;
+    }
+
+    /** Electric range in the car's unit ({@link #miles}), or -1. */
+    static int range(Context c) {
+        if (!onCar(c)) return demoRange;
+        init(c);
+        int u = hev(TRIP_UNIT);
+        if (u >= 0) miles = u == 2;
+        int r = hev(ELECTRIC_DTE);
+        if (r < 0 || r >= 0xffff) r = hev(TOTAL_DTE);
+        return r < 0 || r >= 0xffff ? UNKNOWN : r;
+    }
+
+    /** 1 on a call (Bluetooth or CarPlay: ringing or talking), 0 not. */
+    static int call(Context c) {
+        if (!onCar(c)) return demoCall;
+        try {
+            int m = ((android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).getMode();
+            return m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION
+                    || m == android.media.AudioManager.MODE_RINGTONE ? 1 : 0;
+        } catch (Throwable t) { return UNKNOWN; }
+    }
+
+    /** The car's audio source (FM2 counts as FM), or -1. */
+    static int source(Context c) {
+        if (!onCar(c)) return demoSource;
+        int m = CarMedia.currentMode(c);
+        return m <= 0 ? UNKNOWN : m == 0x3 ? 0x2 : m;
     }
 
     /** {CarPlay, Android Auto}: 1 connected, 0 not, -1 unknown. */

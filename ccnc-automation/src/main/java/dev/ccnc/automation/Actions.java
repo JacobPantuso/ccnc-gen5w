@@ -92,10 +92,27 @@ final class Actions {
 
     /** An "if" step: true / false, or null when it can't be told (no weather reading). */
     static Boolean test(Context c, Model.Step s) {
-        if (s.s.equals("night") || s.s.equals("day")) return (Signals.night(c) == 1) == s.s.equals("night");
-        Integer t = Runner.outsideNow(c);
-        if (t == null) return null;
-        return s.s.equals("below") ? t < s.a : t > s.a;
+        boolean not = s.s.startsWith("!");
+        String k = not ? s.s.substring(1) : s.s;
+        Boolean b = check(c, k, s.a);
+        return b == null ? null : b != not;
+    }
+
+    private static Boolean check(Context c, String k, int a) {
+        if (k.equals("night") || k.equals("day")) return (Signals.night(c) == 1) == k.equals("night");
+        if (k.equals("above") || k.equals("below")) {
+            Integer t = Runner.outsideNow(c);
+            if (t == null) return null;
+            return k.equals("below") ? t < a : t > a;
+        }
+        if (k.equals("soc_above") || k.equals("soc_below")) {
+            int v = Signals.soc(c);
+            if (v < 0) return null;
+            return k.equals("soc_below") ? v < a : v > a;
+        }
+        int v = k.equals("parked") ? Signals.parked(c) : k.equals("charging") ? Signals.charging(c) : k.equals("call") ? Signals.call(c)
+                : k.equals("carplay") ? Signals.projection(c)[0] : k.equals("aa") ? Signals.projection(c)[1] : -1;
+        return v < 0 ? null : v == 1;
     }
 
     private static Boolean on(int a) { return a != 0; }
@@ -157,6 +174,7 @@ final class Actions {
     }
 
     private static Result start(Context c, ComponentName cn) {
+        if (Runner.reversing) return new Result(false, "Not while the camera is showing.");
         try {
             c.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return new Result(true, null);
@@ -206,6 +224,7 @@ final class Actions {
     private static Result app(Context c, String pkg) {
         if (pkg == null || pkg.isEmpty()) return new Result(false, "No app chosen.");
         if (Signals.parked(c) != 1) return new Result(false, "Apps open only in P.");   // unknown gear counts as driving
+        if (Runner.reversing) return new Result(false, "Not while the camera is showing.");
         Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
         if (i == null) return new Result(false, "That app isn't installed.");
         try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return new Result(true, null); }

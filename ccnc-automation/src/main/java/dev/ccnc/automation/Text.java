@@ -11,39 +11,82 @@ final class Text {
 
     // ---- triggers ----
 
-    /** Picker order: type, a, label. */
+    static final String[] TRIGGER_GROUPS = {"Car", "Battery", "Phone", "Media", "Navigation", "Time and Weather", "Devices"};
+
+    /** The trigger page, in order: group, type, a, label, icon. */
     static final Object[][] TRIGGERS = {
-            {"car_on", 1, "Car Turned On"},
-            {"profile", 1, "Profile Chosen"},
-            {"gear", 0, "Shifted Out of P"},
-            {"gear", 1, "Shifted Into P"},
-            {"carplay", 1, "CarPlay Connected"},
-            {"carplay", 0, "CarPlay Disconnected"},
-            {"aa", 1, "Android Auto Connected"},
-            {"aa", 0, "Android Auto Disconnected"},
-            {"bt", 1, "Phone Connected"},
-            {"bt", 0, "Phone Disconnected"},
-            {"charge", 1, "Charging Started"},
-            {"charge", 0, "Charging Stopped"},
-            {"valet", 1, "Valet Mode On"},
-            {"valet", 0, "Valet Mode Off"},
-            {"time", 1, "Time of Day"},
-            {"daynight", 1, "Night Begins"},
-            {"daynight", 0, "Day Begins"},
-            {"outside", 0, "Outside Below"},
-            {"outside", 1, "Outside Above"},
-            {"place", 1, "Arrive At"},
-            {"place", 0, "Leave"},
+            {0, "car_on", 1, "Car Turned On", "vehicle"},
+            {0, "car_off", 0, "Car Turned Off", "vehicle"},
+            {0, "profile", 1, "Profile Chosen", "userprofile"},
+            {0, "gear", 0, "Shifted Out of P", "drive"},
+            {0, "gear", 1, "Shifted Into P", "drive"},
+            {0, "reverse", 1, "Shifted Into Reverse", "drive"},
+            {0, "valet", 1, "Valet Mode On", "vehicle"},
+            {0, "valet", 0, "Valet Mode Off", "vehicle"},
+            {1, "charge", 1, "Charging Started", "ev"},
+            {1, "charge", 0, "Charging Stopped", "ev"},
+            {1, "soc", 1, "Battery Reaches", "ev"},
+            {1, "soc", 0, "Battery Falls Below", "ev"},
+            {1, "range", 0, "Range Falls Below", "eco"},
+            {2, "bt", 1, "Phone Connected", "phone"},
+            {2, "bt", 0, "Phone Disconnected", "phone"},
+            {2, "call", 1, "Call Started", "phone"},
+            {2, "call", 0, "Call Ended", "phone"},
+            {2, "carplay", 1, "CarPlay Connected", "carplay"},
+            {2, "carplay", 0, "CarPlay Disconnected", "carplay"},
+            {2, "aa", 1, "Android Auto Connected", "pp"},
+            {2, "aa", 0, "Android Auto Disconnected", "pp"},
+            {3, "source", 0x2, "Audio Source Changes", "media"},
+            {4, "navi", 1, "Navigation Started", "navi"},
+            {4, "navi", 2, "Arrived at Destination", "navi_search"},
+            {4, "place", 1, "Arrive at a Place", "navi_home"},
+            {4, "place", 0, "Leave a Place", "navi_poi"},
+            {5, "time", 1, "Time of Day", "calendar"},
+            {5, "daynight", 1, "Night Begins", "display"},
+            {5, "daynight", 0, "Day Begins", "display"},
+            {5, "outside", 1, "Outside Above", "weather"},
+            {5, "outside", 0, "Outside Below", "weather"},
+            {6, "wifi", 1, "Wi-Fi Connected", "set_wifi"},
+            {6, "wifi", 0, "Wi-Fi Disconnected", "set_wifi"},
+            {6, "usb", 1, "USB Drive Connected", "usb_music"},
     };
 
+    /** Triggers whose {@code a} is a value (a time, a source), not which way it goes: any a is the same entry. */
+    private static final String[] ANY_A = {"time", "car_on", "car_off", "profile", "source", "range", "reverse", "usb"};
+
+    /** Whether the page's entry {@code x} is this trigger. */
+    static boolean is(Object[] x, Model.Trigger t) {
+        if (!x[1].equals(t.type)) return false;
+        for (String y : ANY_A) if (y.equals(t.type)) return true;
+        return (Integer) x[2] == t.a;
+    }
+
+    /** The trigger's name on the page ("Battery Reaches"), without its value. */
+    static String triggerName(Model.Trigger t) {
+        for (Object[] x : TRIGGERS) if (is(x, t)) return (String) x[3];
+        return t.type;
+    }
+
+    /** The whole trigger in one line: "Battery Reaches 80%", "“Pixel 8” Connected". */
     static String trigger(Model.Trigger t) {
-        String base = "";
-        for (Object[] x : TRIGGERS) if (x[0].equals(t.type) && ((Integer) x[1] == t.a || t.type.equals("time") || t.type.equals("car_on") || t.type.equals("profile"))) { base = (String) x[2]; break; }
-        if (t.type.equals("time")) return clock(t.a) + " " + days(t.b);
-        if (t.type.equals("outside")) return base + " " + degrees(t.b * 10);
-        if (t.type.equals("place")) return base + " " + place(t);
+        String base = triggerName(t);
+        String y = t.type;
+        if (y.equals("time")) return clock(t.a) + " " + days(t.b);
+        if (y.equals("outside")) return base + " " + degrees(t.b * 10);
+        if (y.equals("place")) return (t.a == 1 ? "Arrive at " : "Leave ") + place(t);
+        if (y.equals("soc")) return base + " " + t.b + "%";
+        if (y.equals("range")) return base + " " + t.b + " " + rangeUnit();
+        if (y.equals("source")) return "Audio Source Changes to " + sourceName(t.a);
+        if (y.equals("charge") && t.a == 1 && t.b != 0) return (t.b == 2 ? "DC Fast" : "AC") + " Charging Started";
+        if (y.equals("bt") && t.label != null && !t.label.trim().isEmpty()) return "“" + t.label.trim() + "” " + (t.a == 1 ? "Connected" : "Disconnected");
         return base;
     }
+
+    /** The car's distance unit, as its range is read (Signals keeps the last one). */
+    static String rangeUnit() { return Signals.miles ? "mi" : "km"; }
+
+    /** Charging start: which kind. */
+    static final String[] CHARGE_KINDS = {"Any Charging", "AC Charging", "DC Fast Charging"};
 
     /** The trigger's detail line: the delay, if any. */
     static String delay(int min) { return min <= 0 ? "Right Away" : min + " min Later"; }
@@ -55,17 +98,8 @@ final class Text {
     }
 
     static String icon(Model.Trigger t) {
-        String y = t.type;
-        if (y.equals("car_on") || y.equals("gear") || y.equals("valet")) return "vehicle";
-        if (y.equals("profile")) return "userprofile";
-        if (y.equals("carplay")) return "carplay";
-        if (y.equals("aa")) return "pp";
-        if (y.equals("bt")) return "phone";
-        if (y.equals("charge")) return "ev";
-        if (y.equals("time")) return "calendar";
-        if (y.equals("daynight")) return "display";
-        if (y.equals("outside")) return "weather";
-        if (y.equals("place")) return t.b == 0 ? "navi_home" : t.b == 1 ? "navi_office" : "navi_poi";
+        if (t.type.equals("place")) return t.b == 0 ? "navi_home" : t.b == 1 ? "navi_office" : "navi_poi";
+        for (Object[] x : TRIGGERS) if (is(x, t)) return (String) x[4];
         return "setup";
     }
 
@@ -96,7 +130,7 @@ final class Text {
 
     // ---- steps ----
 
-    static final String[] GROUPS = {"Climate", "Seats and Wheel", "Media", "Battery", "Other", "If"};
+    static final String[] GROUPS = {"Climate", "Seats and Wheel", "Media", "Battery", "Other", "Conditions"};
 
     /** Per group: type, a, s, label (a and s are the defaults the step starts with). */
     static final Object[][][] STEPS = {
@@ -132,6 +166,12 @@ final class Text {
                     // a: whole degrees C x 10; s: above / below / night / day
                     {"if", 200, "above", "Outside Temperature"},
                     {"if", 0, "night", "Day or Night"},
+                    {"if", 0, "parked", "Gear"},
+                    {"if", 0, "charging", "Charging"},
+                    {"if", 50, "soc_above", "Battery Level"},
+                    {"if", 0, "carplay", "CarPlay"},
+                    {"if", 0, "aa", "Android Auto"},
+                    {"if", 0, "call", "Phone Call"},
             },
     };
 
@@ -177,14 +217,41 @@ final class Text {
         if (y.equals("app")) return "Open " + (x.t.isEmpty() ? "an App" : x.t);
         if (y.equals("notice")) return x.s.isEmpty() ? "Show a Notice" : "Notice · “" + x.s + "”";
         if (y.equals("wait")) return "Wait " + duration(x.a);
-        if (y.equals("if")) {
-            if (x.s.equals("night")) return "If It's Night";
-            if (x.s.equals("day")) return "If It's Day";
-            return "If Outside " + (x.s.equals("below") ? "Below " : "Above ") + degrees(x.a);
-        }
+        if (y.equals("if")) return condition(x);
         if (y.equals("else")) return "Otherwise";
         if (y.equals("end")) return "End If";
         return y;
+    }
+
+    /** An If step's line. A condition key with "!" in front is its opposite. */
+    static String condition(Model.Step x) {
+        boolean not = x.s.startsWith("!");
+        String k = not ? x.s.substring(1) : x.s;
+        if (k.equals("night")) return "If It's Night";
+        if (k.equals("day")) return "If It's Day";
+        if (k.equals("above") || k.equals("below")) return "If Outside " + (k.equals("below") ? "Below " : "Above ") + degrees(x.a);
+        if (k.equals("soc_above")) return "If Battery Above " + x.a + "%";
+        if (k.equals("soc_below")) return "If Battery Below " + x.a + "%";
+        if (k.equals("parked")) return not ? "If Not in P" : "If in P";
+        if (k.equals("charging")) return not ? "If Not Charging" : "If Charging";
+        if (k.equals("carplay")) return not ? "If CarPlay Isn't Connected" : "If CarPlay Is Connected";
+        if (k.equals("aa")) return not ? "If Android Auto Isn't Connected" : "If Android Auto Is Connected";
+        if (k.equals("call")) return not ? "If Not on a Call" : "If on a Call";
+        return "If";
+    }
+
+    /** The two ways an on / off condition can be asked, for its picker: {yes, no}. */
+    static String[] conditionChoices(String k) {
+        Model.Step yes = new Model.Step("if", 0, k), no = new Model.Step("if", 0, "!" + k);
+        return new String[]{cap(condition(yes).substring(3)), cap(condition(no).substring(3))};
+    }
+
+    private static String cap(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
+
+    /** A condition's name on the step page ("Gear", "Phone Call"). */
+    static String conditionTitle(String k) {
+        for (Object[] x : STEPS[STEPS.length - 1]) if (x[2].equals(k)) return (String) x[3];
+        return "If";
     }
 
     static String duration(int s) {
@@ -201,7 +268,16 @@ final class Text {
         if (y.equals("app")) return "general";
         if (y.equals("notice")) return "notifications";
         if (y.equals("wait")) return "calendar";
-        if (y.equals("if")) return x.s.equals("night") || x.s.equals("day") ? "display" : "weather";
+        if (y.equals("if")) {
+            String k = x.s.startsWith("!") ? x.s.substring(1) : x.s;
+            if (k.equals("night") || k.equals("day")) return "display";
+            if (k.equals("parked")) return "drive";
+            if (k.equals("charging") || k.startsWith("soc")) return "ev";
+            if (k.equals("carplay")) return "carplay";
+            if (k.equals("aa")) return "pp";
+            if (k.equals("call")) return "phone";
+            return "weather";
+        }
         if (y.equals("else") || y.equals("end")) return null;
         return "climate";
     }

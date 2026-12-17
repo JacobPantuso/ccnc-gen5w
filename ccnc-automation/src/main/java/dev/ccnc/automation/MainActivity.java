@@ -128,7 +128,13 @@ public final class MainActivity extends Activity {
             {"gear", 0, "Shift Out of P"}, {"gear", 1, "Shift Into P"},
             {"carplay", 1, "Connect CarPlay"}, {"carplay", 0, "Disconnect CarPlay"},
             {"aa", 1, "Connect Android Auto"}, {"bt", 1, "Connect Phone"},
-            {"charge", 1, "Start Charging"}, {"charge", 0, "Stop Charging"},
+            {"car_off", 0, "Turn the Car Off"}, {"reverse", 1, "Shift Into Reverse"},
+            {"charge", 1, "Start AC Charging"}, {"charge", 2, "Start DC Fast Charging"}, {"charge", 0, "Stop Charging"},
+            {"soc", 80, "Battery 80%"}, {"soc", 15, "Battery 15%"}, {"range", 40, "Range 40"}, {"range", 250, "Range 250"},
+            {"call", 1, "Start a Call"}, {"call", 0, "End a Call"},
+            {"source", 0x2, "Switch to FM"}, {"source", 0x36, "Switch to Bluetooth Audio"},
+            {"navi", 1, "Start Navigation"}, {"navi", 2, "Arrive at Destination"},
+            {"wifi", 1, "Connect Wi-Fi"}, {"wifi", 0, "Disconnect Wi-Fi"}, {"usb", 1, "Plug In a USB Drive"},
             {"valet", 1, "Valet Mode On"}, {"valet", 0, "Valet Mode Off"},
             {"daynight", 1, "Make It Night"}, {"daynight", 0, "Make It Day"},
             {"outside", -5, "Outside −5°C"}, {"outside", 30, "Outside 30°C"},
@@ -202,6 +208,7 @@ public final class MainActivity extends Activity {
             p.setStyle(Paint.Style.FILL);
             p.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
             p.setTextSize(36);
+            while (p.getTextSize() > 28 && p.measureText(r.title()) > w - 2 * x) p.setTextSize(p.getTextSize() - 1);   // long titles shrink a little first
             p.setColor(Palette.alpha(Look.fg(), (int) (255 * a)));
             c.drawText(Views.fit(p, r.title(), w - 2 * x), x, 166, p);
             p.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
@@ -213,7 +220,12 @@ public final class MainActivity extends Activity {
             p.setTextSize(28);
             int shown = 0;
             List<Model.Step> lines = new ArrayList<Model.Step>();
-            for (Model.Step s : r.steps) if (!s.type.equals("end")) lines.add(s);
+            for (int k = 0; k < r.steps.size(); k++) {
+                Model.Step s = r.steps.get(k);
+                if (s.type.equals("end")) continue;
+                if (s.type.equals("else") && (k + 1 >= r.steps.size() || r.steps.get(k + 1).type.equals("end"))) continue;   // empty Otherwise
+                lines.add(s);
+            }
             for (Model.Step s : lines) {
                 if (shown == 4) { p.setColor(Palette.alpha(Look.sub(), (int) (255 * a))); c.drawText("+" + (lines.size() - 4) + " More", x, y, p); break; }
                 p.setColor(Palette.alpha(Look.sub(), (int) (255 * a)));

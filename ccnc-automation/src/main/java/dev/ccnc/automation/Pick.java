@@ -101,7 +101,7 @@ final class Pick {
         e.setSelection(e.getText().length());
         e.setSingleLine(true);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        e.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        e.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);   // the popup stays in view
         e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(maxLen)});
         e.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 32);
         e.setTextColor(Palette.TEXT);

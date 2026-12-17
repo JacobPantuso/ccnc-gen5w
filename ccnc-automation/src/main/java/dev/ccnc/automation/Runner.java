@@ -47,6 +47,10 @@ public final class Runner extends Service {
     static final String CONSENT_DONE = "com.mobis.intent.action.HIDE_CONSENT_SCREEN";
     static final String GPS = "com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED", GIS = "com.hkmc.telematics.gis.extra.";
     static final String MEDIA_MODES = "com.hkmc.intent.action.MEDIA_MODE_AVAILABLE";
+    static final String REVERSE_ON = "com.hkmc.intent.action.REVERSE_ON", REVERSE_OFF = "com.hkmc.intent.action.REVERSE_OFF";
+    /** Stock navigation's guidance (sticky): ROUTE_GUIDE_STATE 0 no destination, 1 on route, 2 arrived, 3 choosing a route. */
+    static final String ROUTE = "com.mnsoft.navi.action.Route_Guide_Status";
+    private static final long REVERSE_GAP_MS = 10000;
     private static final long POLL_MS = 2000, CAR_ON_GAP_MS = 120000, BT_GAP_MS = 30000, WEATHER_MS = 20 * 60000, PLACES_MS = 10 * 60000;
     private static final double ARRIVE_M = 150, LEAVE_M = 300;
 
@@ -99,9 +103,21 @@ public final class Runner extends Service {
     private final Map<Long, Runnable> pending = new HashMap<Long, Runnable>();
     private final Map<Long, Boolean> inside = new HashMap<Long, Boolean>();
     /** Polled readings: accepted value and the candidate seen on the last poll. */
-    private final int[] value = {-2, -2, -2, -2, -2, -2}, seen = {-2, -2, -2, -2, -2, -2};
-    private static final int GEAR = 0, READY = 1, CHARGE = 2, CARPLAY = 3, AA = 4, NIGHT = 5;
-    private final long[] btAt = {-BT_GAP_MS, -BT_GAP_MS};
+    private final int[] value = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2}, seen = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2};
+    private static final int GEAR = 0, READY = 1, CHARGE = 2, CARPLAY = 3, AA = 4, NIGHT = 5, SOC = 6, RANGE = 7, CALL = 8, SOURCE = 9;
+    /** Pushed states (navigation guidance, Wi-Fi): -2 until the first report, which is the baseline. */
+    private int route = -2, wifi = -2;
+    private boolean guiding;
+    private long reverseAt, usbAt, mediaPollAt;
+    private final long startedAt = SystemClock.elapsedRealtime();
+    /** Battery / range routines: false after firing until the reading moves back past the mark (no repeats at the edge). */
+    private final Map<Long, Boolean> armed = new HashMap<Long, Boolean>();
+    /** Bluetooth: last connect / disconnect per device address (one phone sends an ACL event per profile). */
+    private final Map<String, Long> btSeen = new HashMap<String, Long>();
+    /** Between REVERSE_ON and REVERSE_OFF: no step changes the screen (the camera is up). */
+    static volatile boolean reversing;
+    private static final long SETTLE_MS = 60000;
+    private static final int[] SOURCES = {0x2, 0x4, 0xd, 0x36, 0x73, 0x74};
     private long carOnAt, weatherAt, placesAt, profileAt;
     private int lastMinute = -1;
     private double[] home, work;
@@ -173,6 +189,7 @@ public final class Runner extends Service {
         Set<Long> keep = new HashSet<Long>();
         for (Model.Routine r : routines) if (!changed && whenKey(r).equals(before.get(r.id))) keep.add(r.id);
         inside.keySet().retainAll(keep);
+        armed.keySet().retainAll(keep);
         for (Long id : new ArrayList<Long>(pending.keySet()))
             if (!keep.contains(id)) h.removeCallbacks(pending.remove(id));   // deleted, other trigger or other profile
         Log.i(Store.TAG, "profile " + p + ": " + routines.size() + " routines");
@@ -182,7 +199,7 @@ public final class Runner extends Service {
     /** What a routine waits for: a change drops its place state and a delayed run of the old trigger. */
     private static String whenKey(Model.Routine r) {
         Model.Trigger w = r.when;
-        return w.type + "/" + w.a + "/" + w.b + "/" + w.lat + "/" + w.lon + "/" + w.delay;
+        return w.type + "/" + w.a + "/" + w.b + "/" + w.lat + "/" + w.lon + "/" + w.delay + "/" + w.label;
     }
 
     private void profileChosen() {
@@ -212,13 +229,27 @@ public final class Runner extends Service {
         } }, np);
         IntentFilter ev = new IntentFilter();
         // boot, power-on, ignition and Valet Mode come through Wake (the manifest's receiver) even while this runs
-        for (String x : new String[]{BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED, CONSENT_DONE, MEDIA_MODES})
+        for (String x : new String[]{BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED, CONSENT_DONE, MEDIA_MODES,
+                REVERSE_ON, REVERSE_OFF, ROUTE, android.net.ConnectivityManager.CONNECTIVITY_ACTION})
             ev.addAction(x);
         register(new BroadcastReceiver() { @Override public void onReceive(Context c, final Intent i) {
             final String a = i.getAction();
             final Bundle x = i.getExtras();
-            h.post(new Runnable() { @Override public void run() { event(a, x); } });
+            final boolean sticky = isInitialStickyBroadcast();   // where things stand at registration, not a change
+            h.post(new Runnable() { @Override public void run() { event(a, x, sticky); } });
         } }, ev);
+        IntentFilter usb = new IntentFilter(Intent.ACTION_MEDIA_MOUNTED);
+        usb.addDataScheme("file");
+        register(new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) {
+            String path = i.getData() == null ? null : i.getData().getPath();
+            if (path == null || !path.startsWith("/storage/usb")) return;
+            h.post(new Runnable() { @Override public void run() {
+                long now = SystemClock.elapsedRealtime();
+                if (settling() || now - usbAt < 10000) return;   // mounted at start-up, or a second partition
+                usbAt = now;
+                fire("usb", 1);
+            } });
+        } }, usb);
         weather = new WeatherFeed(this, new WeatherFeed.Listener() { @Override public void onReport(final WeatherFeed.Report r) {
             h.post(new Runnable() { @Override public void run() { weather(r); } });
         } });
@@ -235,7 +266,9 @@ public final class Runner extends Service {
     static double deg(double v, double limit) { return Double.isNaN(v) ? v : Math.abs(v) > limit ? v / 360000.0 : v; }
 
     /** A broadcast (here or through Wake, while the runner wasn't running). */
-    private void event(String a, Bundle x) {
+    private void event(String a, Bundle x) { event(a, x, false); }
+
+    private void event(String a, Bundle x, boolean sticky) {
         if (a == null) return;
         long now = SystemClock.elapsedRealtime();
         if (a.equals(Intent.ACTION_BOOT_COMPLETED) || a.equals(POWER_ON) || a.equals(ACC) && accOn(x)) carOn("broadcast " + a);
@@ -244,10 +277,60 @@ public final class Runner extends Service {
         else if (a.equals(CONSENT_DONE)) { if (activeProfile() != profile) reload(true); else profileChosen(); }
         else if (a.equals(BluetoothDevice.ACTION_ACL_CONNECTED) || a.equals(BluetoothDevice.ACTION_ACL_DISCONNECTED)) {
             int on = a.equals(BluetoothDevice.ACTION_ACL_CONNECTED) ? 1 : 0;
-            if (now - btAt[on] < BT_GAP_MS) return;   // one phone connects several profiles, each an ACL event
-            btAt[on] = now;
-            fire("bt", on);
-        } else if (a.equals(MEDIA_MODES)) h.post(poll);
+            String name = "", addr = "";
+            try {
+                BluetoothDevice d = x == null ? null : (BluetoothDevice) x.getParcelable(BluetoothDevice.EXTRA_DEVICE);
+                if (d != null) { addr = String.valueOf(d.getAddress()); if (d.getName() != null) name = d.getName().trim(); }
+            } catch (Throwable t) { Log.w(Store.TAG, "bt name", t); }
+            String key = on + addr;   // one phone connects several profiles, each an ACL event
+            Long last = btSeen.get(key);
+            if (last != null && now - last < BT_GAP_MS) return;
+            btSeen.put(key, now);
+            phone(on, name);
+        } else if (a.equals(MEDIA_MODES)) {
+            if (now - mediaPollAt < 1000) return;   // a burst would make "two polls agree" meaningless
+            mediaPollAt = now;
+            h.post(poll);
+        } else if (a.equals(REVERSE_OFF)) reversing = false;
+        else if (a.equals(REVERSE_ON)) {
+            if (sticky) return;
+            reversing = true;
+            if (now - reverseAt < REVERSE_GAP_MS) return;   // the car can repeat it
+            reverseAt = now;
+            fire("reverse", 1);
+        } else if (a.equals(ROUTE)) {
+            int s = x == null ? -1 : x.getInt("ROUTE_GUIDE_STATE", -1);
+            if (s < 0) return;
+            int was = route;
+            route = s;
+            if (sticky) { guiding = s == 1; return; }   // where guidance stands at registration, not a change
+            if (was == s) return;
+            if (s == 1 && !guiding) { guiding = true; fire("navi", 1); }   // not again after a waypoint or a reroute
+            else if (s == 2) fire("navi", 2);
+            else if (s == 0) guiding = false;
+        } else if (a.equals(android.net.ConnectivityManager.CONNECTIVITY_ACTION)) {
+            int w = wifiNow();
+            if (w < 0) return;
+            int was = wifi;
+            wifi = w;
+            if (!sticky && was >= 0 && was != w) fire("wifi", w);
+        }
+    }
+
+    /** The first minute after the runner or the car starts: sources and USB drives come up then on their own. */
+    private boolean settling() {
+        long now = SystemClock.elapsedRealtime();
+        if (!Signals.onCar(this)) return false;   // the demo
+        return now - startedAt < SETTLE_MS || carOnAt != 0 && now - carOnAt < SETTLE_MS;
+    }
+
+    /** 1 the head unit is on Wi-Fi, 0 not, -1 unknown. */
+    private int wifiNow() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.NetworkInfo n = cm.getActiveNetworkInfo();
+            return n != null && n.isConnected() && n.getType() == android.net.ConnectivityManager.TYPE_WIFI ? 1 : 0;
+        } catch (Throwable t) { return -1; }
     }
 
     /** ACC on only when the broadcast says so plainly; anything else (switching off sends several) isn't a start. */
@@ -282,7 +365,15 @@ public final class Runner extends Service {
         h.removeCallbacks(this);
         Context c = Runner.this;
         int[] p = Signals.projection(c);
-        int[] now = {Signals.parked(c), Signals.ready(c), Signals.charging(c), p[0], p[1], Signals.night(c)};
+        int ready = Signals.ready(c), charging = Signals.charging(c);
+        // battery and range only while the EV system is awake (READY or charging): asleep it can read 0
+        boolean awake = ready == 1 || charging == 1;
+        int soc = awake ? Signals.soc(c) : -1, range = awake ? Signals.range(c) : -1;
+        int src = Signals.source(c);
+        boolean audio = false;
+        for (int m : SOURCES) if (m == src) audio = true;   // a call, standby or a screen mode isn't a source change
+        int[] now = {Signals.parked(c), ready, charging, p[0], p[1], Signals.night(c),
+                soc > 0 ? soc : -1, range > 0 ? range : -1, Signals.call(c), audio ? src : -1};
         for (int k = 0; k < now.length; k++) accept(k, now[k]);
         long t = SystemClock.elapsedRealtime();
         if (weatherAt == 0 || t - weatherAt > WEATHER_MS) { weatherAt = t; try { weather.start(); } catch (Throwable e) { Log.w(Store.TAG, "weather", e); } }
@@ -314,12 +405,65 @@ public final class Runner extends Service {
         if (v < 0 || old < 0) return;
         switch (k) {
             case GEAR: fire("gear", v); break;            // 1 into P, 0 out of P
-            case READY: if (v == 1) carOn("READY"); break;
-            case CHARGE: fire("charge", v); break;
+            case READY: if (v == 1) carOn("READY"); else fire("car_off", 0); break;
+            case CHARGE: charge(v); break;
+            case SOC: crossed("soc", old, v); break;
+            case RANGE: crossed("range", old, v); break;
+            case CALL: fire("call", v); break;
+            case SOURCE: source(v); break;
             case CARPLAY: fire("carplay", v); break;
             case AA: fire("aa", v); break;
             case NIGHT: fire("daynight", v); break;
             default: break;
+        }
+    }
+
+    /** Charging started (of the kind a routine asks for: any, AC or DC) or stopped. */
+    private void charge(int on) {
+        int kind = on == 1 ? Signals.chargeKind(this) : 0;
+        Log.i(Store.TAG, "trigger charge " + on + " kind " + kind);
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
+            if (!r.on || !r.when.type.equals("charge") || r.when.a != on) continue;
+            if (on == 1 && r.when.b != 0 && r.when.b != kind) continue;
+            trigger(r);
+        }
+    }
+
+    /** Battery % or range moved past a routine's mark: "reaches" going up to it, "falls below" going under it. */
+    private void crossed(String type, int was, int now) {
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
+            if (!r.on || !r.when.type.equals(type)) continue;
+            int mark = r.when.b, back = type.equals("soc") ? 2 : 5;
+            boolean up = type.equals("soc") && r.when.a == 1;
+            Boolean arm = armed.get(r.id);
+            if (arm != null && !arm) {
+                if (up ? now <= mark - back : now >= mark + back) armed.put(r.id, true);   // moved back: ready again
+                continue;
+            }
+            if (up ? was < mark && now >= mark : was >= mark && now < mark) {
+                Log.i(Store.TAG, "trigger " + type + " " + was + " -> " + now);
+                armed.put(r.id, false);
+                trigger(r);
+            }
+        }
+    }
+
+    /** The audio source changed: routines waiting for this one. */
+    private void source(int mode) {
+        if (settling()) { Log.i(Store.TAG, "source " + mode + " at start-up: not a change"); return; }
+        Log.i(Store.TAG, "trigger source " + mode);
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines))
+            if (r.on && r.when.type.equals("source") && r.when.a == mode) trigger(r);
+    }
+
+    /** A phone connected or disconnected; a routine can name the phone (its Bluetooth name). */
+    private void phone(int on, String name) {
+        Log.i(Store.TAG, "trigger bt " + on + " " + name);
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
+            if (!r.on || !r.when.type.equals("bt") || r.when.a != on) continue;
+            String want = r.when.label == null ? "" : r.when.label.trim();
+            if (!want.isEmpty() && !want.equals(name)) continue;
+            trigger(r);
         }
     }
 
@@ -423,7 +567,13 @@ public final class Runner extends Service {
         if (Signals.onCar(this) || type == null) return;
         Log.i(Store.TAG, "demo " + type + " " + a);
         if (type.equals("gear")) Signals.demoParked = a;
-        else if (type.equals("charge")) Signals.demoCharging = a;
+        else if (type.equals("charge")) Signals.demoCharging = a;   // 1 AC, 2 DC
+        else if (type.equals("soc")) Signals.demoSoc = a;
+        else if (type.equals("range")) Signals.demoRange = a;
+        else if (type.equals("call")) Signals.demoCall = a;
+        else if (type.equals("source")) Signals.demoSource = a;
+        else if (type.equals("bt")) phone(a, "");
+        else if (type.equals("car_off")) { if (Signals.demoReady == 1) Signals.demoReady = 0; else fire("car_off", 0); }   // READY off: the poll fires it
         else if (type.equals("carplay")) Signals.demoCarPlay = a;
         else if (type.equals("aa")) Signals.demoAa = a;
         else if (type.equals("daynight")) Signals.demoNight = a;
@@ -485,7 +635,7 @@ public final class Runner extends Service {
                     int v = -1;
                     if (active) {
                         Boolean b = Actions.test(c, s);
-                        if (b == null) { failed++; Log.i(Store.TAG, "  " + Text.step(s) + ": failed: no weather reading"); }
+                        if (b == null) { failed++; Log.i(Store.TAG, "  " + Text.step(s) + ": failed: couldn't be read"); }
                         else { v = b ? 1 : 0; Log.i(Store.TAG, "  " + Text.step(s) + ": " + b); }
                     }
                     cond[depth] = v; otherwise[depth] = false; depth++;

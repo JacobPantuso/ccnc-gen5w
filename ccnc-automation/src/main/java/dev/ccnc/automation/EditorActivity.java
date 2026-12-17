@@ -105,7 +105,7 @@ public final class EditorActivity extends Activity {
         when.removeAllViews();
         steps.removeAllViews();
         final Model.Trigger t = r.when;
-        row(when, Text.icon(t), triggerName(t), null, new View.OnClickListener() { @Override public void onClick(View v) { pickTrigger(); } });
+        row(when, Text.icon(t), Text.triggerName(t), null, new View.OnClickListener() { @Override public void onClick(View v) { pickTrigger(); } });
         if (t.type.equals("time")) {
             row(when, null, "Time", Text.clock(t.a), new View.OnClickListener() { @Override public void onClick(View v) {
                 Pick.time(EditorActivity.this, t.a, new Pick.Int() { @Override public void set(int m) { t.a = m; changed(); } });
@@ -117,6 +117,16 @@ public final class EditorActivity extends Activity {
             row(when, null, "Temperature", Text.degrees(t.b * 10), new View.OnClickListener() { @Override public void onClick(View v) { pickOutside(); } });
         } else if (t.type.equals("place")) {
             row(when, null, "Place", Text.place(t), new View.OnClickListener() { @Override public void onClick(View v) { pickPlace(); } });
+        } else if (t.type.equals("soc")) {
+            row(when, null, "Battery Level", t.b + "%", new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
+        } else if (t.type.equals("range")) {
+            row(when, null, "Range", t.b + " " + Text.rangeUnit(), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
+        } else if (t.type.equals("source")) {
+            row(when, null, "Source", Text.sourceName(t.a), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
+        } else if (t.type.equals("charge") && t.a == 1) {
+            row(when, null, "Charging", Text.CHARGE_KINDS[Math.max(0, Math.min(2, t.b))], new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
+        } else if (t.type.equals("bt")) {
+            row(when, null, "Phone", t.label == null || t.label.trim().isEmpty() ? "Any Phone" : t.label.trim(), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
         }
         row(when, null, "Start", Text.delay(t.delay), new View.OnClickListener() { @Override public void onClick(View v) {
             Pick.number(EditorActivity.this, "Start", 0, Model.MAX_DELAY, 1, t.delay, new Views.Stepper.Show() {
@@ -158,42 +168,100 @@ public final class EditorActivity extends Activity {
         add.divider = false;
     }
 
-    private static String triggerName(Model.Trigger t) {
-        for (Object[] x : Text.TRIGGERS) if (x[0].equals(t.type) && ((Integer) x[1] == t.a || t.type.equals("time") || t.type.equals("car_on") || t.type.equals("profile"))) return (String) x[2];
-        return Text.trigger(t);
-    }
-
     // ---- When ----
 
+    private static final int REQ_TRIGGER = 1, REQ_STEP = 2;
+    /** The triggers on the page now (this car's), and where a step from the page goes. */
+    private final List<Object[]> shownTriggers = new ArrayList<Object[]>();
+    private final List<Object[]> shownSteps = new ArrayList<Object[]>();
+    private int stepAt = -1;
+
     private void pickTrigger() {
-        final List<Object[]> shown = new ArrayList<Object[]>();
+        shownTriggers.clear();
         boolean car = Signals.onCar(this), ev = !car || Signals.ready(this) != Signals.UNKNOWN;
         for (Object[] x : Text.TRIGGERS) {
-            if (x[0].equals("charge") && !ev) continue;   // charging is read from the EV system
-            shown.add(x);
+            if (!ev && ((Integer) x[0] == 1 || x[1].equals("car_off"))) continue;   // battery and READY come from the EV system
+            shownTriggers.add(x);
         }
-        String[] labels = new String[shown.size()];
-        int sel = -1;
-        for (int i = 0; i < labels.length; i++) {
-            Object[] x = shown.get(i);
-            labels[i] = (String) x[2];
-            if (x[0].equals(r.when.type) && ((Integer) x[1] == r.when.a || r.when.type.equals("time"))) sel = i;
+        int n = shownTriggers.size(), sel = -1;
+        String[] labels = new String[n], icons = new String[n];
+        int[] groupOf = new int[n];
+        for (int i = 0; i < n; i++) {
+            Object[] x = shownTriggers.get(i);
+            groupOf[i] = (Integer) x[0]; labels[i] = (String) x[3]; icons[i] = (String) x[4];
+            if (Text.is(x, r.when)) sel = i;
         }
-        Pick.options(this, "When", labels, sel, new Pick.Int() { @Override public void set(int i) {
-            Object[] x = shown.get(i);
-            Model.Trigger t = r.when;
-            boolean same = t.type.equals(x[0]);
-            t.type = (String) x[0];
-            if (t.type.equals("time")) { if (!same) { t.a = 8 * 60; t.b = 0x3e; } }
-            else {
-                t.a = (Integer) x[1];
-                if (t.type.equals("outside") && !same) t.b = t.a == 1 ? 25 : 5;
-                if (t.type.equals("place") && !same) { t.b = 0; t.lat = t.lon = Double.NaN; t.label = ""; }
-            }
-            changed();
-            if (t.type.equals("outside") && !same) pickOutside();
-            else if (t.type.equals("place") && !same) pickPlace();
-        } });
+        ChooseActivity.open(this, REQ_TRIGGER, "When", Text.TRIGGER_GROUPS, labels, icons, groupOf, sel);
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null) return;
+        int i = data.getIntExtra(ChooseActivity.INDEX, -1);
+        if (req == REQ_TRIGGER && i >= 0 && i < shownTriggers.size()) setTrigger(shownTriggers.get(i));
+        else if (req == REQ_STEP && i >= 0 && i < shownSteps.size()) {
+            Object[] x = shownSteps.get(i);
+            edit(new Model.Step((String) x[0], (Integer) x[1], (String) x[2]), stepAt);
+        }
+    }
+
+    /** The page's choice {group, type, a, label, icon}: sets the trigger, then asks for its value if it has one. */
+    private void setTrigger(Object[] x) {
+        Model.Trigger t = r.when;
+        String type = (String) x[1];
+        boolean same = t.type.equals(type) && Text.is(x, t);
+        if (same) { if (hasValue(t)) pickValue(); return; }
+        t.type = type;
+        t.a = (Integer) x[2];
+        t.b = 0; t.lat = t.lon = Double.NaN; t.label = "";
+        if (type.equals("time")) { t.a = 8 * 60; t.b = 0x3e; }
+        else if (type.equals("outside")) t.b = t.a == 1 ? 25 : 5;
+        else if (type.equals("soc")) t.b = t.a == 1 ? 80 : 20;
+        else if (type.equals("range")) t.b = 50;
+        changed();
+        if (type.equals("outside")) pickOutside();
+        else if (type.equals("place")) pickPlace();
+        else if (hasValue(t)) pickValue();
+    }
+
+    private static boolean hasValue(Model.Trigger t) {
+        String y = t.type;
+        return y.equals("soc") || y.equals("range") || y.equals("source") || y.equals("bt") || y.equals("charge") && t.a == 1;
+    }
+
+    /** The value of a battery, range, source, charging or phone trigger. */
+    private void pickValue() {
+        final Model.Trigger t = r.when;
+        String y = t.type;
+        Pick.Int setB = new Pick.Int() { @Override public void set(int v) { t.b = v; changed(); } };
+        if (y.equals("soc")) Pick.number(this, Text.triggerName(t), 5, 100, 5, t.b, new Views.Stepper.Show() {
+            @Override public String text(int v) { return v + "%"; }
+        }, setB);
+        else if (y.equals("range")) Pick.number(this, Text.triggerName(t), 10, 500, 10, t.b, new Views.Stepper.Show() {
+            @Override public String text(int v) { return v + " " + Text.rangeUnit(); }
+        }, setB);
+        else if (y.equals("charge")) Pick.options(this, "Charging Started", Text.CHARGE_KINDS, t.b, setB);
+        else if (y.equals("source")) {
+            final int[] modes = {0x2, 0x4, 0xd, 0x36, 0x73, 0x74};
+            String[] names = new String[modes.length];
+            int sel = -1;
+            for (int i = 0; i < modes.length; i++) { names[i] = Text.sourceName(modes[i]); if (modes[i] == t.a) sel = i; }
+            Pick.options(this, "Audio Source Changes to", names, sel, new Pick.Int() { @Override public void set(int i) { t.a = modes[i]; changed(); } });
+        } else if (y.equals("bt")) {
+            final List<String> names = new ArrayList<String>();
+            names.add("Any Phone");
+            try {
+                android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+                if (ad != null) for (android.bluetooth.BluetoothDevice d : ad.getBondedDevices())
+                    if (d.getName() != null && !d.getName().trim().isEmpty() && !names.contains(d.getName().trim())) names.add(d.getName().trim());
+            } catch (Throwable e) { android.util.Log.w(Store.TAG, "paired phones", e); }
+            String cur = t.label == null ? "" : t.label.trim();
+            if (!cur.isEmpty() && !names.contains(cur)) names.add(cur);
+            int sel = cur.isEmpty() ? 0 : names.indexOf(cur);
+            Pick.options(this, "Phone", names.toArray(new String[0]), sel, new Pick.Int() { @Override public void set(int i) {
+                t.label = i == 0 ? "" : names.get(i); changed();
+            } });
+        }
     }
 
     private void pickOutside() {
@@ -296,25 +364,27 @@ public final class EditorActivity extends Activity {
         }).show();
     }
 
-    /** Adds a step at {@code at} (the end: r.steps.size()). */
+    /** Adds a step at {@code at} (the end: r.steps.size()), chosen on the step page. */
     private void addStep(final int at) {
-        final List<Integer> groups = new ArrayList<Integer>();
-        boolean car = Signals.onCar(this);
+        stepAt = at;
+        shownSteps.clear();
+        List<Integer> groupOf = new ArrayList<Integer>();
+        List<String> labels = new ArrayList<String>(), icons = new ArrayList<String>();
+        boolean car = Signals.onCar(this), ev = !car || Signals.ready(this) != Signals.UNKNOWN;
         for (int g = 0; g < Text.GROUPS.length; g++) {
-            if (g == 3 && car && Signals.ready(this) == Signals.UNKNOWN) continue;   // battery conditioning: EVs only
-            groups.add(g);
+            if (g == 3 && !ev) continue;   // battery conditioning: EVs only
+            for (Object[] x : Text.STEPS[g]) {
+                String k = (String) x[2];
+                if (!ev && x[0].equals("if") && (k.equals("charging") || k.startsWith("soc"))) continue;
+                shownSteps.add(x);
+                groupOf.add(g);
+                labels.add((String) x[3]);
+                icons.add(Text.icon(new Model.Step((String) x[0], (Integer) x[1], k)));
+            }
         }
-        String[] labels = new String[groups.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = Text.GROUPS[groups.get(i)];
-        Pick.options(this, "Add Step", labels, -1, new Pick.Int() { @Override public void set(int i) {
-            final Object[][] list = Text.STEPS[groups.get(i)];
-            String[] names = new String[list.length];
-            for (int k = 0; k < list.length; k++) names[k] = (String) list[k][3];
-            Pick.options(EditorActivity.this, Text.GROUPS[groups.get(i)], names, -1, new Pick.Int() { @Override public void set(int k) {
-                Model.Step s = new Model.Step((String) list[k][0], (Integer) list[k][1], (String) list[k][2]);
-                edit(s, at);
-            } });
-        } });
+        int[] go = new int[groupOf.size()];
+        for (int i = 0; i < go.length; i++) go[i] = groupOf.get(i);
+        ChooseActivity.open(this, REQ_STEP, "Add Step", Text.GROUPS, labels.toArray(new String[0]), icons.toArray(new String[0]), go, -1);
     }
 
     /** Asks for the step's values, then adds it at {@code at} (a new one; an If comes with Otherwise and End If) or saves it (-1). */
@@ -373,6 +443,17 @@ public final class EditorActivity extends Activity {
             s.s = t; done.run();
         } });
         else if (y.equals("app")) pickApp(s, done);
+        else if (y.equals("if") && !(s.s.equals("night") || s.s.equals("day") || s.s.equals("above") || s.s.equals("below"))) {
+            final String k = s.s.startsWith("!") ? s.s.substring(1) : s.s;
+            if (k.startsWith("soc")) Pick.options(this, "Battery Level", new String[]{"Above", "Below"}, k.equals("soc_below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
+                final String key = i == 0 ? "soc_above" : "soc_below";
+                Pick.number(EditorActivity.this, i == 0 ? "Battery Above" : "Battery Below", 5, 100, 5, Math.max(5, s.a), new Views.Stepper.Show() {
+                    @Override public String text(int v) { return v + "%"; }
+                }, new Pick.Int() { @Override public void set(int v) { s.s = key; s.a = v; done.run(); } });
+            } });
+            else Pick.options(this, Text.conditionTitle(k), Text.conditionChoices(k), s.s.startsWith("!") ? 1 : 0,
+                    new Pick.Int() { @Override public void set(int i) { s.s = i == 0 ? k : "!" + k; done.run(); } });
+        }
         else if (y.equals("if")) {
             if (s.s.equals("night") || s.s.equals("day"))
                 Pick.options(this, "Day or Night", new String[]{"If It's Night", "If It's Day"}, s.s.equals("day") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
