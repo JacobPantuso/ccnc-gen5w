@@ -51,7 +51,7 @@ public final class DataNetworkSection extends Section {
 
     @Override public void build(Category c) {
         final Context x = c.context();
-        telematics(c, x, c.word(8011, "Bluelink"));
+        telematics(c, x, telematicsTitle(c));
         PackageManager pm = x.getPackageManager();
         if ((pm.hasSystemFeature("android.hardware.wifi") && wifi(x) != null) || dev.ccnc.settings.api.Demo.on()) {
             c.tab("Wi-Fi", new Fn.Build() {
@@ -65,6 +65,13 @@ public final class DataNetworkSection extends Section {
                 @Override public void build(Page p) { hotspotPage(p, x, sc); }
             });
         }
+    }
+
+    /** The telematics tab's title: "Bluelink", or on a Kia the stock Setup's own name for it (Kia Access / Kia Connect). */
+    static String telematicsTitle(dev.ccnc.settings.api.Category c) {
+        if (!dev.ccnc.common.Fonts.kia()) return c.word(8011, "Bluelink");
+        String s = dev.ccnc.settings.StockMenu.label("com.hkmc.telematics.apps.Vrm.main.bluelink");
+        return s != null && s.trim().length() > 0 ? s.trim() : "Connected Services";
     }
 
     // ---- Bluelink / telematics (also the Bluelink category) --------------------------------------------

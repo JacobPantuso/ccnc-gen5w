@@ -297,7 +297,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(232, -2);
         tl.leftMargin = 30; tl.topMargin = 30;
         c.addView(t, tl);
-        Bitmap ic = e.icon != null ? Skin.bmp(this, e.icon) : null;
+        Bitmap ic = e.icon == null ? null : ConnectedIcon.NAME.equals(e.icon) ? ConnectedIcon.bitmap() : Skin.bmp(this, e.icon);
         if (ic == null) ic = Art.icon(this, "launcher".equals(e.special) || "storage".equals(e.special) ? "general"
                 : "nemesis".equals(e.special) ? "customization_frs" : null);
         if (ic != null) {

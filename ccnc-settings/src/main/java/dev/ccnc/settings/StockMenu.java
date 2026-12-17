@@ -16,7 +16,13 @@ import java.util.List;
  * its order, with its wording (the stock app's own string resources). Only the list is read: every
  * category opens a ccNC page; the stock screens themselves are never started.
  */
-final class StockMenu {
+public final class StockMenu {
+    /** The stock Setup label per classId, from the last load (e.g. "Kia Access" for the telematics entry on a Kia). */
+    private static final java.util.Map<String, String> LABELS = new java.util.concurrent.ConcurrentHashMap<String, String>();
+
+    /** The stock Setup label for a classId, or null when the stock menu hasn't been read. */
+    public static String label(String classId) { return classId == null ? null : LABELS.get(classId); }
+
 
     static final String TAG = "ccncSetup";
     static final String STOCK = "com.android.settings";
@@ -55,7 +61,10 @@ final class StockMenu {
             String[] labels = {"Vehicle", "EV", "Navigation", "Sound", "Bluetooth", "Device Connections", "User Profile",
                     "Voice Recognition", "Theme/Layout", "Display", "Button", "Data/Network", "Bluelink", "General"};
             List<Item> out = new ArrayList<Item>();
-            for (int i = 0; i < MAP.length && i < labels.length; i++) out.add(new Item((String) MAP[i][0], labels[i], (Integer) MAP[i][1]));
+            for (int i = 0; i < MAP.length && i < labels.length; i++) {
+                out.add(new Item((String) MAP[i][0], labels[i], (Integer) MAP[i][1]));
+                LABELS.put((String) MAP[i][0], labels[i]);
+            }
             return out;
         }
         try {
@@ -88,6 +97,7 @@ final class StockMenu {
                 int node = -1;
                 for (Object[] m : MAP) if (m[0].equals(cls)) node = (Integer) m[1];
                 out.add(new Item(cls, label, node));
+                if (label != null) LABELS.put(cls, label);
             }
             Log.i(TAG, "stock Setup menu: " + out.size() + " categories");
             return out.isEmpty() ? null : out;
