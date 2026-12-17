@@ -12,6 +12,7 @@ final class Text {
     // ---- triggers ----
 
     static final String[] TRIGGER_GROUPS = {"Car", "Battery", "Phone", "Media", "Navigation", "Time and Weather", "Devices"};
+    static final String[] TRIGGER_GROUP_ICONS = {"vehicle", "ev", "phone", "media", "navi", "weather", "deviceconnections"};
 
     /** The trigger page, in order: group, type, a, label, icon. */
     static final Object[][] TRIGGERS = {
@@ -34,8 +35,8 @@ final class Text {
             {2, "call", 0, "Call Ended", "phone"},
             {2, "carplay", 1, "CarPlay Connected", "carplay"},
             {2, "carplay", 0, "CarPlay Disconnected", "carplay"},
-            {2, "aa", 1, "Android Auto Connected", "pp"},
-            {2, "aa", 0, "Android Auto Disconnected", "pp"},
+            {2, "aa", 1, "Android Auto Connected", "aa"},
+            {2, "aa", 0, "Android Auto Disconnected", "aa"},
             {3, "source", 0x2, "Audio Source Changes", "media"},
             {4, "navi", 1, "Navigation Started", "navi"},
             {4, "navi", 2, "Arrived at Destination", "navi_search"},
@@ -78,8 +79,32 @@ final class Text {
         if (y.equals("range")) return base + " " + t.b + " " + rangeUnit();
         if (y.equals("source")) return "Audio Source Changes to " + sourceName(t.a);
         if (y.equals("charge") && t.a == 1 && t.b != 0) return (t.b == 2 ? "DC Fast" : "AC") + " Charging Started";
-        if (y.equals("bt") && t.label != null && !t.label.trim().isEmpty()) return "“" + t.label.trim() + "” " + (t.a == 1 ? "Connected" : "Disconnected");
+        String named = t.label == null ? "" : t.label.trim();
+        if (y.equals("bt") && !named.isEmpty()) return "“" + named + "” " + (t.a == 1 ? "Connected" : "Disconnected");
+        if (y.equals("profile") && t.b > 0 && !named.isEmpty()) return named + " Chosen";
+        if (device(y) != null && !named.isEmpty()) return base + " · “" + named + "”";
         return base;
+    }
+
+    /** Triggers that can be for one phone or network: what the row is called, or null. */
+    static String device(String type) {
+        if (type.equals("bt") || type.equals("call") || type.equals("carplay") || type.equals("aa")) return "Phone";
+        if (type.equals("wifi")) return "Network";
+        return null;
+    }
+
+    /** "Any Phone" / "Any Network" when no device is named. */
+    static String deviceValue(Model.Trigger t) {
+        String n = t.label == null ? "" : t.label.trim();
+        return n.isEmpty() ? "Any " + device(t.type) : n;
+    }
+
+    /** A Wi-Fi name as Android gives it ("\"Home\"", "<unknown ssid>"): the plain name, or "". */
+    static String ssid(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) s = s.substring(1, s.length() - 1);
+        return s.equalsIgnoreCase("<unknown ssid>") || s.equals("0x") ? "" : s;
     }
 
     /** The car's distance unit, as its range is read (Signals keeps the last one). */
@@ -131,6 +156,7 @@ final class Text {
     // ---- steps ----
 
     static final String[] GROUPS = {"Climate", "Seats and Wheel", "Media", "Battery", "Other", "Conditions"};
+    static final String[] GROUP_ICONS = {"climate", "customization_frs", "media", "ev", "setup", "general"};
 
     /** Per group: type, a, s, label (a and s are the defaults the step starts with). */
     static final Object[][][] STEPS = {
@@ -263,6 +289,8 @@ final class Text {
         String y = x.type;
         if (y.equals("seat_heat") || y.equals("seat_vent") || y.equals("wheel")) return "climate";
         if (y.equals("battery")) return "ev";
+        if (y.equals("source") && x.a == Model.SCREEN_CARPLAY) return "carplay";
+        if (y.equals("source") && x.a == Model.SCREEN_AA) return "aa";
         if (y.equals("source") || y.equals("play")) return "media";
         if (y.equals("volume")) return "sound";
         if (y.equals("app")) return "general";
@@ -274,7 +302,7 @@ final class Text {
             if (k.equals("parked")) return "drive";
             if (k.equals("charging") || k.startsWith("soc")) return "ev";
             if (k.equals("carplay")) return "carplay";
-            if (k.equals("aa")) return "pp";
+            if (k.equals("aa")) return "aa";
             if (k.equals("call")) return "phone";
             return "weather";
         }

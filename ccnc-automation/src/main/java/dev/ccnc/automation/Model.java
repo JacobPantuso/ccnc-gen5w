@@ -13,8 +13,10 @@ import java.util.Locale;
  *
  * Triggers (type: a, b):
  *   car_on                       the car is switched on (unit start, power-on broadcast, EV READY)
- *   profile                      this profile is chosen (routines belong to a profile: see Store)
- *   carplay / aa / bt            a = 1 connected, 0 disconnected
+ *   profile                      this profile is chosen (routines belong to a profile: see Store); for every
+ *                                profile's routines b = 0 any, else profile + 1 (label: its name)
+ *   carplay / aa / bt / call     a = 1 connected (started), 0 disconnected (ended); label: the phone, "" any
+ *   wifi                         a = 1 connected, 0 disconnected; label: the network, "" any
  *   gear                         a = 0 shifted out of P, 1 into P
  *   charge                       a = 1 charging started, 0 stopped
  *   valet                        a = 1 Valet Mode on, 0 off
@@ -129,11 +131,13 @@ final class Model {
         /** Conditions: only while parked; 0 any time, 1 only by day, 2 only at night. */
         boolean onlyParked;
         int light;
+        /** Kept in every profile's list (Store.ALL): set by Store, not saved in the routine. */
+        boolean all;
         final List<Step> steps = new ArrayList<Step>();
 
         Routine copy() {
             Routine r = new Routine();
-            r.id = id; r.name = name; r.on = on; r.when = when.copy(); r.onlyParked = onlyParked; r.light = light;
+            r.id = id; r.name = name; r.on = on; r.when = when.copy(); r.onlyParked = onlyParked; r.light = light; r.all = all;
             for (Step s : steps) r.steps.add(s.copy());
             return r;
         }

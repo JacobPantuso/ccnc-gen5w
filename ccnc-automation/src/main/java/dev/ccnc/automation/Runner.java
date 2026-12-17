@@ -114,6 +114,16 @@ public final class Runner extends Service {
     private final Map<Long, Boolean> armed = new HashMap<Long, Boolean>();
     /** Bluetooth: last connect / disconnect per device address (one phone sends an ACL event per profile). */
     private final Map<String, Long> btSeen = new HashMap<String, Long>();
+    /** Bluetooth devices by address: Long.MAX_VALUE while connected, else when they disconnected (elapsedRealtime). */
+    private final Map<String, Long> btAt = new HashMap<String, Long>();
+    /** Their names, by address (two phones can share a name). */
+    private final Map<String, String> btName = new HashMap<String, String>();
+    /** CarPlay, Android Auto, a call: the phones there when it started, so the end matches the same phone. */
+    private final Map<String, Set<String>> startedWith = new HashMap<String, Set<String>>();
+    /** The Wi-Fi network the unit is on, or was on last ("" unknown). */
+    private String ssid = "";
+    /** A phone that dropped Bluetooth this recently still counts (wired CarPlay takes over from Bluetooth). */
+    private static final long PHONE_GRACE_MS = 120000;
     /** Between REVERSE_ON and REVERSE_OFF: no step changes the screen (the camera is up). */
     static volatile boolean reversing;
     private static final long SETTLE_MS = 60000;
@@ -185,14 +195,15 @@ public final class Runner extends Service {
         profile = p;
         Map<Long, String> before = new HashMap<Long, String>();
         for (Model.Routine r : routines) before.put(r.id, whenKey(r));
-        routines = Store.load(this, p);
+        routines = Store.visible(this, p);
         Set<Long> keep = new HashSet<Long>();
-        for (Model.Routine r : routines) if (!changed && whenKey(r).equals(before.get(r.id))) keep.add(r.id);
+        // every profile's routines keep their state when the profile changes; a profile's own don't
+        for (Model.Routine r : routines) if ((!changed || r.all) && whenKey(r).equals(before.get(r.id))) keep.add(r.id);
         inside.keySet().retainAll(keep);
         armed.keySet().retainAll(keep);
         for (Long id : new ArrayList<Long>(pending.keySet()))
             if (!keep.contains(id)) h.removeCallbacks(pending.remove(id));   // deleted, other trigger or other profile
-        Log.i(Store.TAG, "profile " + p + ": " + routines.size() + " routines");
+        Log.i(Store.TAG, "profile " + p + ": " + routines.size() + " routines (with every profile's)");
         if (chosen || changed) profileChosen();
     }
 
@@ -253,6 +264,8 @@ public final class Runner extends Service {
         weather = new WeatherFeed(this, new WeatherFeed.Listener() { @Override public void onReport(final WeatherFeed.Report r) {
             h.post(new Runnable() { @Override public void run() { weather(r); } });
         } });
+        connectedPhones();
+        if (wifiNow() == 1) ssid = ssidNow();
         profileWatch = Profiles.watch(this, new Profiles.Listener() { @Override public void onProfilesChanged() {
             h.post(new Runnable() { @Override public void run() { if (activeProfile() != profile) reload(true); } });
         } });
@@ -282,6 +295,7 @@ public final class Runner extends Service {
                 BluetoothDevice d = x == null ? null : (BluetoothDevice) x.getParcelable(BluetoothDevice.EXTRA_DEVICE);
                 if (d != null) { addr = String.valueOf(d.getAddress()); if (d.getName() != null) name = d.getName().trim(); }
             } catch (Throwable t) { Log.w(Store.TAG, "bt name", t); }
+            if (!addr.isEmpty()) { btAt.put(addr, on == 1 ? Long.MAX_VALUE : now); if (!name.isEmpty()) btName.put(addr, name); }
             String key = on + addr;   // one phone connects several profiles, each an ACL event
             Long last = btSeen.get(key);
             if (last != null && now - last < BT_GAP_MS) return;
@@ -311,6 +325,7 @@ public final class Runner extends Service {
         } else if (a.equals(android.net.ConnectivityManager.CONNECTIVITY_ACTION)) {
             int w = wifiNow();
             if (w < 0) return;
+            if (w == 1) ssid = ssidNow();   // unreadable: "", so no named network matches by mistake
             int was = wifi;
             wifi = w;
             if (!sticky && was >= 0 && was != w) fire("wifi", w);
@@ -322,6 +337,62 @@ public final class Runner extends Service {
         long now = SystemClock.elapsedRealtime();
         if (!Signals.onCar(this)) return false;   // the demo
         return now - startedAt < SETTLE_MS || carOnAt != 0 && now - carOnAt < SETTLE_MS;
+    }
+
+    /** The Wi-Fi network's name, or "". */
+    private String ssidNow() {
+        try {
+            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+            return Text.ssid(wm.getConnectionInfo() == null ? null : wm.getConnectionInfo().getSSID());
+        } catch (Throwable t) { return ""; }
+    }
+
+    /** The phones connected over Bluetooth at start-up (later ones come with their ACL broadcasts). */
+    private void connectedPhones() {
+        try {
+            final android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+            if (ad == null) return;
+            for (final int profile : new int[]{android.bluetooth.BluetoothProfile.HEADSET, android.bluetooth.BluetoothProfile.A2DP}) {
+                ad.getProfileProxy(this, new android.bluetooth.BluetoothProfile.ServiceListener() {
+                    @Override public void onServiceConnected(int p, android.bluetooth.BluetoothProfile proxy) {
+                        try {
+                            for (BluetoothDevice d : proxy.getConnectedDevices()) {
+                                final String n = d.getName() == null ? "" : d.getName().trim(), a = String.valueOf(d.getAddress());
+                                h.post(new Runnable() { @Override public void run() {
+                                    if (!btAt.containsKey(a)) btAt.put(a, Long.MAX_VALUE);
+                                    if (!n.isEmpty()) btName.put(a, n);
+                                } });
+                            }
+                        } catch (Throwable t) { Log.w(Store.TAG, "bt proxy", t); }
+                        try { ad.closeProfileProxy(p, proxy); } catch (Throwable ignored) { }
+                    }
+                    @Override public void onServiceDisconnected(int p) { }
+                }, profile);
+            }
+        } catch (Throwable t) { Log.w(Store.TAG, "bt phones", t); }
+    }
+
+    /** The names of the phones connected now; none: those that dropped a moment ago (wired CarPlay takes over). */
+    private Set<String> phonesNow() {
+        Set<String> on = new HashSet<String>(), recent = new HashSet<String>();
+        long now = SystemClock.elapsedRealtime();
+        for (Map.Entry<String, Long> e : btAt.entrySet()) {
+            String n = btName.get(e.getKey());
+            if (n == null) continue;
+            if (e.getValue() == Long.MAX_VALUE) on.add(n);
+            else if (now - e.getValue() < PHONE_GRACE_MS) recent.add(n);
+        }
+        return on.isEmpty() ? recent : on;
+    }
+
+    /** Whether the routine's trigger is for this phone, network or profile (none named: any). */
+    private boolean matches(Model.Trigger w, Set<String> phones) {
+        if (w.type.equals("profile")) return w.b <= 0 || w.b - 1 == profile;
+        String want = w.label == null ? "" : w.label.trim();
+        if (want.isEmpty() || !Signals.onCar(this)) return true;   // the demo has no phones or networks
+        if (w.type.equals("wifi")) return want.equals(ssid);
+        if (phones != null) return phones.contains(want);
+        return true;
     }
 
     /** 1 the head unit is on Wi-Fi, 0 not, -1 unknown. */
@@ -594,9 +665,21 @@ public final class Runner extends Service {
 
     /** A trigger happened: every routine of this profile that it starts. */
     private void fire(String type, int a) {
-        Log.i(Store.TAG, "trigger " + type + " " + a);
+        Set<String> phones = null;
+        if (type.equals("carplay") || type.equals("aa") || type.equals("call")) {
+            // the phone it started with: CarPlay can take over from Bluetooth, so the end may not see it any more
+            phones = phonesNow();
+            if (type.equals("call")) {
+                // during CarPlay or Android Auto the phone may be off Bluetooth: the one it started with counts
+                for (String k : new String[]{"carplay", "aa"}) { Set<String> p = startedWith.get(k); if (p != null) phones.addAll(p); }
+            }
+            if (a == 1) startedWith.put(type, phones);
+            else { Set<String> was = startedWith.remove(type); if (was != null) phones.addAll(was); }
+        }
+        Log.i(Store.TAG, "trigger " + type + " " + a + (phones == null ? "" : " phones " + phones) + (type.equals("wifi") ? " " + ssid : ""));
         for (Model.Routine r : new ArrayList<Model.Routine>(routines))
-            if (r.on && r.when.type.equals(type) && (r.when.a == a || type.equals("car_on") || type.equals("profile"))) trigger(r);
+            if (r.on && r.when.type.equals(type) && (r.when.a == a || type.equals("car_on") || type.equals("profile"))
+                    && matches(r.when, phones)) trigger(r);
     }
 
     private void trigger(final Model.Routine r) {

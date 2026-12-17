@@ -88,7 +88,7 @@ public final class EditorActivity extends Activity {
     /** Saves a routine that has steps (or was saved before). */
     private void save() {
         if (!saved && r.steps.isEmpty()) return;
-        Store.put(this, profile, r);
+        Store.put(this, Store.listOf(r, profile), r);
         saved = true;
     }
 
@@ -125,8 +125,10 @@ public final class EditorActivity extends Activity {
             row(when, null, "Source", Text.sourceName(t.a), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
         } else if (t.type.equals("charge") && t.a == 1) {
             row(when, null, "Charging", Text.CHARGE_KINDS[Math.max(0, Math.min(2, t.b))], new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
-        } else if (t.type.equals("bt")) {
-            row(when, null, "Phone", t.label == null || t.label.trim().isEmpty() ? "Any Phone" : t.label.trim(), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
+        } else if (Text.device(t.type) != null) {
+            row(when, null, Text.device(t.type), Text.deviceValue(t), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
+        } else if (t.type.equals("profile") && r.all) {
+            row(when, null, "Profile", t.b <= 0 || t.label.trim().isEmpty() ? "Any Profile" : t.label.trim(), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
         }
         row(when, null, "Start", Text.delay(t.delay), new View.OnClickListener() { @Override public void onClick(View v) {
             Pick.number(EditorActivity.this, "Start", 0, Model.MAX_DELAY, 1, t.delay, new Views.Stepper.Show() {
@@ -137,6 +139,12 @@ public final class EditorActivity extends Activity {
             r.onlyParked = !r.onlyParked; changed();
         } });
         parked.toggle = r.onlyParked;
+        final Views.Row all = row(when, null, "All Profiles", null, new View.OnClickListener() { @Override public void onClick(View v) {
+            Store.setAll(EditorActivity.this, profile, r, !r.all);
+            if (!r.all && r.when.type.equals("profile")) { r.when.b = 0; r.when.label = ""; }   // one profile's own: that profile
+            changed();
+        } });
+        all.toggle = r.all;
         final String[] light = {"Any Time", "Only by Day", "Only at Night"};
         row(when, null, "Day or Night", light[Math.max(0, Math.min(2, r.light))], new View.OnClickListener() { @Override public void onClick(View v) {
             Pick.options(EditorActivity.this, "Day or Night", light, r.light, new Pick.Int() { @Override public void set(int i) { r.light = i; changed(); } });
@@ -148,7 +156,7 @@ public final class EditorActivity extends Activity {
             Views.Row del = row(when, null, "Delete Routine", null, new View.OnClickListener() { @Override public void onClick(View v) {
                 new dev.ccnc.common.Popup(EditorActivity.this, "Delete “" + r.title() + "”?", null).buttons(new String[]{"Cancel", "Delete"},
                         new dev.ccnc.common.Popup.Pick() { @Override public void onPick(int k) {
-                            if (k == 1) { Store.remove(EditorActivity.this, profile, r.id); finish(); }
+                            if (k == 1) { Store.remove(EditorActivity.this, Store.listOf(r, profile), r.id); finish(); }
                         } }).show();
             } });
             del.warn = true;
@@ -191,7 +199,7 @@ public final class EditorActivity extends Activity {
             groupOf[i] = (Integer) x[0]; labels[i] = (String) x[3]; icons[i] = (String) x[4];
             if (Text.is(x, r.when)) sel = i;
         }
-        ChooseActivity.open(this, REQ_TRIGGER, "When", Text.TRIGGER_GROUPS, labels, icons, groupOf, sel);
+        ChooseActivity.open(this, REQ_TRIGGER, "When", Text.TRIGGER_GROUPS, Text.TRIGGER_GROUP_ICONS, labels, icons, groupOf, sel);
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -224,9 +232,10 @@ public final class EditorActivity extends Activity {
         else if (hasValue(t)) pickValue();
     }
 
-    private static boolean hasValue(Model.Trigger t) {
+    private boolean hasValue(Model.Trigger t) {
+        if (t.type.equals("profile")) return r.all;
         String y = t.type;
-        return y.equals("soc") || y.equals("range") || y.equals("source") || y.equals("bt") || y.equals("charge") && t.a == 1;
+        return y.equals("soc") || y.equals("range") || y.equals("source") || Text.device(y) != null || y.equals("charge") && t.a == 1;
     }
 
     /** The value of a battery, range, source, charging or phone trigger. */
@@ -247,21 +256,48 @@ public final class EditorActivity extends Activity {
             int sel = -1;
             for (int i = 0; i < modes.length; i++) { names[i] = Text.sourceName(modes[i]); if (modes[i] == t.a) sel = i; }
             Pick.options(this, "Audio Source Changes to", names, sel, new Pick.Int() { @Override public void set(int i) { t.a = modes[i]; changed(); } });
-        } else if (y.equals("bt")) {
+        } else if (y.equals("profile")) {
+            final String[] names = new String[dev.ccnc.common.Profiles.COUNT + 1];
+            names[0] = "Any Profile";
+            for (int p = 0; p < dev.ccnc.common.Profiles.COUNT; p++) {
+                String n = null;
+                try { n = dev.ccnc.common.Profiles.name(this, p); } catch (Throwable e) { /* the default name */ }
+                names[p + 1] = n == null || n.trim().isEmpty() ? (p == 0 ? "Guest" : "Driver " + p) : n.trim();
+            }
+            Pick.options(this, "Profile Chosen", names, Math.max(0, Math.min(names.length - 1, t.b)), new Pick.Int() { @Override public void set(int i) {
+                t.b = i; t.label = i == 0 ? "" : names[i]; changed();
+            } });
+        } else if (Text.device(y) != null) {
             final List<String> names = new ArrayList<String>();
-            names.add("Any Phone");
-            try {
-                android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
-                if (ad != null) for (android.bluetooth.BluetoothDevice d : ad.getBondedDevices())
-                    if (d.getName() != null && !d.getName().trim().isEmpty() && !names.contains(d.getName().trim())) names.add(d.getName().trim());
-            } catch (Throwable e) { android.util.Log.w(Store.TAG, "paired phones", e); }
+            String any = "Any " + Text.device(y);
+            names.add(any);
+            if (y.equals("wifi")) {
+                try {
+                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                    if (wm.getConnectionInfo() != null) add(names, Text.ssid(wm.getConnectionInfo().getSSID()));
+                    List<android.net.wifi.WifiConfiguration> saved = wm.getConfiguredNetworks();
+                    if (saved != null) for (android.net.wifi.WifiConfiguration w : saved) add(names, Text.ssid(w.SSID));
+                } catch (Throwable e) { android.util.Log.w(Store.TAG, "networks", e); }
+            } else {
+                try {
+                    android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+                    if (ad != null) for (android.bluetooth.BluetoothDevice d : ad.getBondedDevices()) add(names, d.getName());
+                } catch (Throwable e) { android.util.Log.w(Store.TAG, "paired phones", e); }
+            }
             String cur = t.label == null ? "" : t.label.trim();
-            if (!cur.isEmpty() && !names.contains(cur)) names.add(cur);
+            add(names, cur);
+            if (names.size() == 1) Notice.show(this, y.equals("wifi") ? "No saved networks yet." : "No paired phones yet.");
             int sel = cur.isEmpty() ? 0 : names.indexOf(cur);
-            Pick.options(this, "Phone", names.toArray(new String[0]), sel, new Pick.Int() { @Override public void set(int i) {
+            Pick.options(this, Text.device(y), names.toArray(new String[0]), sel, new Pick.Int() { @Override public void set(int i) {
                 t.label = i == 0 ? "" : names.get(i); changed();
             } });
         }
+    }
+
+    private static void add(List<String> names, String n) {
+        if (n == null) return;
+        n = n.trim();
+        if (!n.isEmpty() && !names.contains(n)) names.add(n);
     }
 
     private void pickOutside() {
@@ -384,7 +420,7 @@ public final class EditorActivity extends Activity {
         }
         int[] go = new int[groupOf.size()];
         for (int i = 0; i < go.length; i++) go[i] = groupOf.get(i);
-        ChooseActivity.open(this, REQ_STEP, "Add Step", Text.GROUPS, labels.toArray(new String[0]), icons.toArray(new String[0]), go, -1);
+        ChooseActivity.open(this, REQ_STEP, "Add Step", Text.GROUPS, Text.GROUP_ICONS, labels.toArray(new String[0]), icons.toArray(new String[0]), go, -1);
     }
 
     /** Asks for the step's values, then adds it at {@code at} (a new one; an If comes with Otherwise and End If) or saves it (-1). */

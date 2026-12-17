@@ -31,6 +31,59 @@ final class Views {
 
     static final int ROW_H = 92;
 
+    // ---- icons ----
+
+    /** CarPlay and Android Auto: the unit's own logos (as ccNC Home shows them), or ccNC's icon where it has none. */
+    private static final String[][] LOGOS = {
+            {"carplay", "com.daudio.app.dipo", "pro_ic_cp", "carplay"},
+            {"aa", "com.google.android.projection.sink", "pro_ic_aa", "pp"},
+    };
+    private static final java.util.HashMap<String, Bitmap> logos = new java.util.HashMap<String, Bitmap>();
+
+    /** A logo in its own colours (not inked), or null for an ordinary icon. */
+    static synchronized Bitmap logo(Context c, String name) {
+        for (String[] l : LOGOS) {
+            if (!l[0].equals(name)) continue;
+            if (logos.containsKey(name)) return logos.get(name);
+            Bitmap out = null;
+            try {
+                android.content.res.Resources res = c.createPackageContext(l[1], 0).getResources();
+                int id = res.getIdentifier(l[2], "drawable", l[1]);
+                android.graphics.drawable.Drawable d = id == 0 ? null : res.getDrawable(id);
+                if (d != null) {
+                    // fitted into a square, keeping its shape
+                    int iw = Math.max(1, d.getIntrinsicWidth()), ih = Math.max(1, d.getIntrinsicHeight());
+                    float k = 128f / Math.max(iw, ih);
+                    int w = Math.round(iw * k), hh = Math.round(ih * k);
+                    out = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
+                    d.setBounds((128 - w) / 2, (128 - hh) / 2, (128 - w) / 2 + w, (128 - hh) / 2 + hh);
+                    d.draw(new Canvas(out));
+                }
+            } catch (Throwable t) { /* not on this unit: ccNC's icon */ }
+            logos.put(name, out);
+            return out;
+        }
+        return null;
+    }
+
+    /**
+     * Draws the icon {@code name} into {@code r}: a logo as it is, otherwise ccNC's icon in the theme's ink, or in
+     * {@code tint} when it isn't 0.
+     */
+    static void drawIcon(Context c, Canvas cv, String name, RectF r, Paint bmp, int tint) {
+        if (name == null) return;
+        Bitmap b = logo(c, name);
+        if (b != null) { bmp.setColorFilter(null); cv.drawBitmap(b, null, r, bmp); return; }
+        for (String[] l : LOGOS) if (l[0].equals(name)) name = l[3];
+        b = Art.icon(c, name);
+        if (b == null) return;
+        if (tint != 0) {
+            bmp.setColorFilter(new android.graphics.PorterDuffColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN));
+            cv.drawBitmap(b, null, r, bmp);
+            bmp.setColorFilter(null);
+        } else cv.drawBitmap(Art.ink(b), null, r, bmp);
+    }
+
     /** The theme's card: translucent fill, hairline border, rounded. */
     static GradientDrawable panel() {
         GradientDrawable g = new GradientDrawable();
@@ -86,8 +139,8 @@ final class Views {
             float w = getWidth(), h = getHeight(), x = 36 + Math.min(indent, 3) * 56;
             if (isPressed()) { p.setStyle(Paint.Style.FILL); p.setColor(Look.press()); c.drawRect(0, 0, w, h, p); }
             if (icon != null) {
-                Bitmap b = Art.icon(getContext(), icon);
-                if (b != null) { r.set(x - 8, h / 2 - 34, x + 60, h / 2 + 34); c.drawBitmap(Art.ink(b), null, r, bmp); }
+                r.set(x - 8, h / 2 - 34, x + 60, h / 2 + 34);
+                drawIcon(getContext(), c, icon, r, bmp, 0);
                 x += 84;
             }
             float right = w - 36;

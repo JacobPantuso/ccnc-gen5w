@@ -90,7 +90,7 @@ public final class MainActivity extends Activity {
     void fill() {
         profile = Store.profile(this);
         row.removeAllViews();
-        for (final Model.Routine r : Store.load(this, profile)) row.addView(new Card(this, r), lp());
+        for (final Model.Routine r : Store.visible(this, profile)) row.addView(new Card(this, r), lp());
         row.addView(new NewCard(this), lp());
     }
 
@@ -110,11 +110,11 @@ public final class MainActivity extends Activity {
                     Model.Routine c = r.copy();
                     c.id = 0;
                     if (!c.name.trim().isEmpty()) c.name = c.name.trim() + " Copy";
-                    Store.put(MainActivity.this, profile, c);
+                    Store.put(MainActivity.this, Store.listOf(c, profile), c);
                     fill();
                 } else if (i == 2) {
                     new Popup(MainActivity.this, "Delete “" + r.title() + "”?", null).buttons(new String[]{"Cancel", "Delete"}, new Popup.Pick() {
-                        @Override public void onPick(int k) { if (k == 1) { Store.remove(MainActivity.this, profile, r.id); fill(); } }
+                        @Override public void onPick(int k) { if (k == 1) { Store.remove(MainActivity.this, Store.listOf(r, profile), r.id); fill(); } }
                     }).show();
                 }
             }
@@ -183,7 +183,7 @@ public final class MainActivity extends Activity {
                 Chrome.beep(getContext());
                 if (onSwitch) {
                     r.on = !r.on;
-                    Store.put(getContext(), profile, r);
+                    Store.put(getContext(), Store.listOf(r, profile), r);
                     invalidate();
                 } else edit(r.id);
             } });
@@ -200,8 +200,7 @@ public final class MainActivity extends Activity {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), x = 40;
             card(c, p, w, h, isPressed() && !onSwitch);
-            Bitmap ic = Art.icon(getContext(), Text.icon(r.when));
-            if (ic != null) c.drawBitmap(Art.ink(ic), null, new RectF(x - 6, 32, x + 78, 116), bmp);
+            Views.drawIcon(getContext(), c, Text.icon(r.when), new RectF(x - 6, 32, x + 78, 116), bmp, 0);
             sw.set(w - 40 - 92 - 20, 46 - 20, w - 20, 46 + 48 + 20);
             Views.drawSwitch(c, p, w - 40 - 92, 46, r.on);
             float a = r.on ? 1f : 0.5f;
@@ -237,6 +236,7 @@ public final class MainActivity extends Activity {
             }
             if (r.steps.isEmpty()) { p.setColor(Look.sub()); c.drawText("No Steps Yet", x, y, p); }
             String ran = Runner.lastRun(getContext(), r.id);
+            if (r.all) ran = ran == null ? "All Profiles" : "All Profiles · " + ran;
             if (ran != null) {
                 p.setTextSize(24);
                 p.setColor(Look.sub());

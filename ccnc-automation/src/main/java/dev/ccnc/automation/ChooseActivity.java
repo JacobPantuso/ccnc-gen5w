@@ -3,7 +3,6 @@ package dev.ccnc.automation;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -13,11 +12,11 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 
-import dev.ccnc.common.Art;
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Fonts;
@@ -27,23 +26,26 @@ import dev.ccnc.common.menu.Look;
 
 /**
  * A full page for choosing one of many (a trigger, a step): the groups on the left, the chosen group's choices as
- * cards with an icon on the right. The pick goes back as the result extra "index" (into the lists it was given).
+ * cards with an icon on the right, two rows to the height of the group list (more scroll). The pick goes back as the
+ * result extra "index" (into the lists it was given).
  */
 public final class ChooseActivity extends Activity {
-    static final String TITLE = "title", GROUPS = "groups", LABELS = "labels", ICONS = "icons", GROUP_OF = "groupOf",
-            SELECTED = "selected", INDEX = "index";
-    private static final int COLS = 4, CARD_H = 190, GAP = 24, SIDE_W = 400, TAB_H = 60;
+    static final String TITLE = "title", GROUPS = "groups", GROUP_ICONS = "groupIcons", LABELS = "labels", ICONS = "icons",
+            GROUP_OF = "groupOf", SELECTED = "selected", INDEX = "index";
+    private static final int COLS = 4, GAP = 24, SIDE_W = 400;
 
-    private String[] groups, labels, icons;
+    private String[] groups, groupIcons, labels, icons;
     private int[] groupOf;
-    private int selected, group;
+    private int selected, group, cardH;
     private LinearLayout side, grid;
     private ScrollView gridScroll;
 
     /** Opens the page for {@code a}; the answer comes to its onActivityResult under {@code request}. */
-    static void open(Activity a, int request, String title, String[] groups, String[] labels, String[] icons, int[] groupOf, int selected) {
+    static void open(Activity a, int request, String title, String[] groups, String[] groupIcons, String[] labels, String[] icons,
+                     int[] groupOf, int selected) {
         a.startActivityForResult(new Intent(a, ChooseActivity.class).putExtra(TITLE, title).putExtra(GROUPS, groups)
-                .putExtra(LABELS, labels).putExtra(ICONS, icons).putExtra(GROUP_OF, groupOf).putExtra(SELECTED, selected), request);
+                .putExtra(GROUP_ICONS, groupIcons).putExtra(LABELS, labels).putExtra(ICONS, icons).putExtra(GROUP_OF, groupOf)
+                .putExtra(SELECTED, selected), request);
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -52,12 +54,13 @@ public final class ChooseActivity extends Activity {
         Themes.apply(this);
         Intent i = getIntent();
         groups = i.getStringArrayExtra(GROUPS);
+        groupIcons = i.getStringArrayExtra(GROUP_ICONS);
         labels = i.getStringArrayExtra(LABELS);
         icons = i.getStringArrayExtra(ICONS);
         groupOf = i.getIntArrayExtra(GROUP_OF);
         selected = i.getIntExtra(SELECTED, -1);
         if (groups == null || labels == null || icons == null || groupOf == null || groupOf.length != labels.length) { finish(); return; }
-        group = selected >= 0 && selected < groupOf.length ? groupOf[selected] : 0;
+        group = selected >= 0 && selected < groupOf.length ? groupOf[selected] : first();
         if (b != null) group = b.getInt("group", group);
 
         FrameLayout root = new FrameLayout(this);
@@ -72,15 +75,11 @@ public final class ChooseActivity extends Activity {
         body.setPadding(64, 30, 64, 120);
         col.addView(body, new LinearLayout.LayoutParams(-1, -1));
 
-        ScrollView sideScroll = new ScrollView(this);
-        sideScroll.setVerticalScrollBarEnabled(false);
-        sideScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        sideScroll.setBackgroundDrawable(Views.panel());
         side = new LinearLayout(this);
         side.setOrientation(LinearLayout.VERTICAL);
-        side.setPadding(0, 12, 0, 12);
-        sideScroll.addView(side);
-        body.addView(sideScroll, new LinearLayout.LayoutParams(SIDE_W, -1));
+        side.setPadding(0, 14, 0, 14);
+        side.setBackgroundDrawable(Views.panel());
+        body.addView(side, new LinearLayout.LayoutParams(SIDE_W, -1));
 
         gridScroll = new ScrollView(this);
         gridScroll.setVerticalScrollBarEnabled(false);
@@ -91,28 +90,48 @@ public final class ChooseActivity extends Activity {
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(0, -1, 1);
         gp.leftMargin = GAP;
         body.addView(gridScroll, gp);
+        // two rows of cards fill the group list's height: known once laid out
+        gridScroll.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override public void onGlobalLayout() {
+                int h = (gridScroll.getHeight() - GAP) / 2;
+                if (h > 0 && h != cardH) { cardH = h; fillGrid(); }
+            }
+        });
         setContentView(root);
         fill();
     }
 
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putInt("group", group); }
 
+    private int first() {
+        for (int g = 0; g < groups.length; g++) if (count(g) > 0) return g;
+        return 0;
+    }
+
     private void fill() {
         side.removeAllViews();
         for (int g = 0; g < groups.length; g++) {
             if (count(g) == 0) continue;
             final int gg = g;
-            side.addView(new Tab(this, groups[g], g == group, new Runnable() { @Override public void run() { group = gg; fill(); gridScroll.scrollTo(0, 0); } }),
-                    new LinearLayout.LayoutParams(-1, TAB_H));
+            String icon = groupIcons != null && g < groupIcons.length ? groupIcons[g] : null;
+            side.addView(new Tab(this, icon, groups[g], g == group, new Runnable() { @Override public void run() {
+                if (group == gg) return;
+                group = gg; fill(); gridScroll.scrollTo(0, 0);
+            } }), new LinearLayout.LayoutParams(-1, 0, 1));
         }
+        fillGrid();
+    }
+
+    private void fillGrid() {
         grid.removeAllViews();
+        int h = cardH > 0 ? cardH : 200;
         LinearLayout row = null;
         int n = 0;
         for (int k = 0; k < labels.length; k++) {
             if (groupOf[k] != group) continue;
             if (n % COLS == 0) {
                 row = new LinearLayout(this);
-                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, CARD_H);
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, h);
                 if (n > 0) rp.topMargin = GAP;
                 grid.addView(row, rp);
             }
@@ -140,49 +159,14 @@ public final class ChooseActivity extends Activity {
         return n;
     }
 
-    /** A group on the left: its name, the chosen one marked with the accent bar. */
+    /** A group on the left: icon and name; the chosen one is a pill in the accent colour. */
     private static final class Tab extends View {
-        private final String label;
-        private final boolean on;
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF r = new RectF();
-
-        Tab(Context c, String label, boolean on, final Runnable click) {
-            super(c);
-            this.label = label;
-            this.on = on;
-            setClickable(true);
-            setSoundEffectsEnabled(false);
-            setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { Chrome.beep(getContext()); click.run(); } });
-        }
-
-        @Override public boolean onTouchEvent(MotionEvent e) { boolean h = super.onTouchEvent(e); invalidate(); return h; }
-
-        @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight();
-            p.setStyle(Paint.Style.FILL);
-            if (on || isPressed()) {
-                p.setColor(on ? Palette.alpha(Palette.ACCENT, 0x33) : Look.press());
-                r.set(14, 3, w - 14, h - 3);
-                c.drawRoundRect(r, 18, 18, p);
-            }
-            if (on) { p.setColor(Palette.ACCENT); r.set(14, 16, 20, h - 16); c.drawRoundRect(r, 3, 3, p); }
-            p.setTypeface(Fonts.get(getContext(), on ? Fonts.SEMIBOLD : Fonts.REGULAR));
-            p.setTextSize(29);
-            p.setColor(on ? Look.fg() : Look.sub());
-            c.drawText(Views.fit(p, label, w - 90), 44, h / 2 + 10, p);
-        }
-    }
-
-    /** A choice: the theme's card with the icon at the top and the name under it (two lines at most). */
-    private static final class Choice extends View {
         private final String icon, label;
         private final boolean on;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
-        private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
 
-        Choice(Context c, String icon, String label, boolean on, final Runnable click) {
+        Tab(Context c, String icon, String label, boolean on, final Runnable click) {
             super(c);
             this.icon = icon;
             this.label = label;
@@ -196,6 +180,65 @@ public final class ChooseActivity extends Activity {
 
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
+            float pill = Math.min(h - 8, 72), top = (h - pill) / 2;
+            p.setStyle(Paint.Style.FILL);
+            if (on || isPressed()) {
+                p.setColor(on ? Palette.ACCENT : Look.press());
+                r.set(14, top, w - 14, top + pill);
+                c.drawRoundRect(r, pill / 2, pill / 2, p);
+            }
+            int ink = on ? Look.onAccent() : Look.fg();
+            float x = 34, s = 42;
+            if (icon != null) {
+                r.set(x, h / 2 - s / 2, x + s, h / 2 + s / 2);
+                Views.drawIcon(getContext(), c, icon, r, bmp, ink);
+                x += s + 22;
+            }
+            p.setTypeface(Fonts.get(getContext(), on ? Fonts.SEMIBOLD : Fonts.REGULAR));
+            p.setTextSize(29);
+            p.setColor(on ? Look.onAccent() : Look.fg());
+            c.drawText(Views.fit(p, label, w - x - 30), x, h / 2 + 10, p);
+        }
+    }
+
+    /** A choice: the theme's card with the icon at the top and the name under it (two lines at most). */
+    private static final class Choice extends View {
+        private final String icon, label;
+        private final boolean on;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private StaticLayout text;
+
+        Choice(Context c, String icon, String label, boolean on, final Runnable click) {
+            super(c);
+            this.icon = icon;
+            this.label = label;
+            this.on = on;
+            setClickable(true);
+            setSoundEffectsEnabled(false);
+            setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { Chrome.beep(getContext()); click.run(); } });
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) { boolean h = super.onTouchEvent(e); invalidate(); return h; }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            tp.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
+            tp.setTextSize(28);
+            int tw = Math.max(1, w - 60);
+            StaticLayout l = new StaticLayout(label, tp, tw, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
+            if (l.getLineCount() > 2) {
+                // too long for two lines: the second one ends in "…"
+                int end = l.getLineEnd(0);
+                String rest = Views.fit(tp, label.substring(end).trim(), tw);
+                l = new StaticLayout(label.substring(0, end) + rest, tp, tw, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
+            }
+            text = l;
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
             r.set(1, 1, w - 1, h - 1);
             p.setStyle(Paint.Style.FILL);
             p.setColor(isPressed() ? Look.press() : Palette.CARD);
@@ -205,22 +248,13 @@ public final class ChooseActivity extends Activity {
             p.setColor(on ? Palette.ACCENT : Palette.BORDER);
             c.drawRoundRect(r, 24, 24, p);
             float x = 30;
-            Bitmap b = icon == null ? null : Art.icon(getContext(), icon);
-            if (b != null) c.drawBitmap(on ? Art.ink(b, Palette.ACCENT) : Art.ink(b), null, new RectF(x - 6, 18, x + 62, 86), bmp);
-            tp.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
-            tp.setTextSize(28);
+            r.set(x - 4, 26, x + 68, 98);
+            Views.drawIcon(getContext(), c, icon, r, bmp, on ? Palette.ACCENT : 0);
+            if (text == null) return;
             tp.setColor(Look.fg());
-            int tw = (int) (w - 2 * x);
-            StaticLayout l = new StaticLayout(label, tp, tw, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
-            if (l.getLineCount() > 2) {
-                // too long for two lines: the second one ends in "…"
-                int end = l.getLineEnd(0);
-                String rest = Views.fit(tp, label.substring(end).trim(), tw);
-                l = new StaticLayout(label.substring(0, end) + rest, tp, tw, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false);
-            }
             c.save();
-            c.translate(x, h - 24 - l.getHeight());
-            l.draw(c);
+            c.translate(x, h - 26 - text.getHeight());
+            text.draw(c);
             c.restore();
         }
     }

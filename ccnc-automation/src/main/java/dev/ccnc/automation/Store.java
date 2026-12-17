@@ -14,13 +14,39 @@ import dev.ccnc.common.Profiles;
 
 /**
  * The routines, one list per driver profile (Guest, Driver 1, Driver 2: dev.ccnc.common.Profiles), in this app's
- * prefs ("routines", key "p0".."p2"). A profile that can't be read uses Driver 1's list. Any thread.
+ * prefs ("routines", key "p0".."p2"), and one list for every profile (ALL, key "pall"). A profile that can't be read
+ * uses Driver 1's list. Any thread.
  */
 final class Store {
     private Store() {}
 
     static final String TAG = "ccncAuto";
     private static final String PREFS = "routines";
+    /** The list that runs whichever profile is chosen. */
+    static final int ALL = -1;
+
+    private static String key(int profile) { return profile == ALL ? "pall" : "p" + profile; }
+
+    /** The list a routine is kept in: ALL, or the profile's. */
+    static int listOf(Model.Routine r, int profile) { return r.all ? ALL : profile; }
+
+    /** What a profile sees and runs: its own routines, then those for every profile. */
+    static synchronized List<Model.Routine> visible(Context c, int profile) {
+        List<Model.Routine> out = load(c, profile);
+        java.util.Set<Long> ids = new java.util.HashSet<Long>();
+        for (Model.Routine r : out) ids.add(r.id);
+        for (Model.Routine r : load(c, ALL)) if (ids.add(r.id)) out.add(r);   // an id in both lists: once
+        return out;
+    }
+
+    /** Moves a routine to every profile's list or back to {@code profile}'s. */
+    static synchronized void setAll(Context c, int profile, Model.Routine r, boolean all) {
+        if (r.all == all) return;
+        int from = listOf(r, profile);
+        r.all = all;
+        // into the new list first: a stop in between leaves a copy (shown once: visible() skips it), not nothing
+        if (r.id != 0) { put(c, listOf(r, profile), r); remove(c, from, r.id); }
+    }
 
     private static SharedPreferences prefs(Context c) { return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
 
@@ -33,8 +59,14 @@ final class Store {
     static synchronized List<Model.Routine> load(Context c, int profile) {
         List<Model.Routine> out = new ArrayList<Model.Routine>();
         try {
-            JSONArray a = new JSONArray(prefs(c).getString("p" + profile, "[]"));
-            for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null) out.add(Model.Routine.of(o)); }
+            JSONArray a = new JSONArray(prefs(c).getString(key(profile), "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                Model.Routine r = Model.Routine.of(o);
+                r.all = profile == ALL;
+                out.add(r);
+            }
         } catch (Throwable t) { Log.w(TAG, "load", t); }
         return out;
     }
@@ -43,7 +75,7 @@ final class Store {
         try {
             JSONArray a = new JSONArray();
             for (Model.Routine r : list) a.put(r.json());
-            prefs(c).edit().putString("p" + profile, a.toString()).commit();
+            prefs(c).edit().putString(key(profile), a.toString()).commit();
         } catch (Throwable t) { Log.w(TAG, "save", t); }
         Runner.changed(c);
     }
@@ -64,8 +96,9 @@ final class Store {
         save(c, profile, l);
     }
 
+    /** The routine with this id in the profile's list or in every profile's. */
     static synchronized Model.Routine get(Context c, int profile, long id) {
-        for (Model.Routine r : load(c, profile)) if (r.id == id) return r;
+        for (Model.Routine r : visible(c, profile)) if (r.id == id) return r;
         return null;
     }
 
