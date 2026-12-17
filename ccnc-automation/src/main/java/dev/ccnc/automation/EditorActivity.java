@@ -65,7 +65,7 @@ public final class EditorActivity extends Activity {
         bar.addView(title, tl);
         col.addView(bar);
         LinearLayout cols = new LinearLayout(this);
-        cols.setPadding(64, 30, 64, 120);
+        cols.setPadding(24, 30, 24, 120);   // 24 from both edges; the routine list starts 24 in too
         when = column(cols, "When", 0.42f, 0);
         steps = column(cols, "Do", 0.58f, 24);
         col.addView(cols, new LinearLayout.LayoutParams(-1, -1));

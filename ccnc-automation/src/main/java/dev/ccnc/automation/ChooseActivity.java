@@ -72,7 +72,7 @@ public final class ChooseActivity extends Activity {
         col.addView(Chrome.topBar(this, title == null ? "Choose" : title));
 
         LinearLayout body = new LinearLayout(this);
-        body.setPadding(64, 30, 64, 120);
+        body.setPadding(24, 30, 24, 120);   // 24 from both edges; the routine list starts 24 in too
         col.addView(body, new LinearLayout.LayoutParams(-1, -1));
 
         side = new LinearLayout(this);
