@@ -3,9 +3,9 @@ package dev.ccnc.settings.sections;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -13,7 +13,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import dev.ccnc.common.Palette;
 import dev.ccnc.settings.api.Car;
 import dev.ccnc.settings.api.Demo;
 import dev.ccnc.settings.api.Page;
@@ -27,9 +26,8 @@ import dev.ccnc.settings.api.Skin;
  * message (automotive.jar NavigationCluster.requestBatteryInfoReq -> NavigationClusterListener.onHandleBatteryInfoResp,
  * index 1 = Navigation.BATTERY_INFO_RX.XEV_MIN_BATT_TEMP). It is the reading the stock navigation takes for its
  * route-based conditioning. Whole degrees C, one signed byte: this Ioniq 6 logged 12 and 13 on 4-8 C mornings
- * (DATC_OUT_TEMP_SNSR in the same frame), so there's no offset. The stock EV3 never shows it, so the bands are ccNC's,
- * from E-GMP charging behaviour: DC power is cut hard below about 5 C, still limited below 20 C (Hyundai quotes its
- * charge times at a 25 C pack), full between 20 and 40 C, and the pack starts protecting itself from about 45-50 C.
+ * (DATC_OUT_TEMP_SNSR in the same frame), so there's no offset. The stock EV3 never shows it, so the bands are ccNC's
+ * (dev.ccnc.common.PackTemp, from E-GMP charging behaviour).
  *
  * Two controls, as on the car: the stock Battery Conditioning Mode checkmark (EV3 table key 30003, written through its
  * smart-control receiver -> HEVManager.setBatteryConditioning 2 on / 1 off) only allows the feature; Activate, in the
@@ -43,23 +41,15 @@ final class EvConditioning {
     static final int KEY = 30003;
     static final int UNKNOWN = Integer.MIN_VALUE;
 
-    /** Status bands, in C: below COLD Cold, below COOL Cool, below WARM Normal, below HOT Warm, else Hot. */
-    static final int COLD = 5, COOL = 20, WARM = 40, HOT = 50;
     /** At or above this the car usually doesn't heat the pack (Ioniq 6 / EV6 20 C, Ioniq 5 21 C, owners' reports). */
     static final int WARM_SKIP = 20;
-    static final String[] WORDS = {"Cold", "Cool", "Normal", "Warm", "Hot"};
-    static final int[] COLOURS = {0xFF5AA9FF, 0xFF7FD3F0, 0, 0xFFFFB547, 0xFFFF6A5C};   // 0: the accent
+    /** The bands, their words and colours: dev.ccnc.common.PackTemp, shared with ccNC Home's Quick Control widget. */
+    static final String[] WORDS = dev.ccnc.common.PackTemp.WORDS;
 
     /** 0 Cold .. 4 Hot, -1 unknown. */
-    static int band(int c) {
-        if (c == UNKNOWN) return -1;
-        return c < COLD ? 0 : c < COOL ? 1 : c < WARM ? 2 : c < HOT ? 3 : 4;
-    }
+    static int band(int c) { return c == UNKNOWN ? -1 : dev.ccnc.common.PackTemp.band(c); }
 
-    static int colour(int band) {
-        if (band < 0) return Skin.sub();
-        return COLOURS[band] != 0 ? COLOURS[band] : Palette.ACCENT;
-    }
+    static int colour(int band) { return dev.ccnc.common.PackTemp.colour(band, Skin.sub()); }
 
     /**
      * The XEV_MIN_BATT_TEMP value as degrees C, or UNKNOWN when out of the pack's range. One signed byte, which may
@@ -191,6 +181,24 @@ final class EvConditioning {
         return u.known(key) == -1 && dev.ccnc.settings.ConditioningService.hevFlag(x, "EV_BATTERYCONDITIONING") == 0;
     }
 
+    /**
+     * The car has the Battery Conditioning tab and can start it from here: the stock EV app's table lists the Battery
+     * Conditioning Mode switch (EvSection.isConditioning, as the tab is made) and unsupported() is false. ccNC Home's
+     * Quick Control only offers its Battery Conditioning widget then (VoiceReceiver, ev.condition_status).
+     */
+    static boolean offered(Context x, VehicleSectionUsm u) {
+        boolean listed = false;
+        for (VehicleSectionUsm.Node m : u.menus()) if (lists(u, m)) { listed = true; break; }
+        return listed && !unsupported(x, u, KEY);
+    }
+
+    private static boolean lists(VehicleSectionUsm u, VehicleSectionUsm.Node n) {
+        if (n.key != 0 && EvSection.isConditioning(n)) return true;
+        if (n.key != 0 && n.key >= 10000) return false;   // a setting, not a menu
+        for (VehicleSectionUsm.Node k : u.visible(n)) if (lists(u, k)) return true;
+        return false;
+    }
+
     /** EV_RDY readable and not 1 (as EV Routing's Precondition reads it); unreadable never blocks. */
     static boolean notReady(Context x) {
         int r = dev.ccnc.settings.ConditioningService.hevFlag(x, "EV_RDY");
@@ -235,7 +243,6 @@ final class EvConditioning {
     /** Battery outline with a thermometer, ccNC line style: the pack fills by band, heat lines while conditioning. */
     private static final class Icon extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF r = new RectF();
         private int band = -1, colour = 0xFF888888;
         private boolean running;
 
@@ -247,50 +254,7 @@ final class EvConditioning {
         }
 
         @Override protected void onDraw(Canvas cv) {
-            float w = getWidth(), h = getHeight(), s = 3f;
-            int line = Skin.fg();
-            // body
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(s);
-            p.setColor(line);
-            r.set(s, h * 0.18f, w * 0.66f, h * 0.82f);
-            cv.drawRoundRect(r, 5, 5, p);
-            p.setStyle(Paint.Style.FILL);
-            r.set(w * 0.66f + 1, h * 0.38f, w * 0.66f + 6, h * 0.62f);
-            cv.drawRoundRect(r, 2, 2, p);
-            // charge-like fill: how ready the pack is (Cold 1 of 5 .. Normal full .. Hot full)
-            if (band >= 0) {
-                int[] fill = {1, 3, 5, 5, 5};
-                float x0 = s + 4, x1 = w * 0.66f - 4, seg = (x1 - x0) / 5f;
-                p.setColor(colour);
-                for (int i = 0; i < fill[band]; i++) {
-                    r.set(x0 + i * seg + 1, h * 0.18f + 6, x0 + (i + 1) * seg - 2, h * 0.82f - 6);
-                    cv.drawRect(r, p);
-                }
-            }
-            // thermometer, right of the terminal
-            float tx = w * 0.88f, top = h * 0.08f, bulbY = h * 0.78f, rad = h * 0.12f;
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(2.5f);
-            p.setColor(line);
-            r.set(tx - rad * 0.55f, top, tx + rad * 0.55f, bulbY - rad * 0.6f);
-            cv.drawRoundRect(r, rad, rad, p);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(band >= 0 ? colour : line);
-            cv.drawCircle(tx, bulbY, rad, p);
-            float level = band < 0 ? 0.3f : new float[]{0.2f, 0.4f, 0.6f, 0.8f, 1f}[band];
-            r.set(tx - rad * 0.25f, bulbY - (bulbY - top - rad * 0.6f) * level, tx + rad * 0.25f, bulbY);
-            cv.drawRect(r, p);
-            // conditioning: three heat lines above the pack
-            if (running) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(2.5f);
-                p.setColor(Palette.ACCENT);
-                for (int i = 0; i < 3; i++) {
-                    float cx = w * (0.14f + i * 0.18f);
-                    cv.drawLine(cx, 0, cx, h * 0.12f, p);
-                }
-            }
+            dev.ccnc.common.PackTemp.icon(cv, p, 0, 0, getWidth(), getHeight(), 1f, band, colour, running, Skin.fg());
         }
     }
 
@@ -322,6 +286,44 @@ final class EvConditioning {
         /** True for the first 6 s after the page opened with no reading: the first answer may still come. */
         static boolean waiting() { return !Demo.on() && System.currentTimeMillis() - since < 6000; }
 
+        /** Keeps the temperature coming for 30 s with no page open: ccNC Home's widget asks every few seconds
+         *  (VoiceReceiver, ev.condition_status). Asks the car at most every 9 s, as the page does. */
+        static synchronized void keep(final Context c) {
+            keepUntil = SystemClock.elapsedRealtime() + KEEP_MS;
+            UI.removeCallbacks(RELEASE);
+            UI.postDelayed(RELEASE, KEEP_MS + 1000);
+            if (Demo.on()) return;
+            // The cluster and its listener are made on the UI thread, as the page makes them (the caller is a short-lived
+            // receiver thread with no Looper).
+            UI.post(new Runnable() { @Override public void run() {
+                synchronized (Temp.class) {
+                    boolean fresh = listener == null;
+                    try {
+                        if (cluster == null) cluster = Bridge.cluster(c.getApplicationContext());
+                        if (listener == null) listener = Bridge.listen(cluster);
+                    } catch (Throwable t) { Log.w(TAG, "ev: no NavigationCluster: " + t); }
+                    if (fresh && watcher == null) since = System.currentTimeMillis();
+                    if (fresh || SystemClock.elapsedRealtime() - asked >= 9000) request();
+                }
+            } });
+        }
+
+        private static final long KEEP_MS = 30000;
+        private static long keepUntil, asked;
+        private static final Runnable RELEASE = new Runnable() { @Override public void run() {
+            synchronized (Temp.class) {
+                if (watcher != null || SystemClock.elapsedRealtime() < keepUntil) return;   // the page (or a newer keep) has it
+                unlisten();
+            }
+        } };
+
+        private static void unlisten() {
+            if (cluster != null && listener != null) {
+                try { Bridge.unlisten(cluster, listener); } catch (Throwable t) { Log.w(TAG, "ev: removeListener failed: " + t); }
+            }
+            listener = null;
+        }
+
         static synchronized void start(Context c, Runnable w) {
             watcher = w;
             if (Demo.on()) return;
@@ -337,14 +339,13 @@ final class EvConditioning {
         static synchronized void stop(Runnable w) {
             if (watcher != w) return;
             watcher = null;
-            if (cluster != null && listener != null) {
-                try { Bridge.unlisten(cluster, listener); } catch (Throwable t) { Log.w(TAG, "ev: removeListener failed: " + t); }
-            }
-            listener = null;
+            if (SystemClock.elapsedRealtime() < keepUntil) return;   // Home's widget still wants it: RELEASE ends it
+            unlisten();
         }
 
         static synchronized void request() {
             if (cluster == null || listener == null) return;
+            asked = SystemClock.elapsedRealtime();
             try { Bridge.ask(cluster); } catch (Throwable t) { Log.w(TAG, "ev: battery info request failed: " + t); }
         }
 
