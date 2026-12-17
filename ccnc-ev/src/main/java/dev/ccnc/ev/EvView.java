@@ -231,7 +231,7 @@ final class EvView extends View {
         String rate = soc < 0 ? "--" : String.valueOf(soc);
         float w = width(rate, 78f, Fonts.SEMIBOLD) + 8f + width("%", 56f, Fonts.REGULAR) + (chg ? 54f : 0f);
         float x = gx + 262f - w / 2f, base = gy + 50f + 65f;
-        if (chg) { img(c, "ev_ic_main_charging", x, gy + 50f, 32f, 62f, false); x += 54f; postInvalidateDelayed(40); }
+        if (chg) { img(c, "ev_ic_main_charging", x, gy + 50f, 32f, 62f, false); x += 54f; removeCallbacks(homeTick); postDelayed(homeTick, 40); }
         txt(c, rate, x, base, 78f, NORMAL, Fonts.SEMIBOLD, Paint.Align.LEFT);
         txt(c, "%", x + width(rate, 78f, Fonts.SEMIBOLD) + 8f, base, 56f, NORMAL, Fonts.REGULAR, Paint.Align.LEFT);
         if (chg) {
@@ -553,6 +553,8 @@ final class EvView extends View {
     /** One redraw chain for the ring animation (a data invalidate in between doesn't start a second one). */
     private final android.graphics.Rect ringDirty = new android.graphics.Rect();
     private final Runnable ringTick = new Runnable() { @Override public void run() { invalidate(ringDirty); } };
+    /** Home's charging sweep: one pending redraw at a time, like ringTick. */
+    private final Runnable homeTick = new Runnable() { @Override public void run() { invalidate(); } };
     /** Charging Now's right-hand texts, rebuilt only when the snapshot or the minute changes (not every frame). */
     private Object liveKey;
     private long liveMinute = -1;
@@ -774,7 +776,7 @@ final class EvView extends View {
         liveTileCount = n;
     }
 
-    @Override protected void onDetachedFromWindow() { removeCallbacks(ringTick); super.onDetachedFromWindow(); }
+    @Override protected void onDetachedFromWindow() { removeCallbacks(ringTick); removeCallbacks(homeTick); super.onDetachedFromWindow(); }
 
     private void tabs(Canvas c) {
         // HButton 126 x 66, spacing 74, row centred in the 96 px bottom bar.
