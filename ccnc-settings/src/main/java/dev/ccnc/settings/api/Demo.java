@@ -88,6 +88,14 @@ public final class Demo {
         DEFAULTS.put("USMManager#Cluster_ThemeCount", 3);
         DEFAULTS.put("USMManager#Lights_AmbientAIVoice", 2);
         DEFAULTS.put("UserProfileManager#UserType", 0);
+        DEFAULTS.put("USMManager#HUD_Height", 9);          // raw 0..19
+        DEFAULTS.put("USMManager#HUD_Rotation", 0);        // centre
+        DEFAULTS.put("USMManager#HUD_Brightness", 12);
+        DEFAULTS.put("HEVManager#st34", 200);              // TARGET_SOC_SLOW (AC) 100 %
+        DEFAULTS.put("HEVManager#st35", 160);              // TARGET_SOC_QUICK (DC) 80 %
+        DEFAULTS.put("MicomAudioManager#snd61", 1);        // Meridian Imaging
+        DEFAULTS.put("MicomAudioManager#snd62", 2);        // Meridian Immersion
+        DEFAULTS.put("MicomAudioManager#snd63", 2);        // Meridian Intelli-Q: Moderate
 
         // Settings.System keys the sections read
         DEFAULTS.put("sys.androidauto_information", 1);
@@ -254,6 +262,15 @@ public final class Demo {
                     if (m.equals("setSound")) { put(k("snd" + ((Number) a[0]).intValue()), a[1]); return null; }
                     if (m.equals("setBassMidTreb")) { put(k("snd8"), a[0]); put(k("snd9"), a[1]); put(k("snd10"), a[2]); return null; }
                     if (m.equals("setFadeBalance")) { put(k("snd5"), a[0]); put(k("snd6"), a[1]); return null; }
+                }
+                if ("HEVManager".equals(simple)) {
+                    if (m.equals("getHEVStatus")) return Integer.valueOf(Demo.getInt(k("st" + ((Number) a[0]).intValue()), -1));
+                    if (m.equals("setTargetSOCext")) {   // (AC, DC, GPS, Winter) in 0.5 % units, 255 = unchanged
+                        int ac = ((Number) a[0]).intValue(), dc = ((Number) a[1]).intValue();
+                        if (ac != 255) put(k("st34"), ac);
+                        if (dc != 255) put(k("st35"), dc);
+                        return null;
+                    }
                 }
                 if ("VideoSetupManager".equals(simple) && (m.equals("setUserBrightness") || m.equals("setManualBrightness"))) {
                     put(k("LastManualBrightLevel"), a[0]);

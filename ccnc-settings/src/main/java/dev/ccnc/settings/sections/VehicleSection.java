@@ -17,9 +17,10 @@ import dev.ccnc.settings.sections.VehicleSectionUsm.Node;
  * Vehicle (stock classId com.android.vehiclesettings.VehicleSetting). Left list = the stock Vehicle Settings
  * menus this car has (stock order and feature checks, see VehicleSectionUsm), right = their items from the stock
  * app's item table, with values read / changed through the stock app's smart-control receiver (USM path).
- * Level items (4xxxx: e.g. a volume or brightness step) are shown READ ONLY: their valid range is not in the stock
- * table, and a safety-related level must not be written outside it. A stock group whose children this car doesn't
- * report is left out.
+ * Level items (4xxxx: e.g. a volume or brightness step) get a slider only when the stock answer gives their range
+ * (minValue / maxValue); otherwise they're READ ONLY, since a safety-related level must not be written outside its
+ * range. The head-up display's image Height / Rotation / Brightness aren't in the stock table: HudPosition adds them
+ * to the Head-Up Display tab. A stock group whose children this car doesn't report is left out.
  * Nothing opens the stock Vehicle Settings screen. These are driving / safety systems: every write is the stock
  * app's own (its smart-control receiver calls USMManager), and nothing is written unless a row is tapped.
  * Writes are NOT tested on the car.
@@ -31,6 +32,8 @@ public final class VehicleSection extends Section {
 
     /** Stock left-menu order (uiUtils.checkFirstViewType): DA, DM, ECO, ASD, HUD, Cluster, Climate, Seat, Light, Door, DKey, Conv. */
     private static final int[] ORDER = {3315, 3316, 3318, 3326, 3314, 3321, 3317, 3323, 3319, 3320, 3324, 3322};
+
+    private static final int HUD = 3314;
 
     /** ccNC Driver Assistance art (guide area) per stock DA group (item key in the stock table). */
     private static final Map<Integer, String> DA_ART = new HashMap<Integer, String>();
@@ -54,10 +57,14 @@ public final class VehicleSection extends Section {
                 if (m.minor != minor || m.minor == 3324 && dkDone) continue;
                 Boolean ok = u.menuSupported(minor);
                 // stock check decides; if it can't run here, the stock getters' answers do
-                if (Boolean.FALSE.equals(ok) || ok == null && u.visible(m).isEmpty()) continue;
+                boolean items = !u.visible(m).isEmpty();
+                if (Boolean.FALSE.equals(ok) || ok == null && !items) continue;
                 if (m.minor == 3324) { if (u.visible(m).isEmpty()) continue; dkDone = true; }
                 c.tab(title(c, u, m), new Fn.Build() {
-                    @Override public void build(Page p) { fill(u, p, m); }
+                    @Override public void build(Page p) {
+                        fill(u, p, m);
+                        if (m.minor == HUD) HudPosition.row(p);
+                    }
                 });
             }
         }
@@ -137,10 +144,17 @@ public final class VehicleSection extends Section {
                     } });
                 }
             } else if (k >= 40000 && k < 50000) {
-                // Level: shown with its value. The valid range of a level is not in the stock table, so it is not
-                // written from here (a safety-related level must not be set outside its range): read only.
-                final int v = u.value(k);
-                p.info(n.text, v < 0 ? null : String.valueOf(v));
+                // Level: a slider within the range the stock answer gave; without one it is not written from here
+                // (a safety-related level must not be set outside its range): read only.
+                if (u.hasRange(k)) {
+                    final int lo = u.min(k, 0), hi = u.max(k, 0);
+                    p.slider(n.text, lo, hi,
+                            new Fn.Int() { @Override public int get() { int v = u.value(k); return v < lo ? lo : v > hi ? hi : v; } },
+                            new Fn.SetInt() { @Override public void set(int v) { if (v >= lo && v <= hi) u.set(k, v); } });
+                } else {
+                    final int v = u.value(k);
+                    p.info(n.text, v < 0 ? null : String.valueOf(v));
+                }
             } else if (k < 10000) {
                 if (!u.visible(n).isEmpty())
                     p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) { fill(u, q, n); } });
