@@ -212,8 +212,10 @@ public final class MainActivity extends Activity {
             float y = r.name.trim().isEmpty() ? 220 : 262;
             p.setTextSize(28);
             int shown = 0;
-            for (Model.Step s : r.steps) {
-                if (shown == 4) { p.setColor(Palette.alpha(Look.sub(), (int) (255 * a))); c.drawText("+" + (r.steps.size() - 4) + " More", x, y, p); break; }
+            List<Model.Step> lines = new ArrayList<Model.Step>();
+            for (Model.Step s : r.steps) if (!s.type.equals("end")) lines.add(s);
+            for (Model.Step s : lines) {
+                if (shown == 4) { p.setColor(Palette.alpha(Look.sub(), (int) (255 * a))); c.drawText("+" + (lines.size() - 4) + " More", x, y, p); break; }
                 p.setColor(Palette.alpha(Look.sub(), (int) (255 * a)));
                 c.drawCircle(x + 6, y - 9, 4, p);
                 p.setColor(Palette.alpha(Look.fg(), (int) (230 * a)));

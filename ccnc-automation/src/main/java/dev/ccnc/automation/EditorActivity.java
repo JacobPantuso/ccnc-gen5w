@@ -146,12 +146,15 @@ public final class EditorActivity extends Activity {
             del.divider = false;
         }
 
+        int n = 0;
         for (int i = 0; i < r.steps.size(); i++) {
             final int idx = i;
             final Model.Step s = r.steps.get(i);
-            row(steps, Text.icon(s), (i + 1) + ".  " + Text.step(s), null, new View.OnClickListener() { @Override public void onClick(View v) { stepMenu(idx); } });
+            boolean mark = s.type.equals("else") || s.type.equals("end");
+            Views.Row row = row(steps, Text.icon(s), (mark ? "" : ++n + ".  ") + Text.step(s), null, new View.OnClickListener() { @Override public void onClick(View v) { stepMenu(idx); } });
+            row.indent = Model.depth(r.steps, i);
         }
-        Views.Row add = row(steps, null, "Add Step", null, new View.OnClickListener() { @Override public void onClick(View v) { addStep(); } });
+        Views.Row add = row(steps, null, "Add Step", null, new View.OnClickListener() { @Override public void onClick(View v) { addStep(r.steps.size()); } });
         add.divider = false;
     }
 
@@ -226,23 +229,75 @@ public final class EditorActivity extends Activity {
 
     // ---- Do ----
 
+    /**
+     * A step's menu. Moving a step past an If / Otherwise / End If line moves it into or out of that block; the lines
+     * themselves stay in order, so a block can't break.
+     */
     private void stepMenu(final int i) {
+        final Model.Step s = r.steps.get(i);
+        final String y = s.type;
         List<String> o = new ArrayList<String>();
-        o.add("Change");
-        if (i > 0) o.add("Move Up");
-        if (i < r.steps.size() - 1) o.add("Move Down");
-        o.add("Remove");
+        if (y.equals("if")) {
+            o.add("Change");
+            o.add("Add Step Inside");
+            int[] b = Model.block(r.steps, i);
+            if (b[0] < 0 && b[1] >= 0) o.add("Add Otherwise");
+            o.add("Remove If");
+        } else if (y.equals("else")) {
+            o.add("Add Step Here");
+            o.add("Remove Otherwise");
+        } else if (y.equals("end")) {
+            o.add("Add Step After");
+        } else {
+            o.add("Change");
+            o.add("Add Step Below");
+            if (i > 0) o.add("Move Up");
+            if (i < r.steps.size() - 1) o.add("Move Down");
+            o.add("Remove");
+        }
         final String[] labels = o.toArray(new String[0]);
-        Pick.options(this, Text.step(r.steps.get(i)), labels, -1, new Pick.Int() { @Override public void set(int k) {
+        Pick.options(this, Text.step(s), labels, -1, new Pick.Int() { @Override public void set(int k) {
             String what = labels[k];
-            if (what.equals("Change")) edit(r.steps.get(i), false);
+            if (what.equals("Change")) edit(s, -1);
+            else if (what.startsWith("Add Step")) addStep(i + 1);
+            else if (what.equals("Add Otherwise")) { int end = Model.block(r.steps, i)[1]; if (end > 0) { r.steps.add(end, new Model.Step("else", 0, "")); changed(); } }
             else if (what.equals("Move Up")) { Collections.swap(r.steps, i, i - 1); changed(); }
             else if (what.equals("Move Down")) { Collections.swap(r.steps, i, i + 1); changed(); }
+            else if (what.equals("Remove If")) removeBlock(i);
+            else if (what.equals("Remove Otherwise")) removeOtherwise(i);
             else { r.steps.remove(i); changed(); }
         } });
     }
 
-    private void addStep() {
+    /** Removes the If block at {@code i} with the steps in it (asks first when it has any). */
+    private void removeBlock(final int i) {
+        int end = Model.block(r.steps, i)[1];
+        final int last = end < 0 ? r.steps.size() - 1 : end;
+        Runnable go = new Runnable() { @Override public void run() { r.steps.subList(i, last + 1).clear(); changed(); } };
+        confirm(i, last, "Remove the If and its steps?", go);
+    }
+
+    /** Removes the Otherwise at {@code i} with the steps after it, up to End If. */
+    private void removeOtherwise(final int i) {
+        int open = Model.opener(r.steps, i);
+        int end = open < 0 ? -1 : Model.block(r.steps, open)[1];
+        final int last = end < 0 ? r.steps.size() - 1 : end - 1;   // no End If: its steps run to the end of the list
+        Runnable go = new Runnable() { @Override public void run() { r.steps.subList(i, last + 1).clear(); changed(); } };
+        confirm(i, last, "Remove Otherwise and its steps?", go);
+    }
+
+    /** Runs {@code go} at once when lines {@code from}..{@code to} are only If / Otherwise / End If, else after a question. */
+    private void confirm(int from, int to, String q, final Runnable go) {
+        boolean steps = false;
+        for (int k = from; k <= to; k++) if (!Model.marker(r.steps.get(k))) steps = true;
+        if (!steps) { go.run(); return; }
+        new dev.ccnc.common.Popup(this, q, null).buttons(new String[]{"Cancel", "Remove"}, new dev.ccnc.common.Popup.Pick() {
+            @Override public void onPick(int k) { if (k == 1) go.run(); }
+        }).show();
+    }
+
+    /** Adds a step at {@code at} (the end: r.steps.size()). */
+    private void addStep(final int at) {
         final List<Integer> groups = new ArrayList<Integer>();
         boolean car = Signals.onCar(this);
         for (int g = 0; g < Text.GROUPS.length; g++) {
@@ -257,14 +312,21 @@ public final class EditorActivity extends Activity {
             for (int k = 0; k < list.length; k++) names[k] = (String) list[k][3];
             Pick.options(EditorActivity.this, Text.GROUPS[groups.get(i)], names, -1, new Pick.Int() { @Override public void set(int k) {
                 Model.Step s = new Model.Step((String) list[k][0], (Integer) list[k][1], (String) list[k][2]);
-                edit(s, true);
+                edit(s, at);
             } });
         } });
     }
 
-    /** Asks for the step's values, then adds it (new) or saves it. */
-    private void edit(final Model.Step s, final boolean add) {
-        final Runnable done = new Runnable() { @Override public void run() { if (add) r.steps.add(s); changed(); } };
+    /** Asks for the step's values, then adds it at {@code at} (a new one; an If comes with Otherwise and End If) or saves it (-1). */
+    private void edit(final Model.Step s, final int at) {
+        final Runnable done = new Runnable() { @Override public void run() {
+            if (at >= 0) {
+                int p = Math.min(at, r.steps.size());
+                r.steps.add(p, s);
+                if (s.type.equals("if")) { r.steps.add(p + 1, new Model.Step("else", 0, "")); r.steps.add(p + 2, new Model.Step("end", 0, "")); }
+            }
+            changed();
+        } };
         final String y = s.type;
         final String[] onOff = {"On", "Off"};
         if (y.equals("climate")) Pick.options(this, "Climate", new String[]{"On (Auto)", "Off"}, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
@@ -311,6 +373,18 @@ public final class EditorActivity extends Activity {
             s.s = t; done.run();
         } });
         else if (y.equals("app")) pickApp(s, done);
+        else if (y.equals("if")) {
+            if (s.s.equals("night") || s.s.equals("day"))
+                Pick.options(this, "Day or Night", new String[]{"If It's Night", "If It's Day"}, s.s.equals("day") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
+                    s.s = i == 0 ? "night" : "day"; done.run();
+                } });
+            else Pick.options(this, "Outside Temperature", new String[]{"Above", "Below"}, s.s.equals("below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
+                final String dir = i == 0 ? "above" : "below";
+                Pick.number(EditorActivity.this, i == 0 ? "Outside Above" : "Outside Below", -30, 45, 1, Math.round(s.a / 10f), new Views.Stepper.Show() {
+                    @Override public String text(int c) { return Text.degrees(c * 10); }
+                }, new Pick.Int() { @Override public void set(int c) { s.s = dir; s.a = c * 10; done.run(); } });
+            } });
+        }
     }
 
     private static Views.Stepper.Show plain() { return new Views.Stepper.Show() { @Override public String text(int v) { return String.valueOf(v); } }; }

@@ -343,7 +343,8 @@ public final class Runner extends Service {
         int was = outsideTenths;
         if (was == Integer.MIN_VALUE && since("outside_at") != 0) was = Store.misc(this).getInt("outside", was);   // restarted
         outsideTenths = tenths;
-        Store.misc(this).edit().putInt("outside", tenths).putLong("outside_at", SystemClock.elapsedRealtime()).apply();
+        Store.misc(this).edit().putInt("outside", tenths).putLong("outside_at", SystemClock.elapsedRealtime())
+                .putLong("outside_wall", System.currentTimeMillis()).apply();
         for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
             if (!r.on || !r.when.type.equals("outside")) continue;
             int limit = r.when.b * 10;
@@ -351,6 +352,24 @@ public final class Runner extends Service {
             boolean now = above ? tenths > limit : tenths < limit;
             boolean before = was != Integer.MIN_VALUE && (above ? was > limit : was < limit);
             if (now && !before) trigger(r);
+        }
+    }
+
+    /**
+     * The weather temperature (tenths C) for an "if" step: the last reading, one from the last 3 h, or a new one
+     * asked for (up to 45 s: at start-up the weather comes a little after the car); null if none. Off the runner thread.
+     */
+    static Integer outsideNow(Context c) {
+        long end = SystemClock.elapsedRealtime() + 45000;
+        boolean asked = false;
+        while (true) {
+            // the reading kept with its time (outside() writes both), so an old one in memory isn't used either
+            android.content.SharedPreferences m = Store.misc(c);
+            long at = m.getLong("outside_wall", 0);
+            if (at > 0 && Math.abs(System.currentTimeMillis() - at) < 3 * 3600000L) return m.getInt("outside", 0);
+            if (!asked) { c.sendBroadcast(new Intent("com.hkmc.intent.action.request_weather_update")); asked = true; }
+            if (SystemClock.elapsedRealtime() > end) return null;
+            SystemClock.sleep(1000);
         }
     }
 
@@ -455,7 +474,26 @@ public final class Runner extends Service {
         new Thread(new Runnable() { @Override public void run() {
             int failed = 0;
             Log.i(Store.TAG, "running \"" + r.title() + "\"");
+            // If blocks: per level, the condition (1 true, 0 false, -1 not tested: run neither side) and which side we're on
+            int[] cond = new int[r.steps.size() + 1];
+            boolean[] otherwise = new boolean[cond.length];
+            int depth = 0;
             for (Model.Step s : r.steps) {
+                boolean active = true;
+                for (int k = 0; k < depth; k++) if (cond[k] < 0 || (cond[k] == 1) == otherwise[k]) { active = false; break; }
+                if (s.type.equals("if")) {
+                    int v = -1;
+                    if (active) {
+                        Boolean b = Actions.test(c, s);
+                        if (b == null) { failed++; Log.i(Store.TAG, "  " + Text.step(s) + ": failed: no weather reading"); }
+                        else { v = b ? 1 : 0; Log.i(Store.TAG, "  " + Text.step(s) + ": " + b); }
+                    }
+                    cond[depth] = v; otherwise[depth] = false; depth++;
+                    continue;
+                }
+                if (s.type.equals("else")) { if (depth > 0) otherwise[depth - 1] = true; continue; }
+                if (s.type.equals("end")) { if (depth > 0) depth--; continue; }
+                if (!active) continue;
                 Actions.Result res = Actions.run(c, s);
                 Log.i(Store.TAG, "  " + Text.step(s) + ": " + res);
                 if (!res.ok) failed++;

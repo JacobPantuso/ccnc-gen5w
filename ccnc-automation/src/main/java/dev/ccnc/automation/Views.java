@@ -64,6 +64,8 @@ final class Views {
         /** null: a chevron (opens something); true / false: a switch. */
         Boolean toggle;
         boolean warn, divider = true, chevron = true;
+        /** Nesting level inside If blocks: shifts the row's content right. */
+        int indent;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final RectF r = new RectF();
 
@@ -81,7 +83,7 @@ final class Views {
         @Override public boolean performClick() { Chrome.beep(getContext()); return super.performClick(); }
 
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), x = 36;
+            float w = getWidth(), h = getHeight(), x = 36 + Math.min(indent, 3) * 56;
             if (isPressed()) { p.setStyle(Paint.Style.FILL); p.setColor(Look.press()); c.drawRect(0, 0, w, h, p); }
             if (icon != null) {
                 Bitmap b = Art.icon(getContext(), icon);

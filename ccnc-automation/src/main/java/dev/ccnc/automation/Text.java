@@ -96,7 +96,7 @@ final class Text {
 
     // ---- steps ----
 
-    static final String[] GROUPS = {"Climate", "Seats and Wheel", "Media", "Battery", "Other"};
+    static final String[] GROUPS = {"Climate", "Seats and Wheel", "Media", "Battery", "Other", "If"};
 
     /** Per group: type, a, s, label (a and s are the defaults the step starts with). */
     static final Object[][][] STEPS = {
@@ -127,6 +127,11 @@ final class Text {
                     {"wait", 30, "", "Wait"},
                     {"notice", 0, "", "Show a Notice"},
                     {"app", 0, "", "Open an App"},
+            },
+            {
+                    // a: whole degrees C x 10; s: above / below / night / day
+                    {"if", 200, "above", "Outside Temperature"},
+                    {"if", 0, "night", "Day or Night"},
             },
     };
 
@@ -172,6 +177,13 @@ final class Text {
         if (y.equals("app")) return "Open " + (x.t.isEmpty() ? "an App" : x.t);
         if (y.equals("notice")) return x.s.isEmpty() ? "Show a Notice" : "Notice · “" + x.s + "”";
         if (y.equals("wait")) return "Wait " + duration(x.a);
+        if (y.equals("if")) {
+            if (x.s.equals("night")) return "If It's Night";
+            if (x.s.equals("day")) return "If It's Day";
+            return "If Outside " + (x.s.equals("below") ? "Below " : "Above ") + degrees(x.a);
+        }
+        if (y.equals("else")) return "Otherwise";
+        if (y.equals("end")) return "End If";
         return y;
     }
 
@@ -189,6 +201,8 @@ final class Text {
         if (y.equals("app")) return "general";
         if (y.equals("notice")) return "notifications";
         if (y.equals("wait")) return "calendar";
+        if (y.equals("if")) return x.s.equals("night") || x.s.equals("day") ? "display" : "weather";
+        if (y.equals("else") || y.equals("end")) return null;
         return "climate";
     }
 }

@@ -87,6 +87,40 @@ final class Model {
         }
     }
 
+    /** If / Otherwise / End If: the markers of a condition block in the flat step list. */
+    static boolean marker(Step s) { return s.type.equals("if") || s.type.equals("else") || s.type.equals("end"); }
+
+    /** For the "if" at {@code i}: {its "else" or -1, its "end" or -1}. */
+    static int[] block(List<Step> l, int i) {
+        int depth = 0, otherwise = -1;
+        for (int k = i + 1; k < l.size(); k++) {
+            String y = l.get(k).type;
+            if (y.equals("if")) depth++;
+            else if (y.equals("else") && depth == 0) otherwise = k;
+            else if (y.equals("end")) { if (depth == 0) return new int[]{otherwise, k}; depth--; }
+        }
+        return new int[]{otherwise, -1};
+    }
+
+    /** The "if" that the "else" or "end" at {@code i} belongs to, or -1. */
+    static int opener(List<Step> l, int i) {
+        int depth = 0;
+        for (int k = i - 1; k >= 0; k--) {
+            String y = l.get(k).type;
+            if (y.equals("end")) depth++;
+            else if (y.equals("if")) { if (depth == 0) return k; depth--; }
+        }
+        return -1;
+    }
+
+    /** How deep the step at {@code i} is nested (its own "else" / "end" at the level of their "if"). */
+    static int depth(List<Step> l, int i) {
+        int d = 0;
+        for (int k = 0; k < i; k++) { String y = l.get(k).type; if (y.equals("if")) d++; else if (y.equals("end")) d = Math.max(0, d - 1); }
+        String y = l.get(i).type;
+        return y.equals("else") || y.equals("end") ? Math.max(0, d - 1) : d;
+    }
+
     static final class Routine {
         long id;
         String name = "";

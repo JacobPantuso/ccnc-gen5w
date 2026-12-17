@@ -90,6 +90,14 @@ final class Actions {
         return new Result(false, "unknown step " + y);
     }
 
+    /** An "if" step: true / false, or null when it can't be told (no weather reading). */
+    static Boolean test(Context c, Model.Step s) {
+        if (s.s.equals("night") || s.s.equals("day")) return (Signals.night(c) == 1) == s.s.equals("night");
+        Integer t = Runner.outsideNow(c);
+        if (t == null) return null;
+        return s.s.equals("below") ? t < s.a : t > s.a;
+    }
+
     private static Boolean on(int a) { return a != 0; }
 
     /** The climate's sides: "both" for the temperature means both front zones; seats also have "rear". */
