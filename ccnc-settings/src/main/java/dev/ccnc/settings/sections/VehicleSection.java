@@ -44,7 +44,7 @@ public final class VehicleSection extends Section {
         DA_ART.put(53, "usm_da_005_02_sedan");                        // Driving Safety
     }
 
-    @Override public boolean ready(Context x) { return VehicleSectionUsm.get(x).anyAnswer(); }
+    @Override public boolean ready(Context x) { return VehicleSectionUsm.get(x).settled(); }
     @Override public void prepare(Context x) { VehicleSectionUsm.get(x).prepare(); }
 
     @Override public void build(Category c) {
@@ -62,8 +62,8 @@ public final class VehicleSection extends Section {
                 if (m.minor == 3324) { if (u.visible(m).isEmpty()) continue; dkDone = true; }
                 c.tab(title(c, u, m), new Fn.Build() {
                     @Override public void build(Page p) {
-                        fill(u, p, m);
-                        if (m.minor == HUD) HudPosition.row(p);
+                        // the HUD sliders go in the stock Display Control group when this car's table has one shown
+                        if (!fill(u, p, m) && m.minor == HUD) HudPosition.row(p);
                     }
                 });
             }
@@ -103,9 +103,10 @@ public final class VehicleSection extends Section {
         return false;
     }
 
-    /** One row per visible stock item under parent. */
-    private static void fill(final VehicleSectionUsm u, Page p, Node parent) {
+    /** Draws parent's items; true when the HUD sliders went into its Display Control group. */
+    private static boolean fill(final VehicleSectionUsm u, Page p, Node parent) {
         u.attach(p.host());
+        boolean hudDone = false;
         String art = parent.major == 3315 || parent.key == 14 || parent.key == 38 || parent.key == 40 || parent.key == 53 ? DA_ART.get(parent.key) : null;
         if (art != null) p.guide(art);
         for (final Node n : u.visible(parent)) {
@@ -156,11 +157,18 @@ public final class VehicleSection extends Section {
                     p.info(n.text, v < 0 ? null : String.valueOf(v));
                 }
             } else if (k < 10000) {
-                if (!u.visible(n).isEmpty())
-                    p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) { fill(u, q, n); } });
+                if (!u.visible(n).isEmpty()) {
+                    final boolean hud = !hudDone && parent.minor == HUD && HudPosition.isDisplayControl(p.context(), n.text);
+                    if (hud) hudDone = true;
+                    p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) {
+                        if (hud) HudPosition.sliders(q);
+                        fill(u, q, n);
+                    } });
+                }
                 // a group none of whose items this car reports: nothing to show
             }
         }
+        return hudDone;
     }
 
 }

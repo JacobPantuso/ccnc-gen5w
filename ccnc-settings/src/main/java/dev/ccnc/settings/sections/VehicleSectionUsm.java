@@ -142,7 +142,7 @@ final class VehicleSectionUsm {
             if (rw != null && System.currentTimeMillis() - rw[0] < 30000) {
                 if (v != rw[1]) refused(key, (int) rw[2]); else Log.w(TAG, "set " + key + " landed after result " + rw[2]);
             }
-            lastAnswer = System.currentTimeMillis();
+            lastAnswer = android.os.SystemClock.elapsedRealtime();
             Integer old = vals.put(key, v);
             if (old == null || old != v) { ui.removeCallbacks(refresh); ui.postDelayed(refresh, 150); }
         } catch (Throwable ignored) { }
@@ -184,20 +184,31 @@ final class VehicleSectionUsm {
     /** First open, off the UI thread: ask for the menus' values and wait for the answers (Section.prepare). */
     void prepare() {
         List<Node> ms = menus();
+        long start = android.os.SystemClock.elapsedRealtime();
         prefetch(ms);
-        if (!anyAnswer() && !ms.isEmpty()) awaitFirstAnswers();
+        if (!settled && !ms.isEmpty() && !dev.ccnc.settings.api.Demo.on()) awaitFirstAnswers(start);
+        if (!ms.isEmpty() || dev.ccnc.settings.api.Demo.on()) settled = true;   // no table yet: wait again next open
     }
 
-    /** First open: wait (max 2.5 s) until the stock app has answered the prefetch and gone quiet for 300 ms. */
-    void awaitFirstAnswers() {
-        long start = System.currentTimeMillis();
-        while (System.currentTimeMillis() - start < 2500) {
+    /**
+     * First open: wait (max 2.5 s) until the stock app has answered the prefetch and gone quiet for 300 ms. Only answers
+     * after start count: one asked earlier by another screen (the Quick Control battery tile asks Battery Conditioning)
+     * must not end the wait before the rest have come in.
+     */
+    private void awaitFirstAnswers(long start) {
+        while (android.os.SystemClock.elapsedRealtime() - start < 2500) {
             long la = lastAnswer;
-            if (la > 0 && System.currentTimeMillis() - la > 300) break;
+            if (la >= start && android.os.SystemClock.elapsedRealtime() - la > 300) break;
             try { Thread.sleep(50); } catch (InterruptedException e) { break; }
         }
-        Log.w(TAG, "answers: " + vals.size() + " after " + (System.currentTimeMillis() - start) + " ms");
+        Log.w(TAG, "answers: " + vals.size() + " after " + (android.os.SystemClock.elapsedRealtime() - start) + " ms");
     }
+
+    /** Set once prepare() has waited for the first full round of answers. */
+    private volatile boolean settled;
+
+    /** The page can be built: the first full round of answers is in (Section.ready). */
+    boolean settled() { return settled; }
 
     boolean anyAnswer() { return !vals.isEmpty(); }
 

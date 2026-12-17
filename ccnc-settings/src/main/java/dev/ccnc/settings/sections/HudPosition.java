@@ -45,30 +45,47 @@ final class HudPosition {
         return level(c, "getHUD_Height") > 0 || level(c, "getHUD_Brightness") > 0 || rotation(c) != Integer.MIN_VALUE;
     }
 
+    /** The stock HUD screen's "Display Control" title, in the car's language. */
+    static String title(Context x) {
+        return word(ButtonSectionStock.open(x, VehicleSectionUsm.PKG, null, null), "display_control", "Display Control");
+    }
+
+    /**
+     * The stock table's own Display Control group (its Height / Rotation / Brightness rows have no smart-control
+     * value, so only its auto-save check box shows): the sliders go in there instead of a second page of the same name.
+     */
+    static boolean isDisplayControl(Context x, String text) {
+        return text != null && text.trim().equalsIgnoreCase(title(x).trim());
+    }
+
     /** The Display Control row (a page with the three sliders), when the car reports any of them. */
     static void row(final Page p) {
         final Context x = p.context();
+        if (!any(x)) { Log.w(TAG, "hud: no height/rotation/brightness reported"); return; }
+        p.drill(title(x), null, new Fn.Build() { @Override public void build(Page q) { sliders(q); } });
+    }
+
+    /** Height / Rotation / Brightness sliders for the ones the car reports. */
+    static void sliders(final Page q) {
+        final Context x = q.context();
         if (!any(x)) { Log.w(TAG, "hud: no height/rotation/brightness reported"); return; }
         // ranges read from the Kia V016 screen; the raw values are logged so another build's can be checked
         Log.w(TAG, "hud: raw height " + raw(x, "getHUD_Height") + " rotation " + raw(x, "getHUD_Rotation")
                 + " brightness " + raw(x, "getHUD_Brightness"));
         final ButtonSectionStock s = ButtonSectionStock.open(x, VehicleSectionUsm.PKG, null, null);
-        String title = word(s, "display_control", "Display Control");
         final String h = word(s, "height", "Height"), r = word(s, "rotation", "Rotation"), b = word(s, "brightness", "Brightness");
-        p.drill(title, null, new Fn.Build() { @Override public void build(Page q) {
-            if (level(x, "getHUD_Height") > 0)
-                q.slider(h, 1, 20,
-                        new Fn.Int() { @Override public int get() { return level(x, "getHUD_Height"); } },
-                        new Fn.SetInt() { @Override public void set(int v) { write(x, "setHUD_Height", v - 1); } });
-            if (rotation(x) != Integer.MIN_VALUE)
-                q.slider(r, -5, 5,
-                        new Fn.Int() { @Override public int get() { int v = rotation(x); return v == Integer.MIN_VALUE ? 0 : v; } },
-                        new Fn.SetInt() { @Override public void set(int v) { if (v >= -5 && v <= 5) write(x, "setHUD_Rotation", rotationRaw(v)); } });
-            if (level(x, "getHUD_Brightness") > 0)
-                q.slider(b, 1, 20,
-                        new Fn.Int() { @Override public int get() { return level(x, "getHUD_Brightness"); } },
-                        new Fn.SetInt() { @Override public void set(int v) { write(x, "setHUD_Brightness", v - 1); } });
-        } });
+        if (level(x, "getHUD_Height") > 0)
+            q.slider(h, 1, 20,
+                    new Fn.Int() { @Override public int get() { return level(x, "getHUD_Height"); } },
+                    new Fn.SetInt() { @Override public void set(int v) { write(x, "setHUD_Height", v - 1); } });
+        if (rotation(x) != Integer.MIN_VALUE)
+            q.slider(r, -5, 5,
+                    new Fn.Int() { @Override public int get() { int v = rotation(x); return v == Integer.MIN_VALUE ? 0 : v; } },
+                    new Fn.SetInt() { @Override public void set(int v) { if (v >= -5 && v <= 5) write(x, "setHUD_Rotation", rotationRaw(v)); } });
+        if (level(x, "getHUD_Brightness") > 0)
+            q.slider(b, 1, 20,
+                    new Fn.Int() { @Override public int get() { return level(x, "getHUD_Brightness"); } },
+                    new Fn.SetInt() { @Override public void set(int v) { write(x, "setHUD_Brightness", v - 1); } });
     }
 
     private static void write(Context c, String setter, int raw) {

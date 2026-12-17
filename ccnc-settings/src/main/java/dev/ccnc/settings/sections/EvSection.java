@@ -31,7 +31,7 @@ public final class EvSection extends Section {
     private static final String EV3 = "com.hkmc.daudio.app.ev3";
     private static final int TARGET_SOC_SLOW = 0x22, TARGET_SOC_QUICK = 0x23;  // HEVManager$HEVFlag
 
-    @Override public boolean ready(Context x) { return VehicleSectionUsm.ev(x).anyAnswer(); }
+    @Override public boolean ready(Context x) { return VehicleSectionUsm.ev(x).settled(); }
     @Override public void prepare(Context x) { VehicleSectionUsm.ev(x).prepare(); }
 
     @Override public void build(Category c) {
