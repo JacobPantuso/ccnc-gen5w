@@ -85,6 +85,17 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
 
     @Override protected void onResume() { super.onResume(); resumed = true; }
 
+    /**
+     * Out of sight (another app in front, or home): the car's climate isn't read every 1.5 s for nothing. onStart starts
+     * the source again, which reads the car's state at once. Not in onPause: a new intent for the screen in front
+     * pauses it for a moment, and the panel would lose its readings each time.
+     */
+    private boolean sourceStopped;
+
+    @Override protected void onStart() { super.onStart(); if (sourceStopped) { sourceStopped = false; source.start(this); } }
+
+    @Override protected void onStop() { source.stop(); sourceStopped = true; super.onStop(); }
+
     @Override protected void onPause() { resumed = false; pausedAt = android.os.SystemClock.uptimeMillis(); super.onPause(); }
 
     /** What the patched stock climate service sends for the car's seat and climate buttons (ccnc.climatebtn). */

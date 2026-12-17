@@ -27,6 +27,7 @@ final class DatcSource implements Climate.Source {
 
     // IDATCService transaction codes.
     static final int T_REGISTER = 0x1;
+    static final int T_UNREGISTER = 0x2;
     static final int T_GET_CLIMATE_TYPE = 0x1f;
     static final int T_GET_CLIMATE_INFO = 0x26;
     static final int T_IS_UNIT_CELSIUS = 0x6;
@@ -91,7 +92,7 @@ final class DatcSource implements Climate.Source {
     private IBinder service;
     private Listener listenerCb;
     private final Climate.State state = new Climate.State();
-    private boolean connected;
+    private boolean connected, registered;
 
     /**
      * Everything that talks to the car (polling, the climate and seat services, sending changes) runs on this one
@@ -486,6 +487,7 @@ final class DatcSource implements Climate.Source {
                 d.writeStrongBinder(listener);
                 service.transact(T_REGISTER, d, r, 0);
                 r.readException();
+                registered = true;
             } finally {
                 d.recycle();
                 r.recycle();
@@ -530,9 +532,32 @@ final class DatcSource implements Climate.Source {
     @Override public void stop() {
         listenerCb = null;
         if (worker != null) worker.removeCallbacks(poll);       // stop polling; changes already queued are still sent
+        unregister();
         if (workerThread != null) workerThread.quitSafely();
         workerThread = null;
         worker = null;
+    }
+
+    /**
+     * Off the car's listener list, as Home's QuickClimate does when it stops (start() registers again). On the caller's
+     * thread, like the registration in start(), so a start() right after a stop() can't be undone by it.
+     */
+    private void unregister() {
+        if (!registered || service == null) return;
+        registered = false;
+        Parcel d = Parcel.obtain(), r = Parcel.obtain();
+        try {
+            d.writeInterfaceToken(IFACE);
+            d.writeStrongBinder(listener);
+            d.writeStrongBinder(listener);
+            service.transact(T_UNREGISTER, d, r, 0);
+            r.readException();
+        } catch (Throwable t) {
+            Log.w(TAG, "unregister failed", t);
+        } finally {
+            d.recycle();
+            r.recycle();
+        }
     }
 
     @Override public boolean isVehicle() { return connected; }
