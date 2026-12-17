@@ -65,9 +65,9 @@ public final class MainActivity extends Activity {
         sc.setHorizontalScrollBarEnabled(false);
         sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
         row = new LinearLayout(this);
-        // the first card starts at the screen's edge, as the back / home pill under it does; the row scrolls under
-        // both edges and the fifth card peeks in at the right
-        row.setPadding(0, 34, 64 - GAP / 2, 0);
+        // the first card starts just in from the screen's edge (the back / home pill under it is flush); the row
+        // scrolls under both edges and the fifth card peeks in at the right
+        row.setPadding(GAP, 34, 64 - GAP / 2, 0);
         sc.addView(row);
         col.addView(sc, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
