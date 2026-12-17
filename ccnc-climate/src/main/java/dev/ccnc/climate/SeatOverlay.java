@@ -86,6 +86,7 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         shown = this;
 
         control = app.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("vehicle_control", true);
+        datc.setScreenControl(app.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("screen_control", false));
         source.start(this);
         if (!source.isVehicle()) { // no DATC service (bench, emulator): interactive demo
             source.stop();

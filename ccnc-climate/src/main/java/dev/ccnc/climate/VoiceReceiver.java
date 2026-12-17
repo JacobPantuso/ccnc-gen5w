@@ -19,7 +19,8 @@ import dev.ccnc.common.VoiceText;
  * out through the same paths as this app's own screen, and only while its Vehicle control switch is on:
  *  - seats and the steering wheel through USM (Usm), with the stock levels: a seat turned on without a level goes to
  *    its highest, as the stock seat button's first press does;
- *  - the front climate through DATC setFrontClimateControl, only on cars that allow it (supportFrontClimateControl).
+ *  - the front climate through DATC setFrontClimateControl, only on cars that allow it (supportFrontClimateControl),
+ *    or where the owner turned on Screen Control in ccNC Climate.
  *    On cars that don't (the climate is set with the car's own buttons), "I'm cold" and "I'm hot" use the driver's seat.
  * Answers with the sentence to say (result data), a card (result extras: title, sub, big) and a code: 1 done, 0 failed,
  * 2 not on this car or not allowed. Runs off the main thread; Android gives it 10 s. Replies in the command's language
@@ -78,7 +79,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
         if (cmd.equals("seat.heat") || cmd.equals("seat.vent")) return seats(c, usm, i, cmd.equals("seat.heat"));
         if (cmd.equals("wheel.heat")) return wheel(usm, i);
 
-        Front front = car ? Front.connect() : null;
+        Front front = car ? Front.connect(c) : null;
         boolean frontOk = car ? front != null && front.allowed : true;   // the emulator acts as a car that allows it
         if (cmd.equals("climate.warmer") || cmd.equals("climate.cooler")) {
             boolean up = cmd.equals("climate.warmer");
@@ -514,7 +515,8 @@ public final class VoiceReceiver extends BroadcastReceiver {
         IBinder svc;
         boolean allowed;
 
-        static Front connect() {
+        /** allowed: the car allows front control, or the owner turned on Screen Control in ccNC Climate (MainActivity). */
+        static Front connect(Context c) {
             try {
                 Method get = Class.forName("android.os.ServiceManager").getMethod("getService", String.class);
                 IBinder b = (IBinder) get.invoke(null, DatcSource.serviceName());
@@ -528,7 +530,9 @@ public final class VoiceReceiver extends BroadcastReceiver {
                     r.readException();
                     f.allowed = r.readInt() != 0;
                 } finally { d.recycle(); r.recycle(); }
-                Log.i(TAG, "voice: supportFrontClimateControl=" + f.allowed);
+                boolean screen = !f.allowed && c.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("screen_control", false);
+                Log.i(TAG, "voice: supportFrontClimateControl=" + f.allowed + (screen ? " screenControl=true" : ""));
+                f.allowed |= screen;
                 return f;
             } catch (Throwable t) {
                 Log.w(TAG, "voice: no DATC", t);
