@@ -7,7 +7,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: ["release/**", "ci/**", "feature/**", "fix/**"]
+    branches: [main, "release/**", "ci/**", "feature/**", "fix/**"]
   workflow_dispatch:
 
 permissions:
@@ -39,7 +39,7 @@ jobs:
 
       - name: Package descriptors (ids, depends, versions, short-desc ≤ 64 bytes)
         env:
-          REF_NAME: ${{ github.head_ref || github.ref_name }}
+          REF_NAME: ${{ github.base_ref || github.ref_name }}  # a PR is checked as the branch it goes into
         run: |
           case "$REF_NAME" in release/*) export RELEASE_VERSION="${REF_NAME#release/}";; esac
           python3 ci/check-packages.py

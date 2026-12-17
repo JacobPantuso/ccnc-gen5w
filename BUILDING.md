@@ -57,9 +57,8 @@ repository, and they never go into an artifact, a cache or a secret either.
   - that every APK is a car build signed with the release key
 
   GitHub runs it from the tagged commit, so it only works for releases tagged after CI is in the release line.
-  The "Run workflow" button (re-check a tag by hand) appears only once `release.yml` is on GitHub's default
-  branch. Until then, run `ci/verify-release.sh v<version> <folder>` locally on the files from
-  `gh release download`.
+  To re-check an older tag, use its "Run workflow" button on the Actions tab, or run
+  `ci/verify-release.sh v<version> <folder>` locally on the files from `gh release download`.
 
 Releases are still built locally with `mkgen5w.sh`, which refuses a tree where `ci/stub-assets.sh` has run. Push
 `release/<version>` and `v<version>`, then publish the release with the zips and one `SHA256SUMS`. It must list
