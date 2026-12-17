@@ -3,7 +3,13 @@ package dev.ccnc.automation;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -16,11 +22,14 @@ import java.util.List;
 
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
+import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Notice;
+import dev.ccnc.common.Palette;
 import dev.ccnc.common.Themes;
+import dev.ccnc.common.menu.Look;
 
 /**
- * One routine: When (the trigger, its details, a delay, conditions, the name) on the left, Do (the steps in order,
+ * One routine: its name in the header (tap to rename; Delete beside Run Now), When (the trigger, its details, a delay, conditions) on the left, Do (the steps in order,
  * Add Step) on the right. Every change is saved at once. A new routine is saved once it has a step; leaving one
  * without steps drops it. Run Now in the bottom row runs it as it is.
  */
@@ -29,6 +38,8 @@ public final class EditorActivity extends Activity {
     private int profile;
     private boolean saved;
     private LinearLayout when, steps;
+    private Title title;
+    private View delete;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -46,12 +57,23 @@ public final class EditorActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
-        col.addView(Chrome.topBar(this, saved ? "Edit Routine" : "New Routine"));
+        // the header is the routine's name (its trigger until it has one): tap it to rename
+        LinearLayout bar = Chrome.topBar(this, "");
+        title = new Title(this);
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(-2, -1);
+        tl.leftMargin = -title.pad;   // the text lines up where the bar's own title would be
+        bar.addView(title, tl);
+        col.addView(bar);
         LinearLayout cols = new LinearLayout(this);
         cols.setPadding(64, 30, 64, 120);
         when = column(cols, "When", 0.42f, 0);
         steps = column(cols, "Do", 0.58f, 24);
         col.addView(cols, new LinearLayout.LayoutParams(-1, -1));
+        delete = new DeletePill(this);
+        // right of the centred Run Now pill (260 wide), clear of now playing on the right (or back / home there in RHD)
+        FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(DeletePill.W, 90, Gravity.BOTTOM | Gravity.LEFT);
+        dl.leftMargin = getResources().getDisplayMetrics().widthPixels / 2 + 130 + 24;
+        root.addView(delete, dl);
         setContentView(root);
         Chrome.action(this, this, "Run Now", false, new Runnable() { @Override public void run() {
             if (r.steps.isEmpty()) { Notice.show(EditorActivity.this, "Add a step first."); return; }
@@ -83,6 +105,106 @@ public final class EditorActivity extends Activity {
         lp.leftMargin = left;
         cols.addView(panel, lp);
         return list;
+    }
+
+    private void rename() {
+        Pick.text(this, "Name", r.name, 30, new Pick.Str() { @Override public void set(String s) { r.name = s; changed(); } });
+    }
+
+    private void askDelete() {
+        new dev.ccnc.common.Popup(this, "Delete “" + r.title() + "”?", null).buttons(new String[]{"Cancel", "Delete"},
+                new dev.ccnc.common.Popup.Pick() { @Override public void onPick(int k) {
+                    if (k == 1) { Store.remove(EditorActivity.this, Store.listOf(r, profile), r.id); finish(); }
+                } }).show();
+    }
+
+    /** The header title: the routine's title and a pencil; tap to rename. */
+    private final class Title extends View {
+        final int pad;
+        private final float dp, max;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), ic = new Paint(Paint.ANTI_ALIAS_FLAG), hi = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path pen = new Path();
+        private final RectF rr = new RectF();
+
+        Title(Context c) {
+            super(c);
+            dp = c.getResources().getDisplayMetrics().density;
+            pad = (int) (10 * dp);
+            max = c.getResources().getDisplayMetrics().widthPixels * 0.2f;   // with the pencil, clear of the date in the middle
+            p.setTypeface(Fonts.get(c, Fonts.SEMIBOLD));
+            p.setTextSize(22 * c.getResources().getDisplayMetrics().scaledDensity);
+            ic.setStyle(Paint.Style.STROKE);
+            ic.setStrokeWidth(1.8f * dp);
+            ic.setStrokeJoin(Paint.Join.ROUND);
+            ic.setStrokeCap(Paint.Cap.ROUND);
+            setClickable(true);
+            setSoundEffectsEnabled(false);   // Chrome.beep is the sound
+            setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { Chrome.beep(EditorActivity.this); rename(); } });
+        }
+
+        private String text() { return Views.fit(p, r.title(), max); }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            setMeasuredDimension((int) (pad + p.measureText(text()) + 12 * dp + 18 * dp + pad), MeasureSpec.getSize(hs));
+        }
+
+        @Override public void setPressed(boolean pressed) { super.setPressed(pressed); invalidate(); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (isPressed()) { hi.setColor(Palette.PRESS); rr.set(0, h * 0.14f, w, h * 0.86f); c.drawRoundRect(rr, 12 * dp, 12 * dp, hi); }
+            String s = text();
+            p.setColor(Palette.TEXT);
+            Paint.FontMetrics fm = p.getFontMetrics();
+            c.drawText(s, pad, h / 2 - (fm.ascent + fm.descent) / 2, p);
+            float x = pad + p.measureText(s) + 12 * dp, sz = 18 * dp, y = h / 2 - sz / 2;
+            pen.reset();   // a pencil, tip at the lower left
+            pen.moveTo(x + 0.08f * sz, y + 0.92f * sz);
+            pen.lineTo(x + 0.18f * sz, y + 0.62f * sz);
+            pen.lineTo(x + 0.68f * sz, y + 0.12f * sz);
+            pen.lineTo(x + 0.88f * sz, y + 0.32f * sz);
+            pen.lineTo(x + 0.38f * sz, y + 0.82f * sz);
+            pen.close();
+            pen.moveTo(x + 0.56f * sz, y + 0.24f * sz);
+            pen.lineTo(x + 0.76f * sz, y + 0.44f * sz);
+            ic.setColor(Look.sub());
+            c.drawPath(pen, ic);
+        }
+    }
+
+    /** Delete, a glass pill like ccNC's bottom row, next to Run Now; only for a saved routine. */
+    private final class DeletePill extends View {
+        static final int W = 260;
+        private final Paint f = new Paint(Paint.ANTI_ALIAS_FLAG), t = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rr = new RectF();
+
+        DeletePill(Context c) {
+            super(c);
+            t.setTypeface(Fonts.get(c, Fonts.SEMIBOLD));
+            t.setTextSize(30);
+            t.setTextAlign(Paint.Align.CENTER);
+            setClickable(true);
+            setSoundEffectsEnabled(false);
+            setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { Chrome.beep(EditorActivity.this); askDelete(); } });
+        }
+
+        @Override public void setPressed(boolean pressed) { super.setPressed(pressed); invalidate(); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            rr.set(0, 1, w, h - 1);
+            f.setStyle(Paint.Style.FILL);
+            f.setColor(0x1F85BAFF);
+            c.drawRoundRect(rr, 20, 20, f);
+            if (isPressed()) { f.setColor(Palette.PRESS); c.drawRoundRect(rr, 20, 20, f); }
+            f.setStyle(Paint.Style.STROKE);
+            f.setStrokeWidth(1);
+            f.setColor(0x3185BAFF);
+            c.drawRoundRect(rr, 20, 20, f);
+            t.setColor(0xFFFF6B5E);
+            Paint.FontMetrics fm = t.getFontMetrics();
+            c.drawText("Delete", w / 2, h / 2 - (fm.ascent + fm.descent) / 2, t);
+        }
     }
 
     /** Saves a routine that has steps (or was saved before). */
@@ -149,20 +271,9 @@ public final class EditorActivity extends Activity {
         row(when, null, "Day or Night", light[Math.max(0, Math.min(2, r.light))], new View.OnClickListener() { @Override public void onClick(View v) {
             Pick.options(EditorActivity.this, "Day or Night", light, r.light, new Pick.Int() { @Override public void set(int i) { r.light = i; changed(); } });
         } });
-        row(when, null, "Name", r.name.trim().isEmpty() ? "None" : r.name.trim(), new View.OnClickListener() { @Override public void onClick(View v) {
-            Pick.text(EditorActivity.this, "Name", r.name, 30, new Pick.Str() { @Override public void set(String s) { r.name = s; changed(); } });
-        } });
-        if (saved) {
-            Views.Row del = row(when, null, "Delete Routine", null, new View.OnClickListener() { @Override public void onClick(View v) {
-                new dev.ccnc.common.Popup(EditorActivity.this, "Delete “" + r.title() + "”?", null).buttons(new String[]{"Cancel", "Delete"},
-                        new dev.ccnc.common.Popup.Pick() { @Override public void onPick(int k) {
-                            if (k == 1) { Store.remove(EditorActivity.this, Store.listOf(r, profile), r.id); finish(); }
-                        } }).show();
-            } });
-            del.warn = true;
-            del.chevron = false;
-            del.divider = false;
-        }
+        title.requestLayout();
+        title.invalidate();
+        delete.setVisibility(saved ? View.VISIBLE : View.GONE);
 
         int n = 0;
         for (int i = 0; i < r.steps.size(); i++) {
