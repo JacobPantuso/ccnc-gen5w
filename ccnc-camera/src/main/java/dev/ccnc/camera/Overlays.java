@@ -146,6 +146,11 @@ final class Overlays {
     void start() {
         if (started) return;
         started = true;
+        // The screen is reused between opens: start from the car's events afresh, as a new screen did
+        mirrorsUnfolded = true; rspaMessage = errorOn = false;
+        rctaLeft = rctaRight = 0; vm = message = zoomState = -1; errorType = 1; relayAt = 0;
+        doors[0] = doors[1] = doors[2] = false; rearDoorL = rearDoorR = false;
+        if (rspa != null) rspa.reset();
         try {
             pgs = Class.forName("com.hkmc.pgs.PgsManager").getConstructor(Context.class).newInstance(c.getApplicationContext());
             pgsListener = new PgsL();

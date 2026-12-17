@@ -75,6 +75,9 @@ final class Rspa {
                 && sysBool("debug.ccnc.rspa", false);
     }
 
+    /** A reused screen's next open: send the view and gear to stock's views again. */
+    void reset() { vm = -1; reverse = -1; }
+
     /** ccNC Camera came to the front: the module sends every RSPA value again (stock's requestRspaAllInfo). */
     void refresh() {
         stat("z", "z", sc);

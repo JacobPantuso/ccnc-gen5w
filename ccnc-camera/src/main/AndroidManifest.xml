@@ -26,10 +26,10 @@
         <activity
             android:name=".CameraActivity"
             android:exported="true"
+            android:taskAffinity="dev.ccnc.camera.app"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
             android:excludeFromRecents="true"
-            android:noHistory="true"
             android:screenOrientation="landscape"
             android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
         <!-- The same screen under the class name the camview step checks for (see CAMERA_APP_START.java). -->
@@ -40,7 +40,6 @@
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
             android:excludeFromRecents="true"
-            android:noHistory="true"
             android:screenOrientation="landscape"
             android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
         <!-- No launcher entry: opened only by the camera button (CamView). -->

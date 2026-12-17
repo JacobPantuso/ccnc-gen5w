@@ -55,7 +55,7 @@ import dev.ccnc.common.Palette;
  * - lets the camera go and closes when a stock camera screen shows (com.hkmc.intent.action.CAMERA_APP_START, which
  *   the stock AvmMode and RearMode send each time their screen comes up) or the stock surround view turns on
  *   (com.hkmc.intent.action.AVM_ON), on a camera error, and whenever it leaves the screen; pauses the picture after
- *   3 minutes; never runs in the background.
+ *   3 minutes; never runs in the background (closed, it waits in the back, stopped, for the next open).
  * The view picked last time is shown on the buttons but not re-sent on opening: from here that command may wake the
  * stock surround view (car test pending), so it is sent only when a view is tapped.
  * Known gap: for reverse the stock app retries a busy camera every 500 ms, so shifting to R at the very moment this
@@ -124,6 +124,15 @@ public class CameraActivity extends Activity {
      */
     private int backTask = -1;
     private String backPkg;
+    /** Home was in front when this screen opened: closing shows Home again. */
+    private boolean backHome;
+    /** Closed (park): the task is on its way to the back; nothing more to do until the next open. */
+    private boolean parked;
+    /**
+     * Stopped since the last open: kept in the back. Only a new open (onNewIntent) shows it again; brought back any
+     * other way (Back from another app, which Android 4.4 can resume it under) it goes straight back.
+     */
+    private boolean kept;
     private volatile boolean alphaReady;
     private long resumedAt;
     private SharedPreferences prefs;
@@ -168,20 +177,10 @@ public class CameraActivity extends Activity {
         prefs = getSharedPreferences("camera", MODE_PRIVATE);
         svm = new Svm(this);
         car = svm.onCar();
-        drawOnly = car && getIntent().getBooleanExtra("draw_only", false);
-        early = drawOnly && getIntent().getBooleanExtra("early", false);
-        if (early) {
-            earlyAt = SystemClock.uptimeMillis();
-            seeThrough(true);
-            Log.i(TAG, "early: opened hidden while the early camera shows, module view " + svm.viewMode());
-        }
-        front = false;   // follows the module (follow()): rear in P and R, front when it shows one (D)
-        threeD = prefs.getBoolean("3d", false);
-        layout = Math.max(0, Math.min(2, prefs.getInt("layout", 1)));
+        readIntent();
         if (CamButton.art(this, "cam_btn_close_bg_n") == null) Log.w(TAG, "no ccNC camera art: run ./build-assets.sh");
         setContentView(build());
-        refresh();
-        rememberBack();
+        openFresh();
         if (!car && (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             // emulator check of the status screens (debuggable demo builds only): --es status parked|failed|paused
             String k = getIntent().getStringExtra("status");
@@ -191,9 +190,61 @@ public class CameraActivity extends Activity {
         }
     }
 
+    /**
+     * Opened again while this screen was kept in the back (park): the same views, so the camera button shows it at once
+     * instead of building the screen anew each time (0.8 to 1.1 s on a 2023 EV6 log, 2026-12-17).
+     */
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (!kept) {
+            // Already in front (ccNC Home's CamLaunch opens it on every stock CAMERA_APP_START): keep the screen as it is
+            if (early && !(drawOnly && i.getBooleanExtra("early", false))) endEarly("opened again");
+            return;
+        }
+        readIntent();
+        openFresh();
+    }
+
+    private void readIntent() {
+        drawOnly = car && getIntent().getBooleanExtra("draw_only", false);
+        early = drawOnly && getIntent().getBooleanExtra("early", false);
+    }
+
+    /** What every open starts from, the first one or a reused screen. */
+    private void openFresh() {
+        parked = false;
+        kept = false;
+        offSent = false;
+        backTask = -1; backPkg = null; backHome = false;
+        seeThrough(early);
+        if (early) {
+            earlyAt = SystemClock.uptimeMillis();
+            Log.i(TAG, "early: opened hidden while the early camera shows, module view " + svm.viewMode());
+        }
+        front = false;   // follows the module (follow()): rear in P and R, front when it shows one (D)
+        threeD = prefs.getBoolean("3d", false);
+        layout = Math.max(0, Math.min(2, prefs.getInt("layout", 1)));
+        chosenAt = 0;
+        main.removeCallbacks(closeMenu);
+        menu.setVisibility(View.GONE);
+        if (panel.getVisibility() == View.VISIBLE) panel.setVisibility(View.GONE);
+        if (car) cover.setVisibility(View.VISIBLE);
+        show("");
+        refresh();
+        rememberBack();
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        if (kept) {
+            // Resumed without a new open: stale (its back task, gear and module state are from an earlier open)
+            Log.i(TAG, "resumed without an open: back to the back");
+            if (!moveTaskToBack(true)) finish();
+            return;
+        }
         resumed = true;
+        parked = false;
         showing = true;
         paused = failed = false;
         resumedAt = SystemClock.uptimeMillis();
@@ -261,7 +312,9 @@ public class CameraActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
-        finish();   // never kept in the background
+        kept = true;
+        parked = true;
+        // Kept, not finished: the next open reuses this screen (onNewIntent). Its camera is already off (onPause).
     }
 
     // ------------------------------------------------------------------ camera
@@ -285,7 +338,7 @@ public class CameraActivity extends Activity {
             if (early && "com.hkmc.intent.action.CAMERA_APP_START".equals(i.getAction())) { endEarly("CAMERA_APP_START"); return; }
             if (drawOnly) { Log.i(TAG, "draw only: ignored " + i.getAction()); return; }
             stop("stock screen: " + i.getAction());
-            finish();
+            park();
         }
     };
 
@@ -310,7 +363,7 @@ public class CameraActivity extends Activity {
                         endEarly(vm < 0 ? "module unreadable" : "module shows a view");
                     } else if (g == Svm.PARKED || SystemClock.uptimeMillis() - earlyAt > EARLY_MAX_MS) {
                         Log.i(TAG, "early: closed unseen (" + (g == Svm.PARKED ? "back in P" : "no handover") + ")");
-                        finish();
+                        park();
                         return;
                     } else {
                         main.postDelayed(this, WATCH_MS);
@@ -526,7 +579,7 @@ public class CameraActivity extends Activity {
         if (mustStay()) { Log.i(TAG, "draw only: " + why + " ignored in R"); return; }
         if (drawOnly && !offSent && svm.viewMode() > 1) { offSent = true; svm.cameraOff(); }
         stop(why);
-        if (back) finishBack(); else finish();
+        if (back) finishBack();   // else what opens on top covers this screen (onStop)
     }
 
     private void rememberBack() {
@@ -539,7 +592,7 @@ public class CameraActivity extends Activity {
                 if (t.id == getTaskId() || t.topActivity == null) continue;
                 String pkg = t.topActivity.getPackageName();
                 if (pkg.equals(getPackageName()) || pkg.equals("com.hkmc.system.app.rearcamera")) continue;
-                if (pkg.equals(home)) break;   // Home was in front: finish() goes there by itself
+                if (pkg.equals(home)) { backHome = true; break; }   // Home was in front
                 backTask = t.id; backPkg = pkg;
                 break;
             }
@@ -549,23 +602,45 @@ public class CameraActivity extends Activity {
     }
 
     /** Closes this screen and brings back the app it opened over (see backTask). */
-    private void finishBack() {
-        if (backTask >= 0 && !isFinishing()) {
-            try {
+    private void finishBack() { park(); }
+
+    /**
+     * Closes this screen without finishing it: the app it opened over (backTask) or Home comes to the front, and this
+     * screen waits in the back, built, for the next open. Finishing only if that fails.
+     */
+    private void park() {
+        if (parked || isFinishing()) return;
+        parked = true;
+        try {
+            if (backTask >= 0 && taskRuns(backTask)) {
                 ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).moveTaskToFront(backTask, 0);
                 Log.i(TAG, "back to " + backPkg);
-            } catch (Throwable t) {
-                Log.w(TAG, "back to " + backPkg + ": " + t);
+                return;
             }
+            if (backHome) {
+                // moveTaskToBack can bring up another app's task instead of Home on Android 4.4: ask for Home itself
+                startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+                return;
+            }
+            if (moveTaskToBack(true)) return;
+        } catch (Throwable t) {
+            Log.w(TAG, "back to " + (backHome ? "Home" : backPkg) + ": " + t);
         }
         finish();
+    }
+
+    private boolean taskRuns(int id) {
+        for (android.app.ActivityManager.RunningTaskInfo t
+                : ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getRunningTasks(20)) if (t.id == id) return true;
+        return false;
     }
 
     @Override public void onBackPressed() { close("back key"); }
 
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (!isFinishing() && !mustStay()) close("home", false);   // another activity is starting: leave it in front
+        if (!parked && !isFinishing() && !mustStay()) close("home", false);   // another activity is starting: leave it in front
     }
 
     /**
@@ -721,7 +796,7 @@ public class CameraActivity extends Activity {
                 @Override public boolean threeD() { return threeD; }
                 @Override public boolean parked() { return svm.gear() == Svm.PARKED; }
                 @Override public int viewMode() { return svm.viewMode(); }
-                @Override public void handOver() { finish(); }
+                @Override public void handOver() { park(); }
             });
             root.addView(overlays.layer, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -743,6 +818,7 @@ public class CameraActivity extends Activity {
         // As the stock camera screens: a GL surface cleared to transparent black; the picture shows through it.
         GLSurfaceView v = new GLSurfaceView(this);
         v.setEGLConfigChooser(8, 8, 8, 8, 0, 0);
+        v.setPreserveEGLContextOnPause(true);   // reused between opens: keep the context, not set it up each time
         v.setRenderer(new GLSurfaceView.Renderer() {
             @Override public void onSurfaceCreated(GL10 gl, EGLConfig cfg) { alphaReady = false; }
             @Override public void onSurfaceChanged(GL10 gl, int w, int h) {
