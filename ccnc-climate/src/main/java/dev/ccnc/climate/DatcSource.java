@@ -287,6 +287,21 @@ final class DatcSource implements Climate.Source {
     /** True when the car's DATC reports that the head unit may control the front climate. */
     boolean supportsControl() { return frontControl; }
 
+    /**
+     * Screen Control: the owner chose to send front climate changes although the car says it takes them from its own
+     * buttons only. A 2022 Kona (gas) answers supportFrontClimateControl 0 yet carries out setFrontClimateControl.
+     * Only read where the car says no; cars that allow control never look at it.
+     */
+    private volatile boolean screenControl;
+
+    void setScreenControl(boolean on) {
+        if (on != screenControl) Log.i(TAG, "screen control " + (on ? "on" : "off") + " (car allows control: " + frontControl + ")");
+        screenControl = on;
+    }
+
+    /** Front climate changes are sent: the car allows it, or the owner turned on Screen Control. */
+    boolean frontAllowed() { return frontControl || screenControl; }
+
     /** setFrontClimateControl(control, value). Returns false when the service refused. */
     boolean control(int control, int value) {
         Parcel d = Parcel.obtain(), r = Parcel.obtain();
@@ -360,7 +375,7 @@ final class DatcSource implements Climate.Source {
             usm.setWheel(to.wheelHeat); // on the worker thread, like every write
         }
         if (seatsChanged(from, to)) rereadSeats();
-        if (!frontControl) return;
+        if (!frontAllowed()) return;
         // Climate off (OFF, or the fan stepped down from 1): the stock OFF button's own request (NewClimateControl
         // onClickBlowerOffButton: setFrontClimateControl(0x33, 1)) and nothing else. A fan level of 0 can't be sent
         // as a level (the stock control only takes 2..9), and a power flag left on meant nothing was sent at all.
@@ -488,7 +503,7 @@ final class DatcSource implements Climate.Source {
                 sd.recycle();
                 sr.recycle();
             }
-            Log.i(TAG, "supportFrontClimateControl=" + frontControl);
+            Log.i(TAG, "supportFrontClimateControl=" + frontControl + (frontControl ? "" : " screenControl=" + screenControl));
             emit();
             worker.post(poll);
         } catch (Throwable t) {

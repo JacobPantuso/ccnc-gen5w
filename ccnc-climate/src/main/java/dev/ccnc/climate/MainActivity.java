@@ -27,6 +27,8 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     private TextView controlPill;
     private DatcSource datc;
     private boolean control; // vehicle control (saved; on unless the owner turned it off)
+    /** Screen Control (saved, off by default): front climate sent anyway on a car that says it uses its own buttons. */
+    private boolean screenControl;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -34,6 +36,8 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         datc = new DatcSource();
         source = datc;
         control = getSharedPreferences("climate", MODE_PRIVATE).getBoolean("vehicle_control", true);
+        screenControl = getSharedPreferences("climate", MODE_PRIVATE).getBoolean("screen_control", false);
+        datc.setScreenControl(screenControl);
 
         FrameLayout root = new FrameLayout(this);
         root.addView(new Bg(this), new FrameLayout.LayoutParams(-1, -1));
@@ -140,7 +144,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     /** The panel changed {@link #state}. */
     @Override public void onChanged() {
         if (source.isVehicle()) {
-            if (control && vehicleState != null && !datc.supportsControl()) {
+            if (control && vehicleState != null && !datc.frontAllowed()) {
                 // Front climate set with the car's own buttons only (supportFrontClimateControl false, e.g. a 2020
                 // Grandeur IG): seats and the steering wheel still go through; the rest goes back to the car's reading.
                 Climate.State seats = vehicleState.copy();
@@ -153,7 +157,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 held(seats);
                 datc.sendChanges(vehicleState, seats);
                 state = seats;
-                if (frontTapped) dev.ccnc.common.Notice.show(this, "This car's climate is set with its own buttons. Seats can be changed here.");
+                if (frontTapped) dev.ccnc.common.Notice.show(this, "Climate is set with the car's buttons. Hold Home for Screen Control.");
             } else if (control && vehicleState != null) {
                 held(state);
                 datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
@@ -178,11 +182,8 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     }
 
     private void toggleControl() {
+        if (!datc.supportsControl()) { toggleScreenControl(); return; }
         if (control) { setControl(false); return; }
-        if (!datc.supportsControl()) {
-            dev.ccnc.common.Notice.warn(this, "This car doesn't allow climate control from the head unit");
-            return;
-        }
         new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_HOLO_DARK)
                 .setTitle("Control the car's climate?")
                 .setMessage("ccNC Climate will change the car's climate and seat settings when you tap them. "
@@ -191,6 +192,41 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 .setPositiveButton("Turn on", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); }
                 }).show();
+    }
+
+    /**
+     * The switch on a car that says its climate is set with its own buttons (supportFrontClimateControl 0). Seats
+     * still go through while Vehicle control is on; Screen Control sends the front climate too. Some of these cars
+     * carry the changes out (2022 Kona gas), some may ignore them: the screen then goes back to the car's reading.
+     */
+    private void toggleScreenControl() {
+        if (control && screenControl) {
+            setScreenControl(false);
+            dev.ccnc.common.Notice.show(this, "Screen Control off");
+            return;
+        }
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_HOLO_DARK)
+                .setTitle("Use Screen Control?")
+                .setMessage("This car's climate is normally set with its own buttons. ccNC Climate will send changes anyway.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Turn On", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); setScreenControl(true); }
+                });
+        // The third choice is the other state this car had before Screen Control: View Only, or Seats Only (seats and
+        // the steering wheel from the screen, the climate from the car's buttons).
+        if (control) b.setNeutralButton("View Only", new android.content.DialogInterface.OnClickListener() {
+            @Override public void onClick(android.content.DialogInterface d, int w) { setControl(false); setScreenControl(false); }
+        });
+        else b.setNeutralButton("Seats Only", new android.content.DialogInterface.OnClickListener() {
+            @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); setScreenControl(false); }
+        });
+        b.show();
+    }
+
+    private void setScreenControl(boolean on) {
+        screenControl = on;
+        getSharedPreferences("climate", MODE_PRIVATE).edit().putBoolean("screen_control", on).apply();
+        datc.setScreenControl(on);
     }
 
     private void setControl(boolean on) {
