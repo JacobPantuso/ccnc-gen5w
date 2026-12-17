@@ -1,0 +1,73 @@
+name: Release check
+
+# A ccNC release is built and signed locally (livepatch/gen5w/mkgen5w.sh), pushed as release/<version> plus the tag
+# v<version>, and published as a GitHub release with the zips and SHA256SUMS. This checks that release once it is
+# published: the tag is on release/<version>, every checksum matches, the versions are the tag's and every APK is a car
+# build signed with the release key. It builds and uploads nothing, and changes nothing on the release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to check (v2.1.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify the release files
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag is on release/<version>
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "::error::tag $TAG is not v<version>"; exit 1;; esac
+          V=${TAG#v}
+          git fetch -q -f origin "refs/tags/$TAG:refs/tags/$TAG"
+          T=$(git rev-parse "$TAG^{commit}")
+          if ! git fetch -q origin "refs/heads/release/$V:refs/remotes/origin/release/$V"; then
+            echo "::warning::no branch release/$V (deleted?): $TAG = $T not checked against it"; exit 0
+          fi
+          B=$(git rev-parse "origin/release/$V")
+          git merge-base --is-ancestor "$T" "$B" || { echo "::error::$TAG is not on release/$V"; exit 1; }
+          [ "$T" = "$B" ] || echo "::warning::release/$V has commits after $TAG"
+          echo "$TAG = $T, on release/$V"
+
+      - uses: ./.github/actions/setup-android
+
+      - name: Download the release's files (runner only, never re-uploaded)
+        run: |
+          mkdir -p "$RUNNER_TEMP/release"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release"
+          ls -l "$RUNNER_TEMP/release"
+
+      - name: Verify checksums, versions and signatures
+        run: |
+          set -o pipefail
+          ci/verify-release.sh "$TAG" "$RUNNER_TEMP/release" | tee "$RUNNER_TEMP/verify.txt"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### $TAG"
+            echo '```'
+            cat "$RUNNER_TEMP/verify.txt" 2>/dev/null || echo "not verified (an earlier step failed)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -rf "$RUNNER_TEMP/release"

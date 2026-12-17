@@ -1,0 +1,86 @@
+name: CI
+
+# Checks every change without ccNC's private inputs: Hyundai / Kia fonts, artwork and videos, firmware files and the
+# release key never come here (not in the repository, artifacts, caches or secrets). The apps are built against blank
+# stand-ins (ci/stub-assets.sh) and thrown away; nothing is uploaded. Releases are built locally (mkgen5w.sh) and
+# checked by release.yml.
+on:
+  pull_request:
+  push:
+    branches: ["release/**", "ci/**", "feature/**", "fix/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint and package checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Workflow lint (actionlint)
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
+          ./actionlint -color
+          rm -f actionlint
+
+      - name: Script lint (shellcheck, mksh, Python)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq mksh shellcheck > /dev/null
+          ci/lint.sh
+
+      - name: Package descriptors (ids, depends, versions, short-desc ≤ 64 bytes)
+        env:
+          REF_NAME: ${{ github.head_ref || github.ref_name }}
+        run: |
+          case "$REF_NAME" in release/*) export RELEASE_VERSION="${REF_NAME#release/}";; esac
+          python3 ci/check-packages.py
+
+  ui-text:
+    name: UI text
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A pull request fails on wordy or badly cased text it adds or changes ("does it earn its place?" notes and
+      # jargon are warnings; ci/allow.txt accepts a text). Pushes only report: the existing text was looked at.
+      - name: On-screen text (ci/ui_text.py)
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            python3 ci/ui_text.py --ci "--changed=origin/$BASE_REF" .
+          else
+            python3 ci/ui_text.py . || echo "::notice::UI text findings above (report only on pushes)"
+          fi
+
+  build:
+    name: Build and unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-android
+
+      - name: Blank stand-ins for the private artwork
+        run: ci/stub-assets.sh
+
+      - name: Build every app and patcher (car builds, CI key)
+        run: ci/build-all.sh
+
+      - name: Unit tests
+        run: ci/unit-tests.sh
