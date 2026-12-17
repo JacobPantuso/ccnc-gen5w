@@ -91,6 +91,15 @@ public class CameraActivity extends Activity {
     /** Car test (--ez draw_only true): don't open the camera, only draw, with the picture area see-through. */
     private boolean drawOnly;
     private int moduleOff;
+    /**
+     * Draw only, no surround-view module (Svm.rearOnly, read on resume): rear-camera-only cars have no view
+     * mode to close this screen, so it closes on stock's REVERSE_OFF, once the parking service's "rear view on"
+     * (Svm.rearView) has been on and then reads off twice in a row, or after two reads that are P or "rear view off"
+     * with P among them (there the stock screen is the vehicle-settings camera, which stays stock). The module's view
+     * mode isn't used for them. A variant that can't be read yet (start-up) is read again every tick until it can.
+     */
+    private boolean noModule, rearSeen, variantUnknown;
+    private int rearOff;
     private boolean moduleSeen;             // draw only: the module has shown a view since this screen came up
     /**
      * Draw only, opened in P: invisible and not touchable until the module shows a view. Right after start-up the car
@@ -190,11 +199,17 @@ public class CameraActivity extends Activity {
         resumedAt = SystemClock.uptimeMillis();
         moduleOff = 0;
         moduleSeen = false;
+        int v = drawOnly ? svm.variant() : 3;
+        variantUnknown = v < 0;
+        noModule = v >= 0 && v <= 2;
+        rearSeen = false;
+        rearOff = 0;
         setUnseen(!early && drawOnly && svm.gear() == Svm.PARKED);
         if (clear != null) clear.onResume();
         brightTitle.setText(DayNight.night() ? "Brightness: Night" : "Brightness: Daylight");
         IntentFilter f = new IntentFilter("com.hkmc.intent.action.AVM_ON");
         f.addAction("com.hkmc.intent.action.CAMERA_APP_START");
+        f.addAction("com.hkmc.intent.action.REVERSE_OFF");
         registerReceiver(avmOn, f);
         if (overlays != null) overlays.start();
         main.post(watch);
@@ -254,6 +269,19 @@ public class CameraActivity extends Activity {
     /** A stock camera screen is coming up: hand the camera over at once. */
     private final BroadcastReceiver avmOn = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
+            if ("com.hkmc.intent.action.REVERSE_OFF".equals(i.getAction())) {
+                // Stock let its camera go (RearMode / AvmMode release it and send this). On a surround-view car the
+                // module's view mode closes this screen (watch). A car without one (Svm.rearOnly: stock's RearMode,
+                // variant 0 / 1, or LVS, 2) had nothing else to close it: it stayed on a black picture after R
+                // (2023 Forte GT, 2026-12-17). Not when the variant can't be read: a surround-view car's P screen
+                // must not close on it. Not while "rear view on" still reads on: broadcasts can arrive many seconds
+                // late after start-up, and a late one from an earlier R would close this R's screen.
+                if (!noModule || early || svm.rearView() == 1) return;
+                Log.i(TAG, "draw only: REVERSE_OFF and no surround view (camera variant " + svm.variant() + "): closing");
+                stop("REVERSE_OFF");
+                finishBack();
+                return;
+            }
             if (early && "com.hkmc.intent.action.CAMERA_APP_START".equals(i.getAction())) { endEarly("CAMERA_APP_START"); return; }
             if (drawOnly) { Log.i(TAG, "draw only: ignored " + i.getAction()); return; }
             stop("stock screen: " + i.getAction());
@@ -271,7 +299,8 @@ public class CameraActivity extends Activity {
             int g = svm.gear();
             if (drawOnly) {
                 // P, R and D: stays while the module shows a view; the camera button again (or stock closing, or speed
-                // in D) turns the module off. Give it 1 s to come on at the start.
+                // in D) turns the module off. Give it 1 s to come on at the start. No module (noModule): rear view
+                // off, P or stock's REVERSE_OFF close it instead.
                 int vm = svm.viewMode();
                 boolean r = mustStay();
                 if (early) {
@@ -288,7 +317,28 @@ public class CameraActivity extends Activity {
                         return;
                     }
                 }
-                if (vm == 1) {
+                if (variantUnknown) {
+                    int v = svm.variant();
+                    if (v >= 0) {
+                        variantUnknown = false;
+                        noModule = v <= 2;
+                        Log.i(TAG, "draw only: camera variant " + v + " read" + (noModule ? ", no surround view" : ""));
+                    }
+                }
+                if (noModule) {
+                    if (g != Svm.PARKED) setUnseen(false);   // opened in P, then R: no module view will show it
+                    int rv = svm.rearView();
+                    if (rv == 1) rearSeen = true;
+                    rearOff = rv == 0 || g == Svm.PARKED ? rearOff + 1 : 0;
+                    if ((rearSeen || g == Svm.PARKED) && rearOff >= 2) {
+                        Log.i(TAG, "draw only: " + (g == Svm.PARKED ? "P" : "rear view off") + ", no surround view (camera variant "
+                                + svm.variant() + "): closing");
+                        stop(g == Svm.PARKED ? "P" : "rear view off");
+                        finishBack();
+                        return;
+                    }
+                }
+                if (vm == 1 && !noModule) {
                     ++moduleOff;
                     // The picture has stopped: black over the picture area at once, so the screen behind doesn't show
                     // through. Off after being on (the camera button, stock closing it): close after 2 reads (100 ms).
@@ -301,7 +351,7 @@ public class CameraActivity extends Activity {
                     }
                 } else {
                     moduleOff = 0;
-                    if (vm > 1) { moduleSeen = true; setUnseen(false); follow(vm); }
+                    if (vm > 1 && !noModule) { moduleSeen = true; setUnseen(false); follow(vm); }
                     if (overlays != null && (vm != lastVm || g != lastGear)) overlays.update();   // view or gear (RCTA's gate)
                     lastVm = vm; lastGear = g;
                 }

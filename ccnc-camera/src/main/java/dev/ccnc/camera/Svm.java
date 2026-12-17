@@ -138,9 +138,21 @@ final class Svm {
      * A surround-view car: PgsManager.getCameraVariantCode() == 3, as the stock CameraService picks its surround-view
      * screen (AvmMode, or AvmModeLowCam when isSVideoSVM). False if it can't be read.
      */
-    boolean surround() {
-        if (pgs == null) return false;
-        try { return (Integer) pgs.getClass().getMethod("getCameraVariantCode").invoke(pgs) == 3; } catch (Throwable t) { return false; }
+    boolean surround() { return variant() == 3; }
+
+    /** PgsManager.getCameraVariantCode() (0, 1 rear camera, 2 LVS, 3 surround view), or -1 if it can't be read. */
+    int variant() {
+        if (pgs == null) return -1;
+        try { return (Integer) pgs.getClass().getMethod("getCameraVariantCode").invoke(pgs); } catch (Throwable t) { return -1; }
+    }
+
+    /**
+     * The car says it has no surround view: stock's CameraService runs its rear-camera screen (RearMode, variant 0 or 1)
+     * or LVS (2). False when the variant can't be read or isn't valid yet (stock retries it then).
+     */
+    boolean rearOnly() {
+        int v = variant();
+        return v >= 0 && v <= 2;
     }
 
     /**
