@@ -140,6 +140,7 @@ public final class MainActivity extends Activity {
         Collections_sort();
         marked.clear();
         listX = 0;
+        list = null;   // so the next build() starts at the first memo instead of saving the old position again
     }
 
     private void add(File d, boolean own) {
