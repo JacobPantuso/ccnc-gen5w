@@ -38,6 +38,12 @@ import dev.ccnc.settings.api.Sys;
  *   Active Sound Design, Radio Noise, Driver Assistance (Warning Volume, Driving / Parking Safety Priority)
  *   Reset           Tone and Position back to centre (the stock "Reset" also clears the amplifier options; here
  *                   only the two things this page can show are reset, after a confirmation)
+ * Meridian (MicomAudio getSoundAvailability 59 Horizon / 58 Intelli-Q, as the stock SoundAdvancedManager decides):
+ * the stock smart-control bridge only answers Horizon on builds before stepofspec 50 and never answers Intelli-Q
+ * (missing from its SvcProxy on Kia V016), and Horizon Custom (Imaging / Immersion) has no key at all. So when the
+ * car has Meridian and the key doesn't answer, the rows write the MicomAudio values the stock Meridian pages write:
+ * Horizon mode 60 (0 Authentic, 1 Surround, 2 Custom), Imaging 61 / Immersion 62 (0..4), Intelli-Q 63 (0 Off,
+ * 1 Smallest, 2 Moderate, 3 Largest Change).
  * Not ported: Connected Devices (per-projection volumes; the stock ConnDeviceVolumes screen has no smart-control
  * keys) - shown as a note. Nothing here opens a stock screen.
  */
@@ -57,6 +63,8 @@ public final class SoundSection extends Section {
             K_ARKAMYS_AVC = 0x762f, K_SDVC2 = 0x7652, K_LD_LITE = 0x7670, K_QLS_LITE = 0x767a;
     private static final int[] PREMIUM = {K_LIVE_DYNAMIC, K_QLS, K_ARKAMYS, K_HORIZON, K_INTELLIQ, K_SDVC4, K_CLARIFI,
             K_BASS_BOOST, K_BOSE_CP, K_ARKAMYS_AVC, K_SDVC2, K_LD_LITE, K_QLS_LITE};
+    /** MicomAudio sound availability / setting types for Meridian (stock SoundAdvancedManager, MeridianHorizonCustom). */
+    private static final int AV_HORIZON = 59, AV_INTELLIQ = 58, S_HORIZON = 60, S_IMAGING = 61, S_IMMERSION = 62, S_INTELLIQ = 63;
     private static final int K_VOICE_TYPE = 0x2968, K_CVP = 0x297c, K_WEATHER = 0x77d8, K_WELCOME = 0x77e2;
     /** Guidance volume levels (CcVRcontrol.setVolumeCCVR switch 0x4b2..0x4ba; 0x4b6 is unused). */
     private static final int V_BEEP = 0x4b2, V_RINGTONE = 0x4b3, V_VR = 0x4b4, V_PROMPTS = 0x4b5, V_NAVI = 0x4b7,
@@ -93,6 +101,8 @@ public final class SoundSection extends Section {
         try {
             StringBuilder d = new StringBuilder("sound: amp=").append(a.integer("getAmpType"))
                     .append(" dsc=").append(a.integer("getSoundAvailability", BOSE_DSC))
+                    .append(" meridian=").append(a.integer("getSoundAvailability", AV_HORIZON)).append('/')
+                    .append(a.integer("getSoundAvailability", AV_INTELLIQ)).append(" step=").append(prop("ro.product.opt.stepofspec", 0))
                     .append(" product=").append(android.os.Build.PRODUCT).append(" premium");
             for (int k : PREMIUM) d.append(" 0x").append(Integer.toHexString(k)).append('=').append(sc.value(k));
             d.append(" active");
@@ -107,10 +117,13 @@ public final class SoundSection extends Section {
         // Start-up Volume Limit on KR20y6th builds (stepofspec >= 25): get/setAutoAdjustingVolumeSetting(boolean).
         final boolean dsc = a.integer("getSoundAvailability", BOSE_DSC) == 1;
         final boolean startup = step(25);
-        if (dsc || startup || any(sc, PREMIUM)) {
+        final boolean horizon = a.integer("getSoundAvailability", AV_HORIZON) == 1;
+        final boolean intelliq = a.integer("getSoundAvailability", AV_INTELLIQ) == 1;
+        if (dsc || startup || horizon || intelliq || any(sc, PREMIUM)) {
             c.tab(c.word(1023, "Premium Sound"), new Fn.Build() {
                 @Override public void build(Page p) {
                     premium(p, x, sc);
+                    meridian(p, x, sc, a, horizon, intelliq);
                     if (dsc) p.toggle(p.word(1026, "Dynamic Speed Compensation"), a.flag(BOSE_DSC), a.setFlag(BOSE_DSC));
                     if (startup) p.toggle(p.word(1025, "Start-up Volume Limit"),
                             new Fn.Bool() { @Override public boolean get() { return a.bool("getAutoAdjustingVolumeSetting"); } },
@@ -195,17 +208,53 @@ public final class SoundSection extends Section {
                 new String[] {st(x, "soundsetting_sound_mode_natural", "Natural"), st(x, "soundsetting_sound_mode_club", "Club"),
                         st(x, "soundsetting_sound_mode_longue", "Lounge"), st(x, "soundsetting_sound_mode_live", "Live")});
         sc.check(p, K_ARKAMYS_AVC, st(x, "soundsetting_sound_mode_automatic_volume_control", "Automatic Volume Control"));
-        // Meridian Horizon "Custom" (imaging / immersion bars) has no smart-control levels: Authentic / Surround only.
-        sc.group(p, K_HORIZON, st(x, "sound_advanced_meridian_horizon_title", "Meridian Horizon"),
-                new int[] {0x4f25, 0x4f26},
-                new String[] {st(x, "sound_advanced_meridian_horizon_authentic", "Authentic"),
-                        st(x, "sound_advanced_meridian_horizon_surround", "Surround")});
+        // Meridian: see meridian().
         String[] four = {st(x, "common_strong", "Strong"), st(x, "common_normal", "Normal"), st(x, "common_soft", "Soft"), st(x, "common_off", "Off")};
-        sc.group(p, K_INTELLIQ, st(x, "sound_advanced_meridian_intelliq_title", "Meridian Intelli-Q"),
-                new int[] {0x4f2f, 0x4f30, 0x4f31, 0x4f32}, four);
         sc.group(p, K_SDVC4, st(x, "sys_vol_speed_dependent_volume_control", "Speed Dependent Volume Control"),
                 new int[] {0x4f39, 0x4f3a, 0x4f3b, 0x4f3c}, four);
         sc.check(p, K_SDVC2, st(x, "sys_vol_speed_dependent_volume_control", "Speed Dependent Volume Control"));
+    }
+
+    /**
+     * Meridian Horizon and Intelli-Q: through smart control where the stock app answers the key, otherwise (when the car
+     * has the Meridian amplifier) with the MicomAudio values the stock Meridian pages write.
+     */
+    private static void meridian(Page p, final Context x, Scontrol sc, final Audio a, boolean horizon, boolean intelliq) {
+        final String imaging = st(x, "sound_advanced_meridian_horizon_custom_imaging", "Imaging");
+        final String immersion = st(x, "sound_advanced_meridian_horizon_custom_immersion", "Immersion");
+        final Fn.Build custom = new Fn.Build() { @Override public void build(Page q) {
+            q.slider(imaging, 0, 4, a.level(S_IMAGING, 0, 4), a.setLevel(S_IMAGING, 0, 4));
+            q.slider(immersion, 0, 4, a.level(S_IMMERSION, 0, 4), a.setLevel(S_IMMERSION, 0, 4));
+        } };
+        String hTitle = st(x, "sound_advanced_meridian_horizon_title", "Meridian Horizon");
+        if (sc.has(K_HORIZON)) {
+            // Authentic / Surround / Custom (20261..20263); Custom has its Imaging / Immersion page.
+            sc.group(p, K_HORIZON, hTitle, new int[] {0x4f25, 0x4f26, 0x4f27},
+                    new String[] {st(x, "sound_advanced_meridian_horizon_authentic", "Authentic"),
+                            st(x, "sound_advanced_meridian_horizon_surround", "Surround"),
+                            st(x, "sound_advanced_meridian_horizon_custom", "Custom")});
+            if (horizon) p.drill(st(x, "sound_advanced_meridian_horizon_custom_title", "Advanced Settings"), null, custom);
+        } else if (horizon) {
+            // Builds from stepofspec 50 (the EV6 US V016 is 110) have Custom only: the stock row opens the two bars.
+            if (step(50)) p.drill(st(x, "sound_advanced_meridian_horizon_custom_only_title", "Meridian Horizon Custom"), null, custom);
+            else {
+                String[] modes = {st(x, "sound_advanced_meridian_horizon_authentic", "Authentic"),
+                        st(x, "sound_advanced_meridian_horizon_surround", "Surround"), st(x, "sound_advanced_meridian_horizon_custom", "Custom")};
+                p.choice(hTitle, modes, a.level(S_HORIZON, 0, 2), a.setLevel(S_HORIZON, 0, 2));
+                p.drill(st(x, "sound_advanced_meridian_horizon_custom_title", "Advanced Settings"), null, custom);
+            }
+        }
+        // Intelli-Q options in the stock list's order: Largest, Moderate, Smallest Change, Off (raw 3, 2, 1, 0).
+        String[] q = {st(x, "common_largest", "Largest Change"), st(x, "common_moderate", "Moderate Change"),
+                st(x, "common_smallest", "Smallest Change"), st(x, "common_off", "Off")};
+        String qTitle = st(x, "sound_advanced_meridian_intelliq_title", "Meridian Intelli-Q");
+        if (sc.has(K_INTELLIQ)) sc.group(p, K_INTELLIQ, qTitle, new int[] {0x4f2f, 0x4f30, 0x4f31, 0x4f32}, q);
+        else if (intelliq) {
+            final Fn.SetInt setRaw = a.setLevel(S_INTELLIQ, 0, 3);
+            p.choice(qTitle, q,
+                    new Fn.Int() { @Override public int get() { int v = a.setting(S_INTELLIQ); return v >= 0 && v <= 3 ? 3 - v : -1; } },
+                    new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i <= 3) setRaw.set(3 - i); } });
+        }
     }
 
     /** Guidance rows through smart control: the volume levels, voice type, charging prompts, briefing, welcome sound. */
@@ -400,6 +449,20 @@ public final class SoundSection extends Section {
         }
 
         boolean bool(String getter) { return Boolean.TRUE.equals(call(getter, new Class[0])); }
+
+        /** getSoundSetting(type) kept within lo..hi (a value outside shows lo). */
+        Fn.Int level(final int type, final int lo, final int hi) {
+            return new Fn.Int() { @Override public int get() { int v = setting(type); return v >= lo && v <= hi ? v : lo; } };
+        }
+
+        /** setSound(type, v) for lo..hi only. */
+        Fn.SetInt setLevel(final int type, final int lo, final int hi) {
+            return new Fn.SetInt() { @Override public void set(int v) {
+                if (v < lo || v > hi) return;
+                call("setSound", new Class[]{int.class, int.class}, type, v);
+                android.util.Log.i("ccncSound", "setSound(" + type + ", " + v + ")");
+            } };
+        }
 
         void tone(int bass, int mid, int treble) {
             if (bass < 0 || mid < 0 || treble < 0) return;

@@ -323,10 +323,10 @@ final class RadioView extends View {
         int kind = isAm() ? Radio.KIND_AM : Radio.KIND_FM, u = units(s.frequency);
         String name = stationName();
 
-        // Station image: the HD Radio station logo, else HD album art for this station, else a ccNC tile.
+        // Station image: HD album art for the song playing, else the HD Radio station logo, else a ccNC tile.
         RectF box = new RectF(X(x), X(40f), X(x + 150f), X(190f));
-        Bitmap logo = art == null ? null : art.get(kind, u);
-        if (logo == null && s.albumArt != null && s.albumArtUnits == u) logo = s.albumArt;
+        Bitmap logo = s.albumArt != null && s.albumArtUnits == u ? s.albumArt : null;
+        if (logo == null && art != null) logo = art.get(kind, u);
         if (logo != null) StationArt.image(c, box, logo, bmp, 0xFFFFFFFF);
         else StationArt.tile(c, box, name.isEmpty() ? (u > 0 ? (isAm() ? String.valueOf(u) : String.format(Locale.US, "%.1f", u / 100f)) : "--") : name,
                 name.isEmpty() ? (isAm() ? "AM" : "FM") : null, getContext(), k);

@@ -55,6 +55,19 @@ final class DemoData {
         vals.put(key, key + 10000 + sel + 1);
     }
 
+    /** Radio group with the given option keys; sel = index of the selected option. */
+    private static void radio(Node parent, Map<Integer, Integer> vals, int key, String text, int[] keys, int sel, String... options) {
+        Node n = node(key, text);
+        n.parent = parent.key;
+        parent.kids.add(n);
+        for (int i = 0; i < options.length; i++) {
+            Node o = node(keys[i], options[i]);
+            o.parent = key;
+            n.kids.add(o);
+        }
+        vals.put(key, keys[sel]);
+    }
+
     private static void level(Node parent, Map<Integer, Integer> vals, int key, String text, int v) {
         Node n = node(key, text);
         n.parent = parent.key;
@@ -66,19 +79,21 @@ final class DemoData {
     static List<Node> menus(boolean ev, Map<Integer, Integer> vals) {
         List<Node> out = new ArrayList<Node>();
         if (ev) {
-            Node m = menu(out, 0, 100, "Max. % Charge");
-            level(m, vals, 40001, "DC Charger", 80);
-            level(m, vals, 40002, "AC Charger", 100);
-            m = menu(out, 0, 110, "Charging Current");
-            radio(m, vals, 10010, "AC Charging Current", 0, "100%", "90%", "60%");
-            m = menu(out, 0, 120, "Battery Conditioning Mode");
-            check(m, vals, 30020, "Battery Conditioning Mode", true);
-            m = menu(out, 0, 130, "Utility Mode");
-            check(m, vals, 30030, "Utility Mode", false);
-            m = menu(out, 0, 140, "Smart Regeneration System");
-            check(m, vals, 30040, "Smart Regeneration System", true);
+            // The EV3 table's own keys (loose settings in an untitled first menu, as VehicleSectionUsm builds them).
+            Node m = node(0, "");
+            m.id = -1;
+            out.add(m);
+            level(m, vals, 40012, "DC Charger", 80);
+            level(m, vals, 40013, "AC Charger", 100);
+            radio(m, vals, 10002, "AC Charging Current", new int[] {20014, 20015, 20016}, 0, "Maximum", "Reduced", "Minimum");
+            check(m, vals, 30003, "Battery Conditioning Mode", true);
+            check(m, vals, 30006, "Smart Regeneration", false);   // the demo refuses turning it on (VehicleSectionUsm.set)
+            radio(m, vals, 10010, "Smart Regeneration System", new int[] {20030, 20031, 20032}, 1, "Strong", "Medium", "Smooth");
             return out;
         }
+        // Head-Up Display (minor 3314): one switch; Display Control comes from the USMManager HUD values (HudPosition).
+        Node hud = menu(out, 3314, 4, "Head-Up Display");
+        check(hud, vals, 30451, "Enable Head-Up Display", true);
         // Driver Assistance (groups 14 / 53 / 38 carry the ccNC guide art in VehicleSection)
         Node m = menu(out, 3315, 2, "Driver Assistance");
         Node g = group(m, 14, "Driving Convenience");

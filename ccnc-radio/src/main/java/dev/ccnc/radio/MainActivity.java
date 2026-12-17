@@ -69,6 +69,9 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
             // Pick up favourites saved in the stock radio since last time.
             if (favorites.importStock(MainActivity.this)) refreshFavorites();
             if (backend.isDemo()) return;
+            // HD Radio logos the HD service saved while ccNC was closed (stations heard in the stock radio too)
+            art.scanHd();
+            runOnUiThread(new Runnable() { @Override public void run() { view.invalidate(); } });
             final boolean has = CarMedia.hasSiriusXm(MainActivity.this);
             int cur = CarMedia.currentMode(MainActivity.this);
             final boolean sxmPlaying = has && cur == CarMedia.MODE_SXM;

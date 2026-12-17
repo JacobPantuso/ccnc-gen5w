@@ -3,8 +3,6 @@ package dev.ccnc.settings.sections;
 import android.content.Context;
 import android.util.Log;
 
-import java.lang.reflect.Method;
-
 import dev.ccnc.settings.api.Category;
 import dev.ccnc.settings.api.Fn;
 import dev.ccnc.settings.api.Page;
@@ -16,6 +14,13 @@ import dev.ccnc.settings.api.Section;
  * the stock EV3 app's own wording, built from its settings table and changed through its smart-control receiver
  * (buildFromStockTable). When the table can't be read the charge limits are shown read only from
  * HEVManager.getHEVStatus(TARGET_SOC_QUICK / TARGET_SOC_SLOW) (automotive.jar). No stock screen is opened.
+ *
+ * Max. % Charge is the exception: EV3's smart-control receiver answers its keys (40012 DC / 40013 AC) on GET but
+ * refuses them on SET ("not supported", result 3) on every EV3 build seen (Hyundai Ioniq 6 CEEV, Kia EV6 CVEV V016),
+ * so ccNC writes them as EV3's own screen does: HEVManager.setTargetSOCext(AC, DC, 255, 255) in 0.5 % units, 255 =
+ * leave as is (EV3 a/a/c: data 20 -> first argument, data 19 -> second; data 19 = HEV flag 0x23 TARGET_SOC_QUICK = DC,
+ * data 20 = 0x22 TARGET_SOC_SLOW = AC). The car's answer is read back from those flags (log tag ccncSetup, "ev: charge
+ * limit"); when it doesn't take the value a Notice says so. A firmware without setTargetSOCext shows them read only.
  */
 public final class EvSection extends Section {
     @Override public String classId() { return "com.android.settings.ev"; }
@@ -123,7 +128,10 @@ public final class EvSection extends Section {
                 p.guideImage(art(x, tabArt(u, which)));
                 boolean maxShown = false;
                 for (VehicleSectionUsm.Node n : g) {
-                    if ((n.key == 40012 || n.key == 40013) && !maxShown && maxTitle != null) { p.heading(maxTitle); maxShown = true; }
+                    if (n.key == DC || n.key == AC) {
+                        if (!maxShown && maxTitle != null) p.heading(maxTitle);
+                        maxShown = true;
+                    }
                     row(u, p, n);
                 }
             } });
@@ -262,9 +270,16 @@ public final class EvSection extends Section {
                         for (VehicleSectionUsm.Node sn : subs) row(u, q, sn);
                     } });
         } else if (k >= 40000 && k < 50000) {
+            final int flag = k == DC ? TARGET_SOC_QUICK : k == AC ? TARGET_SOC_SLOW : -1;
+            if (flag < 0 || !canWriteLimits(x)) {
+                // read only: an unknown level, or a firmware without HEVManager.setTargetSOCext
+                int v = u.value(k);
+                p.info(n.text, v >= 50 && v <= 100 ? v + "%" : null);
+                return;
+            }
             p.choice(n.text, PCT,
-                    new Fn.Int() { @Override public int get() { int v = u.value(k); return v >= 50 && v <= 100 ? (v - 50) / 10 : -1; } },
-                    new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < PCT.length) u.set(k, 50 + i * 10); } });
+                    new Fn.Int() { @Override public int get() { int v = u.value(k); return v >= 50 && v <= 100 && v % 10 == 0 ? (v - 50) / 10 : -1; } },
+                    new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < PCT.length) writeLimit(x, u, k, flag, 50 + i * 10); } });
         } else if (k < 10000) {
             if (!u.visible(n).isEmpty())
                 p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) {
@@ -276,20 +291,64 @@ public final class EvSection extends Section {
         }
     }
 
-    /** Charge limit in %, as EV3 shows it (the car reports 0.5 % steps: 200 = 100 %), or null when not reported. */
+    /** Charge limit in %, as EV3 shows it, or null when not reported. */
     static String pct(Context x, int flag) {
-        try {
-            Class<?> c = Class.forName("com.hkmc.hev.HEVManager");
-            Object m = c.getConstructor(Context.class).newInstance(x);
-            Method g = c.getMethod("getHEVStatus", int.class);
-            int v = ((Number) g.invoke(m, flag)).intValue();
-            if (v > 100 && v <= 200) v /= 2;
-            Log.i(TAG, "ev: flag " + flag + " = " + v);
-            return v > 0 && v <= 100 ? v + "%" : null;
-        } catch (Throwable t) {
-            Log.w(TAG, "ev: HEVManager unavailable: " + t);
-            return null;
-        }
+        int v = limitNow(x, flag);
+        return v > 0 ? v + "%" : null;
+    }
+
+    static final int DC = 40012, AC = 40013;
+    private static final String HEV = "com.hkmc.hev.HEVManager";
+    /** Per flag: the latest write's number (a later write makes earlier checks stand down). */
+    private static final java.util.Map<Integer, Integer> wanted = new java.util.concurrent.ConcurrentHashMap<Integer, Integer>();
+    private static int writes;
+
+    static boolean canWriteLimits(Context x) { return dev.ccnc.settings.api.Car.hasMethod(dev.ccnc.settings.api.Car.manager(x, HEV), "setTargetSOCext"); }
+
+    /** The limit the car reports for TARGET_SOC_SLOW / _QUICK, in % (EV3: raw x 0.5, valid 50..100); -1 when not reported. */
+    static int limitNow(Context x, int flag) {
+        int raw = dev.ccnc.settings.api.Car.getInt(dev.ccnc.settings.api.Car.manager(x, HEV), "getHEVStatus", flag, -1);
+        float v = raw * 0.5f;
+        Log.i(TAG, "ev: flag " + flag + " = " + raw);
+        return v >= 50f && v <= 100f ? Math.round(v) : -1;
+    }
+
+    /** Max. % Charge as EV3 writes it: setTargetSOCext(AC, DC, 255, 255) in 0.5 % units; then read back twice. */
+    static void writeLimit(final Context x, final VehicleSectionUsm u, final int key, final int flag, final int pct) {
+        final int half = Math.round(pct / 0.5f);
+        int ac = flag == TARGET_SOC_SLOW ? half : 255, dc = flag == TARGET_SOC_QUICK ? half : 255;
+        boolean ok = dev.ccnc.settings.api.Car.invoke(dev.ccnc.settings.api.Car.manager(x, HEV), "setTargetSOCext",
+                new Class<?>[] { int.class, int.class, int.class, int.class }, ac, dc, 255, 255);
+        String which = flag == TARGET_SOC_QUICK ? "DC" : "AC";
+        Log.i(TAG, "ev: charge limit " + which + " -> " + pct + "%: setTargetSOCext(" + ac + ", " + dc + ", 255, 255) " + (ok ? "sent" : "failed"));
+        if (!ok) { dev.ccnc.common.Notice.warn(x, "Couldn't change the charge limit."); return; }
+        final int n = ++writes;
+        wanted.put(flag, n);
+        u.local(key, pct);
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.postDelayed(check(x, u, key, flag, pct, n, which, false), 2500);
+        h.postDelayed(check(x, u, key, flag, pct, n, which, true), 7000);
+    }
+
+    private static Runnable check(final Context x, final VehicleSectionUsm u, final int key, final int flag, final int pct,
+                                  final int n, final String which, final boolean last) {
+        return new Runnable() { @Override public void run() {
+            Integer w = wanted.get(flag);
+            if (w == null || w != n) return;   // changed again since
+            int now = limitNow(x, flag);
+            if (now == pct) {
+                wanted.remove(flag);
+                Log.i(TAG, "ev: charge limit " + which + " now " + now + "% (confirmed)");
+                u.local(key, now);
+                u.reread(key);
+            } else if (last) {
+                wanted.remove(flag);
+                Log.w(TAG, "ev: charge limit " + which + " still " + now + "% after asking for " + pct + "%");
+                if (now > 0) u.local(key, now);
+                u.reread(key);
+                dev.ccnc.common.Notice.warn(x, "The car didn't accept the new charge limit.");
+            }
+        } };
     }
 
     static String str(Context e, String name) {
