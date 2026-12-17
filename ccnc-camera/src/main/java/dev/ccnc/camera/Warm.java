@@ -13,7 +13,6 @@ import android.util.Log;
  * constructed: stock's views and its RspaView are only made when the screen opens, as before.
  */
 public final class Warm extends BroadcastReceiver {
-    private static boolean done;
     /** The stock camera app's context, loaded here and used by Rspa.create: held, since Android only keeps it weakly. */
     static volatile Context stock;
 
@@ -33,8 +32,9 @@ public final class Warm extends BroadcastReceiver {
     }
 
     @Override public void onReceive(Context c, Intent i) {
-        if (done || !"applied".equals(dev.ccnc.common.SystemChanges.record("camview"))) return;   // as CamView
-        done = true;
+        // Every start-up's WARM, not once per process: KeepWarm keeps this process alive across drives, and openEarly
+        // checks itself (screen showing, gear); preload runs once per process.
+        if (!"applied".equals(dev.ccnc.common.SystemChanges.record("camview"))) return;   // as CamView
         final Context app = c.getApplicationContext();
         openEarly(app);
         final PendingResult pr = goAsync();

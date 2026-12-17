@@ -51,22 +51,44 @@ final class CamLaunch {
             }
         }, new IntentFilter("com.hkmc.intent.action.CAMERA_APP_START"));
         keepWarm(app);
+        // Updating or reinstalling ccNC Camera force-stops it, and a binding never comes back from that: bind again.
+        IntentFilter pf = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
+        pf.addAction(Intent.ACTION_PACKAGE_REPLACED);
+        pf.addDataScheme("package");
+        app.registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context x, Intent i) {
+                if (i.getData() == null || !"dev.ccnc.camera".equals(i.getData().getSchemeSpecificPart())) return;
+                Log.i(TAG, "ccNC Camera installed or updated: binding again");
+                keepWarm(app);
+            }
+        }, pf);
     }
+
+    private static ServiceConnection conn;
 
     /**
      * Binds to ccNC Camera's KeepWarm service while the camview step is applied: its process then ranks with Home's and
      * stays loaded, so R doesn't wait for a cold start (a black screen of up to a second, Forte log 2026-12-17). If the
-     * camera process dies, the binding (BIND_AUTO_CREATE) brings it back.
+     * camera process dies, the binding (BIND_AUTO_CREATE) brings it back; after an update or reinstall it is made again.
      */
     private static void keepWarm(Context app) {
         if (!"applied".equals(SystemChanges.record("camview"))) return;
+        if (conn != null) {
+            try { app.unbindService(conn); } catch (Throwable ignored) { }
+            conn = null;
+        }
         try {
+            ServiceConnection c = new ServiceConnection() {
+                @Override public void onServiceConnected(ComponentName n, IBinder b) { Log.i(TAG, "ccNC Camera kept warm"); }
+                @Override public void onServiceDisconnected(ComponentName n) { Log.w(TAG, "ccNC Camera process gone"); }
+            };
             boolean ok = app.bindService(new Intent().setComponent(new ComponentName("dev.ccnc.camera", "dev.ccnc.camera.KeepWarm")),
-                    new ServiceConnection() {
-                        @Override public void onServiceConnected(ComponentName n, IBinder b) { Log.i(TAG, "ccNC Camera kept warm"); }
-                        @Override public void onServiceDisconnected(ComponentName n) { Log.w(TAG, "ccNC Camera process gone; restarting"); }
-                    }, Context.BIND_AUTO_CREATE);
-            if (!ok) Log.w(TAG, "ccNC Camera's KeepWarm not found");
+                    c, Context.BIND_AUTO_CREATE);
+            if (ok) conn = c;
+            else {
+                try { app.unbindService(c); } catch (Throwable ignored) { }
+                Log.w(TAG, "ccNC Camera's KeepWarm not found");
+            }
         } catch (Throwable t) {
             Log.w(TAG, "ccNC Camera not kept warm: " + t);
         }

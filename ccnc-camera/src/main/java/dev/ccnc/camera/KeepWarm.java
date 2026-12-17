@@ -14,12 +14,14 @@ import android.util.Log;
  * ccNC Camera came up (2023 Forte GT log 2026-12-17: the first R starts dev.ccnc.camera, later ones reuse it).
  * It also registers {@link CamView} for stock's camera broadcasts at run time: the manifest receiver waits in Android's
  * serial background broadcast queue, which made the camera button in P slow to open ccNC Camera, while a receiver
- * registered by a running process gets an unordered broadcast at once. Both may fire; CamView drops the repeat.
+ * registered by a running process gets an unordered broadcast at once. While it runs, the manifest copy ignores them.
  * Nothing is drawn and nothing is sent to the car.
  */
 public final class KeepWarm extends Service {
     private final IBinder binder = new Binder();
     private CamView receiver;
+    /** True while this service runs, so the manifest CamView leaves the broadcasts to the run-time one. */
+    static volatile boolean live;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -27,11 +29,13 @@ public final class KeepWarm extends Service {
         Warm.preload(getApplicationContext(), null);
         IntentFilter f = new IntentFilter("com.hkmc.intent.action.CAMERA_APP_START");
         f.addAction("com.hkmc.intent.action.REVERSE_ON");
-        receiver = new CamView();
+        receiver = new CamView(true);
         registerReceiver(receiver, f);
+        live = true;
     }
 
     @Override public void onDestroy() {
+        live = false;
         try { unregisterReceiver(receiver); } catch (IllegalArgumentException ignored) { }
         super.onDestroy();
     }

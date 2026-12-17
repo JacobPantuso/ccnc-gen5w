@@ -24,6 +24,11 @@ import dev.ccnc.common.SystemChanges;
 public class CamView extends BroadcastReceiver {
     /** When this process last opened ccNC Camera: stock asks every 200 ms until it is in front. */
     private static long lastStart;
+    /** Registered at run time by {@link KeepWarm}, against the manifest copy. */
+    private final boolean live;
+
+    public CamView() { this(false); }
+    CamView(boolean live) { this.live = live; }
 
     @Override public void onReceive(Context c, Intent i) {
         // Only stock's two camera actions open ccNC Camera; anything else (the package's wake broadcast, which takes the
@@ -31,6 +36,9 @@ public class CamView extends BroadcastReceiver {
         String a = i.getAction();
         if (!"com.hkmc.intent.action.CAMERA_APP_START".equals(a) && !"com.hkmc.intent.action.REVERSE_ON".equals(a)) return;
         if (!"applied".equals(SystemChanges.record("camview"))) return;
+        // While KeepWarm runs, its copy has had this broadcast at once; the manifest copy can come seconds later from
+        // the serial background queue, past the 2 s guard, and reopen ccNC Camera after the owner left it.
+        if (!live && KeepWarm.live) return;
         long now = SystemClock.uptimeMillis();
         if (CameraActivity.showing || (lastStart != 0 && now - lastStart < 2000)) return;
         final Svm svm = new Svm(c);
