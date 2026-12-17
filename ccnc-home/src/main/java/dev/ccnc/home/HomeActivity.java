@@ -96,9 +96,32 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     /** KitKat can pause Home twice without a resume between (after a profile switch's recreate): unregister once. */
     private boolean clockOn;
 
+    /**
+     * Apps added or removed, a phone connecting or leaving. Behind another app: one reload when Home is seen again.
+     * In front: one reload for a burst (the car sends the projection broadcasts in pairs).
+     */
     private final BroadcastReceiver packages = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { reload(); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (!shown) { reloadOnShow = true; return; }
+            handler.removeCallbacks(reloadSoon);
+            handler.postDelayed(reloadSoon, 500);
+        }
     };
+    private final Runnable reloadSoon = new Runnable() {
+        @Override public void run() { if (shown) reload(); else reloadOnShow = true; }
+    };
+    private boolean shown, reloadOnShow;
+
+    @Override protected void onStart() {
+        super.onStart();
+        shown = true;
+        if (reloadOnShow) { reloadOnShow = false; reload(); }
+    }
+
+    @Override protected void onStop() {
+        shown = false;
+        super.onStop();
+    }
 
     private static java.lang.ref.WeakReference<HomeActivity> live;
 
