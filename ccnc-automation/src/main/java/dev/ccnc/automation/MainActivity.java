@@ -62,6 +62,9 @@ public final class MainActivity extends Activity {
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout bar = Chrome.topBar(this, "Automation");
         col.addView(bar);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -1);
+        blp.leftMargin = 14;
+        bar.addView(new Beta(this), blp);
         if (!Signals.onCar(this)) bar.addView(demoButton(), new LinearLayout.LayoutParams(-2, -1));   // emulator only
         HorizontalScrollView sc = new HorizontalScrollView(this);
         sc.setHorizontalScrollBarEnabled(false);
@@ -103,6 +106,33 @@ public final class MainActivity extends Activity {
         lp.leftMargin = first ? 0 : GAP / 2;
         lp.rightMargin = GAP / 2;
         return lp;
+    }
+
+    /** BETA chip beside the title: accent outline and text, centred on the title line. In this app only. */
+    static final class Beta extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private static final float H = 30f, PAD = 12f;
+        Beta(Context c) {
+            super(c);
+            p.setTypeface(Fonts.get(c, Fonts.SEMIBOLD));
+            p.setTextSize(17f);
+        }
+        @Override protected void onMeasure(int w, int h) {
+            setMeasuredDimension((int) Math.ceil(p.measureText("BETA") + PAD * 2 + 2), getDefaultSize(0, h));
+        }
+        @Override protected void onDraw(Canvas c) {
+            float cy = getHeight() / 2f;
+            r.set(1, cy - H / 2, getWidth() - 1, cy + H / 2);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.5f);
+            p.setColor(Palette.alpha(Palette.ACCENT, 0xB3));
+            c.drawRoundRect(r, H / 2, H / 2, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Palette.ACCENT);
+            Paint.FontMetrics fm = p.getFontMetrics();
+            c.drawText("BETA", PAD + 1, cy - (fm.ascent + fm.descent) / 2, p);
+        }
     }
 
     /** Demo (off the car): fires a trigger by hand, next to the title, so the bottom button stays New Routine. */
