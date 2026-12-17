@@ -2,7 +2,6 @@ package dev.ccnc.automation;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.ResolveInfo;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -17,7 +16,6 @@ import android.widget.ScrollView;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 import dev.ccnc.common.Bg;
@@ -643,23 +641,19 @@ public final class EditorActivity extends Activity {
     }
 
     private void pickApp(final Model.Step s, final Runnable done) {
-        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        final List<ResolveInfo> apps = new ArrayList<ResolveInfo>(getPackageManager().queryIntentActivities(main, 0));
-        for (int i = apps.size() - 1; i >= 0; i--) if (apps.get(i).activityInfo.packageName.equals(getPackageName())) apps.remove(i);
-        final android.content.pm.PackageManager pm = getPackageManager();
-        Collections.sort(apps, new Comparator<ResolveInfo>() { @Override public int compare(ResolveInfo x, ResolveInfo y) {
-            return String.valueOf(x.loadLabel(pm)).compareToIgnoreCase(String.valueOf(y.loadLabel(pm)));
-        } });
+        final List<Apps.App> apps = Apps.list(this);
         String[] labels = new String[apps.size()];
         int sel = -1;
         for (int i = 0; i < labels.length; i++) {
-            labels[i] = String.valueOf(apps.get(i).loadLabel(pm));
-            if (apps.get(i).activityInfo.packageName.equals(s.s)) sel = i;
+            Apps.App x = apps.get(i);
+            labels[i] = x.label;
+            // a step saved before this list kept only the package
+            if (x.key.equals(s.s) || (sel < 0 && x.pkg().equals(s.s))) sel = i;
         }
         if (labels.length == 0) { Notice.warn(this, "No apps found."); return; }
         Pick.options(this, "Open an App", labels, sel, new Pick.Int() { @Override public void set(int i) {
-            s.s = apps.get(i).activityInfo.packageName;
-            s.t = String.valueOf(apps.get(i).loadLabel(pm));
+            s.s = apps.get(i).key;
+            s.t = apps.get(i).label;
             done.run();
         } });
     }

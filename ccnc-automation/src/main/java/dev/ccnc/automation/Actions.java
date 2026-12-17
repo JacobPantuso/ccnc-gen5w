@@ -237,7 +237,7 @@ final class Actions {
         if (pkg == null || pkg.isEmpty()) return new Result(false, "No app chosen.");
         if (Signals.parked(c) != 1) return new Result(false, "Apps open only in P.");   // unknown gear counts as driving
         if (Runner.reversing) return new Result(false, "Not while the camera is showing.");
-        Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
+        Intent i = Apps.launch(c, pkg);
         if (i == null) return new Result(false, "That app isn't installed.");
         try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return new Result(true, null); }
         catch (Throwable t) { return new Result(false, "That app didn't open."); }
