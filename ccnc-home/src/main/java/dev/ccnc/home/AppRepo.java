@@ -136,7 +136,9 @@ final class AppRepo {
             if (icon == null && (kind == Icons.Kind.APP || kind == Icons.Kind.PROJECTION)) icon = ri.loadIcon(pm);
             Entry e = new Entry(cn, label, kind, icon);
             // One icon set on every card: apps without a ccNC icon get ccNC's generic one, not their own icon.
-            e.art = dev.ccnc.common.Art.icon(ctx, art != null ? art : kind == Icons.Kind.PROJECTION ? null : "themelayout");
+            // A curated ccNC app with no icon in the set (Automation) keeps its own, which is drawn in ccNC's style.
+            boolean own = card != null && art == null && kind == Icons.Kind.APP && icon != null;
+            e.art = own ? null : dev.ccnc.common.Art.icon(ctx, art != null ? art : kind == Icons.Kind.PROJECTION ? null : "themelayout");
             if (kind == Icons.Kind.SETTINGS && Build.TIME > 0 && pkg.equals("com.android.settings")) {
                 e.subtitle = "Updated " + new SimpleDateFormat("MM-dd-yyyy", Locale.US).format(new Date(Build.TIME));
             }

@@ -62,6 +62,7 @@ final class Curated {
             {"com.hkmc.daudio.app.ev3/.MainActivity", "EV (stock)", Icons.Kind.EV, "ev"},
             {"dev.ccnc.phev/.MainActivity", "Plug-in Hybrid", Icons.Kind.EV, "ev"},
             {"com.hkmc.daudio.app.phev2/.MainActivity", "Plug-in Hybrid (stock)", Icons.Kind.EV, "ev"},
+            {"dev.ccnc.automation/.MainActivity", "Automation", Icons.Kind.APP, null},   // its own icon (AppRepo)
             {"com.hkmc.telematics.apps.Vrm.main/.BluelinkUvoMenu", "Bluelink", Icons.Kind.APP, "bluelink"},
             {"dev.ccnc.profile/.MainActivity", "Profile", Icons.Kind.PROFILE, "userprofile"},
             {"com.hkmc.system.app.userprofile/.UserProfileMainActivity", "Profile (stock)", Icons.Kind.PROFILE, "userprofile"},

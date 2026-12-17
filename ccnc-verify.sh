@@ -14,7 +14,7 @@ adb shell am broadcast -a com.hkmc.request.widgetupdate >/dev/null 2>&1
 adb shell am broadcast -a com.hkmc.intent.action.request_weather_update >/dev/null 2>&1
 for a in home:HomeActivity settings:MainActivity climate:MainActivity media:MainActivity weather:MainActivity \
          phone:MainActivity radio:MainActivity voicememo:MainActivity profile:MainActivity ev:MainActivity navi:MainActivity \
-         storage:MainActivity; do
+         storage:MainActivity automation:MainActivity; do
   app=${a%%:*}; act=${a#*:}
   echo "== $app"
   adb shell am start -n dev.ccnc.$app/.$act > "$OUT/$app.start.txt" 2>&1

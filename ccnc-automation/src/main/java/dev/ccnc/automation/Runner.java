@@ -1,0 +1,481 @@
+package dev.ccnc.automation;
+
+import android.app.Service;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import dev.ccnc.common.Notice;
+import dev.ccnc.common.NowPlayingArt;
+import dev.ccnc.common.Profiles;
+import dev.ccnc.common.WeatherFeed;
+
+/**
+ * Listens for the triggers and runs the routines of the active profile. A started service (START_STICKY), started at
+ * boot, power-on, ignition and Valet broadcasts (Wake) and by the screens. All its state lives on one thread
+ * ("ccncAuto"); each routine runs on its own thread, one run per routine at a time.
+ *
+ * Readings that are polled (every 2 s: gear P, READY, charging, CarPlay / Android Auto, day / night) count only once
+ * two polls in a row agree, so a single failed read can't fire anything; the first value after start is the baseline.
+ * Broadcast triggers: Bluetooth (ACL), Valet Mode (VALET_ON / OFF), the car's position (stock navigation's
+ * NAVI_GPS_CHANGED), the car's weather (weather_update). Times are checked once a minute.
+ *
+ * Conditions (only in P, only by day / night) are checked when the steps are about to start, after any delay.
+ */
+public final class Runner extends Service {
+    static final String RELOAD = "dev.ccnc.automation.RELOAD", RUN = "dev.ccnc.automation.RUN", DEMO = "dev.ccnc.automation.DEMO",
+            EVENT = "dev.ccnc.automation.EVENT";
+    static final String VALET_ON = "com.hkmc.intent.action.VALET_ON", VALET_OFF = "com.hkmc.intent.action.VALET_OFF";
+    static final String POWER_ON = "com.hkmc.intent.action.SYSTEM_POWERON", ACC = "com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED";
+    static final String CONSENT_DONE = "com.mobis.intent.action.HIDE_CONSENT_SCREEN";
+    static final String GPS = "com.hkmc.telematics.gis.action.NAVI_GPS_CHANGED", GIS = "com.hkmc.telematics.gis.extra.";
+    static final String MEDIA_MODES = "com.hkmc.intent.action.MEDIA_MODE_AVAILABLE";
+    private static final long POLL_MS = 2000, CAR_ON_GAP_MS = 120000, BT_GAP_MS = 30000, WEATHER_MS = 20 * 60000, PLACES_MS = 10 * 60000;
+    private static final double ARRIVE_M = 150, LEAVE_M = 300;
+
+    // ---- for the screens (same process) ----
+
+    /** Starts the runner (or tells it to reload the routines). */
+    static void start(Context c) { send(c, new Intent(c, Runner.class)); }
+    static void changed(Context c) { send(c, new Intent(c, Runner.class).setAction(RELOAD)); }
+    static void runNow(Context c, long id) { send(c, new Intent(c, Runner.class).setAction(RUN).putExtra("id", id)); }
+    static void demo(Context c, String type, int a) { send(c, new Intent(c, Runner.class).setAction(DEMO).putExtra("type", type).putExtra("a", a)); }
+
+    private static void send(Context c, Intent i) {
+        try { c.getApplicationContext().startService(i); } catch (Throwable t) { Log.w(Store.TAG, "runner", t); }
+    }
+
+    /** Last position from the stock navigation {lat, lon}, or null. */
+    static volatile double[] position;
+    /** The car's weather now, tenths of C, or Integer.MIN_VALUE. */
+    static volatile int outsideTenths = Integer.MIN_VALUE;
+
+    private static volatile long movedAt;
+    private static volatile long lastPos = -1;
+    private static volatile String lastFeed;
+
+    /** True playing, false paused, null can't tell (the now-playing feed's position moves while it plays). */
+    static Boolean playing() {
+        if (lastFeed == null) return null;
+        return SystemClock.uptimeMillis() - movedAt < 2000;
+    }
+
+    /** Each routine's last run, for the list: uptime-independent wall time and how many steps failed. */
+    static String lastRun(Context c, long id) {
+        long at = Store.misc(c).getLong("ran_" + id, 0);
+        if (at == 0) return null;
+        int failed = Store.misc(c).getInt("failed_" + id, 0);
+        java.text.DateFormat f = android.text.format.DateFormat.getTimeFormat(c);
+        boolean today = android.text.format.DateUtils.isToday(at);
+        String when = today ? f.format(new java.util.Date(at)) : android.text.format.DateFormat.format("MMM d", at).toString();
+        return "Ran " + when + (failed > 0 ? " · " + failed + (failed == 1 ? " Step Failed" : " Steps Failed") : "");
+    }
+
+    // ---- the service ----
+
+    private HandlerThread thread;
+    private Handler h;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private int profile = -1;
+    private List<Model.Routine> routines = new ArrayList<Model.Routine>();
+    private final Set<Long> running = new HashSet<Long>();
+    private final Map<Long, Runnable> pending = new HashMap<Long, Runnable>();
+    private final Map<Long, Boolean> inside = new HashMap<Long, Boolean>();
+    /** Polled readings: accepted value and the candidate seen on the last poll. */
+    private final int[] value = {-2, -2, -2, -2, -2, -2}, seen = {-2, -2, -2, -2, -2, -2};
+    private static final int GEAR = 0, READY = 1, CHARGE = 2, CARPLAY = 3, AA = 4, NIGHT = 5;
+    private final long[] btAt = {-BT_GAP_MS, -BT_GAP_MS};
+    private long carOnAt, weatherAt, placesAt, profileAt;
+    private int lastMinute = -1;
+    private double[] home, work;
+    private WeatherFeed weather;
+    private Object profileWatch;
+    private final List<BroadcastReceiver> receivers = new ArrayList<BroadcastReceiver>();
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        App.init(this);
+        thread = new HandlerThread("ccncAuto");
+        thread.start();
+        h = new Handler(thread.getLooper());
+        h.post(new Runnable() { @Override public void run() { reload(false); } });
+        listen();
+        h.postDelayed(poll, POLL_MS);
+        Log.i(Store.TAG, "runner started");
+    }
+
+    @Override public int onStartCommand(final Intent i, int flags, int id) {
+        final String a = i == null ? null : i.getAction();
+        h.post(new Runnable() { @Override public void run() { command(a, i); } });
+        return START_STICKY;
+    }
+
+    @Override public void onDestroy() {
+        for (BroadcastReceiver r : receivers) try { unregisterReceiver(r); } catch (Throwable ignored) { }
+        if (weather != null) weather.stop();
+        if (profileWatch != null) Profiles.unwatch(this, profileWatch);
+        h.removeCallbacksAndMessages(null);
+        thread.quit();
+        super.onDestroy();
+    }
+
+    private void command(String a, Intent i) {
+        if (a == null) return;
+        if (a.equals(RELOAD)) { reload(false); return; }
+        if (a.equals(RUN)) {
+            Model.Routine r = find(i.getLongExtra("id", 0));
+            if (r != null) run(r, true);
+            return;
+        }
+        if (a.equals(DEMO)) { demo(i.getStringExtra("type"), i.getIntExtra("a", 0)); return; }
+        if (a.equals(EVENT)) event(i.getStringExtra("event"), i.getBundleExtra("extras"));
+    }
+
+    private Model.Routine find(long id) {
+        for (Model.Routine r : routines) if (r.id == id) return r;
+        return null;
+    }
+
+    /** Reads the active profile's routines; {@code chosen}: the profile just changed, so "Profile Chosen" fires. */
+    /** The active profile; a failed read keeps the one in use (another driver's routines would run). */
+    private int activeProfile() {
+        int p = Profiles.active(this);
+        if (p >= 0 && p < Profiles.COUNT) return p;
+        return profile >= 0 ? profile : Profiles.DRIVER1;
+    }
+
+    private void reload(boolean chosen) {
+        int p = activeProfile();
+        boolean changed = profile >= 0 && p != profile;
+        profile = p;
+        Map<Long, String> before = new HashMap<Long, String>();
+        for (Model.Routine r : routines) before.put(r.id, whenKey(r));
+        routines = Store.load(this, p);
+        Set<Long> keep = new HashSet<Long>();
+        for (Model.Routine r : routines) if (!changed && whenKey(r).equals(before.get(r.id))) keep.add(r.id);
+        inside.keySet().retainAll(keep);
+        for (Long id : new ArrayList<Long>(pending.keySet()))
+            if (!keep.contains(id)) h.removeCallbacks(pending.remove(id));   // deleted, other trigger or other profile
+        Log.i(Store.TAG, "profile " + p + ": " + routines.size() + " routines");
+        if (chosen || changed) profileChosen();
+    }
+
+    /** What a routine waits for: a change drops its place state and a delayed run of the old trigger. */
+    private static String whenKey(Model.Routine r) {
+        Model.Trigger w = r.when;
+        return w.type + "/" + w.a + "/" + w.b + "/" + w.lat + "/" + w.lon + "/" + w.delay;
+    }
+
+    private void profileChosen() {
+        long now = SystemClock.elapsedRealtime();
+        if (profileAt != 0 && now - profileAt < 30000) return;   // the start-up screen and the profile change both say it
+        profileAt = now;
+        fire("profile", 1);
+    }
+
+    // ---- listening ----
+
+    private void listen() {
+        register(new BroadcastReceiver() { @Override public void onReceive(Context c, final Intent i) {
+            final double lat = deg(i.getDoubleExtra(GIS + "LAT", Double.NaN), 90), lon = deg(i.getDoubleExtra(GIS + "LON", Double.NaN), 180);
+            if (Double.isNaN(lat) || Double.isNaN(lon) || lat == 0 && lon == 0) return;
+            h.post(new Runnable() { @Override public void run() { moved(lat, lon); } });
+        } }, new IntentFilter(GPS));
+        IntentFilter np = new IntentFilter();
+        for (String x : NowPlayingArt.ACTIONS) np.addAction(x);
+        register(new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) {
+            Object pos = i.getExtras() == null ? null : i.getExtras().get("audio_current_time");
+            if (!(pos instanceof Number)) return;
+            long p = ((Number) pos).longValue();
+            if (!i.getAction().equals(lastFeed)) { lastFeed = i.getAction(); lastPos = -1; }
+            if (lastPos >= 0 && p != lastPos) movedAt = SystemClock.uptimeMillis();
+            lastPos = p;
+        } }, np);
+        IntentFilter ev = new IntentFilter();
+        // boot, power-on, ignition and Valet Mode come through Wake (the manifest's receiver) even while this runs
+        for (String x : new String[]{BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED, CONSENT_DONE, MEDIA_MODES})
+            ev.addAction(x);
+        register(new BroadcastReceiver() { @Override public void onReceive(Context c, final Intent i) {
+            final String a = i.getAction();
+            final Bundle x = i.getExtras();
+            h.post(new Runnable() { @Override public void run() { event(a, x); } });
+        } }, ev);
+        weather = new WeatherFeed(this, new WeatherFeed.Listener() { @Override public void onReport(final WeatherFeed.Report r) {
+            h.post(new Runnable() { @Override public void run() { weather(r); } });
+        } });
+        profileWatch = Profiles.watch(this, new Profiles.Listener() { @Override public void onProfilesChanged() {
+            h.post(new Runnable() { @Override public void run() { if (activeProfile() != profile) reload(true); } });
+        } });
+    }
+
+    private void register(BroadcastReceiver r, IntentFilter f) {
+        try { registerReceiver(r, f, null, h); receivers.add(r); } catch (Throwable t) { Log.w(Store.TAG, "listen " + f.getAction(0), t); }
+    }
+
+    /** The engine's units aren't confirmed (ccNC Navigation's StockNavi.deg): out of the degree range = 1/360000 degree. */
+    static double deg(double v, double limit) { return Double.isNaN(v) ? v : Math.abs(v) > limit ? v / 360000.0 : v; }
+
+    /** A broadcast (here or through Wake, while the runner wasn't running). */
+    private void event(String a, Bundle x) {
+        if (a == null) return;
+        long now = SystemClock.elapsedRealtime();
+        if (a.equals(Intent.ACTION_BOOT_COMPLETED) || a.equals(POWER_ON) || a.equals(ACC) && accOn(x)) carOn("broadcast " + a);
+        else if (a.equals(VALET_ON)) { if (x == null || !x.containsKey("VALET_IS_RESTART")) fire("valet", 1); }   // not again after a reboot
+        else if (a.equals(VALET_OFF)) fire("valet", 0);
+        else if (a.equals(CONSENT_DONE)) { if (activeProfile() != profile) reload(true); else profileChosen(); }
+        else if (a.equals(BluetoothDevice.ACTION_ACL_CONNECTED) || a.equals(BluetoothDevice.ACTION_ACL_DISCONNECTED)) {
+            int on = a.equals(BluetoothDevice.ACTION_ACL_CONNECTED) ? 1 : 0;
+            if (now - btAt[on] < BT_GAP_MS) return;   // one phone connects several profiles, each an ACL event
+            btAt[on] = now;
+            fire("bt", on);
+        } else if (a.equals(MEDIA_MODES)) h.post(poll);
+    }
+
+    /** ACC on only when the broadcast says so plainly; anything else (switching off sends several) isn't a start. */
+    private static boolean accOn(Bundle x) {
+        if (x == null) return false;
+        for (String k : x.keySet()) {
+            if (!k.toLowerCase(java.util.Locale.US).contains("acc")) continue;
+            Object v = x.get(k);
+            if (v instanceof Boolean) return (Boolean) v;
+            if (v instanceof Integer) return (Integer) v == 1;
+        }
+        return false;
+    }
+
+    /** A time stored for this boot (elapsedRealtime), or 0: one from before a reboot is later than now. */
+    private long since(String key) {
+        long t = Store.misc(this).getLong(key, 0), now = SystemClock.elapsedRealtime();
+        return t > 0 && t <= now ? t : 0;
+    }
+
+    private void carOn(String why) {
+        long now = SystemClock.elapsedRealtime();
+        if (carOnAt == 0) carOnAt = since("car_on_at");   // the runner was restarted: the last start still counts
+        if (carOnAt != 0 && now - carOnAt < CAR_ON_GAP_MS) return;
+        carOnAt = now;
+        Store.misc(this).edit().putLong("car_on_at", now).apply();
+        Log.i(Store.TAG, "car on: " + why);
+        fire("car_on", 1);
+    }
+
+    private final Runnable poll = new Runnable() { @Override public void run() {
+        h.removeCallbacks(this);
+        Context c = Runner.this;
+        int[] p = Signals.projection(c);
+        int[] now = {Signals.parked(c), Signals.ready(c), Signals.charging(c), p[0], p[1], Signals.night(c)};
+        for (int k = 0; k < now.length; k++) accept(k, now[k]);
+        long t = SystemClock.elapsedRealtime();
+        if (weatherAt == 0 || t - weatherAt > WEATHER_MS) { weatherAt = t; try { weather.start(); } catch (Throwable e) { Log.w(Store.TAG, "weather", e); } }
+        if (needsPlaces() && (placesAt == 0 || t - placesAt > PLACES_MS)) { placesAt = t; places(); }
+        Calendar cal = Calendar.getInstance();
+        int minute = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE);
+        if (minute != lastMinute) {
+            boolean first = lastMinute < 0;
+            lastMinute = minute;
+            if (!first) time(minute, cal.get(Calendar.DAY_OF_WEEK) - 1);
+        }
+        h.postDelayed(this, POLL_MS);
+    } };
+
+    /** A polled reading: accepted once two polls agree; a change from a known value fires. Unknown (-1) never does. */
+    private void accept(int k, int v) {
+        int was = seen[k];
+        seen[k] = v;
+        if (v != was || v == value[k]) return;
+        int old = value[k];
+        value[k] = v;
+        if (k == READY && v >= 0) {
+            // READY kept for this boot: a runner restarted mid-drive (low memory) doesn't take it for a new start
+            boolean seenOn = since("ready_at") != 0;
+            if (v == 1 && !seenOn) Store.misc(this).edit().putLong("ready_at", SystemClock.elapsedRealtime()).apply();
+            if (v == 0) Store.misc(this).edit().remove("ready_at").apply();
+            if (v == 1 && old == -2 && !seenOn) { carOn("READY at start"); return; }   // the runner started with the car
+        }
+        if (v < 0 || old < 0) return;
+        switch (k) {
+            case GEAR: fire("gear", v); break;            // 1 into P, 0 out of P
+            case READY: if (v == 1) carOn("READY"); break;
+            case CHARGE: fire("charge", v); break;
+            case CARPLAY: fire("carplay", v); break;
+            case AA: fire("aa", v); break;
+            case NIGHT: fire("daynight", v); break;
+            default: break;
+        }
+    }
+
+    private void time(int minute, int weekday) {
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
+            if (!r.on || !r.when.type.equals("time") || r.when.a != minute) continue;
+            int mask = r.when.b & 0x7f;
+            if (mask != 0 && (mask & (1 << weekday)) == 0) continue;
+            trigger(r);
+        }
+    }
+
+    private void weather(WeatherFeed.Report r) {
+        if (r.fahrenheit != Text.fahrenheit) { Text.fahrenheit = r.fahrenheit; Store.misc(this).edit().putBoolean("fahrenheit", r.fahrenheit).apply(); }
+        if (!r.hasTemp()) return;
+        outside((int) Math.round(r.tempC * 10));
+    }
+
+    /** The car's weather temperature changed: "below" / "above" fire when it crosses, and on the first reading. */
+    private void outside(int tenths) {
+        int was = outsideTenths;
+        if (was == Integer.MIN_VALUE && since("outside_at") != 0) was = Store.misc(this).getInt("outside", was);   // restarted
+        outsideTenths = tenths;
+        Store.misc(this).edit().putInt("outside", tenths).putLong("outside_at", SystemClock.elapsedRealtime()).apply();
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
+            if (!r.on || !r.when.type.equals("outside")) continue;
+            int limit = r.when.b * 10;
+            boolean above = r.when.a == 1;
+            boolean now = above ? tenths > limit : tenths < limit;
+            boolean before = was != Integer.MIN_VALUE && (above ? was > limit : was < limit);
+            if (now && !before) trigger(r);
+        }
+    }
+
+    private boolean needsPlaces() {
+        for (Model.Routine r : routines) if (r.on && r.when.type.equals("place") && r.when.b < 2) return true;
+        return false;
+    }
+
+    /** Home and Work from ccNC Navigation (its "nav.places" answer), on a thread of its own: it waits up to 12 s. */
+    private void places() {
+        new Thread(new Runnable() { @Override public void run() {
+            final double[][] hw = navPlaces(Runner.this);
+            if (hw != null) h.post(new Runnable() { @Override public void run() { home = hw[0]; work = hw[1]; } });
+        } }, "ccncAutoPlaces").start();
+    }
+
+    /** {home, work} as {lat, lon} or null each; null if ccNC Navigation didn't answer. Off the UI thread. */
+    static double[][] navPlaces(Context c) {
+        Actions.Result r = Actions.command(c, "dev.ccnc.navi", "nav.places", null, null, Float.NaN, 0);
+        if (r.extras == null) return null;
+        Bundle b = r.extras;
+        double[] home = b.containsKey("home_lat") ? new double[]{b.getDouble("home_lat"), b.getDouble("home_lon")} : null;
+        double[] work = b.containsKey("work_lat") ? new double[]{b.getDouble("work_lat"), b.getDouble("work_lon")} : null;
+        return new double[][]{home, work};
+    }
+
+    private void moved(double lat, double lon) {
+        position = new double[]{lat, lon};
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
+            if (!r.on || !r.when.type.equals("place")) continue;
+            double[] at = r.when.b == 0 ? home : r.when.b == 1 ? work : Double.isNaN(r.when.lat) ? null : new double[]{r.when.lat, r.when.lon};
+            if (at == null) continue;
+            double d = meters(lat, lon, at[0], at[1]);
+            Boolean was = inside.get(r.id);
+            boolean in = was == null ? d < ARRIVE_M : was ? d < LEAVE_M : d < ARRIVE_M;   // hysteresis: no flapping at the edge
+            inside.put(r.id, in);
+            if (was == null || was == in) continue;   // the first position is where the car is, not an arrival
+            if (in == (r.when.a == 1)) trigger(r);
+        }
+    }
+
+    static double meters(double lat1, double lon1, double lat2, double lon2) {
+        double r = 6371000, p1 = Math.toRadians(lat1), p2 = Math.toRadians(lat2), dp = p2 - p1, dl = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+        return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // ---- demo (emulator only) ----
+
+    private void demo(String type, int a) {
+        if (Signals.onCar(this) || type == null) return;
+        Log.i(Store.TAG, "demo " + type + " " + a);
+        if (type.equals("gear")) Signals.demoParked = a;
+        else if (type.equals("charge")) Signals.demoCharging = a;
+        else if (type.equals("carplay")) Signals.demoCarPlay = a;
+        else if (type.equals("aa")) Signals.demoAa = a;
+        else if (type.equals("daynight")) Signals.demoNight = a;
+        else if (type.equals("car_on")) { carOnAt = 0; Store.misc(this).edit().remove("car_on_at").apply(); Signals.demoReady = 1; carOn("demo"); }
+        else if (type.equals("profile")) { profileAt = 0; profileChosen(); }
+        else if (type.equals("outside")) outside(a * 10);
+        else if (type.equals("place")) {
+            // a: 1 arrive, 0 leave, at each place routine's own spot
+            for (Model.Routine r : new ArrayList<Model.Routine>(routines))
+                if (r.on && r.when.type.equals("place") && r.when.a == a) trigger(r);
+        } else if (type.equals("time")) {
+            for (Model.Routine r : new ArrayList<Model.Routine>(routines)) if (r.on && r.when.type.equals("time")) trigger(r);
+        } else fire(type, a);
+        h.post(poll);
+    }
+
+    // ---- running ----
+
+    /** A trigger happened: every routine of this profile that it starts. */
+    private void fire(String type, int a) {
+        Log.i(Store.TAG, "trigger " + type + " " + a);
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines))
+            if (r.on && r.when.type.equals(type) && (r.when.a == a || type.equals("car_on") || type.equals("profile"))) trigger(r);
+    }
+
+    private void trigger(final Model.Routine r) {
+        if (pending.containsKey(r.id)) return;   // already waiting out its delay
+        if (r.when.delay <= 0) { Runner.this.run(r, false); return; }
+        Runnable later = new Runnable() { @Override public void run() {
+            pending.remove(r.id);
+            Model.Routine now = find(r.id);   // edited or switched off meanwhile: the current version, or nothing
+            if (now != null && now.on) Runner.this.run(now, false);
+        } };
+        pending.put(r.id, later);
+        h.postDelayed(later, r.when.delay * 60000L);
+        Log.i(Store.TAG, "\"" + r.title() + "\" in " + r.when.delay + " min");
+    }
+
+    /** Starts the steps on their own thread, unless this routine is running already or a condition says no. */
+    private void run(final Model.Routine r, boolean now) {
+        if (running.contains(r.id)) { Log.i(Store.TAG, "\"" + r.title() + "\" is already running"); return; }
+        if (!now) {
+            if (r.onlyParked && Signals.parked(this) != 1) { Log.i(Store.TAG, "\"" + r.title() + "\": not in P"); return; }
+            if (r.light != 0 && Signals.night(this) != (r.light == 2 ? 1 : 0)) { Log.i(Store.TAG, "\"" + r.title() + "\": day / night"); return; }
+        }
+        running.add(r.id);
+        final Context c = getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() {
+            int failed = 0;
+            Log.i(Store.TAG, "running \"" + r.title() + "\"");
+            for (Model.Step s : r.steps) {
+                Actions.Result res = Actions.run(c, s);
+                Log.i(Store.TAG, "  " + Text.step(s) + ": " + res);
+                if (!res.ok) failed++;
+            }
+            Store.misc(c).edit().putLong("ran_" + r.id, System.currentTimeMillis()).putInt("failed_" + r.id, failed).apply();
+            if (failed > 0) Notice.warn(c, r.title() + ": " + failed + (failed == 1 ? " step didn't work." : " steps didn't work."));
+            h.post(new Runnable() { @Override public void run() { running.remove(r.id); } });
+            main.post(new Runnable() { @Override public void run() { MainActivity.refreshAll(); } });
+        } }, "ccncAutoRun").start();
+    }
+
+    /**
+     * Starts the runner for the car's own broadcasts while it isn't running (boot, power-on, ignition, Valet Mode),
+     * handing the broadcast on.
+     */
+    public static final class Wake extends BroadcastReceiver {
+        @Override public void onReceive(Context c, Intent i) {
+            if (i == null || i.getAction() == null) return;
+            send(c, new Intent(c, Runner.class).setAction(EVENT).putExtra("event", i.getAction())
+                    .putExtra("extras", i.getExtras() == null ? new Bundle() : i.getExtras()));
+        }
+    }
+}

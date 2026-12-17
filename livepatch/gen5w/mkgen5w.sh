@@ -18,7 +18,7 @@ if [ -z "${NO_VOICE:-}" ]; then
 fi
 NEMESIS_MIN=${NEMESIS_MIN:-1.17.1}
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../.." && pwd)
-APPS="settings climate media weather phone radio voicememo profile ev phev navi storage camera home"
+APPS="settings climate media weather phone radio voicememo profile ev phev navi storage camera automation home"
 KEYSTORE=${CCNC_KEYSTORE:-$R/keys/ccnc-apps.keystore}
 KEYSTORE_PASS=${CCNC_KEYSTORE_PASS:-android}
 KEYSTORE_ALIAS=${CCNC_KEYSTORE_ALIAS:-androiddebugkey}

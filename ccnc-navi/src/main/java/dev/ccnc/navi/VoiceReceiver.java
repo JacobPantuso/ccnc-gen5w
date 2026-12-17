@@ -18,6 +18,7 @@ import dev.ccnc.common.VoiceText;
  *   nav.place             the stock map's search with the place as said (no stock interface answers a search to an app)
  *   nav.charger           the engine's nearest charging station (REQUEST_NEAREST_CHARGING_STATION), then a route to it
  *   nav.cancel            the stock cancel-route shortcut
+ *   nav.places            ccNC Automation: Home and Work's positions in the extras (home_lat / _lon, work_lat / _lon)
  * Answers with the sentence to say, a card and a code (1 done, 0 failed, 2 not set up); "close" in the extras when the
  * map comes to the front.
  */
@@ -31,6 +32,14 @@ public final class VoiceReceiver extends BroadcastReceiver {
         String cmd = String.valueOf(i.getStringExtra("cmd"));
         Log.i(StockNavi.TAG, "voice: " + cmd);
         String lang = VoiceText.lang(i);   // the replies in the language Voice heard
+        if (cmd.equals("nav.places")) {   // ccNC Automation's Arrive / Leave: where Home and Work are (read only)
+            Bundle out = new Bundle();
+            Place h = Places.home(app), w = Places.work(app);
+            if (h != null && h.valid()) { out.putDouble("home_lat", h.lat); out.putDouble("home_lon", h.lon); }
+            if (w != null && w.valid()) { out.putDouble("work_lat", w.lat); out.putDouble("work_lon", w.lon); }
+            setResult(1, null, out);
+            return;
+        }
         if (!StockNavi.installed(app)) { setResult(2, VoiceText.t(lang, "The navigation app isn't available.", "L'application de navigation n'est pas disponible.", "La navegación no está disponible."), null); return; }
         if (cmd.equals("nav.home") || cmd.equals("nav.work")) {
             boolean home = cmd.equals("nav.home");

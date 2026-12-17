@@ -7,7 +7,7 @@ type=application
 package-version=@VERSION@
 favicon=icon.png
 short-desc="ccNC-style home screen and apps for Gen5W, all in one."
-detailed-desc="ccNC Home and ccNC apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Camera, Voice Memo and Profile. Also the ccNC start-up profile screen, volume and climate popups, ccNC Climate on the climate buttons and start-up video."
+detailed-desc="ccNC Home and apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Camera, Automation, Voice Memo and Profile. Also the start-up profile screen, volume and climate popups, ccNC Climate on the climate buttons and start-up video."
 os=any
 models=any
 depends=usb-handler@>=@NEMESIS_MIN@,!ccnc.apps,!ccnc.home,!ccnc.volume,!ccnc.sideosd,!ccnc.climatebtn,!ccnc.welcome,!ccnc.volume.restore,!ccnc.sideosd.restore,!ccnc.climatebtn.restore

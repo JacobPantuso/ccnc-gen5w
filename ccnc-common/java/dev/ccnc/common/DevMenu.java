@@ -496,7 +496,7 @@ public final class DevMenu {
         void selfCheck() {
             heading("Quick Self-Check");
             PackageManager pm = a.getPackageManager();
-            String[] apps = {"home", "settings", "climate", "media", "weather", "phone", "radio", "voicememo", "profile", "ev", "navi", "storage"};
+            String[] apps = {"home", "settings", "climate", "media", "weather", "phone", "radio", "voicememo", "profile", "ev", "navi", "storage", "automation"};
             for (String s : apps) {
                 String p = "dev.ccnc." + s;
                 String v = version(p);
