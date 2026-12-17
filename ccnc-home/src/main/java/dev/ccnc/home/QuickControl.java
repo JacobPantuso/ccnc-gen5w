@@ -54,16 +54,20 @@ final class QuickControl {
         sInstance = new QuickControl(c.getApplicationContext());
         sInstance.addPanelWindow();
         sInstance.addStrip();
+        QuickBattery.check(sInstance.ctx);   // whether "Add Widgets" lists Battery Conditioning (EVs that can start it)
     }
+
+    /** "Add Widgets" lists it: Battery Conditioning only on a car whose Setup has its tab and can start it. */
+    private boolean offered(String w) { return !W_BATTERY.equals(w) || QuickBattery.offered(ctx); }
 
     // ---- widgets ----
 
     static final String W_DISPLAY = "display_off", W_ILLUM = "illumination", W_GUIDE = "navi_guidance",
             W_BEEPS = "navi_beeps", W_MEMO = "voice_memo", W_QUIET = "quiet_mode", W_MEDIA = "media",
             W_PROFILES = "profiles", W_DAYNIGHT = "day_night", W_WEATHER = "weather", W_CLIMATE = "climate",
-            W_AMBIENT = "ambient_light";
+            W_AMBIENT = "ambient_light", W_BATTERY = "battery_conditioning";
     /** Every widget, in the order "Add Widgets" lists them. */
-    static final String[] ALL = {W_DISPLAY, W_ILLUM, W_GUIDE, W_BEEPS, W_MEMO, W_QUIET, W_MEDIA, W_PROFILES, W_DAYNIGHT, W_WEATHER, W_CLIMATE, W_AMBIENT};
+    static final String[] ALL = {W_DISPLAY, W_ILLUM, W_GUIDE, W_BEEPS, W_MEMO, W_QUIET, W_MEDIA, W_PROFILES, W_DAYNIGHT, W_WEATHER, W_CLIMATE, W_AMBIENT, W_BATTERY};
 
     static int defaultRows(String w) {
         return W_DISPLAY.equals(w) || W_QUIET.equals(w) || W_DAYNIGHT.equals(w) || W_WEATHER.equals(w) || W_CLIMATE.equals(w) ? 1 : 2;
@@ -97,6 +101,7 @@ final class QuickControl {
         if (W_WEATHER.equals(w)) return "Weather";
         if (W_CLIMATE.equals(w)) return "Climate";
         if (W_AMBIENT.equals(w)) return "Ambient Light";
+        if (W_BATTERY.equals(w)) return "Battery Conditioning";
         return w;
     }
 
@@ -345,7 +350,8 @@ final class QuickControl {
         private float pageShift;       // horizontal offset while changing page, in design px
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
                 text = new Paint(Paint.ANTI_ALIAS_FLAG), icon = new Paint(Paint.ANTI_ALIAS_FLAG),
-                img = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                img = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG),
+                pack = new Paint(Paint.ANTI_ALIAS_FLAG);   // the battery icon: square line ends, as in the Setup tab
         private final Path path = new Path();
 
         // values, read off the UI thread in load()
@@ -402,6 +408,12 @@ final class QuickControl {
                 climate.start();
             }
             if (used(W_AMBIENT)) startAmbient();
+            if (used(W_BATTERY)) startBattery(); else QuickBattery.check(ctx);
+        }
+
+        private void startBattery() {
+            if (battery == null) battery = new QuickBattery(ctx, new QuickBattery.Listener() { @Override public void onBattery() { invalidate(); } });
+            battery.start();
         }
 
         private void startAmbient() {
@@ -428,12 +440,14 @@ final class QuickControl {
         private WeatherFeed.Report wx;
         private QuickClimate climate;
         private QuickAmbient ambient;
+        private QuickBattery battery;
 
         void stopFeeds() {
             if (np != null) np.stop();
             if (wxFeed != null) wxFeed.stop();
             if (climate != null) climate.stop();
             if (ambient != null) ambient.stop();
+            if (battery != null) battery.stop();
         }
 
         /** Fresh for each opening (the view itself lives as long as Home). */
@@ -487,7 +501,7 @@ final class QuickControl {
         private float panelH() { return editing && anyUnused() ? PH + 150 : PH; }
 
         /** A widget that isn't on any page (the one being moved counts as in use). */
-        private boolean anyUnused() { for (String w : ALL) if (!used(w) && !w.equals(dragW)) return true; return false; }
+        private boolean anyUnused() { for (String w : ALL) if (!used(w) && !w.equals(dragW) && offered(w)) return true; return false; }
 
         private RectF box(float x, float y, float w, float h) {
             float k = k();
@@ -622,7 +636,7 @@ final class QuickControl {
             label(c, "Add Widgets", (PX + 36) * k, (y + offY()) * k + 30 * k, 24, Palette.SUBTEXT, Paint.Align.LEFT);
             float x = PX + 220;
             for (String w : ALL) {
-                if (used(w) || w.equals(dragW)) continue;
+                if (used(w) || w.equals(dragW) || !offered(w)) continue;
                 text.setTextSize(24 * k);
                 float tw = text.measureText("+  " + title(w)) / k + 40;
                 RectF b = box(x, y + 2, tw, 48);
@@ -710,7 +724,46 @@ final class QuickControl {
                 climateWidget(c, t, rw);
             } else if (W_AMBIENT.equals(w)) {
                 ambientWidget(c, t, rw);
+            } else if (W_BATTERY.equals(w)) {
+                batteryWidget(c, t);
             }
+        }
+
+        // ---- Battery Conditioning: one size, not expandable. The pack temperature at the top right (as the Setup tab
+        // shows it); below, the battery icon and the state with what a tap does: Off / Start, Queued / Cancel (sent,
+        // waiting for the car), Conditioning / Stop. Unavailable when Setup doesn't answer. ----
+
+        private void batteryWidget(Canvas c, RectF t) {
+            float k = k();
+            QuickBattery q = battery;
+            int st = q == null ? QuickBattery.WAITING : q.shown(), cel = q == null ? QuickBattery.UNKNOWN_C : q.celsius;
+            int band = cel == QuickBattery.UNKNOWN_C ? -1 : dev.ccnc.common.PackTemp.band(cel);
+            int col = dev.ccnc.common.PackTemp.colour(band, Palette.SUBTEXT);
+            String temp = band < 0 ? "--" : dev.ccnc.common.PackTemp.WORDS[band] + "  " + cel + "\u00B0C";
+            label(c, temp, t.right - 22 * k, t.top + 50 * k, 24, col, Paint.Align.RIGHT);
+            if (st == QuickBattery.ACTIVE) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(3 * k); c.drawRoundRect(t, 12 * k, 12 * k, stroke); }
+            RectF b = btn(t);
+            fill.setColor(ctlFill());
+            c.drawRoundRect(b, 10 * k, 10 * k, fill);
+            dev.ccnc.common.PackTemp.icon(c, pack, b.centerX() - 30 * k, b.centerY() - 22 * k, 60 * k, 44 * k, k, band, col,
+                    st == QuickBattery.ACTIVE, st < 0 ? Palette.SUBTEXT : ink());
+            RectF s = bar(t);
+            fill.setColor(ctlFill());
+            c.drawRoundRect(s, 10 * k, 10 * k, fill);
+            if (st == QuickBattery.WAITING) return;
+            if (st < 0) {
+                label(c, "Unavailable", s.centerX(), s.centerY() + 9 * k, 26, Palette.SUBTEXT, Paint.Align.CENTER);
+                return;
+            }
+            String state = st == QuickBattery.ACTIVE ? "Conditioning" : st == QuickBattery.QUEUED ? "Queued" : "Off";
+            String act = st == QuickBattery.ACTIVE ? "Stop" : st == QuickBattery.QUEUED ? "Cancel" : "Start";
+            if (st == QuickBattery.QUEUED) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(2 * k); c.drawRoundRect(s, 10 * k, 10 * k, stroke); }
+            label(c, state, s.left + 22 * k, s.centerY() + 9 * k, 26, st == QuickBattery.OFF ? Palette.SUBTEXT : ink(), Paint.Align.LEFT);
+            RectF chip = new RectF(s.right - 138 * k, s.top + 8 * k, s.right - 8 * k, s.bottom - 8 * k);
+            boolean solid = st != QuickBattery.QUEUED;
+            fill.setColor(solid ? Palette.ACCENT : ctlFill());
+            c.drawRoundRect(chip, chip.height() / 2f, chip.height() / 2f, fill);
+            label(c, act, chip.centerX(), chip.centerY() + 9 * k, 24, solid ? 0xFFFFFFFF : ink(), Paint.Align.CENTER);
         }
 
         // ---- Ambient Light: Small (the colour; a tap steps to the next), Medium (a row of swatches), Large (swatches
@@ -1293,6 +1346,7 @@ final class QuickControl {
                 if (!addBoxes.get(i).contains(x, y)) continue;
                 String w = addIds.get(i);
                 if (W_AMBIENT.equals(w)) startAmbient();   // added now: its feed wasn't started when the panel opened
+                if (W_BATTERY.equals(w)) startBattery();
                 List<String> into = cur();
                 into.add(w);
                 if (!fits(into)) {
@@ -1409,6 +1463,7 @@ final class QuickControl {
             } else if (W_DAYNIGHT.equals(w)) { dayNight(); }
             else if (W_WEATHER.equals(w)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.weather", null); } }); }
             else if (W_CLIMATE.equals(w)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.climate", null); } }); }
+            else if (W_BATTERY.equals(w)) { if (battery == null) startBattery(); battery.tap(); }
             else if (W_AMBIENT.equals(w) && ambient != null) {
                 int r = rows(w);
                 if (r == 1) { int next = ambient.nextKey(); if (next >= 0) ambient.select(next); return; }
