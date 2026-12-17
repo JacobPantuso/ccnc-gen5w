@@ -40,6 +40,9 @@ public final class DeviceConnectionsSection extends Section {
     private static final String PKG = "com.daudio.app.phoneprojection";
     private static final int K_ANDROID_AUTO = 30007, K_CARPLAY = 30008;
 
+    @Override public boolean ready(Context x) { return BluetoothSection.extrasReady(x); }
+    @Override public void prepare(Context x) { BluetoothSection.prepareExtras(x); }
+
     @Override public void build(Category c) {
         final Context x = c.context();
         c.tab("Bluetooth Connections", new Fn.Build() {

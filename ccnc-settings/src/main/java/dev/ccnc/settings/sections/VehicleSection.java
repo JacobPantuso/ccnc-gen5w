@@ -41,12 +41,14 @@ public final class VehicleSection extends Section {
         DA_ART.put(53, "usm_da_005_02_sedan");                        // Driving Safety
     }
 
+    @Override public boolean ready(Context x) { return VehicleSectionUsm.get(x).anyAnswer(); }
+    @Override public void prepare(Context x) { VehicleSectionUsm.get(x).prepare(); }
+
     @Override public void build(Category c) {
         final VehicleSectionUsm u = VehicleSectionUsm.get(c.context());
         boolean dkDone = false;
         List<Node> menus = u.menus();
         u.prefetch(menus);
-        if (!u.anyAnswer() && !menus.isEmpty()) u.awaitFirstAnswers();
         for (int minor : ORDER) {
             for (final Node m : menus) {
                 if (m.minor != minor || m.minor == 3324 && dkDone) continue;

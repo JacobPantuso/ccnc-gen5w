@@ -123,6 +123,13 @@ final class VehicleSectionUsm {
         return new Handler(t.getLooper());
     }
 
+    /** First open, off the UI thread: ask for the menus' values and wait for the answers (Section.prepare). */
+    void prepare() {
+        List<Node> ms = menus();
+        prefetch(ms);
+        if (!anyAnswer() && !ms.isEmpty()) awaitFirstAnswers();
+    }
+
     /** First open: wait (max 2.5 s) until the stock app has answered the prefetch and gone quiet for 300 ms. */
     void awaitFirstAnswers() {
         long start = System.currentTimeMillis();
