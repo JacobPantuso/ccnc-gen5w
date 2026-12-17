@@ -35,7 +35,7 @@ import dev.ccnc.common.menu.Look;
  * emulator the bottom row has Demo, which fakes the triggers only a car can give.
  */
 public final class MainActivity extends Activity {
-    private static final int CARD_W = 440, CARD_H = 470, GAP = 24;
+    private static final int CARD_W = 420, CARD_H = 430, GAP = 24;
     private static final List<WeakReference<MainActivity>> open = new ArrayList<WeakReference<MainActivity>>();
 
     private LinearLayout row;
@@ -65,7 +65,9 @@ public final class MainActivity extends Activity {
         sc.setHorizontalScrollBarEnabled(false);
         sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
         row = new LinearLayout(this);
-        row.setPadding(64 - GAP / 2, 34, 64 - GAP / 2, 0);
+        // the first card starts at the screen's edge, as the back / home pill under it does; the row scrolls under
+        // both edges and the fifth card peeks in at the right
+        row.setPadding(0, 34, 64 - GAP / 2, 0);
         sc.addView(row);
         col.addView(sc, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
@@ -90,13 +92,14 @@ public final class MainActivity extends Activity {
     void fill() {
         profile = Store.profile(this);
         row.removeAllViews();
-        for (final Model.Routine r : Store.visible(this, profile)) row.addView(new Card(this, r), lp());
-        row.addView(new NewCard(this), lp());
+        for (final Model.Routine r : Store.visible(this, profile)) row.addView(new Card(this, r), lp(row.getChildCount() == 0));
+        row.addView(new NewCard(this), lp(row.getChildCount() == 0));
     }
 
-    private static LinearLayout.LayoutParams lp() {
+    private static LinearLayout.LayoutParams lp(boolean first) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(CARD_W, CARD_H);
-        lp.leftMargin = lp.rightMargin = GAP / 2;
+        lp.leftMargin = first ? 0 : GAP / 2;
+        lp.rightMargin = GAP / 2;
         return lp;
     }
 
@@ -226,7 +229,12 @@ public final class MainActivity extends Activity {
                 lines.add(s);
             }
             for (Model.Step s : lines) {
-                if (shown == 4) { p.setColor(Palette.alpha(Look.sub(), (int) (255 * a))); c.drawText("+" + (lines.size() - 4) + " More", x, y, p); break; }
+                int left = lines.size() - shown;
+                if (left > 1 && y + 44 > h - 76) {   // no room for the rest: say how many more
+                    p.setColor(Palette.alpha(Look.sub(), (int) (255 * a)));
+                    c.drawText("+" + left + " More", x, y, p);
+                    break;
+                }
                 p.setColor(Palette.alpha(Look.sub(), (int) (255 * a)));
                 c.drawCircle(x + 6, y - 9, 4, p);
                 p.setColor(Palette.alpha(Look.fg(), (int) (230 * a)));

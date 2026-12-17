@@ -408,7 +408,7 @@ public final class EditorActivity extends Activity {
         List<String> labels = new ArrayList<String>(), icons = new ArrayList<String>();
         boolean car = Signals.onCar(this), ev = !car || Signals.ready(this) != Signals.UNKNOWN;
         for (int g = 0; g < Text.GROUPS.length; g++) {
-            if (g == 3 && !ev) continue;   // battery conditioning: EVs only
+            if (Text.GROUPS[g].equals("Battery") && !ev) continue;   // battery conditioning: EVs only
             for (Object[] x : Text.STEPS[g]) {
                 String k = (String) x[2];
                 if (!ev && x[0].equals("if") && (k.equals("charging") || k.startsWith("soc"))) continue;
@@ -479,6 +479,22 @@ public final class EditorActivity extends Activity {
             s.s = t; done.run();
         } });
         else if (y.equals("app")) pickApp(s, done);
+        else if (y.equals("window")) {
+            final int was = Windows.cmd(s.a);
+            int sel = java.util.Arrays.asList(Text.WINDOW_SIDES).indexOf(s.s);
+            Pick.options(this, at < 0 ? "Windows" : was == Windows.UP ? "Close Windows" : "Open Windows", Text.WINDOW_NAMES, sel < 0 ? 2 : sel, new Pick.Int() { @Override public void set(int i) {
+                final String side = Text.WINDOW_SIDES[i];
+                if (at >= 0 && was == Windows.UP) { s.s = side; s.a = Windows.UP; done.run(); return; }
+                // a new Open step: how far; changing a step: close or how far
+                final int[] how = at < 0 ? new int[]{Windows.UP, Windows.QUARTER, Windows.HALF, Windows.DOWN} : new int[]{Windows.QUARTER, Windows.HALF, Windows.DOWN};
+                String[] names = at < 0 ? new String[]{"Close", "Open a Little", "Open Halfway", "Open All the Way"} : new String[]{"A Little", "Halfway", "All the Way"};
+                int cur = 0;
+                for (int k = 0; k < how.length; k++) if (how[k] == was) cur = k;
+                Pick.options(EditorActivity.this, at < 0 ? Text.WINDOW_NAMES[i] : "How Far", names, cur, new Pick.Int() {
+                    @Override public void set(int k) { s.s = side; s.a = how[k]; done.run(); }
+                });
+            } });
+        }
         else if (y.equals("if") && !(s.s.equals("night") || s.s.equals("day") || s.s.equals("above") || s.s.equals("below"))) {
             final String k = s.s.startsWith("!") ? s.s.substring(1) : s.s;
             if (k.startsWith("soc")) Pick.options(this, "Battery Level", new String[]{"Above", "Below"}, k.equals("soc_below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {

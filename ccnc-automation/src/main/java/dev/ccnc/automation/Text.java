@@ -155,8 +155,8 @@ final class Text {
 
     // ---- steps ----
 
-    static final String[] GROUPS = {"Climate", "Seats and Wheel", "Media", "Battery", "Other", "Conditions"};
-    static final String[] GROUP_ICONS = {"climate", "customization_frs", "media", "ev", "setup", "general"};
+    static final String[] GROUPS = {"Climate", "Seats and Wheel", "Windows", "Media", "Battery", "Other", "Conditions"};
+    static final String[] GROUP_ICONS = {"climate", "customization_frs", "vehicle", "media", "ev", "setup", "general"};
 
     /** Per group: type, a, s, label (a and s are the defaults the step starts with). */
     static final Object[][][] STEPS = {
@@ -174,6 +174,11 @@ final class Text {
                     {"seat_heat", 3, "driver", "Seat Heat"},
                     {"seat_vent", 3, "driver", "Seat Ventilation"},
                     {"wheel", 1, "", "Steering Wheel Heat"},
+            },
+            {
+                    // a: Windows.UP / QUARTER / HALF / DOWN; s: driver / passenger / both
+                    {"window", 6, "both", "Close Front Windows"},
+                    {"window", 5, "both", "Open Front Windows"},
             },
             {
                     {"source", 0x2, "", "Source"},
@@ -222,6 +227,14 @@ final class Text {
 
     static String onOff(int a) { return a != 0 ? "On" : "Off"; }
 
+    static final String[] WINDOW_SIDES = {"driver", "passenger", "both"};
+    static final String[] WINDOW_NAMES = {"Driver's Window", "Passenger's Window", "Both Front Windows"};
+
+    static String windowName(String s) {
+        for (int i = 0; i < WINDOW_SIDES.length; i++) if (WINDOW_SIDES[i].equals(s)) return WINDOW_NAMES[i];
+        return WINDOW_NAMES[2];
+    }
+
     /** One line for a step: "Seat Heat · Driver · High". */
     static String step(Model.Step x) {
         String y = x.type;
@@ -229,6 +242,10 @@ final class Text {
         if (y.equals("temp")) return "Temperature " + degrees(x.a) + " · " + (x.s.equals("both") ? "Both Sides" : sideName(x.s));
         if (y.equals("fan")) return "Fan Speed " + x.a;
         if (y.equals("ac")) return "A/C " + onOff(x.a);
+        if (y.equals("window")) {
+            int c = Windows.cmd(x.a);
+            return (c == Windows.UP ? "Close " : "Open ") + windowName(x.s) + (c == Windows.QUARTER ? " · A Little" : c == Windows.HALF ? " · Halfway" : "");
+        }
         if (y.equals("airflow")) return "Air Flow · " + (x.a >= 1 && x.a < AIRFLOW.length ? AIRFLOW[x.a] : AIRFLOW[1]);
         if (y.equals("defrost")) return "Front Defrost " + onOff(x.a);
         if (y.equals("sync")) return "Sync " + onOff(x.a);
@@ -289,6 +306,7 @@ final class Text {
         String y = x.type;
         if (y.equals("seat_heat") || y.equals("seat_vent") || y.equals("wheel")) return "climate";
         if (y.equals("battery")) return "ev";
+        if (y.equals("window")) return "vehicle";
         if (y.equals("source") && x.a == Model.SCREEN_CARPLAY) return "carplay";
         if (y.equals("source") && x.a == Model.SCREEN_AA) return "aa";
         if (y.equals("source") || y.equals("play")) return "media";

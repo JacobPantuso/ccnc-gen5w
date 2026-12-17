@@ -21,6 +21,8 @@ import dev.ccnc.common.Notice;
 
 /**
  * Carries out one step, through what ccNC already does; nothing here talks to the car's climate or battery itself:
+ *  - the front windows: the one exception, the body control module's window command as ccNC Voice sends it
+ *    (Windows); the car doesn't answer, so a sent command counts as done.
  *  - climate, seats and the wheel: ccNC Climate's command receiver (dev.ccnc.action.VOICE_COMMAND, ordered, only
  *    between ccNC apps: dev.ccnc.permission.VOICE), the path ccNC Voice uses. Climate checks its Vehicle control
  *    switch and whether the car takes climate changes from the screen, and answers 1 done / 0 failed / 2 not here.
@@ -77,6 +79,7 @@ final class Actions {
             }
             if (y.equals("wheel")) return command(c, "dev.ccnc.climate", "wheel.heat", on(s.a), null, Float.NaN, 0);
             if (y.equals("battery")) return command(c, "dev.ccnc.settings", s.a != 0 ? "ev.condition_on" : "ev.condition_off", null, null, Float.NaN, 0);
+            if (y.equals("window")) return window(c, s);
             if (y.equals("source")) return source(c, s.a);
             if (y.equals("play")) return play(c, s.a != 0);
             if (y.equals("volume")) return volume(c, s.a);
@@ -161,6 +164,15 @@ final class Actions {
         Result r = new Result(code[0] == DONE, said[0]);
         r.extras = out[0];
         return r;
+    }
+
+    /** Front windows: sent as is; the car decides (it may not move them with the car off). */
+    private static Result window(Context c, Model.Step s) throws Exception {
+        if (!Signals.onCar(c)) return new Result(true, "demo");
+        int cmd = Windows.cmd(s.a);
+        boolean d = !s.s.equals("passenger"), p = !s.s.equals("driver");
+        Windows.move(d, p, cmd);
+        return new Result(true, "sent");
     }
 
     private static Result source(Context c, int mode) {

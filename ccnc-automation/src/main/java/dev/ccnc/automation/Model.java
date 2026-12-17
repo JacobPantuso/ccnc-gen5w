@@ -31,7 +31,8 @@ import java.util.Locale;
  *   wheel (a = 1 on, 0 off), airflow (a = 1 face, 2 face and feet, 3 feet, 4 feet and windshield),
  *   seat_heat / seat_vent (s = driver / passenger / both / rear, a = 0..3), battery (a = 1 start, 0 stop),
  *   source (a = car mode, or SCREEN_CARPLAY / SCREEN_AA / USB_APP), play (a = 1 play, 0 pause), volume (a = 0..45),
- *   app (s = package, t = its name), notice (s = text), wait (a = seconds).
+ *   app (s = package, t = its name), notice (s = text), wait (a = seconds),
+ *   window (a = Windows.UP / QUARTER / HALF / DOWN, s = driver / passenger / both: the front windows).
  */
 final class Model {
     private Model() {}
