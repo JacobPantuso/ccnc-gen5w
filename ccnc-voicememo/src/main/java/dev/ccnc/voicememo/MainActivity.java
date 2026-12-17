@@ -66,6 +66,11 @@ public final class MainActivity extends Activity {
     private final List<Item> items = new ArrayList<Item>();
     private final List<Item> marked = new ArrayList<Item>();
     private int amp;
+    /** The memo list, and where it was scrolled: a tick rebuilds the screen, the list stays where it was. */
+    private android.widget.HorizontalScrollView list;
+    private int listX;
+    /** Lengths by path, with the file's time and size: KitKat reads a whole AAC file to find its length. */
+    private static final java.util.HashMap<String, long[]> lengths = new java.util.HashMap<String, long[]>();
 
     private static final class Item { File f; boolean own; }
 
@@ -134,6 +139,7 @@ public final class MainActivity extends Activity {
         add(new File(STOCK_DIR), false);
         Collections_sort();
         marked.clear();
+        listX = 0;
     }
 
     private void add(File d, boolean own) {
@@ -161,9 +167,15 @@ public final class MainActivity extends Activity {
     }
 
     private long duration(Item it) {
+        String k = it.f.getAbsolutePath();
+        long m = it.f.lastModified(), n = it.f.length(), d;
+        long[] c = lengths.get(k);
+        if (c != null && c[0] == m && c[1] == n) return c[2];
         MediaPlayer p = new MediaPlayer();
-        try { p.setDataSource(it.f.getAbsolutePath()); p.prepare(); return p.getDuration(); }
-        catch (Throwable t) { return -1; } finally { p.release(); }
+        try { p.setDataSource(k); p.prepare(); d = p.getDuration(); }
+        catch (Throwable t) { d = -1; } finally { p.release(); }
+        lengths.put(k, new long[] { m, n, d });
+        return d;
     }
 
     // ---- recorder / player ----
@@ -189,6 +201,7 @@ public final class MainActivity extends Activity {
         recorder = r;
         startedAt = System.currentTimeMillis();
         build();
+        handler.removeCallbacks(tick); // one timer, however often this runs
         handler.post(tick);
     }
 
@@ -212,6 +225,7 @@ public final class MainActivity extends Activity {
             });
             p.start();
             player = p; playing = it;
+            handler.removeCallbacks(tick);
             handler.post(tick);
         } catch (Throwable t) { Log.w(TAG, "play failed", t); playing = null; }
         build();
@@ -234,6 +248,8 @@ public final class MainActivity extends Activity {
 
     // ---- UI ----
     private void build() {
+        if (list != null) listX = list.getScrollX();
+        list = null;
         stage.removeAllViews();
         if (deleteMode) buildDelete(); else buildMain();
     }
@@ -287,7 +303,15 @@ public final class MainActivity extends Activity {
     }
 
     private void hscroll(boolean del) {
-        android.widget.HorizontalScrollView sv = new android.widget.HorizontalScrollView(this);
+        final int keep = listX;
+        android.widget.HorizontalScrollView sv = new android.widget.HorizontalScrollView(this) {
+            private boolean placed;
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                if (!placed) { placed = true; scrollTo(keep, 0); }
+            }
+        };
+        list = sv;
         sv.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
