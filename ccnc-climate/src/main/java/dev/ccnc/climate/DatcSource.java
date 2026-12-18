@@ -113,6 +113,8 @@ final class DatcSource implements Climate.Source {
     private int[] lastStatus = new int[0];
     /** The car has sent its status / setpoints since start (a voice command waits for both before it acts). */
     private volatile boolean statusSeen, tempsSeen;
+    /** The seats and equipment have been read since start (readState; the poll's first run is at once). */
+    private volatile boolean seatsSeen;
 
     /** The car's climate status and setpoints have arrived since start, and the equipment (its temperature range) is read. */
     boolean heard() { return statusSeen && tempsSeen && state.equipRead; }
@@ -152,6 +154,7 @@ final class DatcSource implements Climate.Source {
         state.seatProp = prop("persist.sys.showSWRCFrontSeat");
         if (equipPolls++ % 10 == 0) readEquipment(); // at once, then every 15 s: the DATC variant can arrive after boot
         state.equipRead = true;
+        seatsSeen = true;
         emit();
     }
 
@@ -448,7 +451,8 @@ final class DatcSource implements Climate.Source {
 
     @Override public void start(Listener l) {
         this.listenerCb = l;
-        statusSeen = false; tempsSeen = false; lastTemps = null;
+        statusSeen = false; tempsSeen = false; seatsSeen = false; lastTemps = null;
+        startedAt = android.os.SystemClock.uptimeMillis();
         if (workerThread == null) {
             workerThread = new android.os.HandlerThread("ccncDatc");
             workerThread.start();
@@ -663,10 +667,17 @@ final class DatcSource implements Climate.Source {
                 + " autoStep=" + (s.length > 72 ? s[72] : -1) + " autoStepPs=" + (s.length > 73 ? s[73] : -1));
     }
 
+    /** When start() last ran: a car that never sends its setpoints still gets whole readings a little later. */
+    private volatile long startedAt;
+
     /** Hands a copy of the state to the screen, on the main thread. */
     private void emit() {
         if (listenerCb == null) return;
         final Climate.State c = state.copy();
+        // Whole once the status, setpoints and seats have come in since start() (a reading left from an earlier start
+        // is not); or, with the seats read, 1.5 s after start (a car that never sends one of them).
+        c.seatsFresh = seatsSeen;
+        c.complete = seatsSeen && (statusSeen && tempsSeen || android.os.SystemClock.uptimeMillis() - startedAt > 1500);
         main.post(new Runnable() { @Override public void run() { Listener l = listenerCb; if (l != null) l.onClimate(c); } });
     }
 }

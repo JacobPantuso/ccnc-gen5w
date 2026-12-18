@@ -13,6 +13,9 @@
     <!-- CamLaunch opens ccNC Camera's screen (declared in both apps, so the install order doesn't matter). -->
     <permission android:name="dev.ccnc.permission.CAMERA" android:protectionLevel="signature" />
     <uses-permission android:name="dev.ccnc.permission.CAMERA" />
+    <!-- binds ccNC Climate's KeepWarm (ClimateWarm); declared here too, so install order doesn't matter -->
+    <permission android:name="dev.ccnc.permission.CLIMATE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.CLIMATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- UsbWatch: the file names on a USB stick. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />

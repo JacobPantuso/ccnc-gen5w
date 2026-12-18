@@ -143,6 +143,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         StartupProfile.run(this);     // default profile / auto-advance on the start-up profile screen
         QuickControl.install(this);   // swipe down from the top edge, over any app
         CamLaunch.install(this);      // ccNC Camera at once when stock asks, even while broadcasts queue after start-up
+        ClimateWarm.install(this);    // ccNC Climate loaded ahead of the climate and seat buttons
         CarPlayFeed.get(this).start();   // route guidance, calls and phone status from CarPlay
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);

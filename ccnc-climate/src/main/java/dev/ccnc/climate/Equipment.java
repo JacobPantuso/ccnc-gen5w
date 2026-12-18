@@ -146,9 +146,19 @@ final class Equipment {
     }
 
     private static String logged;
+    private static int[] loggedKey;
 
     /** One line per change (so once per start on a car): what is shown, then the raw values it came from. */
     private static void log(Equipment e, Climate.State s) {
+        // Every reading and every tap comes through here: the line is only built when something in it may have changed.
+        int[] key = {s.fromVehicle ? 1 : 0, s.drvOpt, s.astOpt, s.rlOpt, s.rrOpt, s.swOpt, s.swInf, s.climateType, s.frontMtc,
+                s.modeType, s.canSupport, s.wheelAvail ? 1 : 0, s.seatProp == null ? 0 : s.seatProp.hashCode(),
+                (e.drvHeat ? 1 : 0) | (e.drvVent ? 2 : 0) | (e.astHeat ? 4 : 0) | (e.astVent ? 8 : 0) | (e.wheel ? 16 : 0)
+                        | (e.rlHeat ? 32 : 0) | (e.rlVent ? 64 : 0) | (e.rrHeat ? 128 : 0) | (e.rrVent ? 256 : 0)
+                        | (e.dual ? 512 : 0) | (e.auto ? 1024 : 0),
+                e.drvSteps, e.astSteps, e.rlSteps, e.rrSteps, e.fanMax, e.override == null ? 0 : e.override.hashCode()};
+        if (java.util.Arrays.equals(key, loggedKey)) return;
+        loggedKey = key;
         String d = e + " | source=" + (s.fromVehicle ? "vehicle" : "demo") + " drvOpt=" + s.drvOpt + " astOpt=" + s.astOpt
                 + " rlOpt=" + s.rlOpt + " rrOpt=" + s.rrOpt + " swOpt=" + s.swOpt + " swInf=" + s.swInf
                 + " seatProp=" + (s.seatProp == null ? "-" : "'" + s.seatProp + "'") + " climateType=" + s.climateType

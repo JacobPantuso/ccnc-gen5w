@@ -1462,7 +1462,8 @@ final class QuickControl {
                 }
             } else if (W_DAYNIGHT.equals(w)) { dayNight(); }
             else if (W_WEATHER.equals(w)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.weather", null); } }); }
-            else if (W_CLIMATE.equals(w)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.climate", null); } }); }
+            // Climate starts at once: it opens under the panel while the panel slides away (it waited the 260 ms after).
+            else if (W_CLIMATE.equals(w)) { close(); launch("dev.ccnc.climate", null); }
             else if (W_BATTERY.equals(w)) { if (battery == null) startBattery(); battery.tap(); }
             else if (W_AMBIENT.equals(w) && ambient != null) {
                 int r = rows(w);

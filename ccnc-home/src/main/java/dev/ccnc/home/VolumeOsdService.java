@@ -102,6 +102,7 @@ public final class VolumeOsdService extends Service {
             VoiceKey.install(this);
             UsbWatch.install(this);
             CamLaunch.install(this);
+            ClimateWarm.install(this);
         }
         return START_STICKY;
     }
