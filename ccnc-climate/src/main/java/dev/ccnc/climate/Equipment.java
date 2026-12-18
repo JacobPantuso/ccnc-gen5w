@@ -18,7 +18,8 @@ import java.util.Locale;
  *     anything else = no button. When the options aren't valid (ignition off) the front seats fall back to the
  *     property the stock apps keep, {@code persist.sys.showSWRCFrontSeat} ("110" = heat, vent, wheel).</li>
  * <li>Steering-wheel heat: USM {@code getSWRC_SteeringwheelHeatingOpt == 1 && ...HeatingSWInf == 1} (stock mV()), or
- *     both unanswered on a unit whose front seats came from the BCM ({@link Usm#wheelAvailable}).</li>
+ *     both unanswered on a unit whose front seats came from the BCM, unless the BCM's getStrgWhlHeatingOpt says 0
+ *     (no heated wheel; the Sportage keeps it) ({@link Usm#wheelAvailable}).</li>
  * <li>Second temperature and SYNC: DATC {@code getClimateType()}; 1 and 5 are single zone (stock lB()).</li>
  * <li>AUTO and the fan range: DATC {@code isFrontMTCType()} = manual climate: no AUTO, 6 fan levels instead of 8.</li>
  * </ul>
