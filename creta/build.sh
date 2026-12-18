@@ -16,6 +16,8 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 V=${V:-2.1.1-creta.4}
 BASE=${BASE:-2.1.1.1}
+# The SDK may also be present in standalone developer environments.
+export CCNC_HMG_BUILD=1
 export HMGAPI_SDK=${HMGAPI_SDK:?Set HMGAPI_SDK as described in creta/README.md}
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 MOD_KEY=${MOD_KEY:?Set MOD_KEY as described in creta/README.md}
@@ -26,6 +28,8 @@ SIGN_ALIAS=${SIGN_ALIAS:-hmgapi}
 PRODUCT=${PRODUCT:-SU2IEV.IND.0000.V103.001.260902}
 CAR_MAP=${CAR_MAP:-hyundai/su2iev/ind/260902}
 STOCK=${STOCK:?Set STOCK as described in creta/README.md}
+[ -s "$STOCK/framework/framework.odex" ] && [ -f "$STOCK/framework/framework.odex" ] \
+    || { echo "STOCK must point to a stock system tree containing framework/framework.odex"; exit 1; }
 
 case $V in [0-9]*.[0-9]*.[0-9]*-creta.[0-9]*) ;; *) echo "V must look like 2.0.8-creta.1, got '$V'"; exit 1;; esac
 case $BASE in [0-9]*.[0-9]*.[0-9]*.[0-9]*) ;; *) echo "BASE must look like 2.0.8.2, got '$BASE'"; exit 1;; esac
@@ -50,7 +54,7 @@ grep -c '^ok' "$W/host.txt" | sed 's/^/  hooks, chooser and root service: /; s/$
 # versionCode for every app from BASE and V's build number (2.0.8.2, creta.1 -> 200080201): above every earlier Creta
 # build (2.0.6.x: 2000601).
 # Upstream's build scripts stay as they are: they run against a stand-in SDK folder whose aapt2 adds
-# --version-code/--replace-version to "link"; every other tool is the real one.
+# the version code and an HMG build marker beside the generated R classes.
 VC=$(echo "$BASE" "${V##*-creta.}" | awk '{split($1, a, "."); printf "%d", (a[1]*1000000 + a[2]*10000 + a[3]*100 + a[4]) * 100 + $2}')
 SDKV=$W/sdk
 mkdir -p "$SDKV/build-tools/$(basename "$BT")"
@@ -59,7 +63,11 @@ for t in "$BT"/*; do ln -s "$t" "$SDKV/build-tools/$(basename "$BT")/"; done
 rm "$SDKV/build-tools/$(basename "$BT")/aapt2"
 cat > "$SDKV/build-tools/$(basename "$BT")/aapt2" <<EOS
 #!/bin/sh
-[ "\$1" = link ] && { shift; exec "$BT/aapt2" link --version-code $VC --replace-version "\$@"; }
+if [ "\$1" = link ]; then
+    shift
+    echo 'package dev.ccnc.common; final class HmgMod {}' > build/gen/HmgMod.java || exit 1
+    exec "$BT/aapt2" link --version-code $VC --replace-version "\$@"
+fi
 exec "$BT/aapt2" "\$@"
 EOS
 chmod +x "$SDKV/build-tools/$(basename "$BT")/aapt2"
@@ -152,6 +160,10 @@ python3 - "$W/v" <<'PY_CHECK'
 import json, sys, zipfile
 from pathlib import Path
 root = Path(sys.argv[1])
+for app in (root/"apps").glob("*.apk"):
+    with zipfile.ZipFile(app) as apk:
+        if b"Ldev/ccnc/common/HmgMod;" not in apk.read("classes.dex"):
+            raise SystemExit(f"{app.name} missing HMG build marker")
 with zipfile.ZipFile(root/"apps/automation.apk") as apk:
     dex = b"".join(apk.read(n) for n in apk.namelist() if n.endswith(".dex"))
     assert b"IBCMService" not in dex and b"requestWindowAndIMSCmd" not in dex
@@ -160,8 +172,9 @@ declared = {app['apk'] for app in json.loads((root/'mod.json').read_text())['app
 assert {str(p.relative_to(root)) for p in root.rglob('*.apk')} == declared, "unexpected packaged APK"
 PY_CHECK
 # none of the car's files in the package or inside its APKs and jar (only our own code and ccNC's assets)
-if [ -d "$STOCK" ]; then
-    find "$STOCK" -type f -size +0 -exec md5sum {} + 2>/dev/null | cut -c1-32 | sort -u > "$W/stock.md5"
+{
+    find "$STOCK" -type f -size +0 -exec md5sum {} + | cut -c1-32 | sort -u > "$W/stock.md5"
+    [ -s "$W/stock.md5" ] || { echo "No stock files found in $STOCK"; exit 1; }
     rm -rf "$W/x"; mkdir -p "$W/x"
     for a in $(cd "$W/v" && find . -type f \( -name '*.apk' -o -name '*.jar' \)); do
         mkdir -p "$W/x/$a.d"; unzip -q "$W/v/$a" -d "$W/x/$a.d"
@@ -172,7 +185,7 @@ if [ -d "$STOCK" ]; then
     common=$(comm -12 "$W/stock.md5" "$W/pkg.md5")
     [ -z "$common" ] || { echo "the package holds a file the car has: $common"; exit 1; }
     echo "  no file of the car's in the package, its apps or its jar ($n files unpacked)"
-fi
+}
 
 echo "== plan ($PRODUCT, $(cat "$HMGAPI_SDK/VERSION") $(cut -c1-8 "$HMGAPI_SDK/BUILD"))"
 fail=0

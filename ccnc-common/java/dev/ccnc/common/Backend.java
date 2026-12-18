@@ -16,8 +16,21 @@ public final class Backend {
     public static final String MARK = "/data/ccnc/backend";
     static final String NEMESIS_CLI = "/system/xbin/nemesis";
 
-    /** ccNC runs as an HMG-API mod. */
+    // The package builder includes HmgMod in every HMG APK. It is present
+    // before setup writes MARK, including while the root service restarts.
+    private static final boolean MOD_BUILD = modBuild();
+    private static boolean modBuild() {
+        try {
+            Class.forName("dev.ccnc.common.HmgMod", false, Backend.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException standalone) {
+            return false;
+        }
+    }
+
+    /** Older HMG builds used only the runtime marker. */
     public static boolean hmgapi() {
+        if (MOD_BUILD) return true;
         String r = DevMenu.read(MARK);
         return r != null && r.trim().equals("hmgapi");
     }

@@ -51,7 +51,7 @@ import java.util.Map;
  *   Reboot         asks first (a ccNC confirm popup), then setprop sys.powerctl reboot through NEMESIS root
  * Root goes through the NEMESIS CLI: /data/ccnc/nemesis-d (non-SUID copy: the NEMESIS daemon, full root), else
  * /system/xbin/nemesis (SUID: a limited root when an app runs it). Both are tried; the popup says which worked.
- * The HMG-API mod tries its own root service first (RootServer, Backend.hmgapi()).
+ * The HMG-API mod uses only its own root service (RootServer, Backend.hmgapi()).
  */
 public final class DevMenu {
     private DevMenu() {}
@@ -832,23 +832,21 @@ public final class DevMenu {
     public static String rootOnce(String cmd, long timeoutMs) { return root(cmd, timeoutMs, true); }
 
     private static String root(String cmd, long timeoutMs, boolean once) {
-        StringBuilder why = new StringBuilder();
-        // The HMG-API mod: its own root service (RootServer) first; NEMESIS may not be on the unit at all.
-        boolean mod = Backend.hmgapi();
-        if (mod) {
-            // Once the service has run the command, its answer stands (no second run through NEMESIS); NEMESIS only
-            // when the service isn't there.
-            // A restart goes through HMG-API's gear check (RootServer.RESTART), not straight to setprop.
-            Object[] r = RootServer.run("setprop sys.powerctl reboot".equals(cmd) ? RootServer.RESTART : cmd, timeoutMs);
+        if (Backend.hmgapi()) {
+            // Always use the checked restart, even from Home's post-install prompt.
+            boolean restart = "setprop sys.powerctl reboot".equals(cmd)
+                    || "sync; setprop sys.powerctl reboot".equals(cmd);
+            Object[] r = RootServer.run(restart ? RootServer.RESTART : cmd, timeoutMs);
             int code = (Integer) r[0];
             String o = (String) r[1];
             if (o.length() > 1500) o = "…" + o.substring(o.length() - 1500);
             Log.i(TAG, "@" + RootServer.NAME + " '" + cmd + "' -> " + code + "\n" + o);
             if (code == 0) return "Ran through ccNC's root service (exit 0)\n" + o.trim();
             if (code > 0) return "ccNC's root service: " + (code == 124 ? "timed out after " + timeoutMs / 1000 + " s" : "exit " + code) + "\n" + o.trim();
-            if (code == -2) return "ccNC's root service: " + o.trim();   // sent: it may have run, so not again through NEMESIS
-            why.append("ccNC root service: ").append(o.trim()).append('\n');
+            // No retry via a different host, including on connection failure.
+            return "ccNC's root service: " + o.trim();
         }
+        StringBuilder why = new StringBuilder();
         for (String bin : NEMESIS) {
             if (!new File(bin).exists()) { why.append(bin).append(": missing\n"); continue; }
             // The daemon copy is made at install; after a NEMESIS update it's an old CLI, so it's skipped until the
@@ -892,7 +890,7 @@ public final class DevMenu {
                 why.append(bin).append(": ").append(t.getMessage()).append('\n');
             }
         }
-        return (mod ? "No root for ccNC:\n" : "No NEMESIS root for ccNC:\n") + why.toString().trim();
+        return "No NEMESIS root for ccNC:\n" + why.toString().trim();
     }
 
 

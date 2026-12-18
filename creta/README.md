@@ -24,7 +24,8 @@ under General → ccNC System Changes.
   refresh for the first 60 seconds of boot, leaving page activation alone.
 - The factory climate and seat keys retain their normal destinations.
   ccNC reads climate data for display. Seat heating, ventilation and wheel
-  heat requests go through HMG-API where supported. Use factory controls
+  heat requests go through HMG-API where supported. Voice uses the same equipment and control preferences as touch. Neither
+  path requires Park for seat and wheel adjustments. Use factory controls
   for temperature, blower and airflow. Setup opens the factory vehicle
   menu for settings without an HMG-API command.
 - HMG-API handles vehicle commands including conditioning and
@@ -123,7 +124,9 @@ Keep the resulting build private.
 Export `ANDROID_HOME`, `HMGAPI_SDK` (unpacked HMG-API 2.0 SDK), `MOD_KEY` (with its adjacent .pub), `MOD_UUID`,
 `SIGN_KS` (PKCS12), `SIGN_ALIAS`, `SIGN_PASS_FILE`, `STOCK` (local stock system directory for comparison)
 and optionally `CAR_MODS` (space-separated paths without spaces for the coexistence test).
-Run `bash creta/build.sh` to build and validate locally. The script checks the selected SDK targets, then tests a reference unit
+Run `bash creta/build.sh` to build and validate locally. This entry point sets
+`CCNC_HMG_BUILD=1` for its child builds. Having the SDK installed or exported
+by itself leaves app builds on the standalone variant. The script checks the selected SDK targets, then tests a reference unit
 (default Creta Electric, override both PRODUCT and CAR_MAP), signer identity and coexistence with the supplied mods.
 
 ## Diagnostics
@@ -138,6 +141,8 @@ needs confirmation on a head unit.
 After a local HMG build, run these checks from the repository root.
 
 ```sh
+python3 -B creta/test/manifests.py hmg
+python3 -B creta/test/restart-host.py
 python3 -B creta/test/voice-receivers.py
 bash ccnc-settings/test/hmg-policy.sh ccnc-settings/build/classes
 python3 -B creta/test/log-export.py
@@ -145,3 +150,10 @@ python3 -B creta/test/conditioning-quick.py
 python3 -B creta/test/automation-actions.py
 python3 -B creta/test/targets.py
 ```
+
+After building Home, Profile, Settings, Climate and Automation with the
+standalone scripts, run `python3 -B creta/test/manifests.py standalone`.
+The standalone manifests retain ccNC Camera access and the conditioning
+service. Both variants provide the signature-protected CarPlay route data.
+The HMG build identifies its host before the root service starts. A failed
+restart request stays with that host and never retries through NEMESIS.
