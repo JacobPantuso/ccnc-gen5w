@@ -186,7 +186,9 @@ if plan_unit "$CAR_MAP" "$PRODUCT" "$W/v"; then
     check "$PRODUCT: every point the hooks use is mapped" "" "$(plan_unmapped "$W/v" $PLAN_POINTS)"
     check "$PRODUCT: $ID's hooks load" "" "$(printf '%s\n' "$out" | grep "^hooks *$ID won't load" || true)"
     check "$PRODUCT: no optional point skipped on this car" "" "$(printf '%s\n' "$out" | grep -i "skipped\|not on this car" | grep "$ID" || true)"
-    check "$PRODUCT: no safety refusal" "" "$(printf '%s\n' "$out" | grep -i "protected\|safety point\|refus" | grep -v -E '^(safety |vehicle  may conditioning [(]refused unless READY|vehicle  may conditioning_setting [(]in P on verified builds only[.])' || true)"
+    # The SDK prints command descriptions as "vehicle  may". Their documentation
+    # mentions refusal conditions even in a successful plan. Keep real errors visible.
+    check "$PRODUCT: no safety refusal" "" "$(printf '%s\n' "$out" | grep -i "protected\|safety point\|refus" | grep -v -E '^(safety |vehicle  may conditioning [(]refused unless READY|vehicle  may conditioning_setting [(](in P on verified builds only[.]|the owner.s Battery Conditioning setting in the EV settings, sent as that screen sends it ))' || true)"
     check "$PRODUCT: the root service runs as root" "1" "$(printf '%s\n' "$out" | grep -c "^service  $ID/root as root," || true)"
     check "$PRODUCT: no change to /system" "" "$(printf '%s\n' "$out" | grep "^change   /system" || true)"
 fi
