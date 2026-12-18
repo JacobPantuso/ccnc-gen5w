@@ -30,7 +30,7 @@ import dev.ccnc.common.Notice;
  *  - media: dev.ccnc.common.CarMedia (the mode manager's launch, CarPlay's and Bluetooth's own play / pause), as
  *    ccNC Media and Voice. Volume: MicomAudioManager.setVolume on the source's channel (getCurrentStreamType), as
  *    ccNC Home's volume popup reads it and Voice sets its own.
- *  - an app: only in P (other apps may not be usable while driving).
+ *  - an app: only in P (other apps may not be usable while driving), except CarPlay and Android Auto.
  * Never anything about keys, secure storage or the TEE. Runs on the routine's own thread; each step returns whether
  * it worked and a short reason when not.
  */
@@ -58,7 +58,10 @@ final class Actions {
         final String why;
         /** The answering app's result extras, if any. */
         Bundle extras;
+        /** True when {@code why} isn't one of this app's own sentences (a spoken reply, an exception): log it only. */
+        boolean quiet;
         Result(boolean ok, String why) { this.ok = ok; this.why = why == null ? "" : why; }
+        Result quiet() { quiet = true; return this; }
         @Override public String toString() { return (ok ? "done" : "failed") + (why.isEmpty() ? "" : ": " + why); }
     }
 
@@ -88,9 +91,9 @@ final class Actions {
             if (y.equals("wait")) { SystemClock.sleep(Math.max(1, Math.min(Model.MAX_WAIT, s.a)) * 1000L); return new Result(true, null); }
         } catch (Throwable t) {
             Log.w(Store.TAG, "step " + y, t);
-            return new Result(false, t.toString());
+            return new Result(false, t.toString()).quiet();
         }
-        return new Result(false, "unknown step " + y);
+        return new Result(false, "unknown step " + y).quiet();
     }
 
     /** An "if" step: true / false, or null when it can't be told (no weather reading). */
@@ -161,7 +164,7 @@ final class Actions {
         try { done.await(12, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         Log.i(Store.TAG, pkg + " " + cmd + " -> " + code[0] + " " + said[0]);
         if (code[0] == NO_ANSWER) return new Result(false, pkg.equals("dev.ccnc.settings") ? "Setup didn't answer." : pkg.equals("dev.ccnc.navi") ? "Navigation didn't answer." : "Climate didn't answer.");
-        Result r = new Result(code[0] == DONE, said[0]);
+        Result r = new Result(code[0] == DONE, said[0]).quiet();   // said: the app's spoken reply, written for Voice
         r.extras = out[0];
         return r;
     }
@@ -177,7 +180,7 @@ final class Actions {
 
     private static Result source(Context c, int mode) {
         if (mode == Model.SCREEN_CARPLAY) return start(c, new ComponentName("com.daudio.app.dipo", "com.daudio.app.dipo.ui.DipoActivity"));
-        if (mode == Model.SCREEN_AA) return start(c, new ComponentName("com.google.android.projection.sink", "com.google.android.projection.sink.ui.MainActivity"));
+        if (mode == Model.SCREEN_AA) return androidAuto(c);
         if (mode == Model.USB_APP) return start(c, new ComponentName("com.daudio.av.app.usbmusic", "com.daudio.av.app.usbmusic.ui.MusicActivity"));
         if (!Signals.onCar(c)) return new Result(true, "demo");
         int r = CarMedia.selectMode(c, mode);
@@ -233,10 +236,33 @@ final class Actions {
         }
     }
 
+    /**
+     * Android Auto's screen, as ccNC Home opens it (Projection.openAndroidAuto): its MainActivity isn't exported. While
+     * a phone is connected, its GPM_CUSTOM_SHORTCUT broadcast shows the screen and leaves the audio alone; if the
+     * connection can't be read, the mode manager's launch (which also makes Android Auto the audio source).
+     */
+    private static Result androidAuto(Context c) {
+        if (Runner.reversing) return new Result(false, "Not while the camera is showing.");
+        if (!Signals.onCar(c)) return new Result(true, "demo");
+        int aa = Signals.projection(c)[1];
+        if (aa == 0) return new Result(false, "Android Auto isn't connected.");
+        if (aa == 1) {
+            try {
+                c.sendBroadcast(new Intent("com.hkmc.intent.action.GPM_CUSTOM_SHORTCUT").setPackage(Apps.AA_PKG));
+                return new Result(true, "shortcut");
+            } catch (Throwable t) { Log.w(Store.TAG, "GPM_CUSTOM_SHORTCUT", t); }
+        }
+        int r = CarMedia.launchMode(c, 0x74);
+        if (r == CarMedia.LAUNCHED) return new Result(true, null);
+        return new Result(false, r == CarMedia.NOT_AVAILABLE ? "Android Auto isn't connected." : "Android Auto didn't open.");
+    }
+
     private static Result app(Context c, String pkg) {
         if (pkg == null || pkg.isEmpty()) return new Result(false, "No app chosen.");
-        if (Signals.parked(c) != 1) return new Result(false, "Apps open only in P.");   // unknown gear counts as driving
+        // CarPlay and Android Auto are made for driving: they open in any gear. Other apps only in P (unknown counts as driving).
+        if (!Apps.projection(pkg) && Signals.parked(c) != 1) return new Result(false, "Apps open only in P.");
         if (Runner.reversing) return new Result(false, "Not while the camera is showing.");
+        if (Apps.androidAuto(pkg)) return androidAuto(c);
         Intent i = Apps.launch(c, pkg);
         if (i == null) return new Result(false, "That app isn't installed.");
         try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return new Result(true, null); }

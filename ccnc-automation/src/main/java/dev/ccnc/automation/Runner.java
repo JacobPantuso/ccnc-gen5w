@@ -706,6 +706,7 @@ public final class Runner extends Service {
         final Context c = getApplicationContext();
         new Thread(new Runnable() { @Override public void run() {
             int failed = 0;
+            String what = null, why = "";   // the first failed step and its reason, shown in the warning
             Log.i(Store.TAG, "running \"" + r.title() + "\"");
             // If blocks: per level, the condition (1 true, 0 false, -1 not tested: run neither side) and which side we're on
             int[] cond = new int[r.steps.size() + 1];
@@ -718,7 +719,11 @@ public final class Runner extends Service {
                     int v = -1;
                     if (active) {
                         Boolean b = Actions.test(c, s);
-                        if (b == null) { failed++; Log.i(Store.TAG, "  " + Text.step(s) + ": failed: couldn't be read"); }
+                        if (b == null) {
+                            failed++;
+                            if (what == null) what = "A condition couldn't be read.";
+                            Log.i(Store.TAG, "  " + Text.step(s) + ": failed: couldn't be read");
+                        }
                         else { v = b ? 1 : 0; Log.i(Store.TAG, "  " + Text.step(s) + ": " + b); }
                     }
                     cond[depth] = v; otherwise[depth] = false; depth++;
@@ -729,10 +734,22 @@ public final class Runner extends Service {
                 if (!active) continue;
                 Actions.Result res = Actions.run(c, s);
                 Log.i(Store.TAG, "  " + Text.step(s) + ": " + res);
-                if (!res.ok) failed++;
+                if (!res.ok) {
+                    failed++;
+                    if (what == null) {
+                        // The step's own label when it reads as a name ("Open Apple CarPlay"), not one with a value or
+                        // the driver's own text in it. Only our own reasons: a spoken reply or exception is logged only.
+                        String label = Text.step(s);
+                        what = label.length() <= 32 && label.indexOf('\u00b7') < 0 && label.indexOf('\u201c') < 0
+                                ? label + " didn't work." : "1 step didn't work.";
+                        why = res.quiet || res.why.isEmpty() ? "" : " " + res.why;
+                    }
+                }
             }
             Store.misc(c).edit().putLong("ran_" + r.id, System.currentTimeMillis()).putInt("failed_" + r.id, failed).apply();
-            if (failed > 0) Notice.warn(c, r.title() + ": " + failed + (failed == 1 ? " step didn't work." : " steps didn't work."));
+            // "Leave Home: Open Apple CarPlay didn't work. Apps open only in P." / "Leave Home: 2 steps didn't work. ..."
+            if (failed == 1) Notice.warn(c, r.title() + ": " + what + why);
+            else if (failed > 1) Notice.warn(c, r.title() + ": " + failed + " steps didn't work." + why);
             h.post(new Runnable() { @Override public void run() { running.remove(r.id); } });
             main.post(new Runnable() { @Override public void run() { MainActivity.refreshAll(); } });
         } }, "ccncAutoRun").start();
