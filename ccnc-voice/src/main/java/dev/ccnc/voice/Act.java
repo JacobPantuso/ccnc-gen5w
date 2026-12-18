@@ -73,17 +73,26 @@ final class Act {
         es = VoiceFiles.ES.equals(lang);
         String i = m.intent;
         boolean writes = i.startsWith("climate.") || i.startsWith("seat.") || i.equals("wheel.heat") || i.equals("ambient.color") || i.startsWith("nav.")
-                || i.startsWith("ev.");
+                || i.startsWith("ev.") || i.startsWith("window.");
         // a place search that plainly starts like one ("take me to ...") only opens a search the driver sees: it's done
         // whenever it's the best reading, however unusual the place name made the model
         boolean search = i.equals("nav.place") && m.place != null && Brain.routeLike(m.text, m.lang);
         String missed = t("Sorry, I didn't catch that.", "Désolé, je n'ai pas compris.", "Perdón, no te entendí.");
+        // a follow-up with nothing to lean on, or that can't pick a seat or window: ask (FollowUp)
+        if (m.ask != null && m.confidence >= Brain.SURE) {
+            FollowUp.remember(m);   // the answer ("the passenger") completes the question's command
+            done.answer(new Answer(FollowUp.ASK_SEAT.equals(m.ask) ? t("Which seat?", "Quel siège?", "¿Qué asiento?")
+                    : FollowUp.ASK_WINDOW.equals(m.ask) ? t("Which window?", "Quelle vitre?", "¿Qué ventana?")
+                    : t("What should I change?", "Que dois-je changer?", "¿Qué quieres que cambie?")));
+            return;
+        }
         if (writes && !search && m.confidence < Brain.SURE_TO_ACT && !"other".equals(i)) { done.answer(new Answer(missed)); return; }
         if (!search && (m.confidence < Brain.SURE || "other".equals(i))) {
             done.answer(new Answer(m.confidence < Brain.SURE && !"other".equals(i) ? missed
                     : t("Sorry, I can't help with that yet.", "Désolé, je ne sais pas encore faire ça.", "Perdón, todavía no puedo ayudarte con eso.")));
             return;
         }
+        FollowUp.remember(m);   // understood: "higher", "and the passenger" may follow it
         if (i.startsWith("climate.") || i.startsWith("seat.") || i.equals("wheel.heat")) { command("dev.ccnc.climate", i, m, "climate", "Climate", done); return; }
         if (i.startsWith("ev.")) { command("dev.ccnc.settings", i, m, "ev", "Setup", done); return; }   // battery conditioning
         if (i.equals("ambient.color")) {

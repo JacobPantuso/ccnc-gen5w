@@ -296,10 +296,16 @@ final class BrainFr {
         if (has(words, "arriere", "derriere")) m.side = "rear";
         else if (has(words, "les deux", "tout le monde", "tous les sieges", "les sieges", "sieges", "deux sieges", "les deux sieges"))
             m.side = "both";
+        else if (has(words, "passager", "passagere") && has(words, "mon siege", "moi", "le mien", "conducteur", "conductrice")) m.side = "both";   // mine and the passenger's
         else if (has(words, "passager", "passagere", "ma femme", "mon mari", "ma conjointe", "mon conjoint", "ma blonde", "mon chum"))
             m.side = "passenger";
+        // the driver named ("et moi", "mon siège"); "avant" alone is both front seats (sièges avant)
+        else if (has(words, "conducteur", "conductrice", "moi", "mon siege", "le mien", "ma place", "mon cote")) m.side = "driver";
+        else if (has(words, "avant")) m.side = "both";
         else if (has(words, "droite", "droit") && !has(words, "tout droit")) m.side = rhd ? "driver" : "passenger";
         else if (has(words, "gauche")) m.side = rhd ? "passenger" : "driver";
+        m.sideSaid = !"driver".equals(m.side) || has(words, "conducteur", "conductrice", "moi", "mon siege", "le mien", "ma place",
+                "mon cote", "droite", "droit", "gauche") && !has(words, "tout droit");
 
         // "les deux" is both sides, not level 2: the level words are looked for without it
         List<String> lw = without(words, "tous les deux", "toutes les deux", "les deux", "deux sieges", "deux cotes", "deux places");

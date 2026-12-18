@@ -1,0 +1,26 @@
+# ccNC Voice 1.0.1: ejemplos, español. test/run.sh es
+calienta los asientos delanteros => do seat.heat side=both
+enciende los asientos delanteros con calefacción => do seat.heat side=both
+calienta mi asiento => do seat.heat side=driver
+un poco más => do seat.heat side=driver step=1
+y el pasajero => do seat.heat side=passenger
+el otro también => do seat.heat side=driver
+apágalo => do seat.heat on=false
+
+---
+pon la temperatura a veintiuno => do climate.temp_set n=21
+más calor => do climate.warmer
+y el pasajero => do climate.warmer side=passenger
+veintidós grados => do climate.temp_set n=22
+
+---
+abre mi ventana => do window.open windows=1
+ciérrala => do window.close windows=1
+a la mitad => do window.open windows=1 cmd=4
+la otra => do window.open windows=2
+
+---
+más => ask follow ask=change
+
+---
+calienta mi asiento y el del pasajero => do seat.heat side=both

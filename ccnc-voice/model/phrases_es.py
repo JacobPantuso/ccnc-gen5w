@@ -323,3 +323,37 @@ I["climate.cooler"] += ["bájale a la calefacción", "bájale a la temperatura"]
 I["climate.power"] += ["apágalo todo por favor", "para la calefacción", "para el clima"]
 I["climate.ac"] += ["para el aire acondicionado", "quítale el aire", "ponle el aire acondicionado"]
 I["ambient.color"] += ["pon las luces {c}", "luces de color {c}"]
+
+# ---- 1.0.1: más formas de decirlo ----
+I["seat.heat"] += [
+    "enciende los asientos delanteros con calefacción", "calienta los asientos delanteros",
+    "pon los asientos delanteros con calefacción {l}", "pon la calefacción de los asientos en {l}",
+    "sube la calefacción de mi asiento", "baja la calefacción de mi asiento", "calienta los dos asientos",
+    "enciende la calefacción de los asientos", "apaga la calefacción de los asientos",
+]
+I["seat.vent"] += [
+    "enciende la ventilación de los asientos delanteros", "ventila los asientos delanteros",
+    "pon la ventilación de los asientos en {l}", "sube la ventilación de mi asiento", "baja la ventilación de mi asiento",
+    "ventila los dos asientos",
+]
+
+# ---- 1.0.1: seguimientos (FollowUp.java): una frase que depende del comando anterior ----
+I["follow"] = [
+    "más", "un poco más", "más alto", "sube un poco más", "sube un poco", "sube más", "aumenta",
+    "aumenta más", "todavía más", "menos", "un poco menos", "más bajo", "bájale", "bájale más", "bájalo",
+    "bájale un poco", "baja más", "disminuye", "todavía menos", "es demasiado", "demasiado fuerte", "apágalo", "apágala",
+    "apaga eso", "vuelve a prenderlo",
+    "alto", "en alto", "al máximo", "medio", "en medio", "bajo", "en bajo", "al mínimo", "nivel {n}",
+    "ponlo en {n}", "ponlo al máximo", "y el pasajero", "el pasajero también", "para el pasajero",
+    "lo mismo para el pasajero", "también el pasajero", "y yo", "yo también", "lo mismo para mí", "y el conductor",
+    "el otro", "el otro también", "el otro lado", "el otro asiento", "la otra", "la otra ventana", "los dos",
+    "ambos", "para los dos", "solo el pasajero", "nada más el pasajero", "solo yo", "ciérrala",
+    "vuelve a cerrarla", "ábrela", "ábrelo", "vuelve a abrirla", "bájala a la mitad",
+    "a la mitad", "hasta la mitad", "un poquito", "nada más un poco", "toda", "completamente",
+    "ábrela completamente", "ábrela un poco más",
+]
+
+I["climate.temp_set"] += ["sube el lado {s} a {t}", "baja el lado {s} a {t}", "pon la calefacción en {t}",
+                          "deja la calefacción en {t}", "quiero el aire en {t}", "sube la calefacción a {t}"]
+I["nav.charger"] += ["dónde cargo la batería", "dónde puedo cargar el carro", "necesito cargar la batería"]
+I["media.pause"] += ["stop", "stop la música"]

@@ -16,6 +16,9 @@ FIXED = """
 Désolé, je n'ai pas compris.
 Désolé, je ne sais pas encore faire ça.
 Quelle couleur voulez-vous?
+Que dois-je changer?
+Quel siège?
+Quelle vitre?
 Où voulez-vous aller?
 Bonjour! Que puis-je faire?
 Avec plaisir.

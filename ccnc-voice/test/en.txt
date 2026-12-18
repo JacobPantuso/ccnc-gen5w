@@ -1,0 +1,202 @@
+# ccNC Voice 1.0.1: example sentences and conversations, English. test/run.sh checks each "=> ..." expectation.
+# side=driver? means the driver's seat by default (no seat or side was said).
+
+# ---- seats: new wordings, "front" and plurals mean both front seats ----
+heat my seat => do seat.heat side=driver
+turn on the front seat heaters => do seat.heat side=both
+set the front seat heaters to high => do seat.heat side=both level=3
+seat warmers on => do seat.heat side=both
+turn on the seat warmers => do seat.heat side=both
+turn on the heated seats => do seat.heat side=both
+heat the front seats => do seat.heat side=both
+turn on the front driver seat heater => do seat.heat side=driver
+front passenger seat heat on low => do seat.heat side=passenger level=1
+heat my seat and my wife's seat => do seat.heat side=both
+turn on the seat coolers => do seat.vent side=both
+cool my seat => do seat.vent side=driver
+turn on the heated steering wheel => do wheel.heat
+my back is cold => do seat.heat side=driver
+my back is sweaty => do seat.vent side=driver
+
+---
+# ---- follow-ups after a seat ----
+heat my seat => do seat.heat side=driver
+higher => do seat.heat side=driver step=1
+a bit more => do seat.heat side=driver step=1
+turn it down => do seat.heat side=driver step=-1
+and the passenger => do seat.heat side=passenger
+the other one too => do seat.heat side=driver
+turn it off => do seat.heat on=false
+max => do seat.heat level=3
+
+---
+heat my seat on high => do seat.heat side=driver level=3
+and the passenger => do seat.heat side=passenger level=3
+both => do seat.heat side=both level=3
+the other one => ask seat.heat ask=seat
+the passenger => do seat.heat side=passenger
+
+---
+turn on the passenger seat heater => do seat.heat side=passenger
+turn the seat heat up => do seat.heat side=driver? step=1
+warmer => do seat.heat side=driver step=1
+me too => do seat.heat side=driver
+put it on 2 => do seat.heat level=2
+
+---
+cool my seat => do seat.vent side=driver
+cooler => do seat.vent step=1
+turn it off => do seat.vent on=false
+
+---
+heat the steering wheel => do wheel.heat
+and my seat => do seat.heat side=driver
+turn off the steering wheel heat => do wheel.heat on=false
+
+---
+# ---- follow-ups after the temperature ----
+set the temperature to 21 => do climate.temp_set n=21
+make it 22 => do climate.temp_set n=22
+warmer => do climate.warmer
+colder => do climate.cooler
+a bit higher => do climate.warmer
+and the passenger => do climate.warmer side=passenger
+twenty three => do climate.temp_set n=23
+turn it off => do climate.power on=false
+
+---
+i'm cold => do climate.warmer
+more => do climate.warmer
+the passenger side too => do climate.warmer side=passenger
+
+---
+# ---- the fan ----
+turn up the fan => do climate.fan_up
+higher => do climate.fan_up
+level 5 => do climate.fan_up n=5
+lower => do climate.fan_down
+max => do climate.fan_up n=8
+
+---
+# ---- climate switches ----
+turn on the ac => do climate.ac on=true
+turn it off => do climate.ac on=false
+turn on the defroster => do climate.defrost
+turn it off => do climate.defrost on=false
+defrost the windows => do climate.defrost
+
+---
+# ---- windows ----
+open my window => do window.open windows=1 cmd=5
+close it => do window.close windows=1 cmd=6
+halfway => do window.open windows=1 cmd=4
+a bit more => do window.open windows=1 cmd=5
+and the passenger => do window.open windows=2
+close them => do window.close
+
+---
+crack the passenger window => do window.open windows=2 cmd=3
+open it more => do window.open windows=2 cmd=4
+the other one => do window.open windows=1
+close the window => do window.close windows=1
+
+---
+open all the windows => do window.open windows=15
+the other one => ask window.open ask=window
+
+---
+# ---- ambient light ----
+make the lights blue => do ambient.color colour=blue
+change the ambient light => ask ambient.color
+red => do ambient.color colour=red
+
+---
+# ---- nothing to lean on: Voice asks ----
+higher => ask follow ask=change
+turn it off => ask follow ask=change
+and the passenger => ask follow ask=change
+twenty two => do climate.temp_set n=22
+
+---
+# ---- the last command is forgotten after 45 seconds ----
+heat my seat => do seat.heat
+wait 50
+higher => ask follow ask=change
+
+---
+# ---- another request ends the last command ----
+heat my seat => do seat.heat
+what's the weather => do query.weather
+higher => ask follow ask=change
+
+---
+# ---- other new wordings ----
+it's freezing in here => do climate.warmer
+it's roasting in here => do climate.cooler
+set my side to 20 => do climate.temp_set side=driver n=20
+the passenger wants 23 => do climate.temp_set side=passenger n=23
+put the air on my feet => do climate.mode mode=feet
+crank the fan => do climate.fan_up
+the fan is too strong => do climate.fan_down
+kill the ac => do climate.ac on=false
+climate control off => do climate.power on=false
+change the lights to purple => do ambient.color colour=purple
+take us home => do nav.home
+drive me to work => do nav.work
+drive me to costco => do nav.place
+i need a charger => do nav.charger
+cancel the trip => do nav.cancel
+how much further => do query.eta
+is it raining => do query.weather
+what day is today => do query.time
+play my music => do media.play
+pause the song => do media.pause
+skip the song => do media.next
+play the previous song => do media.previous
+pull up the weather => do app.open
+prep the battery for charging => do ev.condition_on
+stop warming up the battery => do ev.condition_off
+did i close the windows => do query.windows
+roll my window down => do window.open
+roll up the passenger window => do window.close windows=2
+thanks voice => do chat.thanks
+what can i ask => do chat.help
+cancel that => do chat.cancel
+
+---
+# ---- not for Voice ----
+make it louder => cant other
+turn the music up => cant other
+i wasn't talking to you => cant other
+volume up => cant other
+call my mom => cant other
+
+---
+# ---- found in review ----
+open my window => do window.open windows=1
+close it all the way => do window.close windows=1
+open it all the way => do window.open windows=1 cmd=5
+open my window a crack => do window.open windows=1 cmd=3
+put it back up => do window.close windows=1
+open my window all the way => do window.open windows=1 cmd=5
+
+---
+turn on the seat heaters => do seat.heat side=both
+the other one => ask seat.heat ask=seat
+the driver => do seat.heat side=driver
+
+---
+heat my seat => do seat.heat side=driver
+turn off the heat => do seat.heat side=driver on=false
+heat it up => do seat.heat side=driver step=1
+turn off the climate => do climate.power on=false
+
+---
+driver only => do climate.driver_only
+
+---
+# ---- a full command keeps its own side (the driver's when none is said), as in 1.0.0 ----
+set the passenger temperature to 20 => do climate.temp_set side=passenger n=20
+set the temperature to 22 => do climate.temp_set side=driver? n=22
+open the passenger window => do window.open windows=2
+close the window => do window.close windows=1

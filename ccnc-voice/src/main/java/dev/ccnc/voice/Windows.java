@@ -34,7 +34,7 @@ final class Windows {
             if (!ignition(b)) return new Act.Answer(VoiceText.t(lang, "The car needs to be on to move the windows.",
                     "La voiture doit être allumée pour bouger les vitres.", "El auto tiene que estar encendido para mover las ventanas."));
             String t = " " + (fr ? BrainFr.clean(m.text) : es ? BrainEs.clean(m.text) : Brain.clean(m.text)) + " ";
-            int which = which(c, t);
+            int which = m.windows != 0 ? m.windows : which(c, t);   // a follow-up's ("close it"): the last command's
             boolean open = intent.equals("window.open");
             // the rear windows don't take the command from the head unit (tested 2026-12-15: auto, 25 % and a
             // manual step all did nothing, lock off), so only the front ones move
@@ -42,9 +42,7 @@ final class Windows {
                 return new Act.Answer(VoiceText.t(lang, "The back windows can only be moved with their switches.",
                         "Les vitres arrière ne bougent qu'avec leurs boutons.", "Las ventanas de atrás solo se mueven con sus botones.")).card("vehicle", VoiceText.t(lang, "Windows", "Vitres", "Ventanas"), caption(which, lang), "");
             which &= DRIVER | PASSENGER;
-            int cmd = !open ? UP : has(t, "half", "halfway", "moitie", "mi hauteur", "mitad", "medio", "a medias") ? OPEN_HALF
-                    : has(t, "bit", "little", "crack", "slightly", "some", "quarter", "touch", "peu", "entrouverte", "entrouvert",
-                    "entrouvertes", "legerement", "quart", "poco", "poquito", "poquitito", "rendija") ? OPEN_QUARTER : DOWN;
+            int cmd = open && m.windowCmd != 0 && m.windowCmd != UP ? m.windowCmd : amount(t, open);
             watch(b);
             int before = openMask();
             command(b, which, cmd);
@@ -79,9 +77,44 @@ final class Windows {
         }
     }
 
+    private static boolean half(String t) { return has(t, "half", "halfway", "half way", "moitie", "mi hauteur", "mitad", "medio", "a medias"); }
+
+    private static boolean little(String t) {
+        return has(t, "bit", "little", "crack", "slightly", "some", "quarter", "touch", "peu", "entrouverte", "entrouvert",
+                "entrouvertes", "legerement", "quart", "poco", "poquito", "poquitito", "rendija");
+    }
+
+    /** The window command for the words: up to close; half, a little or all the way down to open. */
+    static int amount(String t, boolean open) { return !open ? UP : half(t) ? OPEN_HALF : little(t) ? OPEN_QUARTER : DOWN; }
+
+    /** How far is said ("halfway", "a crack"). */
+    static boolean amountSaid(String t) { return half(t) || little(t); }
+
+    /** A window opened further: a crack to half, half to all the way. */
+    static int further(int cmd) { return cmd == OPEN_QUARTER ? OPEN_HALF : DOWN; }
+
+    /** The words name a window or a side ("the passenger", "front", "all", "mine"), so which() isn't its default. */
+    /** The words without "all the way" (how far, not all the windows) and "back up" / "put it back" (again, not the
+     *  back windows). */
+    private static String plain(String t) {
+        return t.replace(" all the way ", " ").replace(" back up ", " up ").replace(" back down ", " down ")
+                .replace(" it back ", " it ").replace(" them back ", " them ").replace(" back on ", " on ");
+    }
+
+    static boolean names(String t) {
+        t = plain(t);
+        return has(t, "left", "right", "back", "rear", "behind", "front", "all", "every", "everyone", "both", "passenger",
+                "passengers", "driver", "drivers", "my window", "my side", "mine", "me", "windows", "gauche", "droite", "droit",
+                "arriere", "derriere", "avant", "toutes", "tous", "passager", "passagere", "conducteur", "ma vitre", "ma fenetre",
+                "mon cote", "moi", "fenetres", "vitres", "izquierda", "izquierdo", "derecha", "derecho", "atras", "detras",
+                "trasera", "traseras", "delantera", "delanteras", "todas", "todos", "pasajero", "pasajera", "copiloto",
+                "conductor", "mi ventana", "mi lado", "yo", "ventanas", "ventanillas", "vidrios");
+    }
+
     /** Which windows the words name: one, a pair, or all of them; the driver's by default. */
     /** (French as BrainFr.clean writes it: "arriere", "fenetres"; Spanish as BrainEs.clean: "atras", "detras".) */
     static int which(Context c, String t) {
+        t = plain(t);
         boolean rhd = dev.ccnc.common.Drive.rhd(c);
         boolean left = has(t, "left", "gauche", "izquierda", "izquierdo"), right = has(t, "right", "droite", "droit", "derecha", "derecho");
         if (has(t, "back", "rear", "behind", "arriere", "derriere", "atras", "detras", "trasera", "traseras", "trasero", "traseros")) {

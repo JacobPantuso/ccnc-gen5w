@@ -110,7 +110,7 @@ def fill(template, rnd):
         s = s.replace("{t}", rnd.choice(TEMPS), 1).replace("{c}", rnd.choice(COLOURS), 1) \
              .replace("{p}", rnd.choice(PLACES), 1).replace("{a}", rnd.choice(APPS), 1) \
              .replace("{s}", rnd.choice(SEATS), 1).replace("{l}", rnd.choice(LEVELS), 1) \
-             .replace("{f}", rnd.choice(FILLER), 1)
+             .replace("{f}", rnd.choice(FILLER), 1).replace("{n}", rnd.choice(train.NUMS), 1)
     return s
 
 

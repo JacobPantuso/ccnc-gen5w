@@ -36,6 +36,9 @@ elif LANG == "es":
 else:
     from phrases import I, TEMPS, COLOURS, PLACES, APPS, SEATS, LEVELS, FILLER  # noqa: E402
 
+# a level said in a follow-up ("level 2", "put it on 3"): digits, so every language says them its own way (grammar.py)
+NUMS = ["1", "2", "3", "4", "5", "6", "7", "8"]
+
 BUCKETS = 4096
 VERSION = 1
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -147,7 +150,8 @@ def expand(template, rnd):
         f = rnd.choice(FILLER) if rnd.random() < 0.5 else made_up(rnd, False)
         s = s.replace("{t}", rnd.choice(TEMPS), 1).replace("{c}", rnd.choice(COLOURS), 1) \
              .replace("{p}", p, 1).replace("{a}", rnd.choice(APPS), 1) \
-             .replace("{s}", rnd.choice(SEATS), 1).replace("{l}", rnd.choice(LEVELS), 1).replace("{f}", f, 1)
+             .replace("{s}", rnd.choice(SEATS), 1).replace("{l}", rnd.choice(LEVELS), 1).replace("{f}", f, 1) \
+             .replace("{n}", rnd.choice(NUMS), 1)
     s = rnd.choice(PREFIX) + s + rnd.choice(SUFFIX)
     w = s.split()
     if len(w) > 3 and rnd.random() < 0.15:               # a word the recogniser missed
@@ -239,7 +243,7 @@ def main():
     for l, ws in sorted(wrong.items()):
         for s, p in ws[:2]:
             print(f"  {l:18s} <- '{s}' read as {p}")
-    if FRENCH:   # sentences written apart from the templates (heldout_<lang>.py): the honest score
+    if True:   # sentences written apart from the templates (heldout_<lang>.py): the honest score
         HELD = __import__("heldout_" + LANG).HELD
         tests = [(s, l) for l, ss in HELD for s in ss]
         miss = [(s, l, predict(Wq, b, labels, s)) for s, l in tests]

@@ -314,3 +314,38 @@ I["query.windows"] = [
     "les vitres sont-elles fermées", "est-ce que les vitres sont ouvertes", "est-ce que la fenêtre du passager est ouverte",
     "y a-t-il des fenêtres ouvertes",
 ]
+
+# ---- 1.0.1: plus de façons de le dire ----
+I["seat.heat"] += [
+    "allume les sièges chauffants avant", "chauffe les sièges avant", "mets les sièges chauffants avant {l}",
+    "règle les sièges chauffants sur {l}", "monte le chauffage de mon siège", "baisse le chauffage de mon siège",
+    "chauffe les deux sièges", "allume le chauffage des sièges", "éteins le chauffage des sièges",
+]
+I["seat.vent"] += [
+    "allume les sièges ventilés avant", "rafraîchis les sièges avant", "règle la ventilation des sièges sur {l}",
+    "monte la ventilation de mon siège", "baisse la ventilation de mon siège", "rafraîchis les deux sièges",
+]
+
+# ---- 1.0.1: suites (FollowUp.java): une phrase qui dépend de la commande d'avant ----
+I["follow"] = [
+    "plus fort", "plus haut", "encore", "encore un peu", "un peu plus", "monte le", "monte la", "monte encore", "augmente",
+    "augmente le", "plus", "encore plus", "moins", "moins fort", "un peu moins", "encore moins", "baisse le", "baisse la",
+    "baisse encore", "diminue", "diminue le", "trop fort", "c'est trop", "éteins le", "éteins la", "éteins ça",
+    "arrête ça", "coupe le", "coupe ça", "allume la", "rallume la",
+    "au maximum", "au minimum", "moyen", "faible", "fort", "niveau {n}", "mets le au maximum",
+    "et le passager", "le passager aussi", "pour le passager", "pareil pour le passager", "aussi pour le passager",
+    "et moi", "moi aussi", "pareil pour moi", "et le conducteur", "l'autre", "l'autre aussi", "l'autre côté",
+    "l'autre siège", "l'autre vitre", "les deux", "tous les deux", "pour nous deux", "seulement le passager",
+    "juste le passager", "seulement moi", "ferme la", "referme la", "ferme les", "remonte la", "ouvre la",
+    "ouvre les", "rouvre la", "baisse la à moitié", "à moitié", "à mi-hauteur", "juste un peu",
+    "complètement", "ouvre la complètement", "ouvre la un peu plus",
+]
+
+I["climate.temp_set"] += ["mets le chauffage à {t} degrés", "mets la clim sur {t}", "règle le chauffage sur {t}",
+                          "mets la température sur {t}", "monte le côté {s} à {t}"]
+I["other"] += ["ouvre le coffre", "ferme le coffre", "ouvre la porte", "ouvre le toit ouvrant", "ouvre la trappe"]
+I["follow"] += ["mets le au niveau {n}", "rallume", "rallume le chauffage"]
+# a window closed or opened again, said short: weighted up (it was below the bar to act)
+I["follow"] += ["ferme la", "ouvre la", "remonte la", "referme la", "ferme la s'il te plaît"] * 3
+I["other"] += ["ouvre le hayon", "ferme le hayon", "ouvre le réservoir", "ouvre la boîte à gants", "ferme le capot",
+               "ouvre le coffre arrière", "ouvre la trappe à essence", "ouvre le toit"] * 2

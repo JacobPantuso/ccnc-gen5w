@@ -10,6 +10,9 @@ FIXED = """
 Sorry, I didn't catch that.
 Sorry, I can't help with that yet.
 Which colour would you like?
+What should I change?
+Which seat?
+Which window?
 Where would you like to go?
 Hi! What can I do?
 You're welcome.

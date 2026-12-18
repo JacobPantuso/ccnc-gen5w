@@ -278,3 +278,239 @@ I["query.windows"] = [
     "are all the windows up", "is my window open", "which windows are open", "check the windows", "are the windows down",
     "are the windows closed", "is the passenger window open", "are the back windows open", "are any windows open",
 ]
+
+# ---- 1.0.1: more ways to say each thing ----
+I["climate.temp_set"] += [
+    "set the {s} temperature to {t}", "can you set the temperature to {t}", "i'd like it at {t}",
+    "put the temperature on {t}", "bring the temperature to {t}", "bring it to {t}", "i want {t} degrees",
+    "set the climate to {t}", "set the heat to {t} degrees", "make the temperature {t}", "drop the temperature to {t}",
+    "raise the temperature to {t}", "lower it to {t}", "turn it up to {t}", "turn it down to {t}",
+    "turn the heat up to {t}", "turn the ac down to {t}", "set my side to {t}", "set the passenger side to {t}",
+    "the passenger wants {t}", "{s} side {t} degrees", "change it to {t}", "set it at {t} degrees",
+]
+I["climate.warmer"] += [
+    "it's freezing in here", "it's freezing", "i'm chilly", "warm it up in here", "can you warm it up", "heat it up",
+    "crank the heat", "more heat please", "turn the heat up a bit", "a couple degrees warmer", "a degree warmer",
+    "make it a bit warmer", "make it a little warmer", "make it hotter", "hotter", "warmer", "it's too cold",
+    "it's a bit cold", "it's kind of cold", "it's cold", "the passenger is cold", "my wife is cold",
+    "make the passenger side warmer", "warm up the passenger side", "bump up the heat", "raise the heat",
+    "increase the heat", "turn up the {s} side", "{s} side warmer", "it's cold in the car", "warm up the cabin",
+]
+I["climate.cooler"] += [
+    "it's roasting in here", "it's roasting", "it's too hot", "it's hot", "it's a bit warm", "it's kind of hot",
+    "make it colder", "colder", "cooler", "a degree cooler", "a couple degrees cooler", "make it a bit cooler",
+    "make it a little cooler", "cool it down a bit", "cool it off", "cool off the car", "the passenger is hot",
+    "my wife is hot", "make the passenger side cooler", "cool down the passenger side", "turn down the {s} side",
+    "{s} side cooler", "drop the temperature", "drop the temp", "it's hot in the car", "cool down the cabin",
+]
+I["climate.ac"] += [
+    "turn the air conditioning on", "turn the air conditioning off", "air conditioner on", "air conditioner off",
+    "kill the ac", "shut off the ac", "turn the ac back on", "switch the ac off", "switch the ac on", "i want the ac on",
+    "put the air conditioning on", "start the ac", "stop the ac", "turn the a c on", "turn the a c off",
+]
+I["climate.power"] += [
+    "turn the climate on", "turn the climate off", "shut off the climate", "climate control off", "climate control on",
+    "turn the heat on", "turn the heating off", "heating off", "heating on", "put the climate on auto", "climate auto",
+    "turn on auto climate", "turn the heater on", "shut off the heat",
+]
+I["climate.defrost"] += [
+    "defrost the windows", "defog the windows", "clear the windows", "front defrost off", "defrost the front",
+    "turn on the front defrost", "max defrost", "the windshield is fogging up", "i can't see out the window",
+    "turn the defroster on", "turn the defroster off", "defog the front window",
+]
+I["climate.mode"] += [
+    "air to my legs", "air on my legs", "air on the windshield", "blow air on the windshield", "air to the windshield",
+    "air on my feet", "feet only", "face only", "air through the dash vents", "send the air down",
+    "warm air to my feet", "aim the air at my face", "point the vents at my face", "air on my face and feet",
+    "blow the air at my face", "air to the feet and windshield",
+]
+I["climate.fan_up"] += [
+    "turn the fan up a bit", "more air please", "crank the fan", "blast the fan", "fan on high", "fan higher please",
+    "increase the fan", "bump up the fan", "fan faster", "full fan", "fan all the way up", "turn up the blower",
+    "blower up", "more airflow", "stronger fan", "the fan isn't strong enough", "turn the fan up to max",
+]
+I["climate.fan_down"] += [
+    "turn the fan down a bit", "less air please", "fan on low", "fan lower please", "decrease the fan",
+    "bump down the fan", "fan slower", "the fan is too strong", "the fan is too much", "turn down the blower",
+    "blower down", "weaker fan", "fan all the way down", "turn the fan to low", "the fan is too noisy",
+]
+I["seat.heat"] += [
+    "turn on the seat heaters", "turn on the seat warmers", "turn on my seat warmer", "seat warmers on",
+    "seat warmers off", "seat heaters on", "seat heaters off", "turn on the front seat heaters",
+    "set the front seat heaters to {l}", "set the seat heaters to {l}", "set the seat warmers to {l}",
+    "turn on the heated seats", "turn the seat heat on", "turn the seat heater on", "turn the {s} seat heater on",
+    "{s} seat warmer {l}", "{s} heated seat {l}", "turn on {s} seat warmer", "heat {s} seat", "heat up my seat",
+    "warm up my seat", "warm up the seats", "can you heat my seat", "can you turn on my seat heater",
+    "my seat is freezing", "my butt is freezing", "my back is cold", "heat the {s} seats", "heat both seats",
+    "heat the front seats", "warm the front seats", "turn up my seat heat", "turn down my seat heat",
+    "turn the seat heat up", "turn the seat heat down", "seat heat up", "seat heat down", "more seat heat",
+    "less seat heat", "seat heater to {l}", "put the seat heater on {l}", "put my seat on {l}", "heated seat on",
+    "heated seat off", "turn off the seat warmers", "turn off the heated seats", "turn off my seat heat",
+    "turn off my seat warmer", "turn the seat heaters off", "front seat heaters {l}", "the front seat heaters on",
+    "turn on the front seat warmers", "turn on the seat heater for {s}", "heat the passenger seat",
+    "heated seats on {l}", "seat warmer {l}", "set my seat heater to {l}", "set the {s} seat heater to {l}",
+]
+I["seat.vent"] += [
+    "turn on the seat coolers", "seat coolers on", "turn on the cooled seats", "turn on the ventilated seats",
+    "turn on the seat fans", "seat fans off", "cool down my seat", "cool my butt", "set the seat ventilation to {l}",
+    "set the seat cooling to {l}", "set the cooled seats to {l}", "{s} seat ventilation {l}", "{s} seat fan {l}",
+    "vent my seat", "ventilate the {s} seat", "turn up my seat cooling", "turn down the seat cooling",
+    "turn off the seat coolers", "turn off the cooled seats", "turn off the seat fans", "my butt is sweaty",
+    "my seat is sweaty", "cool the front seats", "ventilate both seats", "front seat cooling {l}",
+    "turn on the front seat fans", "set the front seat ventilation to {l}", "seat ventilation on", "seat ventilation off",
+]
+I["wheel.heat"] += [
+    "turn on the wheel heater", "heat the wheel", "warm up the wheel", "steering wheel heater on",
+    "steering wheel heater off", "turn off the heated wheel", "turn off the wheel heat", "the steering wheel is cold",
+    "my hands are freezing", "can you heat the steering wheel", "turn the steering wheel heat on",
+    "turn the steering wheel heat off", "wheel heat on", "turn on the steering wheel warmer", "heated steering wheel on",
+]
+I["ambient.color"] += [
+    "set the lights to {c}", "change the lights to {c}", "lights {c}", "{c} lights", "turn the ambient lights {c}",
+    "make the ambient light {c}", "change the ambient colour to {c}", "change the ambient color to {c}",
+    "set the ambient color to {c}", "set the interior lighting to {c}", "i'd like {c} lighting", "{c} mood lighting",
+    "switch the lights to {c}", "turn the lights {c}", "ambient lighting {c}", "make the interior lights {c}",
+    "{c}", "{c} please", "{c} lights please",   # the answer to "Which colour would you like?"
+]
+I["nav.home"] += [
+    "take us home", "go back home", "let's head home", "head back home", "bring me home", "navigate to home",
+    "drive me home", "directions to my house", "i want to go home", "time to go home", "back home",
+]
+I["nav.work"] += [
+    "take us to work", "bring me to work", "drive me to work", "head to the office", "directions to the office",
+    "let's go to work", "i want to go to work", "navigate to my office", "take me to my office",
+]
+I["nav.place"] += [
+    "drive me to {p}", "take us to {p}", "head to {p}", "navigate me to {p}", "get me to {p}", "i need to go to {p}",
+    "i need directions to {p}", "can you take me to {p}", "let's head to {p}", "look for {p}",
+]
+I["nav.charger"] += [
+    "find a charging station nearby", "i need a charger", "where's the closest charger",
+    "where is the nearest charging station", "find me a charger", "take me to the nearest charger",
+    "navigate to a charger", "i need to charge the car", "my battery is low find a charger", "find somewhere to charge",
+    "show me chargers", "chargers nearby", "find a place to charge", "find a level 3 charger",
+]
+I["nav.cancel"] += [
+    "stop the navigation", "cancel the trip", "end the trip", "cancel the directions", "stop directions",
+    "turn off navigation", "turn off the directions", "end guidance", "cancel my route", "remove the destination",
+]
+I["query.eta"] += [
+    "how long until we arrive", "how long till we get there", "how much time is left", "how much further",
+    "how far to go", "when will we get there", "when will we arrive", "what time do we get there",
+    "what time will i get there", "how long to go", "how many miles left", "how far are we", "when do we get there",
+    "what's the eta", "when's the next turn",
+]
+I["query.weather"] += [
+    "is it raining", "is it going to snow", "will it rain today", "will it rain tomorrow",
+    "what's the weather going to be like", "how's the weather tomorrow", "how cold is it", "how hot is it",
+    "what's the temperature out there", "is it sunny", "weather please", "what's the weather like tomorrow",
+    "do i need a jacket",
+]
+I["query.time"] += [
+    "what's the time now", "what time is it now", "what's the date today", "what day is today", "what is today's date",
+    "what month is it", "tell me the date", "do you have the time",
+]
+I["media.play"] += [
+    "play my music", "resume playing", "resume playback", "turn the music back on", "start the song", "play something",
+    "unpause the music", "continue the song", "keep the music going", "put the music back on",
+]
+I["media.pause"] += [
+    "pause the song", "pause playback", "stop the music please", "pause music", "quiet please", "turn off the music",
+    "kill the music",
+]
+I["media.next"] += [
+    "next one", "play the next track", "skip the song", "skip to the next song", "skip track", "skip song",
+    "next please", "play something else", "change the track",
+]
+I["media.previous"] += [
+    "previous", "go back a song", "play the previous song", "last track", "play the last track",
+    "play that song again", "start the song over", "start this song over",
+]
+I["app.open"] += [
+    "open up the {a}", "pull up {a}", "show the {a}", "open my {a}", "go to the {a} app", "can you open {a}",
+    "put {a} on the screen", "display {a}", "let me see {a}",
+]
+I["ev.condition_on"] += [
+    "get the battery warm", "warm up the battery before charging", "get the battery ready to charge",
+    "prep the battery", "prep the battery for charging", "heat up the battery", "start heating the battery",
+    "battery heating on", "turn on battery warming",
+]
+I["ev.condition_off"] += [
+    "stop warming up the battery", "battery heating off", "turn off battery warming", "stop heating up the battery",
+    "cancel the battery warm up", "no battery conditioning",
+]
+I["query.windows"] += [
+    "is my window down", "are any windows down", "are the windows up", "is the passenger window down",
+    "did i close the windows", "did i close my window", "are my windows up", "are all the windows closed",
+]
+I["window.open"] += [
+    "lower the passenger window", "lower the driver window", "window down please", "can you open my window",
+    "crack the passenger window", "open the window halfway", "open both front windows", "open the front windows halfway",
+    "roll the windows down", "put the windows down", "get some fresh air in here", "open my window all the way",
+    "roll my window down", "drop the window", "drop my window", "lower the window a bit", "open the passenger side window",
+    "open the driver side window", "crack all the windows",
+]
+I["window.close"] += [
+    "roll up the passenger window", "raise the passenger window", "close the window please", "can you close my window",
+    "put my window up", "roll my window up", "close both front windows", "shut the passenger window",
+    "close the driver side window", "close the passenger side window", "roll the windows up", "close all windows",
+    "close the windows please", "close up the windows",
+]
+I["chat.hello"] += ["hey voice", "hello voice", "hi voice", "good afternoon", "howdy", "what's up"]
+I["chat.thanks"] += ["thanks voice", "great", "awesome", "perfect", "that's perfect", "much appreciated",
+                     "appreciate it", "thank you voice"]
+I["chat.help"] += ["what can i ask", "what can i ask you", "what can you help with", "show me what you can do",
+                   "what are my options", "help me"]
+I["chat.cancel"] += ["never mind that", "cancel that", "stop listening", "that's it", "nothing thanks", "all done",
+                     "i'm done", "no that's all", "bye", "goodbye"]
+I["other"] += [
+    "make it louder", "make it quieter", "turn the music up", "turn the music down", "turn the radio up",
+    "turn the radio down", "louder please", "a bit louder", "a bit quieter", "brighter", "make the screen brighter",
+    "make the screen darker", "dimmer", "turn up the brightness", "turn down the brightness", "volume",
+    "i wasn't talking to you", "not you", "i'm talking to someone else", "sorry wrong button", "on my way",
+]
+
+# ---- 1.0.1: follow-ups ----
+# A sentence that only makes sense after another ("higher", "turn it off", "and the passenger", "close it", "halfway"):
+# Brain gives it the meaning of the command before it (FollowUp.java), or asks what to change. {n} is a level number.
+I["follow"] = [
+    # more / less
+    "higher", "a bit higher", "a little higher", "go higher", "more", "a bit more", "a little more", "a little bit more",
+    "even more", "some more", "more please", "turn it up", "turn it up a bit", "turn it up a little", "turn it up more",
+    "turn it up a notch", "bump it up", "crank it up", "raise it", "increase it", "up", "up a bit", "up a little",
+    "go up", "make it higher", "make it stronger", "stronger", "turn it all the way up", "turn them up",
+    "lower", "a bit lower", "a little lower", "go lower", "less", "a bit less", "a little less", "a little bit less",
+    "even less", "less please", "turn it down", "turn it down a bit", "turn it down a little", "turn it down a notch",
+    "bump it down", "lower it", "decrease it", "reduce it", "down", "down a bit", "down a little", "go down",
+    "make it lower", "make it weaker", "weaker", "not so much", "that's too much", "too much", "too strong",
+    "tone it down", "turn it down more", "turn them down", "turn it all the way down",
+    # on / off
+    "turn it off", "switch it off", "shut it off", "turn that off", "switch that off", "off", "off please",
+    "turn it off please", "that's enough", "kill it", "turn them off", "switch them off", "turn it on", "switch it on",
+    "turn it back on", "turn that on", "on", "on please", "turn them on", "back on", "turn them back on",
+    # a level
+    "high", "on high", "to high", "set it to high", "put it on high", "make it high", "medium", "on medium",
+    "to medium", "set it to medium", "put it on medium", "low", "on low", "to low", "set it to low", "put it on low",
+    "max", "to max", "maximum", "set it to max", "the highest", "the lowest", "level {n}", "to level {n}",
+    "put it on {n}", "set it to {n}", "{n}", "speed {n}",
+    # another seat or side
+    "and the passenger", "and the passenger too", "the passenger too", "passenger too", "the passenger as well",
+    "for the passenger", "for the passenger too", "same for the passenger", "do the passenger", "do the passenger too",
+    "the passenger side too", "and the passenger side", "and my wife's", "my wife's too", "and mine", "mine too",
+    "me too", "and me", "same for me", "do mine", "do mine too", "and the driver", "the driver too",
+    "the other one", "the other one too", "the other side", "the other side too", "and the other one",
+    "do the other one", "do the other side", "the other seat", "the other seat too", "the other window",
+    "both", "both of them", "both sides", "both seats", "do both", "both please", "for both of us", "for both",
+    "just the passenger", "only the passenger", "just mine", "only mine", "just me", "only me", "just the driver",
+    "the driver", "driver", "the driver's seat", "the driver side", "my seat", "my side", "the driver's",
+    "the front too", "and the back", "the back too", "and my seat", "my seat too", "my seat as well", "and the seats",
+    "the seats too", "the seat too", "and the seat", "the passenger seat too", "and the passenger seat",
+    # windows
+    "close it", "close it please", "shut it", "close it again", "close it back up", "roll it up", "roll it back up",
+    "put it up", "put it back up", "open it", "open it again", "open it please", "roll it down", "put it down",
+    "open it more", "open it a bit more", "open it all the way", "all the way", "halfway", "half way",
+    "open it halfway", "just halfway", "only halfway", "just a crack", "just a bit", "just a little",
+    "open it a crack", "open it a little", "open it a bit", "close them", "open them", "roll them up", "roll them down",
+]
+# one word alone: weighted up, as "thanks" above (it was below the bar to act)
+I["follow"] += ["higher", "lower", "more", "less", "up", "down", "off", "on", "lower please", "higher please"] * 2

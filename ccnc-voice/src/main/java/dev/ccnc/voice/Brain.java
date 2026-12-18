@@ -48,6 +48,12 @@ final class Brain {
         String colour, place, app;
         /** Air flow (climate.mode): face, face_feet, feet, feet_windshield; null when not said. */
         String mode;
+        /** The side (or seat) was said, not the driver's by default: "the passenger", "both", "front", "mine". */
+        boolean sideSaid;
+        /** Windows (Windows.DRIVER...) and how far (its window commands), when known from a follow-up; 0 = from the words. */
+        int windows, windowCmd;
+        /** Voice asks back instead of acting (FollowUp.ASK_*): nothing to lean on, or which seat or window. */
+        String ask;
         /** The language it was said in (VoiceFiles.EN, FR, ES; a pack's for FR and ES): the values above are still
          *  Brain's English ones. */
         String lang = VoiceFiles.EN;
@@ -56,7 +62,8 @@ final class Brain {
             return intent + " " + String.format(Locale.US, "%.2f", confidence) + " side=" + side + " level=" + level
                     + " on=" + on + " step=" + step + (Float.isNaN(number) ? "" : " n=" + number)
                     + (colour != null ? " colour=" + colour : "") + (app != null ? " app=" + app : "") + (mode != null ? " mode=" + mode : "")
-                    + (place != null ? " place=" + place.length() + " chars" : "");
+                    + (place != null ? " place=" + place.length() + " chars" : "") + (sideSaid ? " sideSaid" : "")
+                    + (windows != 0 ? " windows=" + windows + "/" + windowCmd : "") + (ask != null ? " ask=" + ask : "");
         }
     }
 
@@ -93,30 +100,35 @@ final class Brain {
                 if (d == null) throw new IllegalStateException("no " + lang + " model");
                 in = new java.io.FileInputStream(new java.io.File(d, "brain.bin"));
             } else in = c.getAssets().open("brain.bin");
-            DataInputStream d = new DataInputStream(new BufferedInputStream(in));
-            byte[] magic = new byte[4];
-            d.readFully(magic);
-            if (!"CCNB".equals(new String(magic, "US-ASCII"))) throw new IllegalStateException("not a ccNC model");
-            int version = d.readInt(), b = d.readInt(), k = d.readInt();
-            if (version != 1 || b <= 0 || b > 1 << 20 || k <= 0 || k > 512) throw new IllegalStateException("model " + version + "/" + b + "/" + k);
-            String[] labels = new String[k];
-            float[] scale = new float[k], bias = new float[k];
-            byte[][] w = new byte[k][b];
-            for (int i = 0; i < k; i++) {
-                labels[i] = d.readUTF();
-                scale[i] = d.readFloat();
-                bias[i] = d.readFloat();
-                d.readFully(w[i]);
-            }
-            Brain made = new Brain(b, labels, scale, bias, w, lang);
+            Brain made = read(in, lang);
             if (pack) loadedPacks.put(lang, made); else loaded = made;
-            Log.i(TAG, "model" + (pack ? " (" + lang + ")" : "") + ": " + k + " intents, " + b + " buckets");
+            Log.i(TAG, "model" + (pack ? " (" + lang + ")" : "") + ": " + made.labels.length + " intents, " + made.buckets + " buckets");
         } catch (Throwable t) {
             Log.e(TAG, "model unreadable" + (pack ? " (" + lang + ")" : ""), t);
         } finally {
             if (in != null) try { in.close(); } catch (Throwable ignored) { }
         }
         return pack ? loadedPacks.get(lang) : loaded;
+    }
+
+    /** A model file (brain.bin) in a language; test/run.sh reads them on the computer. */
+    static Brain read(InputStream in, String lang) throws java.io.IOException {
+        DataInputStream d = new DataInputStream(new BufferedInputStream(in));
+        byte[] magic = new byte[4];
+        d.readFully(magic);
+        if (!"CCNB".equals(new String(magic, "US-ASCII"))) throw new IllegalStateException("not a ccNC model");
+        int version = d.readInt(), b = d.readInt(), k = d.readInt();
+        if (version != 1 || b <= 0 || b > 1 << 20 || k <= 0 || k > 512) throw new IllegalStateException("model " + version + "/" + b + "/" + k);
+        String[] labels = new String[k];
+        float[] scale = new float[k], bias = new float[k];
+        byte[][] w = new byte[k][b];
+        for (int i = 0; i < k; i++) {
+            labels[i] = d.readUTF();
+            scale[i] = d.readFloat();
+            bias[i] = d.readFloat();
+            d.readFully(w[i]);
+        }
+        return new Brain(b, labels, scale, bias, w, lang);
     }
 
     /** The words as the screen shows them, numbers as digits (digits(), or BrainFr / BrainEs.digits). */
@@ -208,6 +220,7 @@ final class Brain {
         m.confidence = (float) (1 / sum);
         m.lang = lang;
         if (fr) BrainFr.slots(c, m); else if (es) BrainEs.slots(c, m); else slots(c, m);
+        FollowUp.resolve(c, m);   // "higher", "and the passenger": the last command's meaning
         return m;
     }
 
@@ -361,11 +374,23 @@ final class Brain {
         // "right now", "right away" and "all right" aren't the right-hand side
         List<String> sideWords = new ArrayList<String>(Arrays.asList(
                 (" " + cleaned + " ").replace(" right now ", " ").replace(" right away ", " ").replace(" all right ", " ").trim().split(" ")));
-        if (has(sideWords, "rear", "back")) m.side = "rear";
-        else if (has(sideWords, "both", "front seats", "everyone", "all seats", "both seats", "the seats", "seats")) m.side = "both";
-        else if (has(words, "passenger", "passengers", "wifes", "husbands", "partners", "my wife", "my husband")) m.side = "passenger";
+        // "my back is sweaty", "turn it back on", "go back": not the back seats
+        boolean rear = has(sideWords, "rear", "back seat", "back seats", "backseat", "the back", "back row", "back left",
+                "back right", "in back", "kids"),
+                passenger = has(words, "passenger", "passengers", "wifes", "husbands", "partners", "my wife", "my husband"),
+                driver = has(words, "driver", "drivers", "my seat", "my side", "mine", "me", "myself", "my butt", "my back"),
+                // "front" alone, and plural seats or heaters, are both front seats unless one is named
+                both = has(sideWords, "both", "front", "everyone", "all seats", "both seats", "the seats", "seats", "heaters",
+                        "warmers", "coolers", "both of us");
+        m.sideSaid = true;
+        if (rear) m.side = "rear";
+        else if (passenger && driver || passenger && has(words, "both")) m.side = "both";
+        else if (passenger) m.side = "passenger";
+        else if (driver && !has(words, "both")) m.side = "driver";
+        else if (both) m.side = "both";
         else if (has(sideWords, "right")) m.side = rhd ? "driver" : "passenger";
         else if (has(sideWords, "left")) m.side = rhd ? "passenger" : "driver";
+        else m.sideSaid = false;
 
         if (has(words, "all the way") && m.step < 0) m.on = Boolean.FALSE;   // all the way down: off
         else if (has(words, "high", "max", "maximum", "highest", "full", "all the way", "level 3", "level three", "to 3", "to three", "on 3", "on three", "3", "three"))

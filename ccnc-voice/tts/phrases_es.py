@@ -16,6 +16,9 @@ FIXED = """
 Perdón, no te entendí.
 Perdón, todavía no puedo ayudarte con eso.
 ¿Qué color quieres?
+¿Qué quieres que cambie?
+¿Qué asiento?
+¿Qué ventana?
 ¿A dónde quieres ir?
 ¡Hola! ¿Qué puedo hacer?
 De nada.

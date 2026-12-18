@@ -303,10 +303,16 @@ final class BrainEs {
                 "fila trasera")) m.side = "rear";
         else if (has(words, "ambos", "ambos lados", "los dos", "todos", "todos los asientos", "los asientos", "asientos"))
             m.side = "both";
+        else if (has(words, "pasajero", "pasajera", "copiloto") && has(words, "mi asiento", "yo", "el mio", "conductor", "conductora")) m.side = "both";   // mine and the passenger's
         else if (has(words, "pasajero", "pasajera", "copiloto", "mi esposa", "mi esposo", "mi mujer", "mi marido", "mi novia",
                 "mi novio")) m.side = "passenger";
+        // the driver named ("y yo", "mi asiento"); "delanteros" alone is both front seats
+        else if (has(words, "conductor", "conductora", "yo", "mi asiento", "el mio", "mi lado")) m.side = "driver";
+        else if (has(words, "delantero", "delanteros", "delantera", "delanteras", "adelante")) m.side = "both";
         else if (has(words, "derecho", "derecha") && !has(words, "todo derecho")) m.side = rhd ? "driver" : "passenger";
         else if (has(words, "izquierdo", "izquierda")) m.side = rhd ? "passenger" : "driver";
+        m.sideSaid = !"driver".equals(m.side) || has(words, "conductor", "conductora", "yo", "mi asiento", "el mio", "mi lado",
+                "derecho", "derecha", "izquierdo", "izquierda") && !has(words, "todo derecho");
 
         // levels; "baja" alone is the verb (a step), "en baja" the level
         if (has(words, "a tope") && m.step < 0) m.on = Boolean.FALSE;   // bajado a tope: off
