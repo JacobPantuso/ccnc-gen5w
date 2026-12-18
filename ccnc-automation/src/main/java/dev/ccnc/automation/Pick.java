@@ -2,16 +2,14 @@ package dev.ccnc.automation;
 
 import android.app.Activity;
 import android.graphics.drawable.GradientDrawable;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.view.inputmethod.EditorInfo;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Fonts;
+import dev.ccnc.common.Keyboard;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Popup;
 
@@ -95,28 +93,10 @@ final class Pick {
         }
     }
 
+    /** One line of text on ccNC's keyboard; done gets it trimmed. */
     static void text(Activity a, String title, String value, int maxLen, final Str done) {
-        final EditText e = new EditText(a);
-        e.setText(value == null ? "" : value);
-        e.setSelection(e.getText().length());
-        e.setSingleLine(true);
-        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        e.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);   // the popup stays in view
-        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(maxLen)});
-        e.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 32);
-        e.setTextColor(Palette.TEXT);
-        e.setTypeface(Fonts.get(a, Fonts.REGULAR));
-        e.setPadding(24, 18, 24, 18);
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(16);
-        g.setColor(Popup.softFill());
-        e.setBackgroundDrawable(g);
-        Popup p = new Popup(a, title, null).view(e).buttons(new String[]{"Cancel", "Done"}, new Popup.Pick() {
-            @Override public void onPick(int i) { if (i == 1) done.set(e.getText().toString().trim()); }
+        Keyboard.ask(a, title, value, maxLen, Keyboard.SENTENCES, new Keyboard.Done() {
+            @Override public void onText(String s) { done.set(s); }
         });
-        // the keyboard comes up with the popup, on the field
-        p.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-        e.requestFocus();
-        p.show();
     }
 }
