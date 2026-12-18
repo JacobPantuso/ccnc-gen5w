@@ -127,9 +127,9 @@ cp -R "$B/bin/." "$M/bin/"; cp -R "$B/scripts" "$M/"
 for f in "$M"/bin/*.sh "$M"/scripts/*.sh; do sh -n "$f" || { echo "syntax: $f"; exit 1; }; done
 
 echo "== checks (SDK)"
-sh "$HMGAPI_SDK/bin/check-scripts.sh" "$M" > "$W/scripts.txt" 2>&1 || true
-grep -v '^ok' "$W/scripts.txt" | sed "s#$M/##" > "$W/scripts.bad" || true
-[ -s "$W/scripts.bad" ] && { cat "$W/scripts.bad"; echo "script check failed"; exit 1; }
+# JVM startup notices go to stderr. Check the SDK exit status and its actual results.
+sh "$HMGAPI_SDK/bin/check-scripts.sh" "$M" > "$W/scripts.txt" || { cat "$W/scripts.txt"; exit 1; }
+if grep -v '^ok' "$W/scripts.txt"; then echo "script check failed"; exit 1; fi
 echo "  scripts: $(grep -c '^ok' "$W/scripts.txt") ok"
 python3 "$HMGAPI_SDK/bin/check-points.py" "$M" | sed 's/^/  /'
 
