@@ -7,22 +7,6 @@ package dev.ccnc.hmgapi;
 public final class Logic {
     private Logic() {}
 
-    public static final String CLIMATE_PKG = "com.hkmc.telematics.service.apps.climate";
-    public static final String CLIMATE_PANEL = CLIMATE_PKG + ".activities.NewClimateControl";
-    public static final String SEAT_POPUP = CLIMATE_PKG + ".activities.SeatHeatVentPopup";
-    public static final String CCNC_CLIMATE = "dev.ccnc.climate";
-
-    /**
-     * The climate app's startActivity: the action ccNC Climate should get instead, or null for stock. Only inside the
-     * climate app's own climate/seat key handlers (depth > 0: ClimateManager.openClimate / openSeats on this thread),
-     * only for the two stock screens those start, by exact component.
-     */
-    public static String climateAction(int depth, String pkg, String cls, String action) {
-        if (depth <= 0 || !CLIMATE_PKG.equals(pkg) || action != null) return null;
-        if (CLIMATE_PANEL.equals(cls) || SEAT_POPUP.equals(cls)) return cls;
-        return null;
-    }
-
     /** The ccNC welcome video file for a stock raw video's resource name, or null (goodbye and other videos stay stock). */
     public static String welcomeVideo(String entry) {
         if (entry == null) return null;

@@ -1,4 +1,4 @@
-> **Creta Electric India, HMG-API 2.0** — See the [source port and test status](creta/README.md) for SU2IEV 260902. The original project documentation follows.
+> **HMG-API 2.0** — See the [source port and testing notes](creta/README.md) for mapped Gen5W firmware. The original project documentation follows.
 
 <div align="center">
 

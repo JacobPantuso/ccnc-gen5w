@@ -142,7 +142,7 @@ public final class SystemChanges {
     public static boolean available(Step s) {
         if (!Backend.hmgapi()) return true;
         if (s.kind != LIVEPATCH) return s.kind == RUNTIME;
-        return "valet".equals(s.id) || "climate".equals(s.id) || "volume".equals(s.id) || "sideosd".equals(s.id)
+        return "valet".equals(s.id) || "volume".equals(s.id) || "sideosd".equals(s.id)
                 || "usbfiles".equals(s.id) || "lowbattery".equals(s.id) || "consent".equals(s.id) || "welcome".equals(s.id);
     }
 

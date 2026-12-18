@@ -19,7 +19,7 @@ final class CretaAmbient {
             q.note("Choose a colour in Park. Changing the factory colour ends this override.");
             q.button("Release to vehicle", h -> request(h, -1));
             // The command acknowledges dispatch only. Never mark a cached swatch as active.
-            q.palette(CustomAmbient.colours(), () -> -1, index -> {
+            q.palette(AmbientPalette.colours(), () -> -1, index -> {
                 if (index >= 0) request(q.host(), index);
             });
         });
@@ -27,7 +27,7 @@ final class CretaAmbient {
 
     private static void request(Host host, int index) {
         Activity a = host.activity();
-        int[] colours = CustomAmbient.colours();
+        int[] colours = AmbientPalette.colours();
         if (index >= colours.length || !busy.compareAndSet(false, true)) return;
         new Thread(() -> {
             String result;

@@ -42,12 +42,12 @@ class Dispatcher {
 ] + """
     public static void main(String[] args) {
         Context c = new Context();
-        for(String s : new String[]{"window","airflow","app","play","volume","source","wheel","unknown"})
+        for(String s : new String[]{"window","airflow","app","play","volume","source","wheel","unknown","ac","temp","driver_only","sync","fan"})
             assert !run(c,new Model.Step(s)).ok;
         assert sent==0;
-        assert run(c,new Model.Step("fan")).ok && sent==1;
+        assert run(c,new Model.Step("battery")).ok && sent==1;
         assert run(c,new Model.Step("wait")).ok;
-        assert !run(c,new Model.Step("fan")).ok;
+        assert !run(c,new Model.Step("battery")).ok;
         assert !run(c,new Model.Step("notice")).ok && sent==1;
         try {Windows.move(true,true,6); throw new AssertionError();}
         catch (UnsupportedOperationException expected) {}

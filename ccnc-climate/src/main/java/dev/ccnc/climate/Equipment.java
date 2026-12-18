@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import static dev.ccnc.common.VoiceVehicle.HMG_API;
+
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.util.Log;
@@ -138,6 +140,17 @@ final class Equipment {
         if (o != null && (s.fromVehicle || debuggable(c))) e = parse(o);
         if (e == null) e = detect(s);
         if (o == null && s.fromVehicle && dev.ccnc.common.Creta.is()) creta(e, s);
+        if (HMG_API && s.fromVehicle) {
+            // Equipment overrides cannot grant capabilities the service has not reported.
+            e.drvHeat &= (option(s.drvOpt) & HEAT) != 0;
+            e.drvVent &= (option(s.drvOpt) & VENT) != 0;
+            e.astHeat &= (option(s.astOpt) & HEAT) != 0;
+            e.astVent &= (option(s.astOpt) & VENT) != 0;
+            e.rlHeat &= (option(s.rlOpt) & HEAT) != 0;
+            e.rrHeat &= (option(s.rrOpt) & HEAT) != 0;
+            e.rlVent = e.rrVent = false;
+            e.wheel &= s.wheelAvail;
+        }
         if (s.equipRead) log(e, s);
         return e;
     }

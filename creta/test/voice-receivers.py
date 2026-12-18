@@ -21,6 +21,8 @@ for app in ('home','navi','climate','settings'):
     print('Signature receiver OK', name)
 
 climate = root/'ccnc-climate'
+subprocess.run(['python3', str(climate/'test/hmg-commands.py')], check=True)
+# These relative-control tests cover the standalone implementation only.
 source = next((climate/'src/main/java').rglob('VoiceReceiver.java')).read_text()
 body = source[source.index('    private static synchronized Reply creta('):source.index('    private static Reply handle(')]
 body = body.replace('android.os.SystemClock.uptimeMillis()', 'ticks()').replace('Thread.sleep(80);','').replace('dev.ccnc.common.VoiceVehicle.parked()', 'parked')

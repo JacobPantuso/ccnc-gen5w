@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import static dev.ccnc.common.VoiceVehicle.HMG_API;
+
 import android.app.Activity;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -53,6 +55,11 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         source.start(this);
         refreshControlPill();
         if (!source.isVehicle()) { // no DATC service (bench, emulator): interactive demo
+            if (HMG_API) {
+                dev.ccnc.common.Notice.show(this, "Use the car's climate controls.");
+                finish();
+                return;
+            }
             source.stop();
             source = new Climate.DemoSource();
             source.start(this);
@@ -165,12 +172,15 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 seats.rearRightHeat = state.rearRightHeat; seats.rearRightVent = state.rearRightVent;
                 seats.wheelHeat = state.wheelHeat;
                 boolean frontTapped = !state.sameControls(seats);
-                held(seats);
-                datc.sendChanges(vehicleState, seats);
+                if (!HMG_API || !frontTapped) {
+                    held(seats);
+                    datc.sendChanges(HMG_API && before != null ? before : vehicleState, seats);
+                }
                 state = seats;
                 // Creta fork: no "use the car instead" notice on the Creta (it answers true there in every drive log); the
                 // tap just goes back to the car's reading, logged.
-                if (frontTapped && dev.ccnc.common.Creta.is()) android.util.Log.i("ccncClimate", "front control not supported: tap reverted (Creta, no notice)");
+                if (frontTapped && HMG_API) dev.ccnc.common.Notice.show(this, "Use the car's climate controls.");
+                else if (frontTapped && dev.ccnc.common.Creta.is()) android.util.Log.i("ccncClimate", "front control not supported: tap reverted (Creta, no notice)");
                 else if (frontTapped) dev.ccnc.common.Notice.show(this, "Climate is set with the car's buttons. Hold Home for Screen Control.");
             } else if (control && vehicleState != null) {
                 held(state);
@@ -197,7 +207,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
 
     private void toggleControl() {
         // Creta requires a positive DATC capability read, including during service startup.
-        if (!datc.supportsControl()) {
+        if (!HMG_API && !datc.supportsControl()) {
             if (!dev.ccnc.common.Creta.is()) { toggleScreenControl(); return; }
             if (!control) {
                 dev.ccnc.common.Notice.warn(this, "This car doesn't allow climate control from the head unit");
@@ -207,7 +217,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         if (control) { setControl(false); return; }
         new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_HOLO_DARK)
                 .setTitle("Control the car's climate?")
-                .setMessage("ccNC Climate will change the car's climate and seat settings when you tap them. "
+                .setMessage(HMG_API ? "Use HMG-API for available seat and wheel controls." : "ccNC Climate will change the car's climate and seat settings when you tap them. "
                         + "Turn it off again from this switch.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Turn on", new android.content.DialogInterface.OnClickListener() {

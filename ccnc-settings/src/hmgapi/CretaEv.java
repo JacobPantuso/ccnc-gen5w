@@ -1,17 +1,13 @@
 package dev.ccnc.settings.sections;
 
 import android.content.Context;
-import android.content.Intent;
 import android.util.Log;
 import dev.ccnc.common.Notice;
 import dev.ccnc.settings.api.Category;
 import dev.ccnc.settings.api.Host;
 import dev.ccnc.settings.api.Page;
 import dev.ccnc.settings.api.Section;
-import dev.ccnc.settings.sections.VehicleSectionUsm.Node;
 import hmgapi.client.HmgApi;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -21,11 +17,9 @@ final class CretaEv {
     private static final String AC = "charge.target_ac", DC = "charge.target_dc", MODE = "hv.conditioning";
     private static final String ACTIVE = "hv.conditioning_active", READY = "hv.ready";
     private static final String TEMP = "hv.battery_temp_min", STATE = "conditioning.state";
-    private static final String EV = VehicleSectionUsm.EV_PKG;
+    private static final String EV = "com.hkmc.daudio.app.ev3";
     private static final AtomicBoolean writing = new AtomicBoolean();
     private final HmgApi api = HmgApi.connect();
-    private final VehicleSectionUsm table;
-    private final List<Node> nodes = new ArrayList<>();
     private Map<String,String> values = java.util.Collections.emptyMap();
     private boolean loading;
     private long lastRead = -10000;
@@ -91,27 +85,14 @@ final class CretaEv {
     }
 
     static boolean build(Category c) {
-        CretaEv panel = new CretaEv(c.context());
+        CretaEv panel = new CretaEv();
         c.tab("Charging", p -> panel.charging(p));
         c.tab("Battery", p -> panel.battery(p));
         c.tab("Driving", p -> panel.other(p));
         return true;
     }
 
-    private CretaEv(Context context) {
-        table = VehicleSectionUsm.ev(context);
-        List<Node> menus = table.menus();
-        for (Node n : menus) collect(n);
-        table.prefetch(menus);
-    }
-
-    private void collect(Node n) {
-        if (n.supported && n.key >= 10000) nodes.add(n);
-        for (Node child : n.kids) collect(child);
-    }
-
     private void read(Host h) {
-        table.attach(h);
         long now = android.os.SystemClock.elapsedRealtime();
         if (loading || writing.get() || now - lastRead < 2500) return;
         loading = true;
@@ -133,32 +114,11 @@ final class CretaEv {
         if (!h.activity().isFinishing() && !h.activity().isDestroyed()) h.refresh();
     }
 
-    private static boolean hasOption(List<Node> options, int selected) {
-        for (Node o : options) if (o.key == selected) return true;
-        return false;
-    }
-
     private void charging(Page p) {
         read(p.host());
         p.heading("Max. % Charge");
         limit(p, "AC", AC);
         limit(p, "DC", DC);
-        for (int key : new int[]{10002, 10007, 10008}) {
-            for (Node n : nodes) if (n.key == key && n.type == 16 && EvPolicy.choice(key, table.value(key))) {
-                List<Node> options = new ArrayList<>();
-                for (Node o : n.kids) if (o.supported && EvPolicy.choice(key, o.key)) options.add(o);
-                if (options.size() < 2 || !hasOption(options, table.known(key))) continue;
-                String[] labels = new String[options.size()];
-                for (int i = 0; i < labels.length; ++i) labels[i] = options.get(i).text;
-                p.choice(n.text, labels, () -> {
-                    for (int i = 0; i < labels.length; i++) if (options.get(i).key == table.known(key)) return i;
-                    return -1;
-                }, i -> {
-                    if (i >= 0 && i < labels.length) change(p.host(), null, key, options.get(i).key);
-                });
-                break;
-            }
-        }
         stock(p);
     }
 
@@ -178,7 +138,7 @@ final class CretaEv {
         read(p.host());
         if (mode() < 0) p.info("Battery Conditioning Mode", loading ? "Reading…" : "Unavailable");
         else p.choice("Battery Conditioning Mode", new String[]{"Off", "On"}, this::mode,
-                i -> { if (i == 0 || i == 1) change(p.host(), MODE, 0, i + 1); });
+                i -> { if (i == 0 || i == 1) change(p.host(), MODE, i + 1); });
         String temp = values.get(TEMP);
         if (temp != null && temp.matches("-?[0-9]{1,2}")) p.info("Minimum cell temperature", temp + " °C");
         String state = values.get(STATE);
@@ -191,9 +151,9 @@ final class CretaEv {
                 : "0".equals(values.get(ACTIVE)) ? "Inactive" : "Unavailable";
         android.view.View status = p.info("Battery conditioning", label).view;
         if (pending || "active".equals(state)) {
-            p.button(pending ? "Cancel request" : "Deactivate", h -> change(h, STATE, 0, 0));
+            p.button(pending ? "Cancel request" : "Deactivate", h -> change(h, STATE, 0));
         } else if (idle && !running && mode() == 1 && "0".equals(values.get(ACTIVE))) {
-            if ("1".equals(values.get(READY))) p.button("Activate", h -> change(h, STATE, 0, 1));
+            if ("1".equals(values.get(READY))) p.button("Activate", h -> change(h, STATE, 1));
             else p.note("The vehicle must be READY to start battery conditioning.");
         }
         // Recheck an active request only while this page is visible. Never run a second route service.
@@ -204,14 +164,6 @@ final class CretaEv {
     }
 
     private void other(Page p) {
-        table.attach(p.host());
-        for (Node n : nodes) {
-            if (n.key != 30006 && n.key != 10010 && n.key != 10009 && n.key != 30029) continue;
-            int selected = table.value(n.key);
-            if (selected < 0) continue;
-            if (n.key >= 30000 && selected <= 1) p.info(n.text, selected == 1 ? "On" : "Off");
-            else for (Node child : n.kids) if (child.key == selected) p.info(n.text, child.text);
-        }
         p.note("Use the vehicle’s EV screen for driving modes and other equipment-specific settings.");
         stock(p);
     }
@@ -220,7 +172,7 @@ final class CretaEv {
         p.activity("Open vehicle EV screen", Section.component(EV, ".MainActivity"));
     }
 
-    private void change(Host h, String reading, int key, int desired) {
+    private void change(Host h, String reading, int desired) {
         if (loading || !writing.compareAndSet(false, true)) {
             Notice.warn(h.activity(), "Wait for the previous setting to be confirmed.");
             return;
@@ -253,16 +205,6 @@ final class CretaEv {
                     }
                     String result = api.command("conditioning", desired == 0 ? "stop" : "start");
                     if (!result.startsWith("ok")) throw new java.io.IOException(result);
-                } else if (reading == null) {
-                    if (!EvPolicy.choice(key, desired) || !EvPolicy.choice(key, table.known(key))) return;
-                    if (desired == table.known(key)) return;
-                    app.sendBroadcast(intent("SET", key).putExtra("statusValue", desired));
-                    for (int i = 0; i < 5 && table.known(key) != desired; ++i) {
-                        Thread.sleep(350);
-                        app.sendBroadcast(intent("GET", key));
-                        Thread.sleep(250);
-                    }
-                    if (table.known(key) != desired) message = "Change not confirmed. Check the vehicle’s EV screen.";
                 } else if (MODE.equals(reading)) {
                     String answer = api.command("conditioning_setting", desired == 2 ? "on" : "off");
                     if (!answer.startsWith("ok")) throw new java.io.IOException(answer);
@@ -299,10 +241,5 @@ final class CretaEv {
                 });
             }
         }, "ccncEvWrite").start();
-    }
-
-    private static Intent intent(String operation, int key) {
-        return new Intent("com.mobis.intent.action.SCONTROL_" + operation + "_REQ")
-                .setPackage(EV).putExtra("type", 16).putExtra("keyID", key);
     }
 }

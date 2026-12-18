@@ -23,23 +23,8 @@ final class CustomAmbient {
     static final int COLOR_GROUP = 10753, CUSTOM = 761, CUSTOM_HMC = 772;
     private static final String TAG = "ccncSetup", PREFS = "custom_ambient";
 
-    private static final int[] R = {247, 230, 210, 175, 119, 58, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 55, 81, 100, 109,
-            122, 125, 128, 130, 143, 156, 167, 176, 195, 205, 232, 255, 255, 255, 255, 255, 255, 255, 255, 254, 255, 254,
-            254, 255, 254, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 254, 255, 254};
-    private static final int[] G = {255, 254, 255, 254, 254, 255, 255, 217, 180, 161, 140, 125, 115, 99, 85, 62, 0, 0,
-            0, 0, 42, 52, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 34, 48, 60, 65, 73, 88,
-            96, 107, 113, 125, 137, 148, 160, 172, 177, 191, 207, 216, 237};
-    private static final int[] B = {182, 186, 188, 191, 196, 198, 235, 245, 255, 255, 255, 255, 254, 255, 255, 255,
-            255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 254, 254, 254, 241, 195, 158, 137, 117, 111,
-            106, 101, 95, 72, 58, 30, 10, 0, 23, 42, 49, 73, 88, 106, 116, 113, 115, 107, 119, 111, 113, 108, 123, 138,
-            147, 165};
-
-    /** The 64 colours, ARGB, in the stock ring's order. */
-    static int[] colours() {
-        int[] out = new int[R.length];
-        for (int i = 0; i < out.length; i++) out[i] = 0xFF000000 | R[i] << 16 | G[i] << 8 | B[i];
-        return out;
-    }
+    private static final int[] R = AmbientPalette.R, G = AmbientPalette.G, B = AmbientPalette.B;
+    static int[] colours() { return AmbientPalette.colours(); }
 
     /** Hyundai firmware (the tables above are the Hyundai ones); the emulator demo counts as one. */
     static boolean supported() {

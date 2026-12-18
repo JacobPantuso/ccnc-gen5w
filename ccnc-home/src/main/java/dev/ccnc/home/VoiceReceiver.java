@@ -45,7 +45,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
                 final QuickAmbient.Option o = pick(qa[0], colour);
                 if (o == null) { finish(r, qa[0], over, 0, VoiceText.t(lang, "That colour isn't one of the car's.", "Cette couleur n'est pas offerte par la voiture.", "El auto no tiene ese color."), null); return; }
                 chosen[0] = true;   // further callbacks (the select, the car's answer) change nothing here
-                if (dev.ccnc.common.Creta.is()) {
+                if (dev.ccnc.common.VoiceVehicle.HMG_API) {
                     // Request a temporary override. Keep the stock preset as the restore target.
                     new Thread(new Runnable() { @Override public void run() {
                         final boolean ok = o.swatch != null && o.swatch.length > 0 && dev.ccnc.common.VoiceVehicle.ambient(o.swatch[0]);

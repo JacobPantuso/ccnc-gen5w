@@ -30,14 +30,20 @@ cp -R "$COMMON/assets-da/." build/assets/
 [ -d src/stubs ] && javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath "$PLATFORM" -d build/stubs $(find src/stubs -name '*.java')
 # Keep the standalone build independent of the HMG-API SDK.
 bridge=src/standalone
+exclude=()
 if [ -n "${HMGAPI_SDK:-}" ]; then
   bridge=src/hmgapi
+  # Do not ship standalone vehicle writers in the HMG build, even for other products.
+  for name in VehicleSection VehicleSectionUsm EvSection EvConditioning ConditioningService VoiceReceiver \
+              CameraSettings HudPosition SmartControl DemoData CustomAmbient; do
+    exclude+=( '!' -path "src/main/java/*/$name.java" )
+  done
   client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
   (cd build/classes && jar xf "$client" hmgapi/client)
 fi
 javac --release 8 -Xlint:-options -encoding UTF-8 \
   -classpath "$PLATFORM:build/classes:build/stubs" \
-  -d build/classes $(find src/main/java "$bridge" "$COMMON/java" build/gen -name '*.java')
+  -d build/classes $(find src/main/java "$bridge" "$COMMON/java" build/gen -name '*.java' "${exclude[@]}")
 
 "$BT/d8" --min-api 19 --release --lib "$PLATFORM" --classpath build/stubs --output build $(find build/classes -name '*.class')
 

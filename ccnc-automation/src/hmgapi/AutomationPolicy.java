@@ -13,9 +13,7 @@ final class AutomationPolicy {
 
     static boolean supports(String type) {
         return "if".equals(type) || "else".equals(type) || "end".equals(type)
-                || "wait".equals(type) || "notice".equals(type)
-                || "temp".equals(type) || "fan".equals(type) || "ac".equals(type)
-                || "sync".equals(type) || "driver_only".equals(type) || "battery".equals(type);
+                || "wait".equals(type) || "notice".equals(type) || "battery".equals(type);
     }
 
     // Only invoked on the routine worker, never on idle ticks or from the UI.

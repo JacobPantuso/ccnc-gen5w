@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import static dev.ccnc.common.VoiceVehicle.HMG_API;
+
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -299,16 +301,17 @@ final class DatcSource implements Climate.Source {
     private volatile boolean screenControl;
 
     void setScreenControl(boolean on) {
-        if (dev.ccnc.common.Creta.is()) on = false;
+        if (HMG_API || dev.ccnc.common.Creta.is()) on = false;
         if (on != screenControl) Log.i(TAG, "screen control " + (on ? "on" : "off") + " (car allows control: " + frontControl + ")");
         screenControl = on;
     }
 
     /** Front climate changes are sent: the car allows it, or the owner turned on Screen Control. */
-    boolean frontAllowed() { return frontControl || screenControl; }
+    boolean frontAllowed() { return !HMG_API && (frontControl || screenControl); }
 
     /** setFrontClimateControl(control, value). Returns false when the service refused. */
     boolean control(int control, int value) {
+        if (HMG_API) return false; // No front-panel command in upstream 2.0.
         Parcel d = Parcel.obtain(), r = Parcel.obtain();
         try {
             d.writeInterfaceToken(IFACE);
@@ -341,7 +344,13 @@ final class DatcSource implements Climate.Source {
     void sendChanges(Climate.State fromState, Climate.State toState) {
         final android.os.Handler w = worker;
         if (w == null) return;
-        if (dev.ccnc.common.Creta.is()) {
+        if (HMG_API) {
+            if (!seatsChanged(fromState, toState)) return;
+            final Climate.State from = fromState.copy(), to = toState.copy();
+            w.post(new Runnable() { @Override public void run() {
+                if (worker == w && connected && listenerCb != null) send(from, to);
+            } });
+        } else if (dev.ccnc.common.Creta.is()) {
             final FrontPanel.Request request = FrontPanel.change(fromState, toState);
             if (request == null || !frontControl) return;
             // Relative requests must run in touch order, including a quick reversal.

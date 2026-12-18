@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import static dev.ccnc.common.VoiceVehicle.HMG_API;
+
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -44,7 +46,14 @@ public final class VoiceReceiver extends BroadcastReceiver {
         new Thread(new Runnable() { @Override public void run() {
             Reply out;
             VoiceText.use(i);   // the replies in the language Voice heard
-            try { out = dev.ccnc.common.Creta.is() ? creta(app, i) : handle(app, i); }
+            try {
+                String cmd = i.getStringExtra("cmd");
+                if (HMG_API && !("seat.heat".equals(cmd) || "seat.vent".equals(cmd) || "wheel.heat".equals(cmd)))
+                    out = new Reply(UNAVAILABLE, "Use the car's climate controls.");
+                else if (HMG_API && (!QuickCar.onCar(app) || !dev.ccnc.common.VoiceVehicle.parked()))
+                    out = new Reply(UNAVAILABLE, "Check that the car is parked.");
+                else out = !HMG_API && dev.ccnc.common.Creta.is() ? creta(app, i) : handle(app, i);
+            }
             catch (Throwable t) { Log.w(TAG, "voice command failed", t); out = new Reply(FAILED, T("That didn't work.", "Ça n'a pas marché.", "No funcionó.")); }
             try { r.setResult(out.code, out.say, out.card); } finally { r.finish(); }
         } }, "ccncClimateVoice").start();
@@ -650,6 +659,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
         }
 
         boolean control(int id, int value) {
+            if (HMG_API) return false;
             Parcel d = Parcel.obtain(), r = Parcel.obtain();
             try {
                 d.writeInterfaceToken(DatcSource.IFACE);

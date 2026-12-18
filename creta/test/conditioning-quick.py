@@ -9,7 +9,7 @@ assert 'if (!STATE.equals(reading) && !"1".equals(api.vehicle("gear.park").get("
 assert s.count('vehicle("gear.park")') == 1
 body = s[s.index('    private static final String AC'):s.index('    private static final String EV')]
 body += s[s.index('    static void status('):s.index('    static boolean build(')]
-receiver = next((root / 'ccnc-settings/src/main').rglob('VoiceReceiver.java')).read_text()
+receiver = (root / 'ccnc-settings/src/hmgapi/VoiceReceiver.java').read_text()
 body += receiver[receiver.index('    private static String explanation'):receiver.index('    private static String T(')]
 assert 'card.putString("reply", say)' in receiver
 test = """

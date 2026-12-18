@@ -93,11 +93,17 @@ M=$W/$ID
 mkdir -p "$M"
 cp -R "$ROOT/creta/mod/." "$M/"
 rm -f "$M/mod.json.in"
-python3 - "$ROOT/creta/mod/mod.json.in" "$M/mod.json" "$V" "$list" <<'PY'
+# points the hooks read or call by name (Points.get / Points.call), besides the declared ones
+PLAN_POINTS="framework.HkmcLoader.classLoader systemui.ConsentScreen systemui.ConsentScreen.container systemui.ConsentScreen.canClose usbmusic.AlertPopupView.type usbmusic.AlertPopupView.dismissListener"
+python3 -B - "$ROOT/creta" "$HMGAPI_SDK/maps" "$PLAN_POINTS" "$ROOT/creta/mod/mod.json.in" "$M/mod.json" "$V" "$list" <<'PY'
 import json, sys
-src, out, v, apps = sys.argv[1:]
+folder, maps, points, src, out, v, apps = sys.argv[1:]
+sys.path.insert(0, folder)
+from targets import targets
 s = open(src).read().replace("@VERSION@", v).replace("@APPS@", apps)
-m = json.loads(s)
+m = json.loads(s.replace("@SYSTEM@", "[]"))
+m["system"] = targets(maps, set(m["hooks"]["points"]).union(points.split()))
+s = json.dumps(m, indent=2) + "\n"
 assert m["version"] == v and len(m["apps"]) == 14, "mod.json: version or apps"
 packages = {app["package"] for app in m["apps"]}
 assert len(packages) == 14 and {"dev.ccnc.automation", "dev.ccnc.phev"} <= packages and "dev.ccnc.camera" not in packages, "unexpected Creta apps"
@@ -105,7 +111,7 @@ assert m["apps"][-1]["package"] == "dev.ccnc.home", "Home must be the last app"
 assert not [k for k in s.split('"') if k.startswith("@") and k.endswith("@")], "unreplaced @placeholder@"
 open(out, "w").write(s)
 PY
-# the hooks load ccNC Home's code into SystemUI and redirect to ccNC Climate only when those apps carry this signer
+# the hooks load ccNC Home's code into SystemUI only when it carries this signer
 cat > "$M/src/dev/ccnc/hmgapi/AppCert.java" <<EOJ
 package dev.ccnc.hmgapi;
 
@@ -172,8 +178,6 @@ echo "== plan ($PRODUCT, $(cat "$HMGAPI_SDK/VERSION") $(cut -c1-8 "$HMGAPI_SDK/B
 fail=0
 set +u   # lib.sh's own variables
 . "$HMGAPI_SDK/test/lib.sh"
-# points the hooks read or call by name (Points.get / Points.call), besides the declared ones
-PLAN_POINTS="framework.HkmcLoader.classLoader systemui.ConsentScreen systemui.ConsentScreen.container systemui.ConsentScreen.canClose usbmusic.AlertPopupView.type usbmusic.AlertPopupView.dismissListener"
 plan_test "$W/v" > "$W/plan-all.txt"
 grep -c '^ok' "$W/plan-all.txt" | sed 's/^/  every map its "system" names: /; s/$/ checks ok/'
 grep -E '^(FAIL|skip)' "$W/plan-all.txt" | sed 's/^/  /' || true

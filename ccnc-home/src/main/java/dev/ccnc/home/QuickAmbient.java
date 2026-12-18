@@ -17,6 +17,7 @@ import java.util.Locale;
 
 import dev.ccnc.common.AmbientLight;
 import dev.ccnc.common.QuickCar;
+import dev.ccnc.common.VoiceVehicle;
 
 /**
  * The ambient light colour for Quick Control's Ambient Light widget, through the same path as ccNC Setup's
@@ -125,6 +126,22 @@ final class QuickAmbient {
 
     /** Selects an option (shown at once; the car's answer follows). */
     void select(final int key) {
+        if (VoiceVehicle.HMG_API) {
+            if (!started || work == null) return;
+            for (final Option option : options) {
+                if (option.key != key || option.swatch == null || option.swatch.length != 1) continue;
+                work.post(new Runnable() { @Override public void run() {
+                    final boolean ok = VoiceVehicle.ambient(option.swatch[0]);
+                    ui.post(new Runnable() { @Override public void run() {
+                        if (!started) return;
+                        if (ok) { selected = key; changed(); }
+                        else dev.ccnc.common.Notice.warn(ctx, "Check Park and the ambient light setting.");
+                    } });
+                } });
+                return;
+            }
+            return;
+        }
         selected = key;
         changed();
         if (!QuickCar.onCar(ctx)) { demoSelected = key; return; }
@@ -207,6 +224,8 @@ final class QuickAmbient {
                 if (o[0] == DISNEY) continue;                              // the stock handler ignores it
                 if (hyundai && o[0] >= KIA_FIRST && o[0] <= KIA_LAST) continue;   // never reported on a Hyundai
                 int[] sw = AmbientLight.of(en);
+                // HMG-API accepts one RGB colour, not OEM preset IDs or dual-zone themes.
+                if (VoiceVehicle.HMG_API && (sw == null || sw.length != 1)) continue;
                 if (o[0] < 10000 && sw == null) continue;                  // a page row that is not a colour (Set Custom Color...)
                 int send = hyundai && o[0] == CUSTOM ? CUSTOM_HMC : o[0];
                 if (!sends.add(send)) continue;                            // 761 and 772 both listed: one Custom chip

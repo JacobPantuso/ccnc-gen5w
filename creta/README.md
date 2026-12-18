@@ -6,12 +6,12 @@ on the integration in [release/hmg-api](https://github.com/JacobPantuso/ccnc-gen
 The existing NEMESIS build keeps its own source sets and LivePatch tools.
 Use only one package at a time. The packages share app IDs and data.
 
-The manifest initially targets Creta Electric India SU2IEV 260902. The
-front panel uses vehicle-specific encodings and the settings bridge uses
-the stock option tables for this firmware. Check the map, climate data,
-equipment and settings before adding other targets. The UI changes use
-the existing per-feature switches under General → ccNC System Changes.
-Recognized features default on. There is no global opt-in.
+The build selects mapped or verified products whose SDK maps contain all
+the hooks and helper points used by this port. Each product prefix stays
+paired with its firmware. A matching map qualifies a unit for testing.
+Only the earlier Creta Electric India SU2IEV 260902 fork has run on a car.
+The package retains its original ID for upgrades. Feature switches live
+under General → ccNC System Changes.
 
 ## Scope
 
@@ -19,10 +19,15 @@ Recognized features default on. There is no global opt-in.
   navigation, radio, weather, voice memo, storage and automation apps ship
   in the mod. Home installs last.
 - The startup profile chooser runs in the factory consent window. Volume,
-  USB, side popups, welcome video and the climate and seat keys use the
+  USB, side popups and welcome video use the
   hooks below. The side popup switch also suppresses the Media Off
   refresh for the first 60 seconds of boot, leaving page activation alone.
-- HMG-API handles vehicle readings and commands including conditioning and
+- The factory climate and seat keys retain their normal destinations.
+  ccNC reads climate data for display. Seat heating, ventilation and wheel
+  heat requests go through HMG-API where supported. Use factory controls
+  for temperature, blower and airflow. Setup opens the factory vehicle
+  menu for settings without an HMG-API command.
+- HMG-API handles vehicle commands including conditioning and
   ambient colour. AC and DC charge targets are read-only here. Use the
   vehicle EV screen to change them. Automation omits the direct BCM
   window implementation and applies its own action policy.
@@ -34,7 +39,7 @@ A development fork ran on one car with an earlier version of these
 changes. This upstream SDK variant still needs an on-car test. The test
 firmware, keys, fonts, artwork and build outputs are private inputs.
 
-## The six system changes, as hooks (`creta/mod/src/dev/ccnc/hmgapi/CcncHooks.java`)
+## The five system changes, as hooks (`creta/mod/src/dev/ccnc/hmgapi/CcncHooks.java`)
 
 Every hook: optional point (`"optional": true`: missing on a car = that change stays stock); switched in ccNC Setup >
 General > ccNC System Changes (`Settings.Global ccnc_change_<step>`, "0" = off, read each time the hook acts, unreadable
@@ -44,7 +49,6 @@ General > ccNC System Changes (`Settings.Global ccnc_change_<step>`, "0" = off, 
 |---|---|---|---|
 | volume | system_server | `framework.HkmcLoader.automotiveService` (observe), `framework.MicomVolumePanel.onShowVolumeChanged` / `…New` (replace) | The stock strip is skipped only while ccNC Home's bar can draw: both strip methods hooked (then `sys.ccnc.volume_hook=1`, without which Home draws no bar), the switch on, and Home's `VolumeBarAlive` marker running (VolumeOsdService starts it once it reads the car's volume, stops it when it can't; checked about once a second on the mod's own background thread; the hook on the volume path only reads that volatile answer, never a binder call; not checked yet or a failed check = stock strip). Otherwise the stock strip shows: never both, never neither. The bar service starts at boot (StartupProfile's BOOT_COMPLETED and start signals), not only when Home's screen opens; a mute change always shows. The AV-off ("Media off") OSD: `showNotification` is change-only and every other id is shown too on this firmware (SUPPORTED_OSD_PRIORITY: stepofspec 110 > 44), so it's left alone; ccNC Home's notification listener removes it as soon as it's posted (upstream's way) |
 | sideosd | RightScreenHome | `rightscreen.SplitScreenService.canShowSsOsd` (replace) | Answers false (all its variants and the binder stub end there), as the NEMESIS step did |
-| climate | HKMC_Climate | `climate.ClimateManager.openClimate` / `openSeats` (observe), `framework.ContextImpl.startActivity` (change) | Only on that thread while the key handler runs, only for the exact stock components NewClimateControl / SeatHeatVentPopup, only when ccNC Climate is installed, signed with our key and resolves the stock action: the intent goes to ccNC Climate (same action, extras and flags). The seat key opens ccNC's SeatOverlayActivity (an activity start, as the stock one is; the NEMESIS step's broadcast form isn't possible with a change-only point) |
 | welcome | com.mobis.welcome | `framework.VideoView.setVideoUri` (change) | `android.resource://com.mobis.welcome/<welcome_hyundai*>` becomes `/data/ccnc/video/welcome_hyundai.mp4` (setup.sh copies it, 644 in a 755 root folder); goodbye and other videos stay stock |
 | consent | SystemUI | `systemui.ConsentScreen.init` / `confirm` (observe), `framework.WindowManagerImpl.addView` (change); called/read: `ConsentScreen.canClose`, `ConsentScreen.container` | The start-up profile chooser inside the stock window (below) |
 | usbfiles | USB Music | `usbmusic.AlertPopupView.show` (replace); read: `.type`, `.dismissListener` | For PopupType NOT_SUPPORTED_FILE only: the popup's own close step (onDismiss) without the popup, as the NEMESIS step did; ccNC Home's UsbWatch shows its message |
@@ -119,5 +123,25 @@ Keep the resulting build private.
 Export `ANDROID_HOME`, `HMGAPI_SDK` (unpacked HMG-API 2.0 SDK), `MOD_KEY` (with its adjacent .pub), `MOD_UUID`,
 `SIGN_KS` (PKCS12), `SIGN_ALIAS`, `SIGN_PASS_FILE`, `STOCK` (local stock system directory for comparison)
 and optionally `CAR_MODS` (space-separated paths without spaces for the coexistence test).
-Run `bash creta/build.sh` to build and validate locally. The script runs the mod plan on the Creta map
-and checks signer identity and coexistence with the supplied mods.
+Run `bash creta/build.sh` to build and validate locally. The script checks the selected SDK targets, then tests a reference unit
+(default Creta Electric, override both PRODUCT and CAR_MAP), signer identity and coexistence with the supplied mods.
+
+## Diagnostics
+
+Tap the clock seven times in three seconds and choose Export Logs, then
+confirm. Check the export status before removing the drive. A partial
+export identifies missing sources in SOURCES.txt. The sanitized report
+includes the product, feature switches, volume status and available ccNC
+hook and service logs. Review the files before sharing. USB export still
+needs confirmation on a head unit.
+
+After a local HMG build, run these checks from the repository root.
+
+```sh
+python3 -B creta/test/voice-receivers.py
+bash ccnc-settings/test/hmg-policy.sh ccnc-settings/build/classes
+python3 -B creta/test/log-export.py
+python3 -B creta/test/conditioning-quick.py
+python3 -B creta/test/automation-actions.py
+python3 -B creta/test/targets.py
+```

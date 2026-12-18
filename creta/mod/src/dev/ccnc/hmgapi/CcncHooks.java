@@ -1,7 +1,6 @@
 package dev.ccnc.hmgapi;
 
 import android.content.Context;
-import android.content.Intent;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Message;
@@ -30,7 +29,6 @@ import java.lang.reflect.Method;
  *             (Home waits for sys.ccnc.volume_hook=1, so never both)
  *   sideosd   RightScreenHome, canShowSSOsd(..) answers false: apps show their own popup (or ccNC's) instead of the
  *             right-hand screen's
- *   climate   the climate app: inside its climate / seat key handlers, the stock screen's startActivity goes to ccNC Climate
  *   welcome   com.mobis.welcome: the start-up video plays ccNC's file instead of the stock one
  *   consent   SystemUI: ccNC's start-up profile chooser inside the stock start-up screen's own window (see Consent)
  *   usbfiles  USB Music: no "No supported files" popup; ccNC Home shows its own
@@ -70,8 +68,7 @@ public final class CcncHooks extends ModEntry {
             if ("com.android.systemui".equals(app.processName)) {
                 ClassLoader cl = "com.android.systemui".equals(p) ? app.classLoader : systemUiLoader(app);
                 if (cl != null) Consent.install(cl);
-            } else if (Logic.CLIMATE_PKG.equals(p)) ClimateKeys.install(app.classLoader);
-            else if ("com.mobis.welcome".equals(p)) Welcome.install(app.classLoader);
+            } else if ("com.mobis.welcome".equals(p)) Welcome.install(app.classLoader);
             else if ("com.mobis.splitscreen.right".equals(p)) SidePopups.install(app.classLoader, app.context);
             else if ("com.daudio.av.app.usbmusic".equals(p)) UsbPopup.install(app.classLoader, app.context);
             else if (ValetStyle.PACKAGE.equals(p) && p.equals(app.processName)) ValetStyle.install(m);
@@ -260,42 +257,6 @@ public final class CcncHooks extends ModEntry {
             } catch (Throwable t) {
                 mod.error("startup banner stays stock: " + point, t);
             }
-        }
-    }
-
-    // ---- climate and seat keys (the climate app) ----
-
-    static final class ClimateKeys {
-        static final ThreadLocal<int[]> DEPTH = new ThreadLocal<int[]>() { @Override protected int[] initialValue() { return new int[1]; } };
-
-        static void install(ClassLoader cl) {
-            MethodHook in = new MethodHook() {
-                @Override protected void beforeHookedMethod(Param p) { DEPTH.get()[0]++; }
-                @Override protected void afterHookedMethod(Param p) { int[] d = DEPTH.get(); if (d[0] > 0) d[0]--; }
-            };
-            boolean a = mod.hook(cl, "climate.ClimateManager.openClimate", in) != null;
-            boolean b = mod.hook(cl, "climate.ClimateManager.openSeats", in) != null;
-            if (!a && !b) { log("climate keys: no key handler found; stock"); return; }
-            MethodHook start = new MethodHook() {
-                @Override protected void beforeHookedMethod(Param p) {
-                    try {
-                        if (DEPTH.get()[0] <= 0 || !(p.args[0] instanceof Intent) || !(p.thisObject instanceof Context)) return;
-                        Intent i = (Intent) p.args[0];
-                        android.content.ComponentName cn = i.getComponent();
-                        String act = Logic.climateAction(DEPTH.get()[0], cn == null ? null : cn.getPackageName(), cn == null ? null : cn.getClassName(), i.getAction());
-                        if (act == null) return;
-                        Context c = (Context) p.thisObject;
-                        if (!on(c, "climate") || !ours(c, Logic.CCNC_CLIMATE)) return;
-                        Intent to = new Intent(act).setPackage(Logic.CCNC_CLIMATE);
-                        if (c.getPackageManager().resolveActivity(to, 0) == null) return;   // ccNC Climate can't take it: stock
-                        i.setComponent(null);
-                        i.setAction(act);
-                        i.setPackage(Logic.CCNC_CLIMATE);
-                        log("climate key -> ccNC Climate (" + act.substring(act.lastIndexOf('.') + 1) + ")");
-                    } catch (Throwable t) { /* stock screen */ }
-                }
-            };
-            log("climate keys hook " + (mod.hook(null, "framework.ContextImpl.startActivity", start) != null ? "in" : "not in"));
         }
     }
 

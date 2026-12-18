@@ -8,7 +8,7 @@ stock = next(Path(sys.argv[1]).rglob("vehiclesettings/util/ac.smali")).parent.pa
 hmg = Path(sys.argv[2])
 root = Path(__file__).resolve().parents[2]
 source = root / "ccnc-settings/src"
-picker = (source / "main/java/dev/ccnc/settings/sections/CustomAmbient.java").read_text()
+picker = (source / "main/java/dev/ccnc/settings/sections/AmbientPalette.java").read_text()
 util = (stock / "util/ac.smali").read_text()
 activity = (stock / "lights/CustomColorActivity.smali").read_text()
 assert "->setSMLRGB([B[B[B)V" in (stock / "lights/LightsBaseActivity.smali").read_text()

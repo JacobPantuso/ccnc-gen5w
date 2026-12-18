@@ -154,16 +154,6 @@ public final class HooksTest {
         check("popup: not a window the screen's code doesn't add", false, Logic.hideLoadingPopup(true, 1000, 2033, false, true, false));
         check("popup: not another dialog (language, driving notice)", false, Logic.hideLoadingPopup(true, 1000, 2033, false, false, true));
 
-        // ---- climate keys: the redirect's scope ----
-        String P = Logic.CLIMATE_PKG;
-        check("climate: panel in openClimate -> ccNC", Logic.CLIMATE_PANEL, Logic.climateAction(1, P, Logic.CLIMATE_PANEL, null));
-        check("climate: seats in openSeats -> ccNC", Logic.SEAT_POPUP, Logic.climateAction(1, P, Logic.SEAT_POPUP, null));
-        check("climate: outside the key handlers -> stock", null, Logic.climateAction(0, P, Logic.CLIMATE_PANEL, null));
-        check("climate: another screen of the climate app -> stock", null, Logic.climateAction(1, P, P + ".activities.UIClimate", null));
-        check("climate: another app's component -> stock", null, Logic.climateAction(1, "com.example", Logic.CLIMATE_PANEL, null));
-        check("climate: an intent that already has an action -> stock", null, Logic.climateAction(1, P, Logic.CLIMATE_PANEL, "x"));
-        check("climate: no component -> stock", null, Logic.climateAction(1, null, null, null));
-
         // ---- welcome video, USB popup, switches ----
         check("welcome: Hyundai video", "welcome_hyundai.mp4", Logic.welcomeVideo("welcome_hyundai_avnt"));
         check("welcome: Kia video", "welcome_kia.mp4", Logic.welcomeVideo("welcome_kia_avnt"));
@@ -188,8 +178,8 @@ public final class HooksTest {
             {"sh /data/data/dev.ccnc.storage/files/usb-delete.sh /storage/usb0 /data/data/dev.ccnc.storage/cache/t", st},
             {"sh /data/data/dev.ccnc.storage/files/clean.sh /data/local/tmp/x.apk /data/data/com.example/cache", st},
             {"rm -rf /dev/ccnc-storage", st},
-            {"sh /data/data/dev.ccnc.home/cache/ccnc-collect.sh /data/data/dev.ccnc.home/cache/ccnc-raw", home},
-            {"sh /data/data/dev.ccnc.home/cache/ccnc-copy.sh /storage/usb0 2026-12-12_10-00-00 /data/data/dev.ccnc.home/cache/ccnc-clean /data/data/dev.ccnc.home/cache/ccnc-raw", home},
+            {"sh /data/data/dev.ccnc.home/cache/ccnc-collect.sh /data/data/dev.ccnc.home/cache/ccnc-raw 8:1", home},
+            {"sh /data/data/dev.ccnc.home/cache/ccnc-copy.sh /storage/usb0 2026-12-12_10-00-00 /data/data/dev.ccnc.home/cache/ccnc-clean /data/data/dev.ccnc.home/cache/ccnc-raw 8:1", home},
             {"rm -rf /data/data/dev.ccnc.home/cache/ccnc-raw /data/data/dev.ccnc.home/cache/ccnc-clean", home},
             {dev.ccnc.common.HomeChoice.command("/data/app/dev.ccnc.home-1.apk", "clear"), home},
         };
