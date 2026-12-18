@@ -1,0 +1,48 @@
+{
+  "id": "ccnc-creta",
+  "name": "ccNC for Gen5W (Creta Electric)",
+  "version": "@VERSION@",
+  "hmgapi": ">=2.0.0-alpha.1",
+  "vehicle": {
+    "read": ["gear.park", "charge.target_ac", "charge.target_dc", "hv.conditioning", "hv.conditioning_active", "hv.ready", "hv.battery_temp_min", "conditioning.state"],
+    "commands": ["conditioning_setting", "conditioning", "ambient_light"]
+  },
+  "authors": ["JacobPantuso", "sirishant (Creta Electric and HMG-API hooks)"],
+  "license": "MIT (code); fonts, artwork and videos are not MIT: private build",
+  "description": "ccNC Home and ccNC apps on the Creta Electric (India, 260902), with ccNC's own volume bar, start-up profile chooser and start-up video, ccNC Climate on the climate and seat keys, no side popups on the right-hand screen, ccNC's USB message and native EV warning styling, all as hooks (nothing on /system changes). Each can be switched off in ccNC Setup > General > ccNC System Changes.",
+  "system": [
+    {"model": "SU2IEV", "region": "IND", "firmware": "260902"}
+  ],
+  "conflicts": ["ccnc-gen5w"],
+  "nemesis_conflicts": ["ccnc.gen5w", "ccnc.creta", "ccnc.apps", "ccnc.home", "ccnc.volume", "ccnc.sideosd", "ccnc.climatebtn", "ccnc.welcome"],
+  "apps": [
+@APPS@
+  ],
+  "provides": {
+    "launcher": [{ "package": "dev.ccnc.home", "class": ".HomeActivity" }]
+  },
+  "services": [
+    { "name": "root", "jar": "apps/home.apk", "class": "dev.ccnc.common.RootServer",
+      "args": ["--setup", "bin/setup.sh"], "user": "root", "start": "android", "restart": true }
+  ],
+  "logs": {"tags": ["ccncStartup", "ccncVol", "ccncRoot", "ccncSettings", "ConsentScreen", "MicomVolumePanel"], "match": ["ccNC:"]},
+  "hooks": {
+    "jar": "hooks.jar",
+    "entry": "dev.ccnc.hmgapi.CcncHooks",
+    "points": {
+      "framework.HkmcLoader.automotiveService": {"mode": "observe", "optional": true},
+      "framework.MicomVolumePanel.onShowVolumeChanged": {"mode": "replace", "optional": true},
+      "framework.MicomVolumePanel.onShowVolumeChangedNew": {"mode": "replace", "optional": true},
+      "rightscreen.SplitScreenService.canShowSsOsd": {"mode": "replace", "optional": true},
+      "rightscreen.AvOffView.refresh": {"mode": "replace", "optional": true},
+      "climate.ClimateManager.openClimate": {"mode": "observe", "optional": true},
+      "climate.ClimateManager.openSeats": {"mode": "observe", "optional": true},
+      "framework.ContextImpl.startActivity": {"mode": "change", "optional": true},
+      "framework.VideoView.setVideoUri": {"mode": "change", "optional": true},
+      "systemui.ConsentScreen.init": {"mode": "observe", "optional": true},
+      "systemui.ConsentScreen.confirm": {"mode": "observe", "optional": true},
+      "framework.WindowManagerImpl.addView": {"mode": "change", "optional": true},
+      "usbmusic.AlertPopupView.show": {"mode": "replace", "optional": true}
+    }
+  }
+}

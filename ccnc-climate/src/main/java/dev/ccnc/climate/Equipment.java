@@ -137,8 +137,25 @@ final class Equipment {
         try { o = android.provider.Settings.Global.getString(c.getContentResolver(), SETTING); } catch (Throwable ignored) { }
         if (o != null && (s.fromVehicle || debuggable(c))) e = parse(o);
         if (e == null) e = detect(s);
+        if (o == null && s.fromVehicle && dev.ccnc.common.Creta.is()) creta(e, s);
         if (s.equipRead) log(e, s);
         return e;
+    }
+
+    /**
+     * Creta fork: the Creta Electric's seat service answers -1 for every seat and wheel option, which {@link #detect}
+     * reads as "didn't answer" and so shows every seat. The car has dual-zone climate, ventilated front seats set by
+     * their own buttons (the stock screen has no seat control, and the seat writes aren't confirmed here), no wheel
+     * warmer, no rear seat controls, and AUTO only with automatic DATC and valid readback.
+     * The ccnc_climate_equipment override still wins when set.
+     */
+    private static void creta(Equipment e, Climate.State s) {
+        e.drvHeat = e.drvVent = e.astHeat = e.astVent = false;
+        e.rlHeat = e.rlVent = e.rrHeat = e.rrVent = false;
+        e.wheel = false;
+        e.dual = true;
+        e.auto = FrontPanel.automatic(s);
+        e.fanMax = 8;
     }
 
     private static boolean debuggable(Context c) {

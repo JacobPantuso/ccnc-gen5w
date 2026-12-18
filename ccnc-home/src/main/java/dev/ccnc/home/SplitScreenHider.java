@@ -23,6 +23,10 @@ import java.util.List;
  * listed activity is resumed the tab is hidden. We put every activity of every installed app on it,
  * turn the panel itself off the way the stock General Settings does, and hide the button now.
  * The list is in memory in the service, so this runs on every Home start and again later.
+ *
+ * <p>The panel-off is the owner's setting (isUser = true) and would outlive ccNC: before the first change the
+ * stock value (Settings.System split_screen_on) is kept, and {@link #restore} (run by ccNC's uninstall through
+ * {@link SplitRestoreReceiver}) turns the panel back on unless it was off before ccNC.
  */
 final class SplitScreenHider {
 
@@ -44,6 +48,14 @@ final class SplitScreenHider {
      * Main thread only.
      */
     void apply() {
+        android.content.SharedPreferences p = ctx.getSharedPreferences("split", Context.MODE_PRIVATE);
+        if (p.getBoolean("restored", false)) return;   // being uninstalled
+        if (!p.contains("was_on")) {
+            int was = -1;
+            try { was = android.provider.Settings.System.getInt(ctx.getContentResolver(), "split_screen_on", -1); } catch (Throwable ignored) { }
+            p.edit().putInt("was_on", was).commit();
+            Log.i(TAG, "split screen before ccNC: split_screen_on=" + was);
+        }
         if (worker == null) {
             thread = new android.os.HandlerThread("ccncSplit", android.os.Process.THREAD_PRIORITY_BACKGROUND);
             thread.start();
@@ -73,6 +85,22 @@ final class SplitScreenHider {
             Log.i(TAG, "split screen: panel off, tab hidden, " + n + " activity classes on the button-off list");
         } catch (Throwable t) {
             Log.w(TAG, "split screen service not reachable", t);
+        }
+    }
+
+    /** Puts the panel back as it was before ccNC (on, unless the owner had it off); for the uninstall. */
+    static void restore(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences("split", Context.MODE_PRIVATE);
+        p.edit().putBoolean("restored", true).commit();
+        int was = p.getInt("was_on", -1);
+        if (was == 0) { Log.i(TAG, "split screen was off before ccNC: left off"); return; }
+        SplitScreenHider h = new SplitScreenHider(c);
+        try {
+            h.mgr = Class.forName("com.hkmc.split.manager.SplitScreenManager").getMethod("getInstance", Context.class).invoke(null, h.ctx);
+            boolean a = h.call("requestSplitScreenOn", true, true), b = h.call("requestSplitButton", true);
+            Log.i(TAG, "split screen restored (panel " + a + ", button " + b + ")");
+        } catch (Throwable t) {
+            Log.w(TAG, "split screen not restored", t);
         }
     }
 

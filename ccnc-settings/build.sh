@@ -28,9 +28,16 @@ cp -R "$COMMON/assets-da/." build/assets/
 
 # Compile-only stubs of car framework classes (automotive.jar is on the car's boot class path): never dexed.
 [ -d src/stubs ] && javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath "$PLATFORM" -d build/stubs $(find src/stubs -name '*.java')
-javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -bootclasspath "$PLATFORM" -classpath "$PLATFORM:build/stubs" \
-  -d build/classes $(find src/main/java "$COMMON/java" build/gen -name '*.java')
+# Keep the standalone build independent of the HMG-API SDK.
+bridge=src/standalone
+if [ -n "${HMGAPI_SDK:-}" ]; then
+  bridge=src/hmgapi
+  client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
+  (cd build/classes && jar xf "$client" hmgapi/client)
+fi
+javac --release 8 -Xlint:-options -encoding UTF-8 \
+  -classpath "$PLATFORM:build/classes:build/stubs" \
+  -d build/classes $(find src/main/java "$bridge" "$COMMON/java" build/gen -name '*.java')
 
 "$BT/d8" --min-api 19 --release --lib "$PLATFORM" --classpath build/stubs --output build $(find build/classes -name '*.class')
 

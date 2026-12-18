@@ -26,7 +26,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
     private static final long WAIT_MS = 8000, SETTLE_MS = 1200;
 
     @Override public void onReceive(Context c, Intent i) {
-        if (!COMMAND.equals(i.getAction()) || !"ambient.color".equals(i.getStringExtra("cmd"))) return;
+        if (!isOrderedBroadcast() || !COMMAND.equals(i.getAction()) || !"ambient.color".equals(i.getStringExtra("cmd"))) return;
         final String colour = i.getStringExtra("colour");
         final String lang = VoiceText.lang(i);   // the replies in the language Voice heard
         final PendingResult r = goAsync();
@@ -45,6 +45,22 @@ public final class VoiceReceiver extends BroadcastReceiver {
                 final QuickAmbient.Option o = pick(qa[0], colour);
                 if (o == null) { finish(r, qa[0], over, 0, VoiceText.t(lang, "That colour isn't one of the car's.", "Cette couleur n'est pas offerte par la voiture.", "El auto no tiene ese color."), null); return; }
                 chosen[0] = true;   // further callbacks (the select, the car's answer) change nothing here
+                if (dev.ccnc.common.Creta.is()) {
+                    // Request a temporary override. Keep the stock preset as the restore target.
+                    new Thread(new Runnable() { @Override public void run() {
+                        final boolean ok = o.swatch != null && o.swatch.length > 0 && dev.ccnc.common.VoiceVehicle.ambient(o.swatch[0]);
+                        main.post(new Runnable() { @Override public void run() {
+                            Bundle card = new Bundle();
+                            card.putString("icon", "bulb");
+                            card.putString("title", "Ambient Light");
+                            card.putString("sub", o.text);
+                            card.putIntArray("swatch", o.swatch);
+                            finish(r, qa[0], over, ok ? 1 : 2, ok ? "Requested " + o.text + "." :
+                                "Check Park and the ambient light setting.", ok ? card : null);
+                        } });
+                    } }, "ccncAmbientVoice").start();
+                    return;
+                }
                 qa[0].select(o.key);
                 Log.i(TAG, "voice: ambient " + o.text);
                 main.postDelayed(new Runnable() { @Override public void run() {

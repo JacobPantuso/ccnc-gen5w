@@ -156,6 +156,10 @@ public final class MainActivity extends Activity {
             @Override public void onPick(int i) {
                 if (i == 0) { Runner.runNow(MainActivity.this, r.id); dev.ccnc.common.Notice.show(MainActivity.this, "Running “" + r.title() + "”."); }
                 else if (i == 1) {
+                    for (Model.Step step : r.steps) if (!AutomationPolicy.supports(step.type)) {
+                        dev.ccnc.common.Notice.warn(MainActivity.this, "Remove unsupported steps before duplicating.");
+                        return;
+                    }
                     Model.Routine c = r.copy();
                     c.id = 0;
                     if (!c.name.trim().isEmpty()) c.name = c.name.trim() + " Copy";

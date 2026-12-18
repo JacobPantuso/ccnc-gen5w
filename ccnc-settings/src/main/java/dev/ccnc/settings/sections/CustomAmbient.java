@@ -44,6 +44,7 @@ final class CustomAmbient {
     /** Hyundai firmware (the tables above are the Hyundai ones); the emulator demo counts as one. */
     static boolean supported() {
         if (dev.ccnc.settings.api.Demo.on()) return true;
+        if (dev.ccnc.common.Creta.is()) return false; // Use only the guarded HMG-API path in CretaAmbient.
         String product = Car.prop("ro.build.product").toUpperCase(Locale.US), brand = Car.prop("ro.product.brand").toLowerCase(Locale.US);
         return product.startsWith("CEEV") || product.startsWith("NEEV") || brand.contains("hyundai") || brand.endsWith("hmc");
     }

@@ -145,14 +145,14 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
     }
 
     /** The popup changed {@link #state}. Same rules as MainActivity: controls the car unless Vehicle control was turned off. */
-    @Override public void onChanged() {
+    @Override public void onChanged(Climate.State before) {
         bumpIdle();
         if (source.isVehicle()) {
             if (control && vehicleState != null) {
                 hold.tapped(state);
                 ui.removeCallbacks(resync);
                 ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
-                datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
+                datc.sendChanges(before == null ? vehicleState : before, state); // shown at once; the car's reading takes over once it matches
             } else {
                 if (vehicleState != null) state = vehicleState.copy();
                 dev.ccnc.common.Notice.warn(app, control ? "This car doesn't allow climate control from the head unit"

@@ -54,6 +54,23 @@ public final class Palette {
         return (a << 24) | (color & 0x00FFFFFF);
     }
 
+    // Maximise WCAG contrast on opaque accent fills. Recalculate only on a theme change.
+    private static int lastAccent, lastInk = 0xFFFFFFFF;
+    public static int onAccent() {
+        int c = ACCENT;
+        if (lastAccent != c) {
+            double y = .2126 * linear(c >> 16) + .7152 * linear(c >> 8) + .0722 * linear(c);
+            lastInk = (y + .05) * (y + .05) > .0525 ? 0xFF000000 : 0xFFFFFFFF;
+            lastAccent = c;
+        }
+        return lastInk;
+    }
+
+    private static double linear(int component) {
+        double v = (component & 255) / 255.0;
+        return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4);
+    }
+
     public static float lum(int color) {
         return (0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)) / 255f;
     }

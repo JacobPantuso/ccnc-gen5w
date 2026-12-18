@@ -108,7 +108,9 @@ final class AppRepo {
             if (Curated.SKIP.contains(key)) continue;
             // ccNC Plug-in Hybrid is installed on every car but only shown on a PHEV: one whose firmware has the
             // stock PHEV app (com.hkmc.daudio.app.phev2; EV and other firmwares don't carry it).
-            if (PHEV_PKG.equals(pkg) && !installed(STOCK_PHEV_PKG)) continue;
+            // Creta fork: never on the Creta Electric (an EV). Its firmware does carry the stock PHEV app
+            // (HKMC_TAppPHEV.apk = com.hkmc.daudio.app.phev2, shared firmware), so the stock-app check alone would show it.
+            if (PHEV_PKG.equals(pkg) && (dev.ccnc.common.Creta.is() || !installed(STOCK_PHEV_PKG))) continue;
             // ccNC EV likewise only on an EV: one whose firmware has the stock EV app (EV3). A PHEV, hybrid or
             // gasoline car doesn't, and showed both EV and Plug-in Hybrid, or an EV app with nothing to show.
             if (EV_PKG.equals(pkg) && !installed(STOCK_EV_PKG)) continue;

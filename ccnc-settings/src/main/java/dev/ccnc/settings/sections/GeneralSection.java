@@ -333,12 +333,12 @@ public final class GeneralSection extends Section {
     private static void mediaOptions(Category c, final GeneralStock st) {
         // Media Options (stock LastModeSetting, tab when Utils.wh()): "Display Media Change Notifications" =
         // Settings.System media_notification via the stock profile-aware helper dv.H()/dv.i().
-        if (!st.bool(GeneralStock.UTILS, GeneralStock.MEDIA_CHECK) || st.intCall(GeneralStock.MEDIA_NOTI, "H") < 0) return;
+        if (!st.bool(GeneralStock.UTILS, GeneralStock.MEDIA_CHECK) || st.intCall(st.mediaNoti(), "H") < 0) return;
         c.tab(c.word(3051, "Media Options"), new Fn.Build() {
             @Override public void build(Page p) {
                 p.toggle(st.str("media_notification_item_title", "Display Media Change Notifications"),
-                        new Fn.Bool() { @Override public boolean get() { return st.intCall(GeneralStock.MEDIA_NOTI, "H") == 1; } },
-                        new Fn.SetBool() { @Override public void set(boolean on) { st.intSet(GeneralStock.MEDIA_NOTI, "i", on ? 1 : 0); } });
+                        new Fn.Bool() { @Override public boolean get() { return st.intCall(st.mediaNoti(), "H") == 1; } },
+                        new Fn.SetBool() { @Override public void set(boolean on) { st.intSet(st.mediaNoti(), st.mediaNotiSet(), on ? 1 : 0); } });
             }
         });
     }

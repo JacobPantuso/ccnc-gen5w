@@ -279,6 +279,14 @@ final class EvData {
         int e = read(ELECTRIC_DTE), t = read(TOTAL_DTE), packed = read(DTE_PACKED);
         s.dte = range(e, t, packed);
         s.tripUnit = read(TRIP_UNIT);
+        String dteSrc = "";
+        if (dev.ccnc.common.Creta.is()) {
+            // Creta fork: ELECTRIC_DTE stays 0 here (the screen showed 0 km); the range is in ADDED_DIST_DATC_OFF.
+            // Upstream's 0x26 fallback only takes over when 0x9 reads 65535; the Creta's reads 0, so it would still show 0 km.
+            int off = read(dev.ccnc.common.Creta.DISPLAY_DTE_OFF);
+            s.dte = dev.ccnc.common.Creta.range(packed, off, s.tripUnit);
+            dteSrc = " (Creta 0x26=" + packed + " 0x27=" + off + " 0x9/0xb=" + e + "/" + t + ")";
+        }
         s.chargeState = read(CHARGE_STATE);
         s.remMin = read(CHARGING_REM_TIME);
         s.targetSlow = half(read(TARGET_SOC_SLOW));
@@ -309,7 +317,7 @@ final class EvData {
         Log.i(TAG, "wh drive=" + s.whDrive + " climate=" + s.whClimate + " elec=" + s.whElec + " batt=" + s.whBatt + " regen=" + s.whRegen
                 + " kw drive=" + s.kwDrive + " climate=" + s.kwClimate + " elec=" + s.kwElec + " batt=" + s.kwBatt);
         Log.i(TAG, "range e=" + e + " t=" + t + " 0x26=" + packed);
-        Log.i(TAG, "gen=" + generation() + " soc=" + s.soc + " dte=" + s.dte + " unit=" + s.tripUnit + " chg=" + s.chargeState + " rem=" + s.remMin
+        Log.i(TAG, "gen=" + generation() + " soc=" + s.soc + " dte=" + s.dte + dteSrc + " unit=" + s.tripUnit + " chg=" + s.chargeState + " rem=" + s.remMin
                 + " tgt=" + s.targetSlow + "/" + s.targetQuick + " fast=" + s.fast + " std=" + s.std + " odo=" + s.odo + " eco=" + s.eco
                 + " depart=" + java.util.Arrays.toString(s.depart) + " offpeak=" + java.util.Arrays.toString(s.offPeak));
         return s;

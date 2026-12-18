@@ -298,6 +298,7 @@ public final class EditorActivity extends Activity {
         boolean car = Signals.onCar(this), ev = !car || Signals.ready(this) != Signals.UNKNOWN;
         for (Object[] x : Text.TRIGGERS) {
             if (!ev && ((Integer) x[0] == 1 || x[1].equals("car_off"))) continue;   // battery and READY come from the EV system
+            if ("reverse".equals(x[1]) && !AutomationPolicy.reverseTrigger()) continue;
             shownTriggers.add(x);
         }
         int n = shownTriggers.size(), sel = -1;
@@ -462,7 +463,7 @@ public final class EditorActivity extends Activity {
         } else if (y.equals("end")) {
             o.add("Add Step After");
         } else {
-            o.add("Change");
+            if (AutomationPolicy.supports(y)) o.add("Change");
             o.add("Add Step Below");
             if (i > 0) o.add("Move Up");
             if (i < r.steps.size() - 1) o.add("Move Down");
@@ -519,6 +520,7 @@ public final class EditorActivity extends Activity {
         for (int g = 0; g < Text.GROUPS.length; g++) {
             if (Text.GROUPS[g].equals("Battery") && !ev) continue;   // battery conditioning: EVs only
             for (Object[] x : Text.STEPS[g]) {
+                if (!AutomationPolicy.supports((String) x[0])) continue;
                 String k = (String) x[2];
                 if (!ev && x[0].equals("if") && (k.equals("charging") || k.startsWith("soc"))) continue;
                 shownSteps.add(x);
@@ -534,6 +536,7 @@ public final class EditorActivity extends Activity {
 
     /** Asks for the step's values, then adds it at {@code at} (a new one; an If comes with Otherwise and End If) or saves it (-1). */
     private void edit(final Model.Step s, final int at) {
+        if (!AutomationPolicy.supports(s.type)) return;
         final Runnable done = new Runnable() { @Override public void run() {
             if (at >= 0) {
                 int p = Math.min(at, r.steps.size());
