@@ -24,7 +24,7 @@ cp -R "$COMMON/assets/." build/assets/
   --java build/gen build/res/*.flat
 
 voice="$COMMON/voice/standalone"
-if [ -n "${HMGAPI_SDK:-}" ]; then
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
   voice="$COMMON/voice/hmgapi"
   client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
   (cd build/classes && jar xf "$client" hmgapi/client)

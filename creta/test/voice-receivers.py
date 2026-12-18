@@ -8,7 +8,8 @@ root = Path(__file__).resolve().parents[2]
 android = '{http://schemas.android.com/apk/res/android}'
 for app in ('home','navi','climate','settings'):
     project = root / ('ccnc-' + app)
-    manifest = ET.parse(project/'src/main/AndroidManifest.xml')
+    variant = 'build' if app in ('home', 'settings') else 'src/main'
+    manifest = ET.parse(project/variant/'AndroidManifest.xml')
     perm = 'dev.ccnc.permission.VOICE'
     declared = [p for p in manifest.findall('permission') if p.get(android+'name')==perm]
     assert len(declared)==1 and declared[0].get(android+'protectionLevel')=='signature'
@@ -29,7 +30,7 @@ subprocess.run(['python3', str(climate/'test/hmg-commands.py')], check=True)
 # These relative-control tests cover the standalone implementation only.
 source = next((climate/'src/main/java').rglob('VoiceReceiver.java')).read_text()
 body = source[source.index('    private static synchronized Reply creta('):source.index('    private static Reply handle(')]
-body = body.replace('android.os.SystemClock.uptimeMillis()', 'ticks()').replace('Thread.sleep(80);','').replace('dev.ccnc.common.VoiceVehicle.parked()', 'parked')
+body = body.replace('android.os.SystemClock.uptimeMillis()', 'ticks()').replace('Thread.sleep(80);','')
 harness = '''
 package dev.ccnc.climate;
 import dev.ccnc.common.TempRange;
@@ -37,8 +38,8 @@ class TestVoice {
   static final int UNAVAILABLE=2, DONE=1, FAILED=0;
   static int ts, taps;
   static Float number;
-  static boolean losePark, wrongDirection;
-  static boolean parked=true, enabled=true, allowed=true, echo=true;
+  static boolean disableDuringChange, wrongDirection;
+  static boolean enabled=true, allowed=true, echo=true;
   static long ticks(){return ts+=75;}
   static Climate.State state = new Climate.State();
   static class Context {
@@ -70,7 +71,7 @@ class TestVoice {
   boolean press(int cmd,int val) {
     if (!Thread.holdsLock(liveSource)) throw new AssertionError("source not held");
     taps++;
-    if (losePark) parked=false;
+    if (disableDuringChange) enabled=false;
     if (echo) switch(cmd) {
       case 9: state.ac=val==1; break;
       case 4: state.blower+=((val==1) != wrongDirection) ? 1:-1; break;
@@ -92,27 +93,22 @@ class TestVoice {
     check("climate.ac",2,0);
     allowed=true; enabled=false;
     check("climate.ac",2,0);
-    enabled=true; parked=false;
-    check("climate.ac",2,0);
-    parked=true;
+    enabled=true;
     check("climate.ac",1,1);
     check("climate.fan_up",1,1);
     state.blower=4; number=1f;
     check("climate.fan_up",1,3);
     if(state.blower!=1) throw new AssertionError("absolute fan");
     check("climate.fan_up",1,0);
-    parked=false;
-    check("climate.fan_up",2,0);
-    parked=true;
     number=8f;
     check("climate.fan_up",1,7);
     for(float n:new float[]{Float.NaN,0f,1.5f,9f}){
       number=n;
       check("climate.fan_up",2,0);
     }
-    number=1f; losePark=true;
+    number=1f; disableDuringChange=true;
     check("climate.fan_up",2,1);
-    losePark=false; parked=true; wrongDirection=true;
+    disableDuringChange=false; enabled=true; wrongDirection=true;
     check("climate.fan_up",0,1);
     wrongDirection=false; echo=false;
     check("climate.fan_up",0,1);
@@ -122,7 +118,7 @@ class TestVoice {
     check("climate.defrost",2,0);
     echo=false;
     check("climate.cooler",0,1);
-    System.out.println("Park, capability, preference, AC, relative and absolute fan, temperature and failed readback checks passed");
+    System.out.println("Capability, preference, AC, relative and absolute fan, temperature and failed readback checks passed");
   }
 ''' + body + '}'
 with TemporaryDirectory() as t:

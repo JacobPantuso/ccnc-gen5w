@@ -23,10 +23,14 @@ WEL="$(cd ../ccnc-welcome && pwd)"
 mkdir -p build/assets/themevideo
 cp "$WEL/build/patch.jar" "$WEL/theme/lp-themevideo" "$WEL/theme/NEMESIS.data.in" build/assets/themevideo/
 MANIFEST=src/main/AndroidManifest.xml
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
+  python3 ../creta/manifest.py "$MANIFEST" build/AndroidManifest.xml
+  MANIFEST=build/AndroidManifest.xml
+fi
 if [ -n "${PREVIEW:-}" ]; then
   # Off-car preview: stand-in weather classes plus a fake weather service.
-  sed 's#</application>#<receiver android:name=".FakeWeatherReceiver" android:exported="true"><intent-filter><action android:name="com.hkmc.intent.action.request_weather_update"/></intent-filter></receiver></application>#' "$MANIFEST" > build/AndroidManifest.xml
-  MANIFEST=build/AndroidManifest.xml
+  sed 's#</application>#<receiver android:name=".FakeWeatherReceiver" android:exported="true"><intent-filter><action android:name="com.hkmc.intent.action.request_weather_update"/></intent-filter></receiver></application>#' "$MANIFEST" > build/preview.xml
+  MANIFEST=build/preview.xml
 fi
 
 "$BT/aapt2" compile --dir src/main/res -o build/res/
@@ -37,7 +41,7 @@ fi
   --java build/gen build/res/*.flat
 
 voice="$COMMON/voice/standalone"
-if [ -n "${HMGAPI_SDK:-}" ]; then
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
   voice="$COMMON/voice/hmgapi"
   client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
   (cd build/classes && jar xf "$client" hmgapi/client)

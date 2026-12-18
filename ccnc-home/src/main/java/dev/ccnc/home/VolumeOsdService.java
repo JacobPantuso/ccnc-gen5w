@@ -66,6 +66,7 @@ public final class VolumeOsdService extends Service {
     /** Creta fork: the marker the HMG-API mod's volume hook looks for ({@link VolumeBarAlive}). */
     private void alive(boolean on) {
         alive = on;
+        if (!dev.ccnc.common.VoiceVehicle.HMG_API) return;
         try {
             Intent m = new Intent(this, VolumeBarAlive.class);
             if (on) startService(m); else stopService(m);

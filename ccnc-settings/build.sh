@@ -19,9 +19,14 @@ cp -R "$COMMON/assets/." build/assets/
 cp -R "$COMMON/assets-da/." build/assets/
 [ -d src/main/assets ] && cp -R src/main/assets/. build/assets/ || true
 
+MANIFEST=src/main/AndroidManifest.xml
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
+  python3 ../creta/manifest.py "$MANIFEST" build/AndroidManifest.xml
+  MANIFEST=build/AndroidManifest.xml
+fi
 "$BT/aapt2" compile --dir src/main/res -o build/res/
 "$BT/aapt2" link -o build/unsigned.apk -I "$PLATFORM" \
-  --manifest src/main/AndroidManifest.xml \
+  --manifest "$MANIFEST" \
   -A build/assets \
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
@@ -31,7 +36,7 @@ cp -R "$COMMON/assets-da/." build/assets/
 # Keep the standalone build independent of the HMG-API SDK.
 bridge=src/standalone
 exclude=()
-if [ -n "${HMGAPI_SDK:-}" ]; then
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
   bridge=src/hmgapi
   # Do not ship standalone vehicle writers in the HMG build, even for other products.
   for name in VehicleSection VehicleSectionUsm EvSection EvConditioning ConditioningService VoiceReceiver \

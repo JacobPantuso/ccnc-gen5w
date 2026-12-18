@@ -58,7 +58,7 @@
         <service android:name=".Runner" android:exported="false" />
 
         <!-- The car's own broadcasts that start the runner: boot, power-on, ignition, Valet Mode. -->
-        <receiver android:name=".Runner$Wake" android:exported="false">
+        <receiver android:name=".Runner$Wake">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="com.hkmc.intent.action.SYSTEM_POWERON" />
