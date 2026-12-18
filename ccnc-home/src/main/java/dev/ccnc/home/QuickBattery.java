@@ -26,7 +26,7 @@ final class QuickBattery {
 
     private static final String TAG = "ccncQuick", COMMAND = "dev.ccnc.action.VOICE_COMMAND",
             PERMISSION = "dev.ccnc.permission.VOICE", SETUP = "dev.ccnc.settings", OFFERED = "quick_battcond_offered";
-    static final int OFF = 0, QUEUED = 1, ACTIVE = 2, UNKNOWN_C = Integer.MIN_VALUE;
+    static final int OFF = 0, QUEUED = 1, ACTIVE = 2, STOPPING = 3, UNKNOWN_C = Integer.MIN_VALUE;
     private static final int DONE = 1, NO_ANSWER = -1;
     /** Status asks wait ANSWER_MS; a tap waits TAP_MS (a cold Setup takes a while; Android gives a receiver 10 s). A
      *  start shows Queued for HOLD_MS until Setup agrees; a stop shows Off for STOP_HOLD_MS while the car drops its
@@ -110,7 +110,7 @@ final class QuickBattery {
         if (full && b.containsKey("offered")) HomePrefs.shared(ctx).edit().putBoolean(OFFERED, b.getBoolean("offered")).apply();
         synchronized (this) {
             int h = hold;
-            if (h >= 0 && (s == h || h == QUEUED && s == ACTIVE || SystemClock.elapsedRealtime() > holdUntil)) hold = -1;
+            if (h >= 0 && (s == STOPPING || h == STOPPING && s == OFF || s == h || h == QUEUED && s == ACTIVE || SystemClock.elapsedRealtime() > holdUntil)) hold = -1;
         }
         changed();
     }
@@ -129,11 +129,11 @@ final class QuickBattery {
     void tap() {
         if (busy) return;
         final int now = shown();
-        if (now == WAITING) return;
+        if (now == WAITING || now == STOPPING) return;
         if (now < 0) { Notice.warn(ctx, "Setup didn't answer."); poll(); return; }
         final boolean on = now == OFF;
         busy = true;
-        setHold(on ? QUEUED : OFF);   // shown at once; Setup's answer follows
+        setHold(on ? QUEUED : dev.ccnc.common.Creta.is() ? STOPPING : OFF);   // shown at once; Setup's answer follows
         worker().post(new Runnable() { @Override public void run() {
             Bundle b = ask(ctx, on ? "ev.condition_on" : "ev.condition_off", false, false, TAP_MS);
             int code = b == null ? NO_ANSWER : b.getInt("code", NO_ANSWER);
@@ -142,10 +142,16 @@ final class QuickBattery {
             busy = false;
             if (code == NO_ANSWER) { clearHold(); Notice.warn(ctx, "Setup didn't answer."); }
             else if ("started".equals(why)) Notice.show(ctx, "Request sent to the car.");
-            else if ("stopped".equals(why)) Notice.show(ctx, now == ACTIVE ? "Conditioning stopped." : "Request cancelled.");
+            else if ("stopped".equals(why)) {
+                if (dev.ccnc.common.Creta.is()) Notice.show(ctx, "Cancellation requested.");
+                else Notice.show(ctx, now == ACTIVE ? "Conditioning stopped." : "Request cancelled.");
+            }
             else {
                 clearHold();
-                if ("mode_off".equals(why)) Notice.warn(ctx, "Turn on Battery Conditioning Mode in Setup first.");
+                String explanation = b == null ? null : b.getString("reply");
+                if (explanation != null && !explanation.isEmpty())
+                    Notice.warn(ctx, explanation);
+                else if ("mode_off".equals(why)) Notice.warn(ctx, "Turn on Battery Conditioning Mode in Setup first.");
                 else if ("not_ready".equals(why)) Notice.warn(ctx, "Turn the car on first.");
                 else if ("unsupported".equals(why)) Notice.warn(ctx, "This car can't start conditioning.");
                 else if ("running".equals(why)) Notice.show(ctx, "Conditioning is already on.");

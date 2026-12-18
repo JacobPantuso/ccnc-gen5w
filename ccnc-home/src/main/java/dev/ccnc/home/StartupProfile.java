@@ -53,6 +53,9 @@ public final class StartupProfile extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, Intent i) {
         String a = i == null ? null : i.getAction();
+        // Creta fork, HMG-API mod: the volume bar runs from boot (and after any start signal), not only once Home's screen
+        // was opened: the mod's system_server hook leaves the stock strip on whenever the bar isn't running.
+        if (dev.ccnc.common.Backend.hmgapi()) try { c.startService(new Intent(c, VolumeOsdService.class)); } catch (Throwable t) { }
         if (dev.ccnc.common.WelcomeVideo.ACTION.equals(a)) {
             String s = dev.ccnc.common.WelcomeVideo.note(i);
             if (s != null) StartupDiary.note(c, s);
@@ -125,6 +128,7 @@ public final class StartupProfile extends BroadcastReceiver {
      */
     static void again(Context ctx, final String why) {
         final Context c = ctx.getApplicationContext();
+        if (dev.ccnc.common.Backend.hmgapi()) return;   // the HMG-API mod's SystemUI hook opens the chooser itself (see run())
         synchronized (StartupProfile.class) {
             watchUntil = SystemClock.elapsedRealtime() + 30000;
             if (watching) { StartupDiary.note(c, "watch extended (" + why + ")"); return; }
@@ -156,6 +160,13 @@ public final class StartupProfile extends BroadcastReceiver {
         started = true;
         final Context c = ctx.getApplicationContext();
         StartupDiary.note(c, "Home process started");
+        if (dev.ccnc.common.Backend.hmgapi()) {
+            // The HMG-API mod: ccNC's chooser is drawn by the mod's SystemUI hook inside the stock start-up screen, which
+            // selects the default profile and continues itself. Nothing here: a second selection from Home could land
+            // after the driver's own tap. Without the hook (a point missing on this car) the stock screen is left as it is.
+            StartupDiary.note(c, "HMG-API mod: the start-up chooser is the SystemUI hook's");
+            return;
+        }
         if (SystemClock.elapsedRealtime() > 5 * 60 * 1000L) {         // not a fresh start (Home restarted later)
             ProfileCache.refresh(c);
             again(c, "Home started");   // Home's process can be restarted on a soft start: a start-up screen may be waiting

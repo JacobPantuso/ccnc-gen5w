@@ -17,6 +17,7 @@ import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -49,6 +50,15 @@ import android.widget.TextView;
  * waiting. If this process dies its window goes with it.
  *
  * Runs in ccNC Home's process, which is already up at start-up (nothing has to start first), or in ccNC Profile's.
+ *
+ * Host mode (the HMG-API mod, {@link #host}): no windows of its own. The mod's SystemUI hook calls it from the stock
+ * screen's init(), on SystemUI's main thread, and the chooser is drawn as the last child of the stock window's root
+ * view, so it is in the stock window's first frame and covers the stock content completely; the window itself (its
+ * layer, its place under the rear camera) is the car's, untouched. It reads no gear or ACC: continuing goes through the
+ * hook ({@link #OP_CONTINUE}), which calls the stock screen's confirm() only when the screen's own canClose() check says
+ * yes (power on, ACC, no reverse or early camera, no valet, no dialog), so a no just means "ask again in a moment".
+ * Never HIDE_CONSENT_SCREEN or CLOSE_CONSENTSCREEN_FORCE. Anything that goes wrong removes the chooser: the stock
+ * screen under it is then what the driver sees.
  */
 public final class StartupChooser {
     private static final String TAG = "ccncStartup";
@@ -123,6 +133,58 @@ public final class StartupChooser {
         synchronized (StartupChooser.class) { if (current == this || current == null) holdChip(false); }
     }
 
+    /** Host mode: what {@link #host}'s callback is asked (Message.what); it answers true or false. */
+    public static final int OP_PENDING = 1, OP_CONTINUE = 2, OP_CONFIRMING = 3, OP_LEFT = 4, OP_BLOCKED = 5;
+    /** Host mode: the stock window's root view and the hook's callback (null in window mode). */
+    private ViewGroup hostParent;
+    private android.os.Handler.Callback hostOps;
+    private ViewGroup.OnHierarchyChangeListener hostKeep;
+
+    private boolean op(int what) {
+        android.os.Message m = android.os.Message.obtain();
+        m.what = what;
+        try { return hostOps.handleMessage(m); } finally { m.recycle(); }
+    }
+
+    /**
+     * Host mode: opens the chooser inside the stock start-up screen's root view {@code parent}, on its thread (SystemUI's
+     * main thread), before that view's first frame. {@code sys}: the host app's context (system services, broadcasts,
+     * ccNC Profile's provider); {@code pkg}: ccNC Home's package context (its code, assets and fonts). {@code ops} answers
+     * {@link #OP_PENDING} (the stock screen is still up), {@link #OP_CONTINUE} (true: the screen's canClose() said yes and
+     * confirm() was called; false: not ready, nothing done) and {@link #OP_CONFIRMING} (confirm() has run, by anyone).
+     * Returns the chooser's root view, or null when it didn't open (then nothing was added).
+     */
+    public static synchronized View host(Context sys, final Context pkg, ViewGroup parent, android.os.Handler.Callback ops) {
+        if (current != null || parent == null || ops == null) return null;
+        Context both = new android.content.ContextWrapper(sys) {
+            @Override public android.content.res.AssetManager getAssets() { return pkg.getAssets(); }
+            @Override public android.content.res.Resources getResources() { return pkg.getResources(); }
+            @Override public ClassLoader getClassLoader() { return pkg.getClassLoader(); }
+            @Override public Context getApplicationContext() { return this; }
+        };
+        final StartupChooser sc = new StartupChooser(both, false, HOST_DATA, null, android.os.Looper.myLooper());
+        sc.hostParent = parent;
+        sc.hostOps = ops;
+        current = sc;
+        try {
+            sc.begin();
+            if (sc.root == null) sc.leave("the stock screen isn't up, or the cover couldn't be made");
+        } catch (Throwable t) {
+            Log.w(TAG, "host", t);
+            sc.leave("couldn't open: " + t);
+        }
+        return sc.state == GONE ? null : sc.root;
+    }
+
+    /** Host mode's data: ccNC Profile's own provider (the host process can't read Home's private copy). */
+    private static final Data HOST_DATA = new Data() {
+        @Override public Bitmap photo(Context c, int id) { return Profiles.photo(c, id); }
+        @Override public int defaultProfile(Context c) { return Profiles.setting(c, "default_profile", -1); }
+        @Override public int autoAdvance(Context c) { return Profiles.setting(c, "auto_advance", 3); }
+    };
+
+    private boolean pending() { return hostOps != null ? op(OP_PENDING) : StartupScreen.pending(); }
+
     /** True while a chooser is up (or loading) in this process. */
     public static synchronized boolean running() { return current != null; }
 
@@ -168,9 +230,9 @@ public final class StartupChooser {
     private void begin() {
         // The cover (background + greeting) goes up at once, so the car's own start-up screen isn't seen while the
         // profiles load; the profiles and the countdown follow in show().
-        if (!preview) rearHidden = rearViewOn();   // before the windows go up: in R they start hidden (params)
-        if (preview || StartupScreen.pending()) cover();
-        if (!preview) ui.post(rearWatch);
+        if (!preview && hostParent == null) rearHidden = rearViewOn();   // before the windows go up: in R they start hidden (params)
+        if (preview || pending()) cover();
+        if (!preview && hostParent == null) ui.post(rearWatch);
         // The car's welcome video is drawn above this window: the countdown waits for it (Home's receiver hears it
         // too; this one is for ccNC Profile's process, and costs nothing twice).
         try { ctx.registerReceiver(video, new android.content.IntentFilter(WelcomeVideo.ACTION), null, ui); } catch (Throwable ignored) { }
@@ -182,8 +244,13 @@ public final class StartupChooser {
         String why = null;
         try {
             if (preview) { /* emulator preview: no car checks */ }
-            else if (!StartupScreen.pending()) why = "the car's start-up screen isn't waiting";
-            else if (!StartupScreen.patchActive()) why = "ccNC's SystemUI step isn't active";
+            else if (hostOps == null && !StartupScreen.pending()) why = "the car's start-up screen isn't waiting";
+            else if (hostOps == null && !StartupScreen.patchActive()) why = "ccNC's SystemUI step isn't active";
+            if (why == null && hostParent != null) {
+                themeChanged = Themes.load(ctx);
+                ctx.getSharedPreferences(HOST_PREFS, Context.MODE_PRIVATE).edit().putString("theme", Themes.lastId)
+                        .putInt("accent", Themes.lastAccent).putString("font", Themes.lastFont).apply();
+            }
             if (why == null) {
                 start = Profiles.active(ctx);
                 for (int k = 0; k < 3; k++) {
@@ -207,6 +274,9 @@ public final class StartupChooser {
 
     private FrameLayout frame;
     private LinearLayout col;
+    /** Host mode: the owner's theme read fresh differs from last time's copy the cover was drawn with. */
+    private volatile boolean themeChanged;
+    private static final String HOST_PREFS = "ccnc_startup_chooser";
 
     private View bgWin;
     private WindowManager.LayoutParams bgLp;
@@ -257,7 +327,13 @@ public final class StartupChooser {
     /** Background and greeting, in their windows above the car's start-up screen; nothing to tap yet. */
     private void cover() {
         try {
-            Themes.apply(ctx);   // shared ccNC theme
+            if (hostParent == null) Themes.apply(ctx);   // shared ccNC theme
+            else {
+                // Host mode, on the host's main thread at start-up: the theme as read last time (no binder call to Home
+                // here); prepare() reads it fresh off this thread and keeps it for next time.
+                android.content.SharedPreferences sp = ctx.getSharedPreferences(HOST_PREFS, Context.MODE_PRIVATE);
+                Themes.use(ctx, sp.getString("theme", null), sp.getInt("accent", 0), sp.getString("font", null));
+            }
             FrameLayout f = new FrameLayout(ctx);
             bgView = new Bg(ctx);
             col = new LinearLayout(ctx);
@@ -277,6 +353,18 @@ public final class StartupChooser {
             // (a see-through full-screen window over the car's screen was blended on every frame, and redrawing the
             // background's five full-screen layers with each frame of motion was most of the head unit's GPU time).
             // Above it, the greeting, profiles and status: only they redraw as they move.
+            if (hostParent != null) {
+                // Host mode: one view, the last child of the stock window's root, over the stock content. Clickable, so
+                // no touch reaches the stock buttons under it.
+                // Host has no separate opaque background window. Cache the static gradients
+                // while this view is attached, including on software-rendered KitKat windows.
+                bgView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                f.addView(bgView, 0, new FrameLayout.LayoutParams(-1, -1));
+                f.setClickable(true);
+                root = f;
+                hostAttach();
+                return;
+            }
             bgLp = params(PixelFormat.OPAQUE, "ccNC Start-Up Background");
             // (Touchable: the chooser's window above it takes every touch anyway, and Android 12+ draws a not-touchable
             // overlay at most 80% opaque.)
@@ -285,6 +373,9 @@ public final class StartupChooser {
                 bgWin = bgView;
             } catch (Throwable t) {
                 Log.w(TAG, "background window", t);
+                // Host has no separate opaque background window. Cache the static gradients
+                // while this view is attached, including on software-rendered KitKat windows.
+                bgView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                 f.addView(bgView, 0, new FrameLayout.LayoutParams(-1, -1));   // as one window, as before
             }
             wm.addView(f, params(PixelFormat.TRANSLUCENT, "ccNC Start-Up Chooser"));
@@ -294,13 +385,41 @@ public final class StartupChooser {
         }
     }
 
+    /**
+     * Host mode: puts the chooser on top of the stock root's children, and keeps it there: the stock screen rebuilds
+     * its content on a language or layout change (removeAllViews, then its new content), so whenever a child is added
+     * the chooser goes back on top, in the same pass, before a frame is drawn.
+     */
+    private void hostAttach() {
+        final View me = root;
+        hostParent.addView(me, new FrameLayout.LayoutParams(-1, -1));
+        hostKeep = new ViewGroup.OnHierarchyChangeListener() {
+            @Override public void onChildViewAdded(View parent, View child) {
+                try {
+                    if (child == me || state == GONE || root != me) return;
+                    if (me.getParent() == null) hostParent.addView(me, new FrameLayout.LayoutParams(-1, -1));
+                    else if (hostParent.indexOfChild(me) != hostParent.getChildCount() - 1) hostParent.bringChildToFront(me);
+                } catch (Throwable t) {
+                    leave("couldn't stay on top: " + t);
+                }
+            }
+            @Override public void onChildViewRemoved(View parent, View child) { }
+        };
+        hostParent.setOnHierarchyChangeListener(hostKeep);
+    }
+
     private void show() {
+        if (state == GONE) return;   // left while loading (host mode: the cover couldn't be made)
         try {
-            if (!preview && !StartupScreen.pending()) { leave("the car's start-up screen continued meanwhile"); return; }
+            if (!preview && !pending()) { leave("the car's start-up screen continued meanwhile"); return; }
             if (root == null) cover();
             if (root == null) { leave("couldn't show the window"); return; }
             final FrameLayout f = frame;
             final LinearLayout col = this.col;
+            if (themeChanged && hostParent != null) {   // drawn with last time's theme: once, before the profiles show
+                if (bgView != null) bgView.invalidate();
+                if (title instanceof TextView) { ((TextView) title).setTextColor(Palette.TEXT); ((TextView) title).setTypeface(Fonts.get(ctx, Fonts.SEMIBOLD)); }
+            }
             // the profiles and status join the greeting, fading in together
             final LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.VERTICAL);
@@ -479,6 +598,39 @@ public final class StartupChooser {
         return def >= 0 && def < 3 && !locked[def] ? def : start >= 0 && start < 3 ? start : 0;
     }
 
+    private final ChooserFrames paints = new ChooserFrames();
+    private int fullPaints, ringPaints, drawnFrames;
+    private long drawNanos, worstDrawNanos;
+
+    // The host can be drawing behind the factory camera long before a rear-view broadcast.
+    // Its own canClose() checks both early camera and normal reverse. It also logs a full
+    // status line, so sample at low frequency, with a fresh check at selection and expiry.
+    private static final long HOST_CHECK_MS = 250;
+    private long hostCheckAt;
+    private boolean hostPaused;
+
+    private boolean pauseHost(long now, boolean force) {
+        if (hostOps == null || (!force && now < hostCheckAt)) return false;
+        hostCheckAt = now + HOST_CHECK_MS;
+        if (op(OP_BLOCKED)) {
+            if (!hostPaused) {
+                hostPaused = true;
+                root.setVisibility(View.INVISIBLE); // leave the stock screen accessible
+                state = WAITING;
+                enabledAt = 0;
+                waiting = false;
+                asks = 0;
+                say("");
+            }
+            return true;
+        }
+        if (hostPaused) {
+            hostPaused = false;
+            root.setVisibility(View.VISIBLE);
+        }
+        return false;
+    }
+
     private final Runnable tick = new Runnable() { @Override public void run() {
         if (state == GONE) return;
         try {
@@ -495,7 +647,22 @@ public final class StartupChooser {
                 next();
                 return;
             }
-            if ((preview ? state == ASKED && now - askedAt > 900 : StartupScreen.confirmed())) {
+            if (hostOps != null && !op(OP_PENDING)) {
+                // Host mode: the stock screen removes its window (and this view with it) in the same step as it hides
+                // its root view, so there is no hand-over to play. (Not sys.boot.confirm_screen: after a soft start it
+                // can still say true from the last start while the new screen is up.) Or the hook handed over to the
+                // stock screen (canClose() said no for too long: its own Done button then continues; the profile is chosen).
+                leave((op(OP_CONFIRMING) ? "the car continued" : "the stock screen takes over (the car didn't say it can continue)")
+                        + (chosen >= 0 ? " (asked for profile " + chosen + ")" : ""));
+                return;
+            }
+            if (hostOps != null && state != ASKED && op(OP_CONFIRMING)) {
+                // the stock screen continued on its own (its 10 s timer, or a key): no more choosing here
+                state = ASKED; waiting = false; askedAt = now;
+                say("Continuing…");
+                Log.i(TAG, "the car's screen continued by itself");
+            }
+            if ((preview ? state == ASKED && now - askedAt > 900 : hostOps == null && StartupScreen.confirmed())) {
                 exitAt = motionNow();
                 realExitAt = now;
                 // Faded as cached layers (cheap on the head unit's GPU), driven by the motion clock in applyExitFades.
@@ -507,11 +674,16 @@ public final class StartupChooser {
                 return;
             }
             if (now - shownAt > MAX_SHOWN_MS) { leave("still waiting after " + MAX_SHOWN_MS / 1000 + " s"); return; }
+            if (pauseHost(now, hostPaused || (state == COUNTING && now - countFrom >= secs * 1000L))) {
+                ui.postDelayed(this, HOST_CHECK_MS); // no Choreographer callbacks while blocked
+                return;
+            }
             if (state == WAITING) {
                 if (enabledAt == 0 && (preview || StartupScreen.enabled())) enabledAt = now;
                 boolean bootVideo = !preview && !WelcomeVideo.heard() && android.os.SystemClock.uptimeMillis() < BOOT_MS
                         && now - enabledAt < BOOT_VIDEO_WAIT_MS;
                 if (enabledAt != 0 && now - enabledAt >= SETTLE_MS && !WelcomeVideo.playing() && !bootVideo) {
+                    if (pauseHost(now, true)) { ui.postDelayed(this, HOST_CHECK_MS); return; }
                     if (chosen != start) StartupScreen.select(ctx, chosen);
                     countFrom = now;
                     state = COUNTING;
@@ -526,7 +698,24 @@ public final class StartupChooser {
             } else if (state == ASKED) {
                 // The car said no (not ready: power, ACC, reverse, ...): stay, and ask again until it says yes.
                 // A tap still continues at once, as Done does.
-                if (now - askedAt > (waiting ? RETRY_MS : chosen != start ? ANSWER_SWITCH_MS : ANSWER_MS)) {
+                if (hostOps != null) {
+                    // Host mode: confirm() goes only through the stock canClose() check; until it says yes, ask again.
+                    if (waiting && now - askedAt > (asks == 0 ? SELECT_MS : RETRY_MS) && !op(OP_CONFIRMING)) {
+                        askedAt = now;
+                        if (op(OP_CONTINUE)) {
+                            waiting = false;
+                            say(locked[chosen] ? "Enter " + names[chosen] + "'s password on the screen that opens" : "Continuing as " + names[chosen] + "…");
+                            Log.i(TAG, "the car's screen continues as profile " + chosen);
+                        } else {
+                            // A refusal between probes must never leave a delayed auto-confirm armed.
+                            hostCheckAt = 0;
+                            if (pauseHost(now, true)) { ui.postDelayed(this, HOST_CHECK_MS); return; }
+                            if (asks == 0) Log.i(TAG, "the car's screen isn't ready to continue: asking again every " + RETRY_MS / 1000 + " s");
+                            say("Continuing as " + names[chosen] + " once the car is ready…");
+                        }
+                        asks++;
+                    }
+                } else if (now - askedAt > (waiting ? RETRY_MS : chosen != start ? ANSWER_SWITCH_MS : ANSWER_MS)) {
                     if (!waiting) Log.i(TAG, "the car didn't continue yet: asking again every " + RETRY_MS / 1000 + " s");
                     waiting = true;
                     if (!preview) StartupScreen.askContinue(ctx);
@@ -534,15 +723,28 @@ public final class StartupChooser {
                     say("Waiting for the car to be ready. Tap a profile to continue now.");
                 }
             }
-            cards.invalidate();
+            if (hostOps == null) cards.invalidate();
+            else {
+                long m = motionNow();
+                boolean moving = (unfoldStarted && m >= unfoldAt && m - unfoldAt < UNFOLD_MS)
+                        || (swapAt >= 0 && m - swapAt < SWAP_MS)
+                        || (pulseAt >= 0 && m - pulseAt < PULSE_UP_MS + PULSE_DOWN_MS);
+                int dirty = paints.repaint(moving, state == COUNTING, now);
+                if (dirty == ChooserFrames.FULL) { fullPaints++; cards.invalidate(); }
+                else if (dirty == ChooserFrames.RING) { ringPaints++; cards.invalidateRing(); }
+            }
             next();
         } catch (Throwable t) {
             leave("error: " + t);
         }
     } };
 
-    /** Asked, the car said no at least once: asking again every RETRY_MS. */
+    /** Asked, the car said no at least once: asking again every RETRY_MS. Host mode: not continued yet. */
     private boolean waiting;
+    /** Host mode: how many times OP_CONTINUE was asked since the last choice. */
+    private int asks;
+    /** Host mode: the stock screen's selection is a broadcast; confirm() waits this long after it, so it lands first. */
+    private static final long SELECT_MS = 600;
 
     /**
      * A tap or the end of the countdown: selection first, then the request. The countdown asks the car's screen,
@@ -550,11 +752,23 @@ public final class StartupChooser {
      */
     private void ask(int id, boolean tapped) {
         if (id < 0 || id > 2 || !(state == COUNTING || tapped && state == ASKED && waiting)) return;
+        if (tapped && pauseHost(SystemClock.uptimeMillis(), true)) return;
         if (id != chosen) moveTo(id);
         chosen = id;
         pulseAt = motionNow();
         if (!preview && (tapped || id != start)) StartupScreen.select(ctx, id);
         if (preview) Profiles.switchTo(ctx, id, null);   // the emulator demo: the car would switch on confirm
+        if (hostOps != null) {
+            // Host mode: a tap and the countdown are the same request: the selection now, then confirm() through the
+            // stock canClose() check once the selection has landed (tick, state ASKED).
+            askedAt = SystemClock.uptimeMillis();
+            state = ASKED;
+            waiting = true;
+            asks = 0;
+            say("Continuing as " + names[id] + "…");
+            Log.i(TAG, "continuing as profile " + id + (tapped ? " (tap)" : " (countdown)"));
+            return;
+        }
         if (!preview && !(tapped ? StartupScreen.continueNow(ctx) : StartupScreen.askContinue(ctx))) { leave("ccNC's SystemUI step isn't active"); return; }
         askedAt = SystemClock.uptimeMillis();
         state = ASKED;
@@ -638,6 +852,7 @@ public final class StartupChooser {
      * loads what the camera screen needs (Warm in ccNC Camera). Once per start-up; nothing is drawn.
      */
     private void warmCamera() {
+        if (Creta.is() || Backend.hmgapi()) { camWarmed = true; return; }
         camWarmed = true;
         try {
             ctx.sendBroadcast(new android.content.Intent("dev.ccnc.camera.WARM").setPackage("dev.ccnc.camera")
@@ -671,9 +886,19 @@ public final class StartupChooser {
         try { Choreographer.getInstance().removeFrameCallback(frameCb); } catch (Throwable ignored) { }
         Log.i(TAG, "start-up chooser frames: " + frames + " (" + slow + " late, worst " + worst + " ms); hand-over "
                 + framesExit + " (" + slowExit + " late, worst " + worstExit + " ms)");
+        if (hostOps != null && cards != null) Log.i(TAG, "host chooser draws=" + drawnFrames
+                + " full=" + fullPaints + " ring=" + ringPaints + " canvasMs=" + drawNanos / 1000000L
+                + " maxMs=" + worstDrawNanos / 1000000L + " hardware=" + cards.isHardwareAccelerated());
         if (bgWin != null) {
             try { ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).removeView(bgWin); } catch (Throwable ignored) { }
             bgWin = null;
+        }
+        if (hostOps != null) try { op(OP_LEFT); } catch (Throwable ignored) { }   // host mode: the hook's crash marker goes
+        if (root != null && hostParent != null) {
+            // Host mode: out of the stock root (the stock screen is then what's seen, if it's still up)
+            try { hostParent.setOnHierarchyChangeListener(null); } catch (Throwable ignored) { }   // (the stock screen sets none)
+            try { if (root.getParent() == hostParent) hostParent.removeView(root); } catch (Throwable ignored) { }
+            root = null;
         }
         if (root != null) {
             try { ((WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE)).removeView(root); } catch (Throwable ignored) { }
@@ -681,6 +906,7 @@ public final class StartupChooser {
         }
         synchronized (StartupChooser.class) { if (current == this) current = null; }
         releaseChip();
+        if (hostParent != null) return;   // the host's main thread: nothing of ours to end
         // The thread ends once the window's last messages are through; the app hears about it on its main thread.
         ui.post(new Runnable() { @Override public void run() { ui.getLooper().quit(); } });
         if (closed != null) main.post(new Runnable() { @Override public void run() {
@@ -734,7 +960,7 @@ public final class StartupChooser {
                 ring = new Paint(Paint.ANTI_ALIAS_FLAG), press = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
         private final float[] cx = {-240, 0, 240};
-        private final BitmapShader[] shaders = new BitmapShader[3];
+        private final int[] order = new int[3];
         /** Each profile photo cut round once at the largest size it is shown (220 x scale): a frame only stamps it. */
         private final Bitmap[] rounds = new Bitmap[3];
         private final Rect src = new Rect();
@@ -742,7 +968,7 @@ public final class StartupChooser {
 
         private Bitmap round(int i) {
             if (rounds[i] == null && preRounds[i] != null) rounds[i] = preRounds[i];
-            if (rounds[i] != null || photos[i] == null || shaders[i] == null) return rounds[i];
+            if (rounds[i] != null || photos[i] == null) return rounds[i];
             int size = Math.max(8, Math.round(220f * k()));
             Bitmap b = photos[i];
             Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
@@ -778,7 +1004,6 @@ public final class StartupChooser {
             img.setAlpha((int) (255 * alpha));
             c.drawBitmap(r, src, dst, img);
         }
-        private final Matrix m = new Matrix();
         private int down = -1;
 
         Cards(Context c) {
@@ -787,10 +1012,15 @@ public final class StartupChooser {
             setSoundEffectsEnabled(false);
             ring.setStyle(Paint.Style.STROKE);
             ring.setStrokeCap(Paint.Cap.ROUND);
-            for (int i = 0; i < 3; i++) if (photos[i] != null) shaders[i] = new BitmapShader(photos[i], Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
         }
 
         float k() { return Math.min(getWidth() / 1920f, getHeight() / 400f); }
+        void invalidateRing() {
+            // Outside transitions the chosen profile is centred. Include the stroke and AA.
+            int radius = (int) Math.ceil(124f * k()) + 3;
+            int x = getWidth() / 2, y = (int) my();
+            invalidate(x - radius, y - radius, x + radius, y + radius);
+        }
         private float my() { return getHeight() * 0.40f; }
 
         private int hit(float x, float y) {
@@ -845,6 +1075,24 @@ public final class StartupChooser {
         }
 
         @Override protected void onDraw(Canvas c) {
+            // A drawing error mustn't take the host down (host mode: SystemUI): the chooser leaves instead.
+            long before = System.nanoTime();
+            try {
+                if (hostOps != null && drawnFrames == 0)
+                    Log.i(TAG, "host chooser first draw canvasHardware=" + c.isHardwareAccelerated()
+                            + " windowHardware=" + isHardwareAccelerated());
+                drawCards(c);
+            }
+            catch (Throwable t) { ui.post(new Runnable() { @Override public void run() { leave("drawing failed"); } }); Log.w(TAG, "draw", t); }
+            finally {
+                long cost = System.nanoTime() - before;
+                drawnFrames++;
+                drawNanos += cost;
+                worstDrawNanos = Math.max(worstDrawNanos, cost);
+            }
+        }
+
+        private void drawCards(Canvas c) {
             float k = k(), mx = getWidth() / 2f, my = my();
             long now = SystemClock.uptimeMillis(), mnow = motionNow();   // wall clock for the countdown, motion clock for movement
             // Opening: until the row unfolds, only the chosen profile shows, 35 px lower; then the others grow in.
@@ -852,7 +1100,6 @@ public final class StartupChooser {
             // Hand-over to Home: the chosen profile shrinks to 80% and glides to the profile chip at the top left.
             float exit = exitAt < 0 ? 0 : inOutExpo(clamp01((mnow - exitAt) / (float) EXIT_MS));
             float exitFade = exitAt < 0 ? 1 : 1 - clamp01((mnow - exitAt) / (float) EXIT_FADE_MS);
-            int[] order = new int[3];   // the chosen profile last, so it's drawn on top
             for (int i = 0, n = 0; i < 3; i++) if (i != chosen) order[n++] = i;
             order[2] = chosen >= 0 ? chosen : 2;
             for (int i : order) {

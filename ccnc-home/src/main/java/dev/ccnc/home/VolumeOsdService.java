@@ -38,7 +38,10 @@ import java.lang.reflect.Method;
  */
 public final class VolumeOsdService extends Service {
     static final String TAG = "ccncVol";
-    static final int W = 910, H = 97, MAX = 45, STREAM = 14, POLL_MS = 80, TIMEOUT_MS = 3000, WIN_W = 1920, BAR_X = 505, VOL_TYPE = 2010;
+    static final int W = 910, H = 97, MAX = 45, STREAM = 14, POLL_MS = 80, TIMEOUT_MS = 3000, WIN_W = 1920, BAR_X = 505;
+    // SU2IEV 260902: 2006 is on layer 19 like the stock volume strip, below camera 2035
+    // on layer 20. This also protects an already attached bar when the camera opens.
+    static final int VOL_TYPE = WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private WindowManager wm;
@@ -57,11 +60,30 @@ public final class VolumeOsdService extends Service {
     private final Runnable closer = new Runnable() { @Override public void run() { detach(); } };
     private HandlerThread pollThread;
     private Handler pollH;
-    private int tickN;
+    private int tickN, pollFails;
+    private boolean alive;
+
+    /** Creta fork: the marker the HMG-API mod's volume hook looks for ({@link VolumeBarAlive}). */
+    private void alive(boolean on) {
+        alive = on;
+        if (!dev.ccnc.common.VoiceVehicle.HMG_API) return;
+        try {
+            Intent m = new Intent(this, VolumeBarAlive.class);
+            if (on) startService(m); else stopService(m);
+            Log.i(TAG, "ccNC volume bar " + (on ? "ready" : "can't read the volume: stock strip"));
+        } catch (Throwable t) { Log.w(TAG, "volume bar marker", t); }
+    }
     private volatile boolean barOff;
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            try { poll(); } catch (Throwable t) { Log.w(TAG, "poll", t); }
+            try {
+                poll();
+                if (pollFails > 0 || !alive) alive(true);
+                pollFails = 0;
+            } catch (Throwable t) {
+                if (pollFails++ < 3) Log.w(TAG, "poll", t);
+                if (pollFails == 5) alive(false);   // the car's volume can't be read: the stock strip takes over
+            }
             pollH.postDelayed(this, POLL_MS);
         }
     };
@@ -99,9 +121,9 @@ public final class VolumeOsdService extends Service {
             } catch (Throwable t) { Log.w(TAG, "volume service not reachable, OSD off", t); }
             try { startTopOsd(); } catch (Throwable t) { Log.w(TAG, "top OSD off", t); }
             CallOverlay.install(this);
-            VoiceKey.install(this);
+            if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) VoiceKey.install(this);
             UsbWatch.install(this);
-            CamLaunch.install(this);
+            if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) CamLaunch.install(this);
         }
         return START_STICKY;
     }
@@ -115,7 +137,7 @@ public final class VolumeOsdService extends Service {
         // makes, also when ccNC got no signal for it (StartupDiary.track only writes when it changes).
         if (++tickN % 12 == 0) StartupDiary.track(this, "monitor");
         // The volume step turned off in ccNC Setup (and rebuilt): the Gen5W strip is back, so ccNC's bar stays out.
-        if (tickN % 12 == 1) barOff = dev.ccnc.common.SystemChanges.volumeBarOff();
+        if (tickN % 12 == 1) barOff = dev.ccnc.common.SystemChanges.volumeBarOff(this);
         // The active stream on every check: Android Auto / CarPlay guidance switches it for each prompt, and a
         // stream that only became active isn't a volume change (it showed the bar on every turn-by-turn prompt).
         if (mCur != null) {
@@ -125,7 +147,8 @@ public final class VolumeOsdService extends Service {
         boolean mute = false;
         if (mMute != null) try { mute = (Boolean) mMute.invoke(mgr); } catch (Throwable t) { }
         // Shown only when the same stream's level or mute changes; a switch of stream just takes its level quietly.
-        boolean changed = lastStream >= 0 && stream == lastStream && (v != last || mute != lastMute);
+        // Creta fork: a change of mute always shows, also with a switch of stream (the stock strip may be hidden).
+        boolean changed = lastStream >= 0 && (mute != lastMute || stream == lastStream && v != last);
         if (logged++ < 3 || changed) Log.i(TAG, "stream=" + stream + " vol=" + v + " mute=" + mute + " label=" + label(stream));
         last = v; lastMute = mute; lastStream = stream;
         if (changed && !barOff) {
@@ -195,7 +218,28 @@ public final class VolumeOsdService extends Service {
         return "Media";
     }
 
+    // Main thread only, on an actual presentation request (never on the 80 ms idle poll).
+    // Cache the manager, never the state. The window layer is the backstop for late status.
+    private static Object modes;
+    private static Method rearView;
+
+    static boolean canShowOsd(Context context) {
+        if (android.os.Build.VERSION.SDK_INT >= 26) return true; // emulator
+        try {
+            if (modes == null) {
+                Class<?> manager = Class.forName("com.hkmc.mode.ModeManager");
+                rearView = manager.getMethod("isRearViewOn");
+                modes = manager.getConstructor(Context.class).newInstance(context.getApplicationContext());
+            }
+            return Boolean.FALSE.equals(rearView.invoke(modes));
+        } catch (Exception | LinkageError unavailable) {
+            modes = null;
+            return false;
+        }
+    }
+
     private void show(int v) {
+        if (!canShowOsd(this)) return;
         view.level = Math.max(0, Math.min(MAX, v));
         view.invalidate();
         if (!attached) {
@@ -241,6 +285,7 @@ public final class VolumeOsdService extends Service {
     @Override public void onDestroy() {
         h.removeCallbacksAndMessages(null); if (pollH != null) pollH.removeCallbacksAndMessages(null);
         if (pollThread != null) pollThread.quit();
+        if (alive) alive(false);
         removeVolWindow(); detachTop();
         if (np != null) np.stop(); if (phoneInfo != null) phoneInfo.stop();
         super.onDestroy();
@@ -263,7 +308,7 @@ public final class VolumeOsdService extends Service {
         phoneInfo.start();
         // ccNC Voice says which amplifier channel it is using: over CarPlay that's CarPlay's navigation-prompt channel,
         // whose level Voice sets to its own while it talks, so the knob there is Voice's volume and says so.
-        registerReceiver(new BroadcastReceiver() {
+        if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) {
                 voiceChannel = i.getIntExtra("channel", -1);
                 voiceUntil = android.os.SystemClock.uptimeMillis() + 120000;   // never stuck if Voice dies mid-turn
@@ -356,7 +401,7 @@ public final class VolumeOsdService extends Service {
     }
 
     void showTop(String title, String msg) {
-        if (top == null || title == null) return;
+        if (top == null || title == null || !canShowOsd(this)) return;
         top.set(title, msg == null ? "" : msg);
         if (!topAttached) {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(TW, TH,

@@ -22,16 +22,29 @@ rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
 [ -d "$COMMON/assets" ] && cp -R "$COMMON/assets/." build/assets/
 [ -d assets ] && cp -R assets/. build/assets/
 
+MANIFEST=src/main/AndroidManifest.xml
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
+  python3 ../creta/manifest.py "$MANIFEST" build/AndroidManifest.xml
+  MANIFEST=build/AndroidManifest.xml
+fi
 "$BT/aapt2" compile --dir src/main/res -o build/res/
 "$BT/aapt2" link -o build/unsigned.apk -I "$PLATFORM" \
-  --manifest src/main/AndroidManifest.xml \
+  --manifest "$MANIFEST" \
   -A build/assets \
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 
+# Only the standalone backend ships the direct BCM implementation.
+backend=src/standalone
+windows=src/main/java/dev/ccnc/automation/Windows.java
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
+  backend=src/hmgapi
+  windows=src/hmgapi/Windows.java
+fi
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -bootclasspath "$PLATFORM" -classpath "$PLATFORM" \
-  -d build/classes $(find src/main/java "$COMMON/java" build/gen -name '*.java')
+  -bootclasspath "$PLATFORM" -classpath "$PLATFORM:build/classes" \
+  -d build/classes "$windows" "$backend/AutomationPolicy.java" \
+  $(find src/main/java "$COMMON/java" build/gen -name '*.java' ! -path src/main/java/dev/ccnc/automation/Windows.java)
 
 "$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')
 

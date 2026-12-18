@@ -34,7 +34,11 @@ final class GeneralStock {
     static final String SYSINFO_CHECK = "wC";  // System Info tab
     static final String MEDIA_CHECK = "wh";    // Media Options tab
     static final String RESET_CHECK = "wf";    // Reset tab
-    static final String MEDIA_NOTI = PKG + ".dv";  // Settings.System media_notification (H = get, i = set)
+    // Settings.System media_notification (profile-aware helper): the Ioniq 6 build has it in dv (H get, i set), the Creta
+    // Electric's in dx (H get, j set: LastModeSetting calls dx.j(context, 0|1), read test 26 Nov "MediaNotification.set()
+    // ... value == 0"). The first pair this unit's GeneralSettings has with both signatures is used.
+    static final String[][] MEDIA_NOTI_NAMES = { {PKG + ".dv", "i"}, {PKG + ".dx", "j"} };
+    static final String MEDIA_NOTI = PKG + ".dv";
 
     private final Context sc;      // stock package context (null: stock app not readable)
     private final ClassLoader cl;
@@ -72,13 +76,30 @@ final class GeneralStock {
             String[][] ck = { {AG, GPS_CHECK}, {AG, DST_CHECK}, {UTILS, LANG_CHECK}, {UTILS, SYSINFO_CHECK},
                     {UTILS, MEDIA_CHECK}, {UTILS, RESET_CHECK}, {UNITS, "fU"}, {UNITS, "fz"}, {UNITS, "fy"} };
             for (String[] k : ck) b.append(' ').append(k[1]).append('=').append(inst.boolOr(k[0], k[1], false));
-            b.append(" model=").append(modelName()).append(" mediaNoti=").append(inst.intCall(MEDIA_NOTI, "H"));
+            b.append(" model=").append(modelName()).append(" mediaNoti=").append(inst.mediaNoti()).append('=').append(inst.intCall(inst.mediaNoti(), "H"));
             Log.i(TAG, b.toString());
         }
         return inst;
     }
 
     boolean available() { return cl != null || dev.ccnc.settings.api.Demo.on(); }
+
+    private String[] mediaNotiPair;
+
+    /** The helper class with H(Context)I and its (Context,int) setter on this unit (MEDIA_NOTI_NAMES), upstream's name otherwise. */
+    private String[] mediaNotiPair() {
+        if (mediaNotiPair != null) return mediaNotiPair;
+        if (cl != null) for (String[] p : MEDIA_NOTI_NAMES) {
+            try {
+                Class<?> k = cl.loadClass(p[0]);
+                if (k.getDeclaredMethod("H", Context.class).getReturnType() == int.class
+                        && k.getDeclaredMethod(p[1], Context.class, int.class).getReturnType() == void.class) return mediaNotiPair = p;
+            } catch (Throwable ignored) { }
+        }
+        return MEDIA_NOTI_NAMES[0];
+    }
+    String mediaNoti() { return mediaNotiPair()[0]; }
+    String mediaNotiSet() { return mediaNotiPair()[1]; }
 
     private Object call(String cls, String name, Class<?>[] types, Object... args) throws Throwable {
         Method m = cl.loadClass(cls).getDeclaredMethod(name, types);

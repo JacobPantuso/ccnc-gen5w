@@ -579,7 +579,7 @@ final class QuickControl {
                 RectF d = done();
                 fill.setColor(Palette.ACCENT);
                 c.drawRoundRect(d, 25 * k, 25 * k, fill);
-                label(c, "Done", d.centerX(), d.centerY() + 10 * k, 26, 0xFFFFFFFF, Paint.Align.CENTER);
+                label(c, "Done", d.centerX(), d.centerY() + 10 * k, 26, Palette.onAccent(), Paint.Align.CENTER);
             } else {
                 pencilIcon(c, pencil().centerX(), pencil().centerY(), 13 * k);
                 gearIcon(c, gear().centerX(), gear().centerY(), 15 * k);
@@ -672,7 +672,7 @@ final class QuickControl {
                 RectF b = btn(t);
                 fill.setColor(auto ? Palette.ACCENT : ctlFill());
                 c.drawRoundRect(b, 10 * k, 10 * k, fill);
-                label(c, "Auto", b.centerX(), b.centerY() + 10 * k, 26, auto ? 0xFFFFFFFF : ink(), Paint.Align.CENTER);
+                label(c, "Auto", b.centerX(), b.centerY() + 10 * k, 26, auto ? Palette.onAccent() : ink(), Paint.Align.CENTER);
                 slider(c, bar(t), loaded ? (bright - brightMin) / (float) Math.max(1, 100 - brightMin) : 0.5f, 0);
             } else if (W_GUIDE.equals(w)) {
                 control(c, btn(t), navi == 0, 1);
@@ -751,6 +751,10 @@ final class QuickControl {
             fill.setColor(ctlFill());
             c.drawRoundRect(s, 10 * k, 10 * k, fill);
             if (st == QuickBattery.WAITING) return;
+            if (st == QuickBattery.STOPPING) {
+                label(c, "Stopping", s.centerX(), s.centerY() + 9 * k, 26, Palette.SUBTEXT, Paint.Align.CENTER);
+                return;
+            }
             if (st < 0) {
                 label(c, "Unavailable", s.centerX(), s.centerY() + 9 * k, 26, Palette.SUBTEXT, Paint.Align.CENTER);
                 return;
@@ -800,7 +804,7 @@ final class QuickControl {
                 swatch(c, b.left + 10 * k + sr, b.centerY(), sr, o.swatch, false);
                 float tx = b.left + 22 * k + 2 * sr;
                 label(c, TextUtils.ellipsize(o.text, textPaint(22), b.right - 12 * k - tx, TextUtils.TruncateAt.END).toString(),
-                        tx, b.centerY() + 8 * k, 22, on ? 0xFFFFFFFF : ink(), Paint.Align.LEFT);
+                        tx, b.centerY() + 8 * k, 22, on ? Palette.onAccent() : ink(), Paint.Align.LEFT);
             }
         }
 
@@ -1011,7 +1015,7 @@ final class QuickControl {
                 RectF b = new RectF(t.left + 22 * k + i * (cw + gap), cy, t.left + 22 * k + i * (cw + gap) + cw, cy + 62 * k);
                 fill.setColor(on[i] ? Palette.ACCENT : ctlFill());
                 c.drawRoundRect(b, 31 * k, 31 * k, fill);
-                label(c, chips[i], b.centerX(), b.centerY() + 9 * k, 24, on[i] ? 0xFFFFFFFF : ink(), Paint.Align.CENTER);
+                label(c, chips[i], b.centerX(), b.centerY() + 9 * k, 24, on[i] ? Palette.onAccent() : ink(), Paint.Align.CENTER);
             }
         }
 

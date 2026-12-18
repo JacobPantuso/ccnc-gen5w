@@ -304,7 +304,7 @@ public final class Popup extends Dialog {
             final int idx = i;
             boolean main = i == labels.length - 1;
             // On the accent: dark text on light accents (mint, gold), white on the rest.
-            TextView b = text(labels[i], 18, !main ? Palette.TEXT : Palette.lum(Palette.ACCENT) > 0.55f ? 0xFF0B1117 : 0xFFFFFFFF, Fonts.SEMIBOLD);
+            TextView b = text(labels[i], 18, !main ? Palette.TEXT : Palette.onAccent(), Fonts.SEMIBOLD);
             b.setGravity(Gravity.CENTER);
             b.setMinWidth(px(150));
             b.setPadding(px(26), px(11), px(26), px(11));

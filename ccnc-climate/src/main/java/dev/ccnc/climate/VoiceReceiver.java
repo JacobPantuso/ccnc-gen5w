@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import static dev.ccnc.common.VoiceVehicle.HMG_API;
+
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -38,13 +40,24 @@ public final class VoiceReceiver extends BroadcastReceiver {
     private static Boolean wheelPressed;
 
     @Override public void onReceive(Context c, final Intent i) {
-        if (!COMMAND.equals(i.getAction())) return;
+        if (!isOrderedBroadcast() || !COMMAND.equals(i.getAction())) return;
         final PendingResult r = goAsync();
         final Context app = c.getApplicationContext();
         new Thread(new Runnable() { @Override public void run() {
             Reply out;
             VoiceText.use(i);   // the replies in the language Voice heard
-            try { out = handle(app, i); }
+            try {
+                String cmd = i.getStringExtra("cmd");
+                if (HMG_API && !("seat.heat".equals(cmd) || "seat.vent".equals(cmd) || "wheel.heat".equals(cmd)))
+                    out = new Reply(UNAVAILABLE, "Use the car's climate controls.");
+                else if (HMG_API && !QuickCar.onCar(app))
+                    out = new Reply(UNAVAILABLE, "Vehicle controls are unavailable.");
+                // On this standalone variant only the front panel is confirmed.
+                // Generic USM treats missing seat options as support.
+                else if (!HMG_API && dev.ccnc.common.Creta.is())
+                    out = creta(app, i);
+                else out = handle(app, i);
+            }
             catch (Throwable t) { Log.w(TAG, "voice command failed", t); out = new Reply(FAILED, T("That didn't work.", "Ça n'a pas marché.", "No funcionó.")); }
             try { r.setResult(out.code, out.say, out.card); } finally { r.finish(); }
         } }, "ccncClimateVoice").start();
@@ -64,6 +77,113 @@ public final class VoiceReceiver extends BroadcastReceiver {
             card.putString("icon", icon); card.putString("title", title); card.putString("sub", sub); card.putString("big", big);
             return this;
         }
+    }
+
+    // Reuse the actual panel's relative controls. No blind stepping or generic DATC writes.
+    private static synchronized Reply creta(Context c, Intent i) throws InterruptedException {
+        Reply unavailable = new Reply(UNAVAILABLE, "Use the controls in ccNC Climate for that.");
+        String cmd = i.getStringExtra("cmd");
+        if (cmd == null || !cmd.startsWith("climate.") || !QuickCar.onCar(c)
+                || !c.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("vehicle_control", true)) return unavailable;
+        Front front = Front.connect(c);
+        if (front == null) return unavailable;
+        // Keep one source owner through the last readback. live() idles only the seat poll.
+        // DATC keeps decoding front-panel updates on its worker even while idle.
+        synchronized (liveSource) {
+            return cretaPanel(c, i, cmd, unavailable, live(front));
+        }
+    }
+
+    private static Reply cretaPanel(Context c, Intent i, String cmd, Reply unavailable, Climate.State now)
+            throws InterruptedException {
+        if (now == null || !now.frontReady || !now.fromVehicle || !liveSource.frontAllowed()) return unavailable;
+        boolean on = i.getBooleanExtra("on", true);
+        String side = tempSide(i);
+        boolean passenger = "passenger".equals(side);
+        float target = Float.NaN;
+        Climate.State next = now.copy();
+        switch (cmd) {
+        case "climate.ac": next.ac = on; break;
+        case "climate.driver_only":
+            if (!now.driverOnlyAvail) return unavailable;
+            next.driverOnly = on; break;
+        case "climate.sync":
+            if (now.climateType != 2) return unavailable;
+            next.dual = !on; break;
+        case "climate.fan_up": case "climate.fan_down":
+            if (!now.power || now.blower < 1 || now.blower > 8) return unavailable;
+            if (i.hasExtra("number")) {
+                float level = i.getFloatExtra("number", Float.NaN);
+                if (!(level >= 1 && level <= 8 && level == (int) level)) return unavailable;
+                next.blower = (int) level;
+                if (now.blower == next.blower)
+                    return new Reply(DONE, "The fan is already at that speed.");
+            } else next.blower += cmd.endsWith("_up") ? 1 : -1;
+            break;
+        case "climate.warmer": case "climate.cooler": case "climate.temp_set":
+            if (side == null || (passenger && !now.dual) || ("both".equals(side) && now.dual)) return unavailable;
+            float current = passenger ? now.passengerTemp : now.driverTemp;
+            if (!(current > 0 && current < 50)) return unavailable;
+            if (cmd.equals("climate.temp_set")) {
+                float n = i.getFloatExtra("number", Float.NaN);
+                target = TempRange.celsius(n, n < 50);
+                if (!(target >= now.range.min(true) && target <= now.range.max(true))) return unavailable;
+                target = now.range.normalize(target, now.celsius);
+            } else target = now.range.next(current, now.celsius, cmd.equals("climate.warmer") ? 1 : -1);
+            if (passenger) next.passengerTemp = target; else next.driverTemp = target;
+            break;
+        default: return unavailable;
+        }
+        long end = android.os.SystemClock.uptimeMillis() + 4000;
+        for (int n = 0; n < 12 && android.os.SystemClock.uptimeMillis() < end; n++) {
+            FrontPanel.Request req = FrontPanel.change(now, next);
+            if (req == null || !liveSource.running() || !liveSource.frontAllowed()
+                    || !c.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("vehicle_control", true)) return unavailable;
+            if (!liveSource.press(req.control, req.value)) return failed();
+            boolean moved = false;
+            long wait = android.os.SystemClock.uptimeMillis() + 800;
+            while (android.os.SystemClock.uptimeMillis() < wait) {
+                Thread.sleep(80);
+                Climate.State got = liveSource.snapshot();
+                if (got == null || !got.frontReady || !got.fromVehicle) return failed();
+                if (req.control == 4 && cmd.startsWith("climate.fan_")) {
+                    if (!got.power) return failed();
+                    if (got.blower == now.blower) continue;
+                    // Only a single confirmed step in the requested direction permits another.
+                    int fan = next.blower;
+                    if (got.blower != now.blower + (fan > now.blower ? 1 : -1)) return failed();
+                    if (got.blower == fan)
+                        return new Reply(DONE, "Fan speed set to " + fan + ".").card("Fan speed", "", String.valueOf(fan));
+                    now = got;
+                    next = got.copy();
+                    next.blower = fan;
+                    moved = true;
+                    break;
+                }
+                if (Float.isNaN(target)) {
+                    if ((cmd.equals("climate.ac") && got.ac == next.ac)
+                            || (cmd.equals("climate.driver_only") && got.driverOnly == next.driverOnly)
+                            || (cmd.equals("climate.sync") && got.dual == next.dual))
+                        return new Reply(DONE, "Climate setting changed.").card("Climate", "", "");
+                } else {
+                    float old = passenger ? now.passengerTemp : now.driverTemp;
+                    float value = passenger ? got.passengerTemp : got.driverTemp;
+                    if (got.range.same(value, target, got.celsius))
+                        return new Reply(DONE, "Temperature set to " + got.range.text(value, got.celsius) + " degrees.")
+                            .card("Temperature", "", got.range.text(value, got.celsius) + "°");
+                    if (value != old) {
+                        if (!(Math.abs(value - target) < Math.abs(old - target)) || (passenger && !got.dual)) return failed();
+                        now = got;
+                        next = got.copy();
+                        if (passenger) next.passengerTemp = target; else next.driverTemp = target;
+                        moved = true;
+                        break;
+                    }
+                }
+            }
+            if (!moved) break;
+        }
+        return new Reply(FAILED, "Check the setting in Climate.");
     }
 
     private static Reply handle(Context c, Intent i) {
@@ -541,6 +661,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
         }
 
         boolean control(int id, int value) {
+            if (HMG_API) return false;
             Parcel d = Parcel.obtain(), r = Parcel.obtain();
             try {
                 d.writeInterfaceToken(DatcSource.IFACE);

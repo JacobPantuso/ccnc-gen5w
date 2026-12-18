@@ -1,0 +1,9 @@
+{
+  "changes": [
+    { "type": "setting", "namespace": "secure", "key": "enabled_notification_listeners",
+      "add": ["dev.ccnc.home/dev.ccnc.home.MediaNotificationBlocker"] },
+    { "type": "setting", "namespace": "system", "key": "split_screen_on", "value": "0" },
+    { "type": "setting", "namespace": "system", "key": "split_screen_on_dr1", "value": "0" },
+    { "type": "setting", "namespace": "system", "key": "split_screen_on_dr2", "value": "0" }
+  ]
+}

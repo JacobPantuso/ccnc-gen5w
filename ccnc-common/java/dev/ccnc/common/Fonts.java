@@ -33,6 +33,7 @@ public final class Fonts {
     private static final String[][] PRODUCTS = {
             {"CVEV", "kia"},                                   // Kia EV6
             {"CEEV", "hyundai"}, {"NEEV", "hyundai"},           // Hyundai Ioniq 6 (CE) / Ioniq 5 (NE, incl. NEEV23)
+            {"SU2IEV", "hyundai"},                             // Hyundai Creta Electric (India)
     };
 
     /**

@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import static dev.ccnc.common.VoiceVehicle.HMG_API;
+
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -90,7 +92,7 @@ final class DatcSource implements Climate.Source {
     }
 
     private IBinder service;
-    private Listener listenerCb;
+    private volatile Listener listenerCb;
     private final Climate.State state = new Climate.State();
     private boolean connected, registered;
 
@@ -100,7 +102,7 @@ final class DatcSource implements Climate.Source {
      * the screen on the main thread (emit).
      */
     private android.os.HandlerThread workerThread;
-    private android.os.Handler worker;
+    private volatile android.os.Handler worker;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     private int celsiusUnit = Integer.MIN_VALUE;
     private boolean celsiusCached;
@@ -135,7 +137,8 @@ final class DatcSource implements Climate.Source {
         @Override public void run() {
             if (!connected || listenerCb == null || worker == null) return;
             readState();
-            worker.postDelayed(this, 1500);
+            android.os.Handler w = worker;
+            if (w != null) w.postDelayed(this, 1500);
         }
     };
 
@@ -189,6 +192,8 @@ final class DatcSource implements Climate.Source {
         rangeLogged = true;
         state.range = r;
         decideHeat();
+        if (dev.ccnc.common.Creta.is())
+            state.airCleanSupported = ask("supportAirCleaningSystemSettings", 0x12, null) == 1;
     }
 
     /** getClimateInfo(DRV_HEAT_CHECK) on cars where the stock screen asks it (spec step 45+, EV): 1 Driver Only, 3 HEAT, 2 both; else 0. */
@@ -296,21 +301,26 @@ final class DatcSource implements Climate.Source {
     private volatile boolean screenControl;
 
     void setScreenControl(boolean on) {
+        if (HMG_API || dev.ccnc.common.Creta.is()) on = false;
         if (on != screenControl) Log.i(TAG, "screen control " + (on ? "on" : "off") + " (car allows control: " + frontControl + ")");
         screenControl = on;
     }
 
     /** Front climate changes are sent: the car allows it, or the owner turned on Screen Control. */
-    boolean frontAllowed() { return frontControl || screenControl; }
+    boolean frontAllowed() { return !HMG_API && (frontControl || screenControl); }
 
     /** setFrontClimateControl(control, value). Returns false when the service refused. */
     boolean control(int control, int value) {
+        if (HMG_API) return false; // No front-panel command in upstream 2.0.
         Parcel d = Parcel.obtain(), r = Parcel.obtain();
         try {
             d.writeInterfaceToken(IFACE);
             d.writeInt(control);
             d.writeInt(value);
-            service.transact(T_SET_FRONT_CONTROL, d, r, 0);
+            if (!service.transact(T_SET_FRONT_CONTROL, d, r, 0)) {
+                Log.w(TAG, "DATC declined front control " + control);
+                return false;
+            }
             r.readException();
             Log.i(TAG, "SENT setFrontClimateControl(0x" + Integer.toHexString(control) + ", " + value + ")");
             return true;
@@ -332,10 +342,26 @@ final class DatcSource implements Climate.Source {
      * control: the encodings are unconfirmed on this car and are logged as "SENT" lines.
      */
     void sendChanges(Climate.State fromState, Climate.State toState) {
-        final Climate.State from = fromState.copy(), to = toState.copy();
-        // Ahead of any queued reads, so a tap reaches the car straight away.
-        android.os.Handler w = worker;
-        if (w != null) w.postAtFrontOfQueue(new Runnable() { @Override public void run() { send(from, to); } });
+        final android.os.Handler w = worker;
+        if (w == null) return;
+        if (HMG_API) {
+            if (!seatsChanged(fromState, toState)) return;
+            final Climate.State from = fromState.copy(), to = toState.copy();
+            w.post(new Runnable() { @Override public void run() {
+                if (worker == w && connected && listenerCb != null) send(from, to);
+            } });
+        } else if (dev.ccnc.common.Creta.is()) {
+            final FrontPanel.Request request = FrontPanel.change(fromState, toState);
+            if (request == null || !frontControl) return;
+            // Relative requests must run in touch order, including a quick reversal.
+            w.post(new Runnable() { @Override public void run() {
+                if (worker == w && connected && frontControl && listenerCb != null)
+                    press(request.control, request.value);
+            } });
+        } else {
+            final Climate.State from = fromState.copy(), to = toState.copy();
+            w.postAtFrontOfQueue(new Runnable() { @Override public void run() { send(from, to); } });
+        }
     }
 
     private static boolean seatsChanged(Climate.State a, Climate.State b) {
@@ -445,6 +471,11 @@ final class DatcSource implements Climate.Source {
 
     /** Windshield-only air flow (status values 5 and 10; ccNC's popup uses 10). */
     static boolean isDefrost(int mode) { return mode == 5 || mode == 10; }
+
+    boolean press(int control, int value) {
+        OwnerPress.mark(control, value);   // first, so climate-creta sees the owner before the car changes
+        return control(control, value);
+    }
 
     @Override public void start(Listener l) {
         this.listenerCb = l;
@@ -632,6 +663,7 @@ final class DatcSource implements Climate.Source {
     private boolean autoLevelsSeen;
 
     private void decodeStatus(int[] s) {
+        if (dev.ccnc.common.Creta.is()) FrontPanel.decode(state, s);
         if (s.length < 61) return;
         int op = s[7], blower = s[14], mode = s[1];
         state.power = op == 1;

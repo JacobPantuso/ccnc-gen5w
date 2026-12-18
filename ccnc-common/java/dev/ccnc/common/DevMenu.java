@@ -51,6 +51,7 @@ import java.util.Map;
  *   Reboot         asks first (a ccNC confirm popup), then setprop sys.powerctl reboot through NEMESIS root
  * Root goes through the NEMESIS CLI: /data/ccnc/nemesis-d (non-SUID copy: the NEMESIS daemon, full root), else
  * /system/xbin/nemesis (SUID: a limited root when an app runs it). Both are tried; the popup says which worked.
+ * The HMG-API mod uses only its own root service (RootServer, Backend.hmgapi()).
  */
 public final class DevMenu {
     private DevMenu() {}
@@ -305,8 +306,10 @@ public final class DevMenu {
             final TextView[] pv = new TextView[PATCHES.length];
             for (int i = 0; i < PATCHES.length; i++) pv[i] = row(PATCHES[i][1], "checking…", 0);
             heading("Tools");
-            row("NEMESIS CLI", new File(NEMESIS[1]).exists() ? "present" : "missing", new File(NEMESIS[1]).exists() ? GOOD : BAD);
-            boolean tools = new File(DIR + "/verify.sh").exists() && new File(NEMESIS[0]).exists();
+            boolean mod = Backend.hmgapi();
+            row("Installed As", mod ? "HMG-API mod" : "NEMESIS package", 0);
+            row("NEMESIS CLI", new File(NEMESIS[1]).exists() ? "present" : "missing", new File(NEMESIS[1]).exists() ? GOOD : mod ? 0 : BAD);
+            boolean tools = new File(DIR + "/verify.sh").exists() && (mod || new File(NEMESIS[0]).exists());
             row("Dev tools (" + DIR + ")", tools ? "installed" : "missing", tools ? GOOD : WARN);
             boolean hmg = new File("/system/xbin/hmgapid").exists() || new File("/system/bin/hmgapid").exists() || new File("/data/hmgapi").exists();
             row("HMG-API", hmg ? "present" : "not found", 0);
@@ -451,23 +454,23 @@ public final class DevMenu {
                     + "stick. Send that folder with a bug report. Phone names, Bluetooth addresses, phone numbers, locations, "
                     + "the VIN and similar details are removed first (SANITIZED.txt lists what). Look the files over before "
                     + "sharing them.");
-            final String usb = usbStick();
+            final LogExport usb = usbStick();
             if (usb == null) {
                 note("Insert a USB stick to export logs.");
                 TextView b = button("Export Logs", new View.OnClickListener() { @Override public void onClick(View v) { select(3); } });
                 b.setAlpha(0.4f);
             } else {
-                note("USB stick: " + usb);
+                note("USB stick: " + usb.path);
                 button("Export Logs", new View.OnClickListener() { @Override public void onClick(View v) {
-                    if (usbStick() == null) { select(3); return; }   // pulled out since
-                    exportLogs();
+                    if (!usb.current(readAll("/proc/self/mountinfo"))) { select(3); return; }
+                    exportLogs(usb);
                 } });
             }
             heading("Without Root");
             button("Quick Self-Check", new View.OnClickListener() { @Override public void onClick(View v) { selfCheck(); } });
         }
 
-        void exportLogs() {
+        void exportLogs(final LogExport usb) {
             content.removeAllViews();
             heading("Exporting Logs…");
             note("Collecting the logs, removing personal information, then writing them to the USB stick. This can take "
@@ -475,17 +478,19 @@ public final class DevMenu {
             final String[] r = new String[2];
             bg(3, new Runnable() { @Override public void run() {
                 r[1] = summary(a);
-                r[0] = writeLogs(a, r[1]);
+                r[0] = writeLogs(a, r[1], usb);
             } }, new Runnable() { @Override public void run() {
                 content.removeAllViews();
                 boolean ok = r[0] != null && r[0].startsWith("Ran through");
-                heading(ok ? "Logs Exported" : "Logs Not Exported");
+                boolean partial = ok && r[0].endsWith("\nPARTIAL");
+                heading(!ok ? "Logs Not Exported" : partial ? "Partial Export" : "Logs Exported");
                 if (ok) {
                     String dir = null;
                     for (String l : r[0].split("\n")) if (l.startsWith("DIR ")) dir = l.substring(4);
-                    note("Saved to " + (dir == null ? "the USB stick" : dir) + ". Wait a moment before removing the stick.");
+                    note("Saved to " + dir + ". Eject before removing the drive.");
+                    if (partial) note("Some logs were unavailable. Check SOURCES.txt.");
                 } else {
-                    note("Writing to the USB stick needs NEMESIS root:\n" + r[0]);
+                    note("Export failed. Check the drive and root service.\n" + r[0]);
                     heading("Summary");
                     note(r[1]);
                 }
@@ -584,7 +589,7 @@ public final class DevMenu {
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US);
         b.append("ccNC log export ").append(f.format(new java.util.Date())).append('\n');
         b.append("\n[Head unit]\n");
-        for (String k : new String[]{"ro.build.product2", "ro.build.display.id", "ro.build.version.release", "ro.product.model",
+        for (String k : new String[]{"ro.build.product", "ro.build.product2", "ro.build.display.id", "ro.build.version.release", "ro.product.model",
                 "ro.product.device", "persist.sys.climate.rhd", "persist.sys.ccnc.rhd", "persist.sys.language", "persist.sys.country"}) {
             b.append(k).append(" = ").append(prop(k)).append('\n');
         }
@@ -609,9 +614,19 @@ public final class DevMenu {
         }
         Collections.sort(lines);
         for (String l : lines) b.append(l).append('\n');
-        b.append("\n[System patches]\n");
-        String mounts = readAll("/proc/mounts");
-        for (int i = 0; i < PATCHES.length; i++) b.append(PATCHES[i][1]).append(" = ").append(patchState(i, mounts)[0]).append('\n');
+        if (Backend.hmgapi()) {
+            b.append("\n[HMG-API settings, not proof of hook installation]\n");
+            for (SystemChanges.Step step : SystemChanges.STEPS) {
+                b.append(step.id).append(" = ").append(!SystemChanges.available(step) ? "unavailable"
+                        : SystemChanges.wanted(c, step) ? "enabled" : "disabled").append('\n');
+            }
+            b.append("Volume hook property = ").append(prop(SystemChanges.VOLUME_HOOK)).append('\n');
+            b.append("Recent hook messages in hmgapi-hooks.txt, when retained by HMG-API.\n");
+        } else {
+            b.append("\n[System patches]\n");
+            String mounts = readAll("/proc/mounts");
+            for (int i = 0; i < PATCHES.length; i++) b.append(PATCHES[i][1]).append(" = ").append(patchState(i, mounts)[0]).append('\n');
+        }
         b.append("\n[Car services]\n");
         b.append("DATC = ").append(service("DATC_SERVICE", "com.hkmc.micom.datc")).append('\n');
         b.append("USM = ").append(service("USM_SERVICE", "com.hkmc.micom.usm")).append('\n');
@@ -626,62 +641,43 @@ public final class DevMenu {
                     .append(Profiles.setting(c, "auto_advance", 3)).append('\n');
         } catch (Throwable t) { b.append(t).append('\n'); }
         b.append("\n[Tools]\n");
+        b.append("installed as = ").append(Backend.hmgapi() ? "HMG-API mod" : "NEMESIS package").append('\n');
         b.append("NEMESIS CLI = ").append(new File(NEMESIS[1]).exists()).append(", dev tools = ").append(new File(DIR + "/verify.sh").exists()).append('\n');
         return b.toString();
     }
 
     /**
      * Exports summary + the system logs to "<stick>/ccNC logs/<time>/", with personal information removed (LogScrub).
-     * On Android 4.4 an app can neither read the system logs nor write to a USB stick, so NEMESIS root does both ends:
+     * On Android 4.4 an app can neither read the system logs nor write to a USB stick, so the host root service does both ends:
      *   1. root collects the raw logs into this app's private cache (ccnc-raw), readable by the app;
      *   2. the app cleans each file into ccnc-clean and writes SANITIZED.txt (what was removed);
      *   3. root copies only the cleaned files to the stick and deletes both private copies.
      * The raw logs never reach the stick. Returns root()'s report; on success its output has a line "DIR <folder>".
      */
-    static String writeLogs(Context c, String summary) {
-        String usb = usbStick();
-        if (usb == null) return "No USB stick.";
+    /** The user name Android 4.4's toolbox chown takes for an app uid ("u0_a45" for 10045), "uid:uid" form. */
+    static String appUser(int uid) {
+        int user = uid / 100000, app = uid % 100000;
+        String n = app >= 10000 ? "u" + user + "_a" + (app - 10000) : String.valueOf(uid);
+        return n + ":" + n;
+    }
+
+    static synchronized String writeLogs(Context c, String summary, LogExport usb) {
         String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new java.util.Date());
         File cache = c.getCacheDir();
         File raw = new File(cache, "ccnc-raw"), clean = new File(cache, "ccnc-clean");
         File collect = new File(cache, "ccnc-collect.sh"), copy = new File(cache, "ccnc-copy.sh");
+        String owner = appUser(android.os.Process.myUid());
         try {
-            write(collect, "R=\"$1\"\n"
-                    + "rm -rf \"$R\"; mkdir -p \"$R\" || exit 1\n"
-                    + "logcat -d -v threadtime -b main -b system > \"$R/logcat.txt\" 2>&1\n"
-                    + "logcat -d -v threadtime -b events > \"$R/events.txt\" 2>&1\n"
-                    + "dmesg > \"$R/dmesg.txt\" 2>&1\n"
-                    + "getprop > \"$R/getprop.txt\" 2>&1\n"
-                    + "ps > \"$R/ps.txt\" 2>&1\n"
-                    + "cat /proc/mounts > \"$R/mounts.txt\" 2>&1\n"
-                    + "df > \"$R/df.txt\" 2>&1\n"
-                    + "dumpsys activity activities > \"$R/activities.txt\" 2>&1\n"
-                    + "dumpsys activity broadcasts > \"$R/broadcasts.txt\" 2>&1\n"
-                    + "dumpsys meminfo > \"$R/meminfo.txt\" 2>&1\n"
-                    + "pm list packages -f -i > \"$R/packages.txt\" 2>&1\n"
-                    + "nemesis livepatch status > \"$R/livepatch.txt\" 2>&1\n"
-                    + "for f in " + LP_DIR + "/*; do [ -f \"$f\" ] && echo \"$f: $(cat \"$f\")\"; done >> \"$R/livepatch.txt\" 2>&1\n"
-                    + "ls -lR " + DIR + " > \"$R/ccnc-files.txt\" 2>&1\n"
-                    + "cat /data/data/dev.ccnc.home/files/startup.log > \"$R/startup-diary.txt\" 2>&1\n"
-                    + "[ -f /data/anr/traces.txt ] && cp /data/anr/traces.txt \"$R/anr-traces.txt\"\n"
-                    + "ls -l /data/tombstones > \"$R/tombstones.txt\" 2>&1\n"
-                    + "chmod 777 \"$R\"; chmod 666 \"$R\"/*\n"
-                    + "echo collected\n"
-                    + "exit 0\n");
-            write(copy, "D=\"$1/ccNC logs/$2\"\n"
-                    + "mkdir -p \"$D\" || exit 1\n"
-                    + "cp \"$3\"/* \"$D/\" || exit 1\n"
-                    + "rm -rf \"$3\" \"$4\"\n"
-                    + "sync\n"
-                    + "echo \"DIR $D\"\n"
-                    + "ls \"$D\" | wc -l\n"
-                    + "exit 0\n");
+            write(collect, LogExport.collect(Backend.hmgapi(), owner));
+            write(copy, LogExport.COPY);
         } catch (Throwable t) {
             return "Couldn't prepare the export: " + t;
         }
         try {
             String r = root("sh " + collect.getAbsolutePath() + " " + raw.getAbsolutePath(), 180000);
-            if (!r.startsWith("Ran through") || !r.contains("collected")) return r;
+            if (!r.startsWith("Ran through")) return r;
+            if (!r.contains("collected")) return "Collection was interrupted.";
+            boolean partial = LogExport.partial(readAll(new File(raw, "SOURCES.txt").getPath()));
             // Clean every file the root step collected, plus ccNC's own summary.
             deleteTree(clean);
             if (!clean.mkdirs()) return "Couldn't make " + clean;
@@ -698,10 +694,13 @@ public final class DevMenu {
                 if (f.isFile()) scrub.file(f, new File(clean, f.getName()));
             }
             write(new File(clean, "SANITIZED.txt"), scrub.report());
-            for (File f : clean.listFiles()) f.setReadable(true, false);
-            r = root("sh " + copy.getAbsolutePath() + " " + usb + " " + stamp + " " + clean.getAbsolutePath() + " " + raw.getAbsolutePath(), 90000);
+            if (!usb.current(readAll("/proc/self/mountinfo"))) return "The USB drive changed during export.";
+            r = root("sh " + copy.getAbsolutePath() + " " + usb.path + " " + stamp + " "
+                    + clean.getAbsolutePath() + " " + raw.getAbsolutePath() + " " + usb.device, 90000);
             Log.i(TAG, "export logs: " + r);
-            return r;
+            if (!r.startsWith("Ran through")) return r;
+            if (!r.contains("\nDIR " + usb.path + "/ccNC logs/" + stamp)) return "USB copy was interrupted.";
+            return partial ? r + "\nPARTIAL" : r;
         } catch (Throwable t) {
             Log.w(TAG, "export logs", t);
             return "Export failed: " + t;
@@ -833,6 +832,20 @@ public final class DevMenu {
     public static String rootOnce(String cmd, long timeoutMs) { return root(cmd, timeoutMs, true); }
 
     private static String root(String cmd, long timeoutMs, boolean once) {
+        if (Backend.hmgapi()) {
+            // Always use the checked restart, even from Home's post-install prompt.
+            boolean restart = "setprop sys.powerctl reboot".equals(cmd)
+                    || "sync; setprop sys.powerctl reboot".equals(cmd);
+            Object[] r = RootServer.run(restart ? RootServer.RESTART : cmd, timeoutMs);
+            int code = (Integer) r[0];
+            String o = (String) r[1];
+            if (o.length() > 1500) o = "…" + o.substring(o.length() - 1500);
+            Log.i(TAG, "@" + RootServer.NAME + " '" + cmd + "' -> " + code + "\n" + o);
+            if (code == 0) return "Ran through ccNC's root service (exit 0)\n" + o.trim();
+            if (code > 0) return "ccNC's root service: " + (code == 124 ? "timed out after " + timeoutMs / 1000 + " s" : "exit " + code) + "\n" + o.trim();
+            // No retry via a different host, including on connection failure.
+            return "ccNC's root service: " + o.trim();
+        }
         StringBuilder why = new StringBuilder();
         for (String bin : NEMESIS) {
             if (!new File(bin).exists()) { why.append(bin).append(": missing\n"); continue; }
@@ -880,6 +893,7 @@ public final class DevMenu {
         return "No NEMESIS root for ccNC:\n" + why.toString().trim();
     }
 
+
     // ---- helpers ----
 
     static String prop(String key) {
@@ -896,6 +910,7 @@ public final class DevMenu {
      * 1.x byte patch by md5; else off.
      */
     static Object[] patchState(int i, String mounts) {
+        if (Backend.hmgapi()) return new Object[]{"Not in the HMG-API mod yet", 0};
         String path = PATCHES[i][2];
         boolean mounted = false;
         if (mounts != null) for (String l : mounts.split("\n")) {
@@ -939,15 +954,8 @@ public final class DevMenu {
     /** Outside taps close a popup only after it has been open this long. */
     static boolean outsideOk(long since) { return SystemClock.uptimeMillis() - since >= 3000; }
 
-    /** The mounted USB stick (/storage/usbN), or null. */
-    static String usbStick() {
-        String m = readAll("/proc/mounts");
-        if (m == null) return null;
-        for (String l : m.split("\n")) {
-            String[] f = l.split(" ");
-            if (f.length > 1 && f[1].startsWith("/storage/usb")) return f[1];
-        }
-        return null;
+    static LogExport usbStick() {
+        return LogExport.find(readAll("/proc/self/mountinfo"));
     }
 
     static String cap(String s) { return s == null || s.isEmpty() ? "" : Character.toUpperCase(s.charAt(0)) + s.substring(1); }

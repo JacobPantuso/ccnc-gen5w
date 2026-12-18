@@ -232,7 +232,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         // ccNC Storage opens from here only: it isn't a card on Home (Curated.SKIP).
         if (installed(STORAGE_PKG)) entries.add(new Entry("Storage", null, null, null, "storage"));
         entries.add(new Entry("Return to Stock Launcher", null, null, null, "launcher"));
-        entries.add(new Entry("NEMESIS", null, null, null, "nemesis"));
+        if (dev.ccnc.common.Backend.nemesis()) entries.add(new Entry("NEMESIS", null, null, null, "nemesis"));
     }
 
     private static final String STORAGE_PKG = "dev.ccnc.storage";
