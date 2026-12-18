@@ -20,6 +20,10 @@ for app in ('home','navi','climate','settings'):
     assert (project/'build/classes'/(name.replace('.','/')+'.class')).is_file(), name
     print('Signature receiver OK', name)
 
+ambient = list((root/'ccnc-home/build/classes/dev/ccnc/home').glob('QuickAmbient*.class'))
+assert ambient and not any(b'SCONTROL_SET_REQ' in c.read_bytes() for c in ambient)
+print('Quick Ambient uses no direct vehicle setter')
+
 climate = root/'ccnc-climate'
 subprocess.run(['python3', str(climate/'test/hmg-commands.py')], check=True)
 # These relative-control tests cover the standalone implementation only.

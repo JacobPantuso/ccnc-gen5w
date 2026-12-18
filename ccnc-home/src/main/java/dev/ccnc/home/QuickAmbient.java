@@ -70,7 +70,7 @@ final class QuickAmbient {
     private static final String TAG = "ccncQuick", PKG = "com.android.vehiclesettings";
     private static final Uri URI = Uri.parse("content://com.android.vehiclesettings.provider.VehicleSettingsProvider/VehicleSettingsDB.db/VehicleSettings");
     private static final String GET_REQ = "com.mobis.intent.action.SCONTROL_GET_REQ", GET_RES = "com.mobis.intent.action.SCONTROL_GET_RES",
-            SET_REQ = "com.mobis.intent.action.SCONTROL_SET_REQ", SET_RES = "com.mobis.intent.action.SCONTROL_SET_RES";
+            SET_RES = "com.mobis.intent.action.SCONTROL_SET_RES";
 
     /** The car's colour options, in its own order; empty until read (or when this car has none). */
     volatile List<Option> options = new ArrayList<Option>();
@@ -140,22 +140,23 @@ final class QuickAmbient {
                 } });
                 return;
             }
-            return;
+        } else {
+            selected = key;
+            changed();
+            if (!QuickCar.onCar(ctx)) { demoSelected = key; return; }
+            final int g = group, type = groupType;
+            Option o = null;
+            for (Option x : options) if (x.key == key) o = x;
+            if (g < 0 || o == null) return;
+            final int v = o.send;
+            work.post(new Runnable() { @Override public void run() {
+                try {
+                    if (VoiceVehicle.HMG_API) return; // javac also emits this Runnable in the HMG build.
+                    ctx.sendBroadcast(new Intent("com.mobis.intent.action.SCONTROL_SET_REQ").setPackage(PKG).putExtra("type", type).putExtra("keyID", g).putExtra("statusValue", v));
+                    Log.i(TAG, "ambient: set " + g + "=" + v);
+                } catch (Throwable t) { Log.w(TAG, "ambient set", t); }
+            } });
         }
-        selected = key;
-        changed();
-        if (!QuickCar.onCar(ctx)) { demoSelected = key; return; }
-        final int g = group, type = groupType;
-        Option o = null;
-        for (Option x : options) if (x.key == key) o = x;
-        if (g < 0 || o == null) return;
-        final int v = o.send;
-        work.post(new Runnable() { @Override public void run() {
-            try {
-                ctx.sendBroadcast(new Intent(SET_REQ).setPackage(PKG).putExtra("type", type).putExtra("keyID", g).putExtra("statusValue", v));
-                Log.i(TAG, "ambient: set " + g + "=" + v);
-            } catch (Throwable t) { Log.w(TAG, "ambient set", t); }
-        } });
     }
 
     /** The next colour after the current one, for the Small widget's tap; custom colours are skipped (set in Setup). */
