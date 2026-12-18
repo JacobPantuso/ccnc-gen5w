@@ -67,12 +67,13 @@ final class CamLaunch {
     private static ServiceConnection conn;
 
     /**
-     * Binds to ccNC Camera's KeepWarm service while the camview step is applied: its process then ranks with Home's and
+     * Binds to ccNC Camera's KeepWarm service while the camview step is applied or the camera window is on (KeepWarm
+     * shows it): its process then ranks with Home's and
      * stays loaded, so R doesn't wait for a cold start (a black screen of up to a second, Forte log 2026-12-17). If the
      * camera process dies, the binding (BIND_AUTO_CREATE) brings it back; after an update or reinstall it is made again.
      */
     private static void keepWarm(Context app) {
-        if (!"applied".equals(SystemChanges.record("camview"))) return;
+        if (!"applied".equals(SystemChanges.record("camview")) && !SystemChanges.cameraWindowInstalled()) return;
         if (conn != null) {
             try { app.unbindService(conn); } catch (Throwable ignored) { }
             conn = null;

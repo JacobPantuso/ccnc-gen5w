@@ -89,7 +89,7 @@ public final class SystemChanges {
                     "Turning this off will use the stock camera buttons and car pictures.",
                     "Turn this on to use ccNC's camera buttons and your car colour."),
             new Step("camview", LIVEPATCH, "ccNC Camera",
-                    "Turning this off will show the stock camera screen after a restart.",
+                    "Turning this off will show the stock camera screen.",
                     "Turn this on to use ccNC Camera in P, R and D."),
             new Step("valet", LIVEPATCH, "ccNC Valet Screen",
                     "Turning this off will use the stock Valet Mode screen and keypads.",
@@ -181,10 +181,22 @@ public final class SystemChanges {
     /** ccNC Home: the volume step is turned off and was rebuilt that way, so the stock strip is back and ccNC's bar stays out. */
     public static boolean volumeBarOff() { return "off".equals(record("volume")); }
 
+    /**
+     * ccNC Camera draws in its own window over the stock camera screen (since 2.1.1.2): the package has no camview
+     * patch and records "window" for it (scripts/post.sh). Off as soon as the owner switches ccNC Camera off.
+     */
+    public static boolean cameraWindow() {
+        return cameraWindowInstalled() && !new File(OFF_DIR + "/camview").exists();
+    }
+
+    /** The package installed ccNC Camera as a window (switched on or off): its service runs and reads the switch. */
+    public static boolean cameraWindowInstalled() { return "window".equals(record("camview")); }
+
     /** A LivePatch step whose files don't match what the owner asked for yet: {@link #apply} rebuilds them. */
     public static boolean needsApply(Context c, Step s) {
         if (s.kind != LIVEPATCH) return false;
         String r = record(s.id);
+        if (s.id.equals("camview") && r.equals("window")) return false;   // a window, not files: the switch acts at once
         boolean want = wanted(c, s);
         if (want && s.id.equals("rearcam") && (r.equals("applied") || r.equals("unsupported"))
                 && paintWanted() != paintBuilt()) return true;   // another car colour picked
@@ -231,6 +243,7 @@ public final class SystemChanges {
         if (s.kind == PACKAGE && !want && restartPending(s.id)) return later;   // uninstalled: the patch goes at the restart
         if (s.kind == RUNTIME || s.kind == PACKAGE) return want ? s.whenOn : s.whenOff;
         String r = record(s.id);
+        if (s.id.equals("camview") && r.equals("window")) return want ? s.whenOn : s.whenOff;   // acts at once
         if (needsApply(c, s)) return later;
         if (s.kind == LIVEPATCH && restartPending(s.id) && (r.equals("off") || r.equals("applied"))) return later;
         if (r.equals("off")) return s.whenOff;

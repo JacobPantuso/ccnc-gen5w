@@ -70,34 +70,63 @@ else
 fi
 
 # 3b2. camview (the stock surround-view screen handed to ccNC Camera: P, and R / D while it is in front), on CEEV.CAN
-# 250818's HKMC_RearCamera.odex: AvmMode.aI, its UI handler's case 36 and x.onGearPStatus change, plus the dex checksum.
-# GOLD_CV (revision 14) has NOT run on a car yet.
-RC=$UNIT/app/app/HKMC_RearCamera.odex STOCK_CV=aeb0294492f0920f8b9221236a76e7bc GOLD_CV=c6e0ec0c32dc30df574a8fd61bfe7c3a
+# 250818's HKMC_RearCamera.odex: AvmMode.aI, its UI handler's case 36 and x.onGearPStatus change; since revision 17 also
+# RearMode (rear-camera-only cars): du(), its UI handler's cases 0 and 44 and case 13's mView check; plus the dex checksum.
+# GOLD_CV (revision 17) has NOT run on a car yet. GOLD_CV_AVM: the same with RearMode left stock (revision 17's AvmMode
+# part alone: case 36 tolerates a short cover). $CCNC_CAMVIEW_REV16: optional, revision 16's output of this file (the
+# bytes on the owner's car, md5 REV16_CV), to prove the upgrade from it.
+RC=$UNIT/app/app/HKMC_RearCamera.odex STOCK_CV=aeb0294492f0920f8b9221236a76e7bc GOLD_CV=1b52f2c331b68a9d861e2124cd36cf95
+GOLD_CV_AVM=fe07d69e7a7b1905a0ee07865134838b REV16_CV=c6e0ec0c32dc30df574a8fd61bfe7c3a
+runrm0() { java -Dccnc.lp.camview.rearmode=false -cp ${CCNC_LP_CLASSES:-out/classes} ccnc.lp.DexPatch "$@" >"$T/log" 2>&1; echo $?; }
 if [ -f "$RC" ] && [ "$(md5f "$RC")" = $STOCK_CV ]; then
   [ "$(run camview "$RC" $T/cv.odex)" = 0 ] && [ "$(md5f $T/cv.odex)" = $GOLD_CV ] && ok "camview output = expected bytes" || bad "camview output ($(cat $T/log))"
   [ "$(run camview $T/cv.odex $T/cv.2)" = 10 ] && [ ! -e $T/cv.2 ] && ok "camview re-run exits 10" || bad "camview re-run"
   [ "$(run check camview "$RC")" = 0 ] && ok "camview: stock camera app is patchable" || bad "camview check"
   [ -f "$VH" ] && { [ "$(run camview "$VH" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "camview refuses HKMC_VoiceHandler (1)" || bad "camview wrong file"; }
-  [ "$(cmp -l "$RC" $T/cv.odex | wc -l | tr -d ' ')" -le 420 ] && ok "camview changes only the three methods" || bad "camview diff size"
+  [ "$(cmp -l "$RC" $T/cv.odex | wc -l | tr -d ' ')" -le 640 ] && ok "camview changes only the seven places" || bad "camview diff size"
+  [ "$(runrm0 camview "$RC" $T/cva.odex)" = 0 ] && [ "$(md5f $T/cva.odex)" = $GOLD_CV_AVM ] && ok "camview, RearMode off: AvmMode part alone, expected bytes" || bad "camview RearMode off ($(cat $T/log))"
+  [ "$(run camview $T/cva.odex $T/cvu.odex)" = 0 ] && [ "$(md5f $T/cvu.odex)" = $GOLD_CV ] && ok "camview adds RearMode to its RearMode-off output: the same bytes" || bad "camview RearMode-off upgrade ($(cat $T/log))"
+  R16=${CCNC_CAMVIEW_REV16:-}
+  if [ -n "$R16" ] && [ -f "$R16" ] && [ "$(md5f "$R16")" = $REV16_CV ]; then
+    [ "$(run camview "$R16" $T/cv16.odex)" = 0 ] && [ "$(md5f $T/cv16.odex)" = $GOLD_CV ] && grep -q "revision 16 found" $T/log \
+      && ok "camview upgrades revision 16's output (the owner's car) to the same bytes" || bad "camview upgrade from 16 ($(cat $T/log))"
+  else skip "CCNC_CAMVIEW_REV16 not set: upgrade from revision 16"; fi
 else
   skip "HKMC_RearCamera.odex of 250818 not found: camview tests"
 fi
 
 # 3b3. camview on other firmware: $CCNC_CAMVIEW_VARIANTS = a folder of HKMC_RearCamera.odex files from other Gen5W builds
 # (not in the repository: Hyundai firmware). Each must fit by name, and write output that re-reads as done and touches
-# only the three methods.
+# only the places camview changes (RearMode may be left stock: counted).
 if [ -n "${CCNC_CAMVIEW_VARIANTS:-}" ] && [ -d "$CCNC_CAMVIEW_VARIANTS" ]; then
-  n=0; nb=0
+  n=0; nb=0; nr=0
   for f in "$CCNC_CAMVIEW_VARIANTS"/*.odex; do
     [ -f "$f" ] || continue
-    if [ "$(run camview "$f" $T/cvv.odex)" = 0 ] && [ "$(run check camview $T/cvv.odex)" = 10 ] \
-        && [ "$(cmp -l "$f" $T/cvv.odex | wc -l | tr -d ' ')" -le 420 ]; then n=$((n+1))
+    r1=$(run camview "$f" $T/cvv.odex); cp $T/log $T/log1
+    if [ "$r1" = 0 ] && [ "$(run check camview $T/cvv.odex)" = 10 ] \
+        && [ "$(cmp -l "$f" $T/cvv.odex | wc -l | tr -d ' ')" -le 640 ]; then n=$((n+1))
+      grep -q "RearMode left stock" $T/log1 && nr=$((nr+1))
     else bad "camview on $(basename "$f") ($(tail -1 $T/log))"; nb=$((nb+1)); fi
     rm -f $T/cvv.odex
   done
-  [ $n -gt 0 ] && [ $nb = 0 ] && ok "camview fits $n other-firmware files by name"
+  [ $n -gt 0 ] && [ $nb = 0 ] && ok "camview fits $n other-firmware files by name (RearMode left stock on $nr)"
 else
   skip "CCNC_CAMVIEW_VARIANTS not set: camview on other firmware"
+fi
+
+# 3b4. camview on a rear-camera-only car's firmware: Kia USA V016.010.260903 (the 2023 Forte GT the RearMode part is
+# written for). Not in the repository (Kia firmware): $CCNC_CAMVIEW_KIA, default the owner's local car-data copy.
+# GOLD_CV_KIA has NOT run on a car yet.
+KIA=${CCNC_CAMVIEW_KIA:-$HOME/Documents/GEN5W/car-data/kia-v016-rearcam/HKMC_RearCamera.odex}
+STOCK_CV_KIA=71b90c40436879e40ea93d506a379500 GOLD_CV_KIA=13fe6b03d366dee5987e3041f102c123
+if [ -f "$KIA" ] && [ "$(md5f "$KIA")" = $STOCK_CV_KIA ]; then
+  [ "$(run camview "$KIA" $T/ck.odex)" = 0 ] && [ "$(md5f $T/ck.odex)" = $GOLD_CV_KIA ] && ! grep -q "RearMode left stock" $T/log \
+    && ok "camview on Kia 260903: RearMode handed over, expected bytes" || bad "camview on Kia ($(cat $T/log))"
+  [ "$(run camview $T/ck.odex $T/ck.2)" = 10 ] && [ ! -e $T/ck.2 ] && ok "camview on Kia: re-run exits 10" || bad "camview on Kia re-run"
+  [ "$(runrm0 camview "$KIA" $T/cka.odex)" = 0 ] && [ "$(run camview $T/cka.odex $T/cku.odex)" = 0 ] && [ "$(md5f $T/cku.odex)" = $GOLD_CV_KIA ] \
+    && ok "camview on Kia: RearMode added to the RearMode-off output = the same bytes" || bad "camview on Kia upgrade ($(cat $T/log))"
+else
+  skip "Kia 260903 HKMC_RearCamera.odex not found: camview RearMode tests"
 fi
 
 # 3c. lowbattery (the EV app's low-battery popup), on CEEV.CAN 250818's HKMC_TAppEV3.apk (a plain dex inside the APK), from

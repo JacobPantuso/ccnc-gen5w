@@ -17,12 +17,12 @@ public final class Warm extends BroadcastReceiver {
     static volatile Context stock;
 
     /**
-     * Out of P: the camera screen opens now, hidden (CameraActivity.early), so it is built and in front when the car
+     * Out of P: the camera screen opens now, hidden (CamScreen.early), so it is built and in front when the car
      * hands the early camera over. In P (the surround view can show a view there too) only the loading below.
      */
     private static void openEarly(Context c) {
         try {
-            if (CameraActivity.showing || new Svm(c).gear() == Svm.PARKED) return;
+            if (CamScreen.showing || new Svm(c).gear() == Svm.PARKED) return;
             Log.i(Svm.TAG, "warm: opening the camera screen hidden (early camera)");
             c.startActivity(new Intent(c, com.hkmc.intent.action.CAMERA_APP_START.class).putExtra("draw_only", true)
                     .putExtra("early", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
@@ -34,8 +34,13 @@ public final class Warm extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         // Every start-up's WARM, not once per process: KeepWarm keeps this process alive across drives, and openEarly
         // checks itself (screen showing, gear); preload runs once per process.
-        if (!"applied".equals(dev.ccnc.common.SystemChanges.record("camview"))) return;   // as CamView
         final Context app = c.getApplicationContext();
+        if (CamWindow.installed(app)) {
+            // the window (CamWindow, in KeepWarm) follows the parking service from start-up, before ccNC Home binds
+            try { app.startService(new Intent(app, KeepWarm.class)); } catch (Throwable t) { Log.w(Svm.TAG, "warm: " + t); }
+            return;
+        }
+        if (!"applied".equals(dev.ccnc.common.SystemChanges.record("camview"))) return;   // as CamView
         openEarly(app);
         final PendingResult pr = goAsync();
         preload(app, new Runnable() { @Override public void run() { pr.finish(); } });
@@ -57,7 +62,7 @@ public final class Warm extends BroadcastReceiver {
                 long t0 = SystemClock.uptimeMillis();
                 try {
                     ClassLoader own = Warm.class.getClassLoader();
-                    for (String n : new String[] { "CameraActivity", "Overlays", "Rspa", "RspaStyle", "Svm", "CamButton",
+                    for (String n : new String[] { "CameraActivity", "CamScreen", "CamWindow", "Overlays", "Rspa", "RspaStyle", "Svm", "CamButton",
                             "CamSlider", "CarTint", "Swatches" }) {
                         Class.forName("dev.ccnc.camera." + n, false, own);
                     }

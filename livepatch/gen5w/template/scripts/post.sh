@@ -40,6 +40,12 @@ for s in $STEPS; do
     chmod 644 "$CCNC_DIR/livepatch/$n"
 done
 
+# ccNC Camera (since 2.1.1.2): no camview patch; the camera screen is ccNC Camera's own window over the stock one,
+# on unless switched off in ccNC Setup (lp-off/camview, read by ccNC Camera at once, no rebuild). Always rewritten: an
+# older install's "applied" or "off" record would bring back the activity path or keep the window off for good.
+echo window > "$CCNC_DIR/livepatch/camview"
+chmod 644 "$CCNC_DIR/livepatch/camview"
+
 # The start-up screen step's md5 record (livepatch/consent.md5): ccNC only shows its start-up chooser while the mounted
 # SystemUI.odex has that md5. bin/lp-ccnc writes it, but not when NEMESIS reused a cached result: then run the tool
 # again on the stock file (same input, same output) just for the record. No record = the car's own screen, as stock.
