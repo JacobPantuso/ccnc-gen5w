@@ -51,6 +51,7 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
         setContentView(root);
         view.setSiriusXm(hasSxm);
         if (getIntent() != null && "sxm".equals(getIntent().getStringExtra("tab"))) sxmShown = true; // emulator screenshots
+        hardKey(getIntent());
         showPage();
         refreshFavorites();
     }
@@ -58,6 +59,71 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
     @Override protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
         if (i != null && i.getStringExtra("tab") != null) { sxmShown = "sxm".equals(i.getStringExtra("tab")) && hasSxm; showPage(); }
+        if (hardKey(i)) showPage();
+    }
+
+    /**
+     * The band key the driver pressed (ccNC Home opens ccNC Radio with it, dev.ccnc.action.HARD_KEY): the mode
+     * service has already switched the source, so ccNC only shows that band, whatever the lagging feed says, and
+     * keeps the stock screen (which the key also opens) from staying in front. True when it was a band key.
+     */
+    private boolean hardKey(android.content.Intent i) {
+        if (i == null || !"dev.ccnc.action.HARD_KEY".equals(i.getAction())) return false;
+        String k = i.getStringExtra("key");
+        if (k == null) return false;
+        i.setAction(null);     // handled once (a recreated activity sees the same intent)
+        keyUntil = android.os.SystemClock.uptimeMillis() + GUARD_MS;
+        raised = 0;
+        guard(GUARD_MS);
+        if (k.endsWith(".AM_SHORTCUT")) { sxmShown = false; backend.follow(true, GUARD_MS); }
+        else if (k.endsWith(".FM1_SHORTCUT") || k.endsWith(".FM2_SHORTCUT")) { sxmShown = false; backend.follow(false, GUARD_MS); }
+        else if (k.endsWith(".SXM_SHORTCUT")) sxmShown = true;
+        else return false;
+        android.util.Log.i(HkmcBackend.TAG, "band key " + k.substring(k.lastIndexOf('.') + 1));
+        view.showFavorites(false);
+        return true;
+    }
+
+    // ---- The stock radio's screen
+    // A source change through the mode service (a band key, or ccNC's own launchMode, even with foreground = false)
+    // makes the stock radio's service open its own screen 50..500 ms later, after ccNC Radio is already up. For a
+    // few seconds after such a change, ccNC Radio comes back to the front when that screen covers it.
+
+    private static final long GUARD_MS = 3000;
+    private final android.os.Handler guardHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile long guardUntil, keyUntil;
+    /** Times ccNC Radio came back in front during the current guard: at most {@link #MAX_RAISES}. */
+    private volatile int raised;
+    private static final int MAX_RAISES = 3;
+
+    private void guard(long ms) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now > guardUntil) raised = 0;    // a new guard; one still running keeps its count
+        guardUntil = now + ms;
+    }
+
+    private final Runnable guardCheck = new Runnable() { @Override public void run() {
+        if (resumed || isFinishing() || android.os.SystemClock.uptimeMillis() > guardUntil) return;
+        if (STOCK_RADIO.equals(topPackage())) {
+            if (raised >= MAX_RAISES) return;
+            raised++;
+            android.util.Log.i(HkmcBackend.TAG, "stock radio screen came up: ccNC Radio back in front");
+            try {
+                startActivity(new android.content.Intent(MainActivity.this, MainActivity.class)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            } catch (Throwable t) { android.util.Log.w(HkmcBackend.TAG, "can't come back in front", t); }
+        }
+        guardHandler.postDelayed(this, 80);
+    } };
+
+    private static final String STOCK_RADIO = "com.hkmc.av.app.radiona";
+
+    private String topPackage() {
+        try {
+            java.util.List<android.app.ActivityManager.RunningTaskInfo> t =
+                    ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).getRunningTasks(1);
+            return t.isEmpty() ? "" : t.get(0).topActivity.getPackageName();
+        } catch (Throwable e) { return ""; }
     }
 
     @Override protected void onResume() {
@@ -76,11 +142,19 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
             int cur = CarMedia.currentMode(MainActivity.this);
             final boolean sxmPlaying = has && cur == CarMedia.MODE_SXM;
             if (sxmShown && has) {
-                if (!sxmPlaying) CarMedia.selectMode(MainActivity.this, CarMedia.MODE_SXM);
-            } else if (!sxmPlaying && !CarMedia.isRadioMode(cur)) {
+                if (!sxmPlaying) { guard(GUARD_MS); CarMedia.selectMode(MainActivity.this, CarMedia.MODE_SXM); }
+            } else if (CarMedia.isRadioMode(cur)) {
+                // The mode service knows the band that plays; the tuner's status and the feed can lag behind it or
+                // answer for the other band.
+                // A band key just pressed wins (the mode service may not have switched yet).
+                if (android.os.SystemClock.uptimeMillis() > keyUntil) backend.follow(cur == CarMedia.MODE_AM, 1500);
+            } else if (!sxmPlaying && cur >= 0) {
                 // The tuner only plays once radio is the car's audio source (until now that took the steering wheel's
-                // MODE key): pick the last radio band in the background, the stock radio screen stays away.
-                CarMedia.selectMode(MainActivity.this, CarMedia.lastRadioMode(MainActivity.this));
+                // MODE key): pick the last radio band in the background.
+                int last = CarMedia.lastRadioMode(MainActivity.this);
+                guard(GUARD_MS);
+                CarMedia.selectMode(MainActivity.this, last);
+                backend.follow(last == CarMedia.MODE_AM, GUARD_MS);
             }
             runOnUiThread(new Runnable() { @Override public void run() {
                 hasSxm = has;
@@ -93,6 +167,8 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
 
     @Override protected void onPause() {
         resumed = false;
+        guardHandler.removeCallbacks(guardCheck);
+        if (android.os.SystemClock.uptimeMillis() < guardUntil) guardHandler.postDelayed(guardCheck, 50);
         backend.stop();
         stopSxm();
         super.onPause();
@@ -125,8 +201,13 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
         if (backend.isDemo()) return;
         int want = Radio.isAm(band) ? CarMedia.MODE_AM : CarMedia.MODE_FM;
         int cur = CarMedia.currentMode(this);
-        if (cur != want && !(want == CarMedia.MODE_FM && cur == CarMedia.MODE_FM2))
+        if (cur != want && !(want == CarMedia.MODE_FM && cur == CarMedia.MODE_FM2)) {
+            // A normal app has no other way to change the car's mode (the stock radio does it in its own process,
+            // tying the mode to its audio focus), and the stock radio's service may open its screen for it.
+            guard(GUARD_MS);
             CarMedia.selectMode(this, want);
+            backend.follow(want == CarMedia.MODE_AM, GUARD_MS);
+        }
     }
 
     private Radio.State last;

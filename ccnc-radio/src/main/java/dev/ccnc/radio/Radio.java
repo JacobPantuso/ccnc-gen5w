@@ -59,6 +59,11 @@ final class Radio {
         void stop();
         void seek(boolean up);
         void band(int band);
+        /**
+         * The band that plays, from the car itself (the mode service, or the band key the driver just pressed): shown
+         * at once, and for {@code holdMs} a status or now-playing update of the other band doesn't take the screen back.
+         */
+        void follow(boolean am, long holdMs);
         void selectPreset(Preset p);
         void tune(int raw);
         boolean isDemo();

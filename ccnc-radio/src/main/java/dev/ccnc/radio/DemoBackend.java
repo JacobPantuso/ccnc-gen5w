@@ -76,6 +76,8 @@ final class DemoBackend implements Radio.Backend {
         if (out != null) out.onRadio(s);
     }
 
+    @Override public void follow(boolean am, long holdMs) { if (am != Radio.isAm(s.band)) band(am ? Radio.AM1 : Radio.FM1); }
+
     @Override public void selectPreset(Radio.Preset p) {
         if (p.isSxm()) return;
         s.band = p.isAm() ? Radio.AM1 : Radio.FM1;
