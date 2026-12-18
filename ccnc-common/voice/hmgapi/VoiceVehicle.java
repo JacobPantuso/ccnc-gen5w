@@ -7,7 +7,7 @@ public final class VoiceVehicle {
     public static final boolean HMG_API = true;
     private VoiceVehicle() {}
 
-    public static boolean parked() {
+    private static boolean parked() {
         try { return "1".equals(HmgApi.connect().vehicle("gear.park").get("gear.park")); }
         catch (Exception e) { return false; }
     }

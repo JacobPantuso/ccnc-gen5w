@@ -50,9 +50,13 @@ public final class VoiceReceiver extends BroadcastReceiver {
                 String cmd = i.getStringExtra("cmd");
                 if (HMG_API && !("seat.heat".equals(cmd) || "seat.vent".equals(cmd) || "wheel.heat".equals(cmd)))
                     out = new Reply(UNAVAILABLE, "Use the car's climate controls.");
-                else if (HMG_API && (!QuickCar.onCar(app) || !dev.ccnc.common.VoiceVehicle.parked()))
-                    out = new Reply(UNAVAILABLE, "Check that the car is parked.");
-                else out = !HMG_API && dev.ccnc.common.Creta.is() ? creta(app, i) : handle(app, i);
+                else if (HMG_API && !QuickCar.onCar(app))
+                    out = new Reply(UNAVAILABLE, "Vehicle controls are unavailable.");
+                // On this standalone variant only the front panel is confirmed.
+                // Generic USM treats missing seat options as support.
+                else if (!HMG_API && dev.ccnc.common.Creta.is())
+                    out = creta(app, i);
+                else out = handle(app, i);
             }
             catch (Throwable t) { Log.w(TAG, "voice command failed", t); out = new Reply(FAILED, T("That didn't work.", "Ça n'a pas marché.", "No funcionó.")); }
             try { r.setResult(out.code, out.say, out.card); } finally { r.finish(); }
@@ -113,8 +117,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
                 if (!(level >= 1 && level <= 8 && level == (int) level)) return unavailable;
                 next.blower = (int) level;
                 if (now.blower == next.blower)
-                    return dev.ccnc.common.VoiceVehicle.parked()
-                            ? new Reply(DONE, "The fan is already at that speed.") : unavailable;
+                    return new Reply(DONE, "The fan is already at that speed.");
             } else next.blower += cmd.endsWith("_up") ? 1 : -1;
             break;
         case "climate.warmer": case "climate.cooler": case "climate.temp_set":
@@ -135,8 +138,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
         for (int n = 0; n < 12 && android.os.SystemClock.uptimeMillis() < end; n++) {
             FrontPanel.Request req = FrontPanel.change(now, next);
             if (req == null || !liveSource.running() || !liveSource.frontAllowed()
-                    || !c.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("vehicle_control", true)
-                    || !dev.ccnc.common.VoiceVehicle.parked()) return unavailable;
+                    || !c.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("vehicle_control", true)) return unavailable;
             if (!liveSource.press(req.control, req.value)) return failed();
             boolean moved = false;
             long wait = android.os.SystemClock.uptimeMillis() + 800;
