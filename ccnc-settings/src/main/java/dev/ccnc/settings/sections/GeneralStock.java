@@ -72,7 +72,7 @@ final class GeneralStock {
             String[][] ck = { {AG, GPS_CHECK}, {AG, DST_CHECK}, {UTILS, LANG_CHECK}, {UTILS, SYSINFO_CHECK},
                     {UTILS, MEDIA_CHECK}, {UTILS, RESET_CHECK}, {UNITS, "fU"}, {UNITS, "fz"}, {UNITS, "fy"} };
             for (String[] k : ck) b.append(' ').append(k[1]).append('=').append(inst.boolOr(k[0], k[1], false));
-            b.append(" model=").append(modelName()).append(" mediaNoti=").append(inst.intCall(MEDIA_NOTI, "H"));
+            b.append(" gd=").append(inst.unitsGd()).append(" model=").append(modelName()).append(" mediaNoti=").append(inst.intCall(MEDIA_NOTI, "H"));
             Log.i(TAG, b.toString());
         }
         return inst;
@@ -206,6 +206,14 @@ final class GeneralStock {
         if (cl == null) return -1;
         try { return (Integer) call(cls, name, new Class<?>[0]); }
         catch (Throwable t) { Log.w(TAG, "stock read " + cls + "." + name + ": " + t); return -1; }
+    }
+
+    /** Stock util.i.gd() (temperature read base: > 0 reads 0 C / 1 F); demo: 0. */
+    int unitsGd() {
+        if (dev.ccnc.settings.api.Demo.on()) return 0;
+        if (cl == null) return -1;
+        try { return (Integer) call(UNITS, "gd", new Class<?>[0]); }
+        catch (Throwable t) { Log.w(TAG, "stock read " + UNITS + ".gd: " + t); return -1; }
     }
 
     /** Static (int) setter of a stock helper (util.i.set*Unit(int): USMManager write + the stock backup). */

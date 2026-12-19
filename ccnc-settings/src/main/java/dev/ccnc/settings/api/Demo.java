@@ -131,10 +131,10 @@ public final class Demo {
         DEFAULTS.put("gen.24h", Boolean.FALSE);
         DEFAULTS.put("gen.dst", Boolean.FALSE);
         DEFAULTS.put("gen.media_noti", 1);
-        DEFAULTS.put("unit.DistanceSpeedUnit", 1);
-        DEFAULTS.put("unit.TemperatureUnit", 1);
+        DEFAULTS.put("unit.DistanceSpeedUnit", 0);   // as the car reports: 0 km
+        DEFAULTS.put("unit.TemperatureUnit", 0);     // 0 C (demo gd 0)
         DEFAULTS.put("unit.FuelEfficiencyUnitKm", 1);
-        DEFAULTS.put("unit.TireAirPressure", 1);
+        DEFAULTS.put("unit.TireAirPressure", 0);     // 0 psi
 
         // Voice Recognition (stock Interface values)
         DEFAULTS.put("voice.VoiceGuidanceSetting$Interface.", 1);
