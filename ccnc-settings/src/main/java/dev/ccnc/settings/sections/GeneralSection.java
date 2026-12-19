@@ -295,7 +295,12 @@ public final class GeneralSection extends Section {
     // ---- Units (stock UnitSetting) ----------------------------------------------------------------------
 
     private static void units(Category c, final Context x, final GeneralStock st) {
-        if (!st.available() || !st.boolOr(GeneralStock.UNITS, "fU", true)) return;
+        // Stock GeneralSettings adds its Units tab (zr()) when fU() or fz() is true with the ignition off, or fy() with
+        // it on. fU reads a pref only the stock app sets up (i.fT()), so it is false in ccNC on every car and hid Units
+        // everywhere (found on an Ioniq 6, 2026-12-19); fy (any unit supported) is what decides. The rows below still
+        // need the car to report each unit.
+        if (!st.available() || !(st.boolOr(GeneralStock.UNITS, "fU", true) || st.boolOr(GeneralStock.UNITS, "fz", false)
+                || st.boolOr(GeneralStock.UNITS, "fy", false))) return;
         final boolean ev = Car.pkg(x, "com.hkmc.daudio.app.ev3") != null;
         // {getter/setter suffix, title string, option strings...}; values are 1-based in this order.
         final String[][] rows = {
