@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Runs SystemUI's ConsentScreen.handleMessage (CEEV.CAN 250818 file offsets) out of an odex in a small interpreter.
 
-  consent-run.py <stock.odex> <patched.odex> [<first version's output>]
+  consent-run.py <stock.odex> <patched.odex> [<first version's output> [<2.1 version's output>]]
 
-Calls into other code are recorded, not run. Checked: message -1 with and without a root view, message 4 (gate yes / no),
-and that every other message does exactly what stock does (debug log lines aside). The first version must fail with the
-null root view: that is the crash this test is there for. Exit 0 when everything holds.
+Calls into other code are recorded, not run. Checked: message -1 with and without a root view and with the early
+camera / reverse flags on and off, message 4 (gate yes / no), and that every other message does exactly what stock does
+(debug log lines aside: Slog.d and the StringBuilder that makes its text). The first version must fail with the null root
+view: that is the crash this test is there for. The 2.1 version must show the screen in reverse: the car bug this
+version fixes. Exit 0 when everything holds.
 """
 import struct, sys
 
@@ -13,13 +15,15 @@ INSNS = 0x35ba8                                     # handleMessage's first code
 THIS, MSGREG, REGS = 9, 10, 11
 LOG, GATE, CONFIRM, SETVIS = 0x0593, 0x09ff, 0x09ef, 0x0661       # method ids: Slog.d, gate()Z, confirm()V, View.setVisibility
 WHAT, ROOT = 0x30, 0xbc                             # iget-quick offsets: Message.what, the root view
+EARLY, REVERSE = 0xd0, 0x140                        # iget-quick offsets: mIsEarlyCamOn, mIsReverseOn (as the gate reads them)
+POST, SB = 0x09cb, 0x042a                           # the delayed-message helper a(IJ)V; type StringBuilder
 
 
 class NPE(Exception):
     pass
 
 
-def run(d, what, root, gate=1, dflt=0):
+def run(d, what, root, gate=1, dflt=0, early=0, reverse=0):
     """-> (return value, [calls]); dflt: what other calls and int / boolean fields answer"""
     u = lambda p: struct.unpack_from('<H', d, INSNS + 2 * p)[0]
     s16 = lambda p: struct.unpack_from('<h', d, INSNS + 2 * p)[0]
@@ -36,7 +40,7 @@ def run(d, what, root, gate=1, dflt=0):
         elif op == 0x14: v[A] = s32(pc + 1); pc += 3
         elif op == 0x16: v[A] = s16(pc + 1); v[A + 1] = 'hi'; pc += 2
         elif op == 0x1a: v[A] = 'str%x' % u(pc + 1); pc += 2
-        elif op == 0x22: v[A] = 'new%x' % u(pc + 1); pc += 2
+        elif op == 0x22: v[A] = 'sb' if u(pc + 1) == SB else 'new%x' % u(pc + 1); pc += 2
         elif op == 0x0a: v[A] = res; pc += 1
         elif op == 0x0c: v[A] = res if isinstance(res, str) else 'objret'; pc += 1     # an object: never null here
         elif op == 0x0b: v[A] = res; v[A + 1] = 'hi'; pc += 1
@@ -59,6 +63,8 @@ def run(d, what, root, gate=1, dflt=0):
             off = u(pc + 1)
             if v[b] == 'copy' and op == 0xf2 and off == WHAT: v[a] = what
             elif v[b] == 'this' and op == 0xf4 and off == ROOT: v[a] = root
+            elif v[b] == 'this' and op == 0xf2 and off == EARLY: v[a] = early
+            elif v[b] == 'this' and op == 0xf2 and off == REVERSE: v[a] = reverse
             elif op in (0x54, 0xf4): v[a] = 'obj%x' % off
             else: v[a] = dflt
             pc += 2
@@ -71,6 +77,7 @@ def run(d, what, root, gate=1, dflt=0):
             if m == GATE and op == 0x70: calls.append(('gate',)); res = gate
             elif pc == 0x9: res = 'copy'                                        # Message.obtain(msg)
             elif op == 0x71 and m == LOG: res = 0
+            elif args and args[0] == 'sb': res = 'sb'                          # the log text: StringBuilder.<init>, append, toString
             else: calls.append((hex(op), hex(m), tuple(args))); res = dflt
             pc += 3
         else: raise AssertionError('opcode %02x at unit 0x%x' % (op, pc))
@@ -80,20 +87,25 @@ def run(d, what, root, gate=1, dflt=0):
 def main():
     stock, new = open(sys.argv[1], 'rb').read(), open(sys.argv[2], 'rb').read()
     show = [(hex(0x6e), hex(SETVIS), ('root', 0))]
+    again = [(hex(0x70), hex(POST), ('this', -1, 1000, 'hi'))]
     confirm = [(hex(0x70), hex(CONFIRM), ('this',))]
-    assert run(stock, -1, 'root') == (0, []) and run(stock, -1, None) == (0, []), 'stock ignores -1'
-    assert run(new, -1, None) == (0, []), 'message -1, screen closed: nothing'
-    assert run(new, -1, 'root') == (0, show), 'message -1, screen open: root view VISIBLE'
-    print('  message -1: root null -> nothing; root there -> setVisibility(VISIBLE)')
+    for e, r in ((0, 0), (1, 0), (0, 1), (1, 1)):
+        assert run(stock, -1, 'root', early=e, reverse=r) == (0, []) and run(stock, -1, None, early=e, reverse=r) == (0, []), 'stock ignores -1'
+        assert run(new, -1, None, early=e, reverse=r) == (0, []), 'message -1, screen closed: nothing'
+        assert run(new, -1, 'root', early=e, reverse=r) == (0, again if e or r else show), 'message -1, screen open, early cam %d, reverse %d' % (e, r)
+    print('  message -1: root null -> nothing; early camera or reverse on -> -1 again in 1000 ms, root view stays invisible;')
+    print('              both off -> setVisibility(VISIBLE)')
     for root in (None, 'root'):
-        assert run(stock, 1, root) == run(new, 1, root) == (1, confirm), 'message 1'
-        assert run(new, 4, root, gate=1) == (1, [('gate',)] + confirm), 'message 4, gate yes'
-        assert run(new, 4, root, gate=0) == (0, [('gate',)]), 'message 4, gate no'
-        for k in (2, 3, 5, 6, 7, 8, 9, 10):
-            for x in (0, 1):
-                got = run(new, k, root, dflt=x)
-                assert got == run(stock, k, root, dflt=x) and got[0] == 1 and got[1], 'message %d' % k
-        for k in (0, 11, 99): assert run(new, k, root) == (0, show if root else []), 'message %d' % k
+        for e, r in ((0, 0), (1, 1)):
+            assert run(stock, 1, root, early=e, reverse=r) == run(new, 1, root, early=e, reverse=r) == (1, confirm), 'message 1'
+            assert run(new, 4, root, gate=1, early=e, reverse=r) == (1, [('gate',)] + confirm), 'message 4, gate yes'
+            assert run(new, 4, root, gate=0, early=e, reverse=r) == (0, [('gate',)]), 'message 4, gate no'
+            for k in (2, 3, 5, 6, 7, 8, 9, 10):
+                for x in (0, 1):
+                    got = run(new, k, root, dflt=x, early=e, reverse=r)
+                    assert got == run(stock, k, root, dflt=x, early=e, reverse=r) and got[0] == 1 and got[1], 'message %d' % k
+            for k in (0, 11, 99):
+                assert run(new, k, root, early=e, reverse=r) == (0, [] if not root else again if e or r else show), 'message %d' % k
     print('  message 1: confirm(); 4: gate, then confirm() only on yes; 2, 3, 5-10: same calls and result as stock')
     if len(sys.argv) > 3:
         old = open(sys.argv[3], 'rb').read()
@@ -101,6 +113,11 @@ def main():
         try: run(old, -1, None)
         except NPE as e: print('  first version, root null: NullPointerException (%s), as on the car' % e)
         else: raise AssertionError('the first version should have crashed')
+    if len(sys.argv) > 4:
+        prev = open(sys.argv[4], 'rb').read()
+        assert run(prev, -1, None, reverse=1) == (0, [])
+        assert run(prev, -1, 'root', reverse=1) == run(prev, -1, 'root', early=1) == (0, show)
+        print('  2.1 version, reverse or early camera on: setVisibility(VISIBLE) over the camera picture, as on the car')
 
 
 main()

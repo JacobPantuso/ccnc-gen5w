@@ -22,12 +22,12 @@ import android.widget.ListView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Drive;
 import dev.ccnc.common.Fonts;
+import dev.ccnc.common.Keyboard;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Popup;
 
@@ -51,6 +51,7 @@ public final class SearchActivity extends Activity {
     }
 
     private String query = "";
+    private Keyboard.Keys keys;
     private int tab = TAB_RECENT;
     private final List<Row> rows = new ArrayList<Row>();
     private Place here;
@@ -96,11 +97,14 @@ public final class SearchActivity extends Activity {
         kb.addView(field, new LinearLayout.LayoutParams(-1, Board.px(this, 88)));
         LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(-1, 0, 1f);
         kp.topMargin = Board.px(this, 14);
-        kb.addView(new Keyboard(this, new Keyboard.Listener() {
+        kb.setClipChildren(false);   // a pressed key's bubble rises over the field
+        keys = new Keyboard.Keys(this, "Search", true, new Keyboard.Keys.Listener() {
             @Override public void onText(String s) { type(s); }
-            @Override public void onDelete(boolean all) { delete(all); }
-            @Override public void onSearch() { submit(); }
-        }), kp);
+            @Override public void onDelete() { delete(); }
+            @Override public void onAction() { submit(); }
+        });
+        keys.capital(query.isEmpty() || query.endsWith(" "));
+        kb.addView(keys, kp);
 
         LinearLayout side = new LinearLayout(this);
         side.setOrientation(LinearLayout.VERTICAL);
@@ -157,14 +161,13 @@ public final class SearchActivity extends Activity {
     private void type(String s) {
         if (query.length() >= 80) return;
         if (s.equals(" ") && (query.isEmpty() || query.endsWith(" "))) return;
-        boolean wordStart = query.isEmpty() || query.endsWith(" ");
-        query += wordStart ? s : s.toLowerCase(Locale.getDefault());
+        query += s;   // the keys give capitals at word starts and wherever shift is on
         rebuild();
     }
 
-    private void delete(boolean all) {
+    private void delete() {
         if (query.isEmpty()) return;
-        query = all ? "" : query.substring(0, query.length() - 1);
+        query = query.substring(0, query.length() - 1);
         rebuild();
     }
 
@@ -180,6 +183,7 @@ public final class SearchActivity extends Activity {
     // ---- rows ----
 
     private void rebuild() {
+        if (keys != null) keys.capital(query.isEmpty() || query.endsWith(" "));   // a capital at each word's start
         rows.clear();
         String q = query.trim();
         Place home = Places.home(this), work = Places.work(this);

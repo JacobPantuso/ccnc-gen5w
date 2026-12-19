@@ -1,0 +1,9 @@
+ccNC Voice's spoken replies were made with the following, ahead of time. Its notice, as its licence asks.
+
+-------------------------------------------------------------------------------
+Kokoro v1.0 (hexgrad/Kokoro-82M), Apache License 2.0, voice "af_heart". The replies were made on a computer with the
+ONNX export with 8-bit weights by thewh1teagle/kokoro-onnx (MIT licence, Copyright (c) 2025 thewh1teagle) and stored
+as sound; the model itself isn't part of ccNC Voice.
+
+The full text of the Apache License 2.0 follows.
+

@@ -114,11 +114,12 @@ public final class DisplaySection extends Section {
                 }
             });
         }
-        if (sc == null) return;
-        if (supportsBluelight()) {
+        if (sc != null && supportsBluelight()) {
             Object bl = make(x, "com.hkmc.bluelight.BluelightManager");
             if (bl != null) bluelight(c, bl);
         }
+        CameraSettings.tab(c);   // needs no stock display app
+        if (sc == null) return;
         power(c, x);
     }
 

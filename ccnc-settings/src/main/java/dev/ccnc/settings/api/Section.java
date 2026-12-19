@@ -1,6 +1,7 @@
 package dev.ccnc.settings.api;
 
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 
 /**
@@ -23,6 +24,15 @@ public abstract class Section {
      * ccNC Setup never opens a stock Gen5W screen.
      */
     public abstract void build(Category c);
+
+    /**
+     * False while build() would still wait for the stock app's first answers (the menus it adds depend on them).
+     * Setup then runs {@link #prepare} off the UI thread and builds once it returns, so the screen never stops on it.
+     */
+    public boolean ready(Context c) { return true; }
+
+    /** Off the UI thread, before build(), when ready() was false: ask the stock app and wait (capped) for its answers. */
+    public void prepare(Context c) { }
 
     /** An explicit-component intent (ccNC's own apps only); cls may start with "." (relative to pkg). */
     public static Intent component(String pkg, String cls) {

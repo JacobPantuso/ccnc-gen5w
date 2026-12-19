@@ -150,6 +150,37 @@ public final class Chrome {
     }
 
     /**
+     * An app's own action in the middle of the bottom row, between back/home and now playing (e.g. EV Battery
+     * Conditioning's Activate): a glass pill like the others, accent-filled while on. owner marks who set it, so a
+     * page that is going away only clears its own (clearAction). One per screen; setting it again replaces it.
+     * The entry holds owner and click until cleared: clear it when the page goes (e.g. its view's onDetachedFromWindow).
+     */
+    public static void action(Activity a, Object owner, String label, boolean on, Runnable click) {
+        synchronized (CENTER) { CENTER.put(a, new Object[]{owner, label, on, click}); }
+        redrawBars(a);
+    }
+
+    /** Removes the bottom-row action if owner set it. */
+    public static void clearAction(Activity a, Object owner) {
+        synchronized (CENTER) {
+            Object[] c = CENTER.get(a);
+            if (c == null || c[0] != owner) return;
+            CENTER.remove(a);
+        }
+        redrawBars(a);
+    }
+
+    private static final java.util.WeakHashMap<Activity, Object[]> CENTER = new java.util.WeakHashMap<Activity, Object[]>();
+
+    private static void redrawBars(Activity a) {
+        try {
+            View v = a.findViewById(android.R.id.content);
+            View b = v == null ? null : v.findViewWithTag(OVERLAY_TAG);
+            if (b != null) b.postInvalidate();   // callers may be off the UI thread
+        } catch (Throwable ignored) {}
+    }
+
+    /**
      * ccNC's bottom row: a back/home pill on the left and the now-playing pill on the right (not in the media app).
      * Right-hand drive (Drive.rhd()): swapped, so back and home are next to the driver.
      */
@@ -189,7 +220,7 @@ public final class Chrome {
         private String title = "", artist = "", action = "";
         private Bitmap art;
         private long pos, dur;
-        private int down = -1; // 0 back, 1 home, 2 now playing
+        private int down = -1; // 0 back, 1 home, 2 now playing, 3 the app's action (Chrome.action)
         /** Right-hand drive: back/home on the right (next to the driver), now playing on the left. */
         private final boolean rhd = Drive.rhd(getContext());
 
@@ -312,6 +343,8 @@ public final class Chrome {
             float px = x / k, nl = navL(), ml = npL();
             if (px >= nl && px <= nl + PILL_L) return px < nl + PILL_L / 2f ? 0 : 1;
             if (nowPlaying && px >= ml && px <= ml + PILL_R) return 2;
+            Object[] ca = center();
+            if (ca != null) { float w = centerW(ca), cl = (getWidth() / k - w) / 2f; if (px >= cl && px <= cl + w) return 3; }
             return -1;
         }
 
@@ -331,12 +364,24 @@ public final class Chrome {
                         if (d == 0) a.onBackPressed(); // the app's own back (sub-page, then screen), like ccNC's GNB Back
                         else if (d == 1) goHome(a);
                         else if (d == 2) openMedia(a);
+                        else if (d == 3) { Object[] ca = center(); if (ca != null && ca[3] != null) try { ((Runnable) ca[3]).run(); } catch (Throwable ignored) {} }
                     }
                     return true;
                 case MotionEvent.ACTION_CANCEL: down = -1; invalidate(); return true;
                 default: return down >= 0;
             }
         }
+
+        private Object[] center() { synchronized (CENTER) { return CENTER.get(a); } }
+
+        /** The middle pill's width in ccNC pixels: its label plus 64 px a side, at least 260. */
+        private float centerW(Object[] ca) {
+            cp.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
+            cp.setTextSize(30f);
+            return Math.max(260f, cp.measureText(String.valueOf(ca[1])) + 128f);
+        }
+
+        private final Paint cp = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private void pill(Canvas c, float l, float rt, boolean pressed) {
             r.set(l, 1f, rt, getHeight() / scale() - 1f);
@@ -359,6 +404,21 @@ public final class Chrome {
             for (int i = 0; i < 2; i++) {
                 if (down == i) { fill.setColor(Palette.PRESS); c.drawCircle(cx[i], 45f, 38f, fill); }
                 if (ic[i] != null) { r.set(cx[i] - 40f, 5f, cx[i] + 40f, 85f); c.drawBitmap(Art.ink(ic[i]), null, r, bmp); }   // dark in light themes
+            }
+            Object[] ca = center();
+            if (ca != null) {   // the app's action, centred
+                float w = centerW(ca), l = (getWidth() / k - w) / 2f;
+                if (Boolean.TRUE.equals(ca[2])) {
+                    r.set(l, 1f, l + w, getHeight() / k - 1f);
+                    fill.setColor(Palette.alpha(Palette.ACCENT, 0x66));
+                    c.drawRoundRect(r, RAD, RAD, fill);
+                    if (down == 3) { fill.setColor(Palette.PRESS); c.drawRoundRect(r, RAD, RAD, fill); }
+                    line.setColor(Palette.ACCENT);
+                    c.drawRoundRect(r, RAD, RAD, line);
+                } else pill(c, l, l + w, down == 3);
+                cp.setColor(Palette.TEXT);
+                String t = String.valueOf(ca[1]);
+                c.drawText(t, l + (w - cp.measureText(t)) / 2f, 45f - (cp.descent() + cp.ascent()) / 2f, cp);
             }
             if (nowPlaying) {
                 float l = npL(); // now-playing pill origin in ccNC pixels

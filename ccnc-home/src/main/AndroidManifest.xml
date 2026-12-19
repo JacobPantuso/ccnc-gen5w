@@ -5,6 +5,17 @@
     android:versionName="1.19">
 
 
+    <!-- the phone's route, calls and status (CarPlayProvider): only for apps signed like ccNC -->
+    <permission android:name="dev.ccnc.permission.PHONE_DATA" android:protectionLevel="signature" />
+    <!-- ccNC Voice's commands: only apps signed with ccNC's key can send them. -->
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
+    <!-- CamLaunch opens ccNC Camera's screen (declared in both apps, so the install order doesn't matter). -->
+    <permission android:name="dev.ccnc.permission.CAMERA" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.CAMERA" />
+    <!-- binds ccNC Climate's KeepWarm (ClimateWarm); declared here too, so install order doesn't matter -->
+    <permission android:name="dev.ccnc.permission.CLIMATE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.CLIMATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- UsbWatch: the file names on a USB stick. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
@@ -15,6 +26,8 @@
     <uses-permission android:name="android.permission.GET_TASKS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- LowBatteryPopup: ModeManager.isScreenOn (a normal HKMC permission, as in ccNC Settings) -->
+    <uses-permission android:name="com.hkmc.permission.READ_MODE" />
     <!-- Quick Control: the stock brightness backups in Settings.System, as ccNC Setup writes them -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- ccNC Theme Store: downloads theme packs over Wi-Fi (ThemeStore, StoreCheckReceiver). -->
@@ -27,7 +40,7 @@
         android:theme="@style/HomeTheme"
         android:hardwareAccelerated="true"
         android:allowBackup="false">
-        <!-- the unit's iAP2 interface (system shared library): needed to start the phone's now-playing feed -->
+        <!-- the unit's iAP2 interface (system shared library): the phone's now-playing feed, route guidance and calls -->
         <uses-library android:name="com.tcc.iap2" android:required="false" />
         <!-- hands-free calls (CallOverlay) -->
         <uses-library android:name="com.broadcom.bt" android:required="false" />
@@ -36,6 +49,13 @@
         <provider
             android:name=".ThemeProvider"
             android:authorities="dev.ccnc.home.theme"
+            android:exported="true" />
+
+        <provider
+            android:name=".CarPlayProvider"
+            android:authorities="dev.ccnc.home.carplay"
+            android:readPermission="dev.ccnc.permission.PHONE_DATA"
+            android:writePermission="dev.ccnc.permission.PHONE_DATA"
             android:exported="true" />
 
         <service android:name=".VolumeOsdService" android:exported="false" />
@@ -65,6 +85,12 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- ccNC Voice: the ambient light colour. -->
+        <receiver android:name=".VoiceReceiver" android:exported="true" android:permission="dev.ccnc.permission.VOICE">
+            <intent-filter>
+                <action android:name="dev.ccnc.action.VOICE_COMMAND" />
+            </intent-filter>
+        </receiver>
         <!-- Checks the ccNC Theme Store when the head unit joins Wi-Fi (never installs by itself). -->
         <receiver android:name=".StoreCheckReceiver" android:exported="false">
             <intent-filter>
@@ -97,6 +123,13 @@
                 <action android:name="com.hkmc.intent.action.AM_SHORTCUT" />
                 <action android:name="com.hkmc.intent.action.RADIO_SHORTCUT" />
                 <action android:name="com.hkmc.intent.action.SXM_SHORTCUT" />
+            </intent-filter>
+        </receiver>
+        <!-- ccNC's low-battery popup (LowBatteryPopup): the LivePatch step "lowbattery" turns the EV app's own popup launch
+             into this broadcast; the popup is an overlay window over whatever is on screen, CarPlay included. -->
+        <receiver android:name=".LowBatteryPopup$Receiver" android:exported="true">
+            <intent-filter>
+                <action android:name="Lcom/hkmc/daudio/app/ev3/service/popup/LowBatteryActivity;" />
             </intent-filter>
         </receiver>
         <!-- Emulator test of the bottom notice popup (climate, USB debugging, seat memory); ignored unless the build is debuggable (ClimateNotice.Test). -->

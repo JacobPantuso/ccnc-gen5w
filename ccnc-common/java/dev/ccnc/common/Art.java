@@ -123,6 +123,29 @@ public final class Art {
         return load(c, String.format(java.util.Locale.US, "%s/card_%02d.png", dir, i + 1));
     }
 
+    /**
+     * Forgets every loaded picture, so a theme pack installed again (an update keeps the same paths) or removed is
+     * read afresh the next time it's drawn.
+     */
+    public static synchronized void flush() {
+        cache.clear();
+        synchronized (inked) { inked.clear(); }
+        cardDir = null;
+        cardCount = -1;
+    }
+
+    /**
+     * Forgets every loaded picture except those under {@code keep} (a fixed asset folder, the same in every theme), and
+     * every recoloured copy. For an app whose process stays running across theme changes (ccNC Climate).
+     */
+    public static synchronized void flushExcept(String keep) {
+        java.util.Iterator<String> it = cache.keySet().iterator();
+        while (it.hasNext()) if (!it.next().startsWith(keep)) it.remove();
+        synchronized (inked) { inked.clear(); }
+        cardDir = null;
+        cardCount = -1;
+    }
+
     private static synchronized Bitmap load(Context c, String path) {
         Bitmap b = cache.get(path);
         if (b != null) return b == MISSING ? null : b;

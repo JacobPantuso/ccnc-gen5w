@@ -14,6 +14,7 @@ CLAUDE.md
 **/CLAUDE.md
 .claude/
 keys/
+/keys
 *.keystore
 *.jks
 *.pem
@@ -36,6 +37,7 @@ ccnc-themes/
 *.webp
 !docs/screenshots/*.png
 !ccnc-themekit/template/*.png
+!livepatch/gen5w/template/icon.png
 ccnc-home/apps/
 ccnc-home/preview/
 ccnc-home/screenshots/
@@ -50,3 +52,6 @@ livepatch/hmgapi-alt/
 livepatch/LIVEPATCH_PLAN.md
 livepatch/mkpackages.sh
 ccnc-verify-*/
+
+# Vosk speech model and library, fetched by ccnc-voice/fetch-vosk.sh
+ccnc-voice/vosk/

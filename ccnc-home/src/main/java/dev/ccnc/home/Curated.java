@@ -62,6 +62,7 @@ final class Curated {
             {"com.hkmc.daudio.app.ev3/.MainActivity", "EV (stock)", Icons.Kind.EV, "ev"},
             {"dev.ccnc.phev/.MainActivity", "Plug-in Hybrid", Icons.Kind.EV, "ev"},
             {"com.hkmc.daudio.app.phev2/.MainActivity", "Plug-in Hybrid (stock)", Icons.Kind.EV, "ev"},
+            {"dev.ccnc.automation/.MainActivity", "Automation", Icons.Kind.APP, null},   // its own icon (AppRepo)
             {"com.hkmc.telematics.apps.Vrm.main/.BluelinkUvoMenu", "Bluelink", Icons.Kind.APP, "bluelink"},
             {"dev.ccnc.profile/.MainActivity", "Profile", Icons.Kind.PROFILE, "userprofile"},
             {"com.hkmc.system.app.userprofile/.UserProfileMainActivity", "Profile (stock)", Icons.Kind.PROFILE, "userprofile"},
@@ -107,6 +108,15 @@ final class Curated {
         for (String[] x : r) REPLACED.put(x[0], x[1]);
     }
 
+    /**
+     * NEMESIS package apps with a ccNC icon (assets/ccnc/<brand>/icons, and in theme packs): drawn with it instead
+     * of the app's own icon. Component key -> icon name.
+     */
+    static final Map<String, String> MOD_ICONS = new HashMap<String, String>();
+    static {
+        MOD_ICONS.put("com.eqengine.app/.MainActivity", "eq");   // EQ Engine (github.com/alexkozler/Gen5W-EQ-Engine)
+    }
+
     /** Shown in "Show hidden apps" but not on the pages until the owner unhides them. */
     /**
      * Hidden for everyone (existing layouts too) unless the owner shows them in edit mode: SoundHound is on units
@@ -114,9 +124,9 @@ final class Curated {
      */
     static final Set<String> HIDDEN_UNLESS_SHOWN = new HashSet<String>(Arrays.asList(
             "com.SoundHound/.page.SoundHoundActivity",
-            // the welcome page's cards on the app pages: added from edit mode
+            // the welcome page's cards on the app pages: added with Add Widget in edit mode
             "dev.ccnc.home/card.dynamic", "dev.ccnc.home/card.weather", "dev.ccnc.home/card.phone",
-            "dev.ccnc.home/card.ev", "dev.ccnc.home/card.trip"));
+            "dev.ccnc.home/card.ev", "dev.ccnc.home/card.trip", "dev.ccnc.home/card.week"));
 
     static final Set<String> DEFAULT_HIDDEN = new HashSet<String>(Arrays.asList(
             // Stock settings apps replaced by the ccnc-settings hub.
@@ -142,6 +152,7 @@ final class Curated {
     /** Popups, sub-screens and helpers that are launchable but aren't apps: never a card. */
     static final Set<String> SKIP = new HashSet<String>(Arrays.asList(
             PROJECTION_SETTINGS,
+            "dev.ccnc.storage/.MainActivity",   // opens from Setup only
             "com.daudio.app.voicememo/.StorageFullPopUpActivity",
             "com.daudio.app.voicememo/.VoiceMemoActivityPopup",
             "com.hkmc.telematics.apps.Vrm.main/com.hkmc.telematics.apps.Vrm.settings.ui.SettingMenuUVO",

@@ -436,8 +436,13 @@ final class PhevView extends View {
             float bx = PX(BAT), by = PY(BAT);
             bolt(c, bx + 150f, by - 4f, 54f, ink(CHARGE));
         }
-        if (anim) postInvalidateDelayed(40);
+        if (anim) { removeCallbacks(flowTick); postDelayed(flowTick, 40); }
     }
+
+    /** The flow's next frame: one pending at a time (a delayed redraw per onDraw piled up to every frame). */
+    private final Runnable flowTick = new Runnable() { @Override public void run() { invalidate(); } };
+
+    @Override protected void onDetachedFromWindow() { removeCallbacks(flowTick); super.onDetachedFromWindow(); }
 
     /** Engine braking (wheels -> engine): neutral grey, darker in light themes. */
     private static int braking() { return Palette.LIGHT ? 0xFF6E7B87 : 0xFFB8C2CC; }

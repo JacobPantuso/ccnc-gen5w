@@ -457,7 +457,7 @@ final class CardView extends View {
         } else if (e.art != null) {
             RectF d = new RectF(ix, iy, ix + is, iy + is);
             artPaint.setAlpha(255);
-            if (t.light) artPaint.setColorFilter(LIGHT_FILTER); else artPaint.setColorFilter(null);
+            if (t.light && dev.ccnc.common.Palette.ICONS == null) artPaint.setColorFilter(LIGHT_FILTER); else artPaint.setColorFilter(null);
             c.drawBitmap(e.art, null, d, artPaint);
         } else if (e.appIcon != null) {
             e.appIcon.setBounds((int) ix, (int) iy, (int) (ix + is), (int) (iy + is));

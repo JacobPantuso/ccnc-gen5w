@@ -54,6 +54,8 @@ public final class ProfileCache {
         new Thread(new Runnable() { @Override public void run() {
             for (int i = 0; i < Profiles.COUNT; i++) photo(c, i, true);
             for (String k : new String[]{"default_profile", "auto_advance", "auto_advance_custom"}) setting(c, k, 0, true);
+            // A chip drawn from the copy at start-up keeps that photo until told: redraw it from the fresh one.
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() { @Override public void run() { ProfileChip.reloadAll(); } });
         } }, "ccncProfileCache").start();
     }
 

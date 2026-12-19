@@ -70,8 +70,13 @@ public final class DevMenu {
             {"sideosd", "Side Popups Off", "/system/app/RightScreenHome.odex", "0b04470678194ab7e5bf626de3738001"},
             {"climate", "Climate Buttons", "/system/app/HKMC_Climate.odex", "364fe54acec3998d06ad53c44e7056d7"},
             {"usbfiles", "USB Messages", "/system/app/HKMC_USBMusic.odex", ""},
+            {"lowbattery", "Low Battery Popup", "/system/app/HKMC_TAppEV3.apk", ""},
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
+            {"rearcam", "Camera Screen Look", "/system/app/HKMC_RearCamera.apk", ""},
+            {"valet", "Valet Screen Look", "/system/app/HKMC_TAppVRM.apk", ""},
+            {"voicekey", "Voice Button (ccNC Voice)", "/system/app/HKMC_VoiceHandler.odex", ""},
+            {"camview", "ccNC Camera", "/system/app/HKMC_RearCamera.odex", ""},
     };
     private static final String LP_DIR = DIR + "/livepatch";
 
@@ -494,7 +499,7 @@ public final class DevMenu {
         void selfCheck() {
             heading("Quick Self-Check");
             PackageManager pm = a.getPackageManager();
-            String[] apps = {"home", "settings", "climate", "media", "weather", "phone", "radio", "voicememo", "profile", "ev", "navi"};
+            String[] apps = {"home", "settings", "climate", "media", "weather", "phone", "radio", "voicememo", "profile", "ev", "navi", "storage", "automation"};
             for (String s : apps) {
                 String p = "dev.ccnc." + s;
                 String v = version(p);
@@ -824,7 +829,15 @@ public final class DevMenu {
      * Runs cmd as root through the NEMESIS CLI: the daemon copy first (full root), then the SUID binary.
      * Returns a short report: which one ran, its exit code and the end of its output.
      */
-    public static String root(String cmd, long timeoutMs) {
+    public static String root(String cmd, long timeoutMs) { return root(cmd, timeoutMs, false); }
+
+    /**
+     * {@link #root} with only the first usable NEMESIS binary: a command that must not run twice (an install), which
+     * a failure there would otherwise repeat through the second one.
+     */
+    public static String rootOnce(String cmd, long timeoutMs) { return root(cmd, timeoutMs, true); }
+
+    private static String root(String cmd, long timeoutMs, boolean once) {
         StringBuilder why = new StringBuilder();
         // The HMG-API mod: its own root service (RootServer) first; NEMESIS may not be on the unit at all.
         boolean mod = Backend.hmgapi();
@@ -879,6 +892,7 @@ public final class DevMenu {
                 boolean refused = o.contains("Permission denied") || o.contains("not allowed") || o.contains("daemon not running");
                 if (code == 0 && !refused) return "Ran through " + bin + " (exit 0)\n" + o.trim();
                 why.append(bin).append(timedOut ? ": timed out after " + timeoutMs / 1000 + " s" : ": exit " + code).append(' ').append(o.trim()).append('\n');
+                if (once) break;
             } catch (Throwable t) {
                 why.append(bin).append(": ").append(t.getMessage()).append('\n');
             }
@@ -922,6 +936,9 @@ public final class DevMenu {
         if (PATCHES[i][3].length() > 0 && PATCHES[i][3].equals(md5(path))) return new Object[]{"Active (1.x patch)", GOOD};
         return new Object[]{"Off", 0};
     }
+
+    /** The file a step patches, null if none. */
+    static String patchTarget(String step) { int i = patchIndex(step); return i < 0 ? null : PATCHES[i][2]; }
 
     /** PATCHES index of a step name, -1 if none. */
     static int patchIndex(String step) {

@@ -13,7 +13,7 @@ KS_PASS="${KEYSTORE_PASS:-android}"
 KS_ALIAS="${KEYSTORE_ALIAS:-androiddebugkey}"
 COMMON="$(cd ../ccnc-common && pwd)"
 
-rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
+rm -rf build && mkdir -p build/res build/gen build/classes build/stubs build/assets/fonts
 cp -R "$COMMON/fonts/." build/assets/fonts/
 cp -R "$COMMON/assets/." build/assets/
 cp -R "$COMMON/assets-da/." build/assets/
@@ -26,11 +26,13 @@ cp -R "$COMMON/assets-da/." build/assets/
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 
+# Compile-only stubs of car framework classes (automotive.jar is on the car's boot class path): never dexed.
+[ -d src/stubs ] && javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 -bootclasspath "$PLATFORM" -d build/stubs $(find src/stubs -name '*.java')
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -bootclasspath "$PLATFORM" -classpath "$PLATFORM" \
+  -bootclasspath "$PLATFORM" -classpath "$PLATFORM:build/stubs" \
   -d build/classes $(find src/main/java "$COMMON/java" build/gen -name '*.java')
 
-"$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')
+"$BT/d8" --min-api 19 --release --lib "$PLATFORM" --classpath build/stubs --output build $(find build/classes -name '*.class')
 
 (cd build && zip -q -j unsigned.apk classes.dex)
 "$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk

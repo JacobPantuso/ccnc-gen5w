@@ -38,11 +38,21 @@ final class HkmcBackend implements Radio.Backend {
             // FM station on screen with "53.1" (#16). Once the car's own feed says which band plays, the other
             // band's status is ignored.
             boolean am = statusAm(s.mBand, s.mFrequency);
-            if (feedAm != null && am != feedAm) {
+            // The band the car just switched to (the driver's key, ccNC's own band change, the mode service) wins over
+            // the feed for a moment: the feed and the other band's status lag behind it (a 2023 EV6 kept AM 530 on
+            // screen, then FM couldn't be picked, because a stale FM feed hid every AM status).
+            Boolean want = wanted();
+            if (want != null && am != want) {
+                Log.i(TAG, "status band=" + s.mBand + " freq=" + s.mFrequency + " ignored: " + (want ? "AM" : "FM") + " was picked");
+                return;
+            }
+            if (want == null && feedAm != null && am != feedAm) {
                 Log.i(TAG, "status band=" + s.mBand + " freq=" + s.mFrequency + " ignored: " + (feedAm ? "AM" : "FM") + " is playing");
                 return;
             }
             if (!Radio.isAm(s.mBand) && am) s.mBand = Radio.AM1;   // an AM status with a band id this code didn't know
+            tunerAm = am;
+            if (s.mFrequency > 0) { if (am) lastAm = s.mFrequency; else lastFm = s.mFrequency; }
             boolean moved = s.mFrequency != state.frequency || s.mBand != state.band;
             state.live = true;
             state.band = s.mBand;
@@ -91,8 +101,37 @@ final class HkmcBackend implements Radio.Backend {
 
     HkmcBackend(Context ctx, StationArt art) { this.ctx = ctx; this.art = art; }
 
-    /** AM or FM as the car's own now-playing feed last said; null until it has. */
-    private Boolean feedAm;
+    /** AM or FM as the car's own now-playing feed last said; null until it has (and again after stop). */
+    private volatile Boolean feedAm;
+    /** The band {@link #follow} was told plays, until {@link #wantUntil} (uptime). */
+    private volatile boolean wantAm;
+    private volatile long wantUntil;
+    /** The last frequency each band reported, shown at once on a switch until the tuner's status arrives. */
+    private volatile int lastAm, lastFm;
+    /** The band of the last tuner status accepted: the band the tuner is on, for a preset's band change. */
+    private volatile boolean tunerAm;
+
+    private Boolean wanted() { return android.os.SystemClock.uptimeMillis() < wantUntil ? Boolean.valueOf(wantAm) : null; }
+
+    @Override public void follow(final boolean am, long holdMs) {
+        long until = android.os.SystemClock.uptimeMillis() + Math.max(0, holdMs);
+        boolean longer = am != wantAm || until > wantUntil;        // a shorter hold doesn't cut a key's hold short
+        wantAm = am;
+        if (longer) wantUntil = until;
+        ui.post(new Runnable() { @Override public void run() {
+            if (out != null) feedAm = am;   // after stop(), the next start waits for a fresh feed
+            if (statusAm(state.band, state.frequency) != am) {
+                state.band = am ? Radio.AM1 : Radio.FM1;
+                int f = am ? lastAm : lastFm;
+                state.frequency = f;
+                state.preset = 0; state.signal = 0; state.signalSeen = false;
+                state.albumArt = null; state.station = ""; state.text = "";
+                Log.i(TAG, "follow " + (am ? "AM" : "FM") + (f > 0 ? " " + f : ""));
+                emit();
+            }
+            if (mgr != null) try { mgr.requestRadioStatus(am ? Radio.AM1 : Radio.FM1, true); } catch (Throwable ignored) { }
+        } });
+    }
 
     /**
      * Whether a status is the AM tuner's: by its band id where that's one of the known ones, else by the frequency
@@ -114,16 +153,23 @@ final class HkmcBackend implements Radio.Backend {
             try {
                 float v = Float.parseFloat(String.valueOf(f).trim());
                 boolean am = mode != null && mode.toUpperCase(java.util.Locale.US).startsWith("AM");
+                Boolean want = wanted();
+                if (mode != null && want != null && am != want) return;   // the band before the switch: stale
+                // A feed of the other band than the mode service plays is stale too (it can keep coming after a switch).
+                if (mode != null && (feedAm == null || am != feedAm)) {
+                    int m = dev.ccnc.common.CarMedia.currentMode(ctx);
+                    if (dev.ccnc.common.CarMedia.isRadioMode(m) && (m == dev.ccnc.common.CarMedia.MODE_AM) != am) return;
+                }
                 state.feedFreq = am || v > 2000 ? Math.round(v) : Math.round(v * 100);
                 state.feedName = name.trim();
                 if (mode != null) {
-                    boolean was = feedAm != null && feedAm;
+                    Boolean was = feedAm;
                     feedAm = am;
                     // The screen still shows the other band's status: ask for the one playing.
                     if (mgr != null && state.live && statusAm(state.band, state.frequency) != am) {
                         try { mgr.requestRadioStatus(am ? Radio.AM1 : Radio.FM1, true); } catch (Throwable ignored) { }
                     }
-                    if (was != am) Log.i(TAG, "feed: " + (am ? "AM" : "FM") + " is playing");
+                    if (was == null || was != am) Log.i(TAG, "feed: " + (am ? "AM" : "FM") + " is playing");
                 }
                 emit();
             } catch (NumberFormatException ignored) { }
@@ -154,6 +200,7 @@ final class HkmcBackend implements Radio.Backend {
     }
 
     @Override public void stop() {
+        feedAm = null;      // the car may play another band by the next start: wait for a fresh feed
         if (mgr != null) {
             try { mgr.removeListener(listener); } catch (Throwable ignored) {}
             try { ctx.unregisterReceiver(feed); } catch (Throwable ignored) {}
@@ -179,8 +226,13 @@ final class HkmcBackend implements Radio.Backend {
     @Override public void selectPreset(Radio.Preset p) {
         if (mgr == null || p == null || p.isSxm()) return;
         try {
-            if (p.isAm() != Radio.isAm(state.band)) mgr.userChangeBand(p.isAm() ? Radio.AM1 : Radio.FM1);
-            mgr.directTune(Radio.raw(p.isAm(), p.value, state.frequency), false);
+            // The tuner's own band (the last status taken), not the band just asked for: a mode change alone may
+            // leave the tuner on the other band.
+            boolean nowAm = state.live ? tunerAm : Radio.isAm(state.band);
+            if (p.isAm() != nowAm || wanted() != null) mgr.userChangeBand(p.isAm() ? Radio.AM1 : Radio.FM1);
+            // The FM unit as the tuner last reported FM (an AM status on screen says nothing about it).
+            int sample = p.isAm() ? 0 : lastFm > 0 ? lastFm : nowAm ? 0 : state.frequency;
+            mgr.directTune(Radio.raw(p.isAm(), p.value, sample), false);
         } catch (Throwable t) { Log.w(TAG, "preset failed", t); }
     }
 

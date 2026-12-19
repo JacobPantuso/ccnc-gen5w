@@ -1,0 +1,32 @@
+; ccNC Voice: the app and its speech files (files/voice: the speech model and the ready-made replies, about 120 MB),
+; which ccNC Voice reads where NEMESIS keeps them (/data/nemesis/apps/ccnc.voice/files/voice: on /oem_data with
+; NEMESIS's storage feature, which scripts/pre.sh requires). Its own package, with its own version (mkvoice.sh), so
+; Voice's screens and training can be fixed without a ccNC release. It needs ccNC for Gen5W (ccnc.gen5w): ccNC Home
+; opens it with the steering wheel button, ccNC Setup turns it off (nemesis uninstall ccnc.voice). NEMESIS refuses to
+; uninstall ccNC while this is installed. The voice button's patch is Voice's own (below): installed = the button opens
+; ccNC Voice after NEMESIS's restart; uninstalled = NEMESIS takes the patch out, the car's own voice app has it back.
+[nemesis]
+version=1.2
+id=ccnc.voice
+name=ccNC Voice: English
+type=application
+package-version=@VERSION@
+favicon=icon.png
+short-desc="Offline voice control: climate, media, windows and more."
+detailed-desc="ccNC Voice for Gen5W, opened with the steering wheel voice button. Speech is recognised on the head unit; nothing is sent anywhere. Needs ccNC for Gen5W."
+os=any
+models=any
+depends=usb-handler@>=@NEMESIS_MIN@,ccnc.gen5w@>=@GEN5W_MIN@
+preinstall=scripts/pre.sh
+postinstall=scripts/post.sh
+preuninstall=scripts/preun.sh
+
+; The steering wheel voice button opens ccNC Voice: the stock voice app (HKMC_VoiceHandler.odex) no longer answers a
+; front-seat PTT press (its key handler's 0x108 case is taken out; rear PTT and every other key unchanged). ccNC Home
+; opens ccNC Voice on the button while this step's record says applied. Read at boot: NEMESIS's restart applies it.
+; A firmware it doesn't fit leaves the file stock (exit 10); Voice still installs.
+[patch.1]
+target=/system/app/HKMC_VoiceHandler.odex
+engine=exec
+tool=bin/lp-voicekey
+optional=1

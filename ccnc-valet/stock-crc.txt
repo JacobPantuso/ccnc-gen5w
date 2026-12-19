@@ -1,0 +1,11 @@
+# Stock HKMC_TAppVRM (CEEV.CAN 250818) CRC-32 of the entries the valet layouts need: entry crc.
+res/layout-hdpi/valet_mode_digital_key_screen_lock.xml 3d2654e7
+res/layout-hdpi/valet_mode_management_new.xml de7aa328
+res/layout-hdpi/valet_mode_screen_lock.xml a8f9b09c
+res/layout-w1280dp/valet_mode_digital_key_screen_lock.xml f5c0c6c2
+res/layout-w1280dp/valet_mode_management_new.xml 2b6b5e54
+res/layout-w1280dp/valet_mode_screen_lock.xml aa7635ea
+res/layout/valet_mode_digital_key_screen_lock.xml f5c0c6c2
+res/layout/valet_mode_management_new.xml a1dcfc4e
+res/layout/valet_mode_screen_lock.xml ceae21d9
+resources.arsc b8e784a1

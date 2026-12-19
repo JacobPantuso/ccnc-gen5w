@@ -40,7 +40,7 @@ final class AppRepo {
         Intent broadcast;
         /** A hidden app, shown greyed with a crossed-out eye after the other apps in edit mode; a tap shows it again. */
         boolean hiddenApp;
-        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip"); null for an app. */
+        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week"); null for an app. */
         String widget;
 
         Entry(ComponentName component, String label, Icons.Kind kind, Drawable appIcon) {
@@ -128,7 +128,7 @@ final class AppRepo {
                 label = l == null || l.toString().trim().isEmpty() ? ri.activityInfo.name : l.toString().trim();
                 if (label.startsWith("HKMC_")) label = label.substring(5);
                 kind = classify(pkg, ri.activityInfo.name, label);
-                art = Curated.iconFor(kind);
+                art = Curated.MOD_ICONS.containsKey(key) ? Curated.MOD_ICONS.get(key) : Curated.iconFor(kind);
             }
             // App icons for unknown apps, and the real CarPlay / Android Auto logos from the unit.
             Drawable icon = null;
@@ -136,7 +136,9 @@ final class AppRepo {
             if (icon == null && (kind == Icons.Kind.APP || kind == Icons.Kind.PROJECTION)) icon = ri.loadIcon(pm);
             Entry e = new Entry(cn, label, kind, icon);
             // One icon set on every card: apps without a ccNC icon get ccNC's generic one, not their own icon.
-            e.art = dev.ccnc.common.Art.icon(ctx, art != null ? art : kind == Icons.Kind.PROJECTION ? null : "themelayout");
+            // A curated ccNC app with no icon in the set (Automation) keeps its own, which is drawn in ccNC's style.
+            boolean own = card != null && art == null && kind == Icons.Kind.APP && icon != null;
+            e.art = own ? null : dev.ccnc.common.Art.icon(ctx, art != null ? art : kind == Icons.Kind.PROJECTION ? null : "themelayout");
             if (kind == Icons.Kind.SETTINGS && Build.TIME > 0 && pkg.equals("com.android.settings")) {
                 e.subtitle = "Updated " + new SimpleDateFormat("MM-dd-yyyy", Locale.US).format(new Date(Build.TIME));
             }
@@ -206,8 +208,10 @@ final class AppRepo {
             String label = l == null || l.toString().trim().isEmpty() ? cn.getPackageName() : l.toString().trim();
             Entry e = new Entry(cn, label, Icons.Kind.APP, ai.loadIcon(pm));
             // Their own icon, as the stock launcher shows them (HMG-API's tile uses the app's icon too): drawn like the
-            // CarPlay / Android Auto logos rather than replaced by ccNC's generic icon.
-            e.art = null;
+            // CarPlay / Android Auto logos rather than replaced by ccNC's generic icon. A few have a ccNC icon that
+            // follows the theme (Curated.MOD_ICONS); null if missing keeps their own.
+            String mod = Curated.MOD_ICONS.get(key);
+            e.art = mod == null ? null : dev.ccnc.common.Art.icon(ctx, mod);
             out.add(e);
             have.add(cn.getPackageName());
         }
@@ -251,16 +255,17 @@ final class AppRepo {
         out.add(e);
     }
 
-    /** The welcome page's cards, for the app pages too: hidden until the owner shows one (edit mode). */
+    /** The welcome page's cards, for the app pages too: hidden until the owner adds one (Add Widget in edit mode). */
     static final String[][] CARDS = {
-            {"dynamic", "Dynamic"}, {"weather", "Weather"}, {"phone", "Phone & Now Playing"}, {"ev", "EV Battery"}, {"trip", "Trip"}};
+            {"dynamic", "Dynamic"}, {"weather", "Weather"}, {"phone", "Phone & Now Playing"}, {"ev", "EV Battery"}, {"trip", "Trip"},
+            {"week", "Weekly Trips"}};
 
     static String cardKey(String kind) { return "dev.ccnc.home/card." + kind; }
 
     private void addCards(Set<String> hidden, boolean withHidden, List<Entry> out) {
-        boolean ev = installed(STOCK_EV_PKG) || installed(STOCK_PHEV_PKG);
+        boolean ev = isEv();
         for (String[] k : CARDS) {
-            if (k[0].equals("ev") && !ev) continue;   // battery: EVs and PHEVs only
+            if ((k[0].equals("ev") || k[0].equals("week")) && !ev) continue;   // battery and week: EVs and PHEVs only
             String key = cardKey(k[0]);
             if (!withHidden && hidden.contains(key)) continue;
             Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + k[0]), k[1], Icons.Kind.APP, null);
@@ -268,6 +273,9 @@ final class AppRepo {
             out.add(e);
         }
     }
+
+    /** An EV or PHEV (its firmware has the stock EV or PHEV app): the cards read from the car's EV data. */
+    boolean isEv() { return installed(STOCK_EV_PKG) || installed(STOCK_PHEV_PKG); }
 
     static Icons.Kind classify(String pkg, String cls, String label) {
         String p = (pkg + " " + cls).toLowerCase(Locale.US);
@@ -385,12 +393,18 @@ final class AppRepo {
     void setHidden(String key, boolean hide) {
         Set<String> h = chosen();
         Set<String> shown = new HashSet<String>(prefs().getStringSet("shown", Collections.<String>emptySet()));
-        if (hide) { h.add(key); shown.remove(key); } else { h.remove(key); shown.add(key); }
-        prefs().edit().putStringSet("hidden", h).putStringSet("shown", shown).apply();
+        Set<String> mine = new HashSet<String>(prefs().getStringSet("owner_hidden", Collections.<String>emptySet()));
+        if (hide) { h.add(key); shown.remove(key); mine.add(key); } else { h.remove(key); shown.add(key); mine.remove(key); }
+        prefs().edit().putStringSet("hidden", h).putStringSet("shown", shown).putStringSet("owner_hidden", mine).apply();
+    }
+
+    /** Hidden by the owner with \u2212 (not by a default): edit mode keeps offering it back, stock or not. */
+    boolean ownerHid(String key) {
+        return prefs().getStringSet("owner_hidden", Collections.<String>emptySet()).contains(key);
     }
 
     void reset() {
-        prefs().edit().remove("order").remove("hidden").remove("shown").remove("stacks").apply();
+        prefs().edit().remove("order").remove("hidden").remove("shown").remove("stacks").remove("owner_hidden").apply();
     }
 
     /** Stacks as {frontKey, backKey} pairs. A stack holds exactly two cards. */

@@ -28,6 +28,12 @@ public final class ProfileChip extends View implements Profiles.Listener {
     private String label = "";
     private Bitmap photo;
     private int loadSeq;
+    /** Every chip attached in this process: redrawn from fresh photos once ProfileCache's copy is brought up to date. */
+    private static final java.util.List<ProfileChip> live = new java.util.concurrent.CopyOnWriteArrayList<ProfileChip>();
+    private final Runnable chipShown = new Runnable() { @Override public void run() { invalidate(); } };
+
+    /** Main thread: every chip reads the profile again (ProfileCache.refresh() has just finished). */
+    public static void reloadAll() { for (ProfileChip c : live) c.onProfilesChanged(); }
 
     public ProfileChip(Activity activity) {
         super(activity);
@@ -63,12 +69,16 @@ public final class ProfileChip extends View implements Profiles.Listener {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         watch = Profiles.watch(a, this);
+        live.add(this);
+        StartupChooser.watchChip(chipShown);
         onProfilesChanged();
     }
 
     @Override protected void onDetachedFromWindow() {
         Profiles.unwatch(a, watch);
         watch = null;
+        live.remove(this);
+        StartupChooser.unwatchChip(chipShown);
         super.onDetachedFromWindow();
     }
 
@@ -95,6 +105,7 @@ public final class ProfileChip extends View implements Profiles.Listener {
     @Override public void setPressed(boolean p) { super.setPressed(p); invalidate(); }
 
     @Override protected void onDraw(Canvas c) {
+        if (StartupChooser.chipHeld()) return;   // the start-up chooser's profile is on its way here
         float h = getHeight(), cy = h / 2f, d = Math.min(36 * dp, h - 4 * dp), cx = 4 * dp + d / 2f;
         name.setTextSize(h < 40 * dp ? 14 * dp : 17 * dp);   // the slim status strip (Climate) is 32 dp tall
         if (isPressed()) {

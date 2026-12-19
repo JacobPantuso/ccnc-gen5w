@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Emulator-only test app (ccnc-valet/test/shot.sh): renders the patched valet layouts, day and night. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.ccnc.valetshot">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30" />
+    <application android:label="Valet Shot" android:hasCode="true">
+        <activity android:name=".Shot" android:exported="true" />
+    </application>
+</manifest>
