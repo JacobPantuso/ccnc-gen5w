@@ -448,12 +448,11 @@ final class EvView extends View {
         }
     }
 
-    /** q056 slider rows: 1080 x 40 bar (track #19242e, target #364350, current = highlight), title, current % and "(About N km)". */
+    /** q056 slider rows: 1080 x 40 bar (track #19242e, target #364350, current = highlight), title, and current %. */
     private void charging(Canvas c) {
         int soc = s.soc; // already in % (EvData.half)
         String[] title = {"AC Charger", "DC Charger"};
         int[] target = {s.targetSlow, s.targetQuick};
-        int[] dte = {s.dteSlow, s.dteQuick};
         for (int i = 0; i < 2; i++) {
             float x = 90f, y = 40f + i * 250f;
             txt(c, title[i], x, y + 32f, 32f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
@@ -496,7 +495,6 @@ final class EvView extends View {
                 c.drawCircle(X(hx + 47f), X(by + 20f), X(47f), p);
                 txt(c, target[i] + "%", hx + 47f, by + 31f, 28f, Palette.LIGHT ? 0xFFFFFFFF : 0xFF0B1117, Fonts.SEMIBOLD, Paint.Align.CENTER);
             }
-            if (dte[i] > 0) txt(c, "(About " + dte[i] + " " + (s.km() ? "km" : "mi") + ")", x, by + 90f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         }
         schedule(c, 1080f, 30f, 1830f - 1080f);
     }
