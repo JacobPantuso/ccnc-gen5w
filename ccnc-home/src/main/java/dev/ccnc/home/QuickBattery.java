@@ -24,6 +24,7 @@ import dev.ccnc.common.Notice;
 final class QuickBattery {
     interface Listener { void onBattery(); }
 
+    private static final String CONDITION_STATUS = "ev.condition_status";
     private static final String TAG = "ccncQuick", COMMAND = "dev.ccnc.action.VOICE_COMMAND",
             PERMISSION = "dev.ccnc.permission.VOICE", SETUP = "dev.ccnc.settings", OFFERED = "quick_battcond_offered";
     static final int OFF = 0, QUEUED = 1, ACTIVE = 2, UNKNOWN_C = Integer.MIN_VALUE;
@@ -58,7 +59,7 @@ final class QuickBattery {
     /** Asks Setup whether this car offers it (Home start-up and each panel opening), off the UI thread. */
     static void check(final Context c) {
         worker().post(new Runnable() { @Override public void run() {
-            Bundle b = ask(c.getApplicationContext(), "ev.condition_status", true, false, ANSWER_MS);
+            Bundle b = ask(c.getApplicationContext(), CONDITION_STATUS, true, false, ANSWER_MS);
             if (b == null || !b.containsKey("offered")) return;   // no answer: keep the last one
             boolean o = b.getBoolean("offered");
             if (o != offered(c)) Log.i(TAG, "battery conditioning widget " + (o ? "offered" : "not offered"));
@@ -99,7 +100,7 @@ final class QuickBattery {
     } };
 
     private void read(boolean full) {
-        Bundle b = ask(ctx, "ev.condition_status", full, true, ANSWER_MS);
+        Bundle b = ask(ctx, CONDITION_STATUS, full, true, ANSWER_MS);
         answered = true;
         if (b == null || b.getInt("code") != DONE || !b.containsKey("state")) {   // no (or a failed) answer: Unavailable
             state = -1; celsius = UNKNOWN_C; changed(); return;

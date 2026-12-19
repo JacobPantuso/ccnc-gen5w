@@ -59,7 +59,7 @@ def check_package(folder, want_id, sub=None, base=None, need_depends=True):
     # depends: usb-handler@>=<NEMESIS>, ids with an optional @>=<dotted> (a placeholder until the build), or !id
     deps = [d for d in n.get('depends', '').split(',') if d]
     for d in deps:
-        if not re.fullmatch(r'!?[a-z0-9-]+(\.[a-z0-9]+)*(@>=(@[A-Z0-9_]+@|[0-9]+(\.[0-9]+)*))?', d): err(p, 'depends entry %r' % d)
+        if not re.fullmatch(r'!?[a-z0-9-]+(\.[a-z0-9]+(?:-[a-z0-9]+)*)*(@>=(@[A-Z0-9_]+@|[0-9]+(\.[0-9]+)*))?', d): err(p, 'depends entry %r' % d)
     if need_depends and not any(d.startswith('usb-handler@>=') for d in deps): err(p, 'depends has no usb-handler@>= (the NEMESIS minimum)')
     # every script and tool the descriptor names is in the template, and every patch step is complete
     for k in ('preinstall', 'postinstall', 'preuninstall'):
@@ -143,9 +143,9 @@ for script, var in (('mkgen5w.sh', 'NEMESIS_MIN'), ('mkvoice.sh', 'GEN5W_MIN'), 
     v = default(os.path.join(G, script), var)
     if v is None or not DOTTED.fullmatch(v): err(os.path.join(G, script), '%s default is %r, not a dotted version' % (var, v))
 
-# a release branch (CI sets RELEASE_VERSION from release/<version>) must be a dotted version
+# CI also passes the name of the long-lived release/hmg-api integration branch.
 rv = os.environ.get('RELEASE_VERSION')
-if rv is not None and not DOTTED.fullmatch(rv): err(R, 'release branch version %r is not dotted numbers' % rv)
+if rv not in (None, "hmg-api") and not DOTTED.fullmatch(rv): err(R, 'release branch version %r is not dotted numbers' % rv)
 
 for e in errors: print('::error::' + e)
 print('check-packages: %s (%d languages)' % ('%d problems' % len(errors) if errors else 'ok', len(langs)))
