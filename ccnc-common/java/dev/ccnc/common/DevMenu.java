@@ -910,6 +910,9 @@ public final class DevMenu {
         if (lp.equals("unsupported")) return new Object[]{mounted ? "Not supported here (another package patches this file)" : "Not supported on this firmware", 0};
         if (lp.equals("error")) return new Object[]{"Patch tool error (see NEMESIS's log)", BAD};
         if (lp.equals("off")) return new Object[]{"Turned off in ccNC Setup", 0};
+        // ccNC Camera since 2.1.1.2: a window over stock's camera, no file patched; Setup's switch acts at once
+        if (lp.equals("window")) return SystemChanges.cameraWindow() ? new Object[]{"Active (window)", GOOD}
+                : new Object[]{"Turned off in ccNC Setup", 0};
         if (mounted) return new Object[]{"Patched by LivePatch (no ccNC record)", WARN};
         if (PATCHES[i][3].length() > 0 && PATCHES[i][3].equals(md5(path))) return new Object[]{"Active (1.x patch)", GOOD};
         return new Object[]{"Off", 0};
