@@ -18,7 +18,7 @@ import dev.ccnc.settings.api.Page;
 
 /**
  * General > ccNC System Changes: one switch per change ccNC makes to the car's own software (SystemChanges.STEPS),
- * all on by default. Switches that need a restart only mark the change; leaving the page ({@link #left}, called by
+ * all on by default (ccNC Camera starts off on a new install since 2.1.1.3). Switches that need a restart only mark the change; leaving the page ({@link #left}, called by
  * MainActivity) then asks to apply it: NEMESIS rebuilds ccNC's patched files where needed (a few minutes, nemesis
  * livepatch repair) and the restart puts them in use. "Later" keeps the marks, and leaving the page asks again.
  * Writes go through NEMESIS root, off the main thread; the page redraws when each one finishes.
@@ -74,6 +74,14 @@ public final class SystemChangesPage {
                         ask(host.activity(), "Uninstall ccNC Voice?", "Install it again from the NEMESIS Store.",
                                 "Cancel", "Uninstall",
                                 new Runnable() { @Override public void run() { save(host, s, false); } });
+                        return;
+                    }
+                    if (s.id.equals("camview") && on) {   // opt-in since 2.1.1.3: only after a yes
+                        host.refresh();
+                        ask(host.activity(), "Use ccNC Camera?",
+                                "It replaces the stock camera screen and may not work on every car.",
+                                "Cancel", "Turn On",
+                                new Runnable() { @Override public void run() { save(host, s, true); } });
                         return;
                     }
                     save(host, s, on);

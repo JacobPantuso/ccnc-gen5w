@@ -101,6 +101,13 @@ fi
 if [ -z "$before" ]; then
     r=$(home_choice clear); log "default home: $r"
 fi
+# ccNC Camera (its window over the stock camera screen) is opt-in since 2.1.1.3: a new install starts with it off, as
+# switched off in ccNC Setup (the stock camera app keeps ccNC's restyle). An update keeps the owner's choice.
+if [ -z "$before" ] || [ -n "$again" ]; then
+    mkdir -p "$LP_OFF" && chmod 755 "$LP_OFF" && echo off > "$LP_OFF/camview" && chmod 644 "$LP_OFF/camview" \
+        && log "ccNC Camera: off on a new install (opt-in in ccNC Setup)" \
+        || log "WARNING: couldn't switch ccNC Camera off on this new install; it starts on"
+fi
 
 # NEMESIS still has steps to do after this script (LivePatch's space check, its copy of the package, the patches). If
 # one fails it stops without removing the apps installed here, and preun.sh never runs. post.sh removes $INSTALLING;

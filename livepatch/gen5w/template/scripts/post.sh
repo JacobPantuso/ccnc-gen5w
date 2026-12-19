@@ -41,8 +41,9 @@ for s in $STEPS; do
 done
 
 # ccNC Camera (since 2.1.1.2): no camview patch; the camera screen is ccNC Camera's own window over the stock one,
-# on unless switched off in ccNC Setup (lp-off/camview, read by ccNC Camera at once, no rebuild). Always rewritten: an
-# older install's "applied" or "off" record would bring back the activity path or keep the window off for good.
+# on unless switched off in ccNC Setup (lp-off/camview, read by ccNC Camera at once, no rebuild; a new install
+# starts with it off since 2.1.1.3, see pre.sh). Always rewritten: an older install's "applied" or "off" record would
+# bring back the activity path or keep the window off for good.
 echo window > "$CCNC_DIR/livepatch/camview"
 chmod 644 "$CCNC_DIR/livepatch/camview"
 

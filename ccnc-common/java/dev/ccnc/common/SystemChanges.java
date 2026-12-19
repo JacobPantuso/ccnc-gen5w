@@ -159,7 +159,7 @@ public final class SystemChanges {
         catch (Throwable t) { return false; }
     }
 
-    /** What the owner asked for (on unless turned off). */
+    /** What the owner asked for (on unless turned off; ccNC Camera starts off on a new install, pre.sh). */
     public static boolean wanted(Context c, Step s) {
         if (s.kind == RUNTIME) {
             try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), runtimeKey(s.id))); }
