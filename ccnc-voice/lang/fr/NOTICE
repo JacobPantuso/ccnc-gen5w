@@ -1,0 +1,14 @@
+ccNC Voice's French pack (ccnc.voice.fr) carries the following. Their notices, as their licences ask.
+
+-------------------------------------------------------------------------------
+vosk-model-small-fr-0.22 (Alpha Cephei Inc., https://alphacephei.com/vosk/models), Apache License 2.0: the speech
+model in files/voice/vosk, unchanged; grammar.json beside it is ccNC's own.
+
+-------------------------------------------------------------------------------
+The spoken replies in files/voice/tts were made ahead of time with Kokoro v1.0 (hexgrad/Kokoro-82M), Apache License
+2.0, French voice "ff_siwis", through the ONNX export with 8-bit weights by thewh1teagle/kokoro-onnx (MIT licence,
+Copyright (c) 2025 thewh1teagle), and stored as sound; the model isn't part of the pack. How each sentence is said was
+written by espeak-ng (GPL-3.0) on the computer that built the pack; no part of espeak-ng is in the pack.
+
+The full text of the Apache License 2.0 follows.
+

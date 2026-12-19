@@ -36,7 +36,8 @@ Nothing is written to `/system`. The stock files stay byte for byte as shipped.
 
 ## If something goes wrong
 
-1. **The unit starts but something misbehaves:** uninstall ccNC for Gen5W in NEMESIS Manager and restart.
+1. **The unit starts but something misbehaves:** uninstall ccNC Voice (if installed), then ccNC for Gen5W, in
+   NEMESIS Manager and restart.
 2. **Android doesn't finish starting:** turn the car off and on. After a few failed starts NEMESIS boots stock
    by itself; then uninstall the package.
 3. **Still stuck:** insert a USB stick with an empty file named `NEMESIS.emergency` and restart.

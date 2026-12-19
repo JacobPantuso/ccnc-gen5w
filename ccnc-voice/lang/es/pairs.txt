@@ -1,0 +1,150 @@
+# Spanish (Latin American, informal "tú") for every VoiceText t(...) reply, keyed by the English text, for the
+# ccnc.voice.es pack. Draft for the generalised VoiceText (code "es"): to be checked by a native speaker.
+# Format: English <TAB> Spanish. Composed replies are given as Java expressions using the same variables as the
+# English one (marked "expr:"), with Spanish helper tables at the end.
+
+## ccnc-voice: VoiceOverlay, Windows, Act
+Speech recognition isn't available.	El reconocimiento de voz no está disponible.
+The microphone isn't available.	El micrófono no está disponible.
+I didn't catch that.	No te entendí.
+Voice needs the microphone.	Voice necesita el micrófono.
+Voice isn't available.	Voice no está disponible.
+The car needs to be on to move the windows.	El auto tiene que estar encendido para mover las ventanas.
+The back windows can only be moved with their switches.	Las ventanas de atrás solo se mueven con sus botones.
+Windows	Ventanas
+expr: "I couldn't open " + name(which) + "."	"No pude abrir " + nombre(which) + "."
+Closed	Cerradas
+Open	Abiertas
+I can't reach the windows.	No puedo controlar las ventanas.
+Sorry, I didn't catch that.	Perdón, no te entendí.
+Sorry, I can't help with that yet.	Perdón, todavía no puedo ayudarte con eso.
+Which colour would you like?	¿Qué color quieres?
+Where would you like to go?	¿A dónde quieres ir?
+Hi! What can I do?	¡Hola! ¿Qué puedo hacer?
+You're welcome.	De nada.
+Try “heat my seat”, “take me home” or “make the lights blue”.	Prueba con “calienta mi asiento”, “llévame a casa” o “pon las luces en azul”.
+Things to Try	Ejemplos
+Find a charger · What’s the weather · Next song	Busca un cargador · Qué tiempo hace · Siguiente canción
+expr: app + " didn't answer."	appEs(app) + " no respondió."
+expr: "That needs the latest ccNC " + app + "."	"Para eso se necesita la última versión de ccNC " + app + "."
+Done.	Listo.
+That didn't work.	No funcionó.
+Which app?	¿Qué aplicación?
+That app isn't installed.	Esa aplicación no está instalada.
+That didn't open.	No se abrió.
+You've arrived.	Llegaste.
+No route is set.	No hay ninguna ruta.
+The weather isn't available right now.	El pronóstico no está disponible ahora.
+
+## ccnc-climate VoiceReceiver
+Vehicle control is off in ccNC Climate.	El control del vehículo está desactivado en ccNC Climate.
+I can't change the rear temperature.	No puedo cambiar la temperatura de atrás.
+expr: "I've turned the " + whose(side) + "temperature " + (up ? "up" : "down") + (shown.isEmpty() ? "." : " to " + shown + ".")	(up ? "Subí" : "Bajé") + " la temperatura" + (side.equals("passenger") ? " del pasajero" : "") + (shown.isEmpty() ? "." : " a " + shown + ".")
+Warmer	Más calor
+Cooler	Más fresco
+This car's climate is set with its own buttons.	El clima de este auto se ajusta con sus propios botones.
+What temperature would you like?	¿Qué temperatura quieres?
+I couldn't read the car's temperature, so I didn't change it.	No pude leer la temperatura del auto, así que no la cambié.
+expr: "I've set the " + whose(side) + "temperature to " + shown + "."	"Puse la temperatura" + (side.equals("passenger") ? " del pasajero" : "") + " a " + shown + "."
+Temperature	Temperatura
+I've turned the A/C on.	Encendí el aire acondicionado.
+I've turned the A/C off.	Apagué el aire acondicionado.
+This car has one temperature for everyone.	Este auto tiene una sola temperatura para todos.
+I've turned on Sync. The passenger side follows yours.	Activé Sync. El lado del pasajero sigue al tuyo.
+I've turned off Sync.	Desactivé Sync.
+Sync	Sync
+This car doesn't have Driver Only.	Este auto no tiene Solo conductor.
+I've set the climate to the driver only.	Puse el clima solo para el conductor.
+I've turned off Driver Only.	Desactivé Solo conductor.
+Driver Only	Solo conductor
+I've turned the climate on, in Auto.	Encendí el clima en automático.
+I've turned the climate off.	Apagué el clima.
+Climate	Clima
+Off	Apagado
+I can't change the rear defroster.	No puedo cambiar el desempañador trasero.
+I've turned on the front defrost.	Encendí el desempañador delantero.
+I've turned off the front defrost.	Apagué el desempañador delantero.
+Front Defrost	Desempañador delantero
+Where would you like the air: face, feet or both?	¿A dónde quieres el aire: cara, pies o ambos?
+Where would you like the air instead?	¿A dónde quieres el aire entonces?
+expr: "I've set the air to " + (mode == 2 ? ... ) + "."	"Puse el aire " + (mode == 1 ? "a la cara" : mode == 2 ? "a la cara y a los pies" : mode == 3 ? "a los pies" : mode == 4 ? "a los pies y al parabrisas" : "al parabrisas") + "."
+Air Flow	Dirección del aire
+I've turned the fan up.	Subí el ventilador.
+I've turned the fan down.	Bajé el ventilador.
+Fan	Ventilador
+Up	Más
+Down	Menos
+The fan is already off.	El ventilador ya está apagado.
+Fan Speed	Ventilador
+expr: "I've set the fan speed to " + to + (endsAuto ? ", and turned off Auto." : ".")	"Puse el ventilador en " + to + (endsAuto ? " y apagué el modo automático." : ".")
+ of 8	 de 8
+I can't do that with the climate yet.	Todavía no puedo hacer eso con el clima.
+The car didn't take that.	El auto no lo aceptó.
+On	Encendido
+expr: (which.length > 1 ? "These seats don't" : "That seat doesn't") + " have " + what + "."	(which.length > 1 ? "Estos asientos no tienen " : "Ese asiento no tiene ") + (heat ? "calefacción" : "ventilación") + "."
+expr: seatName.replace(" seat", " Seat")	asiento (see seat tables below)
+Heat	Calefacción
+I've turned off your seat ventilation.	Apagué la ventilación de tu asiento.
+expr: "I've set your seat heat to " + level + "."	"Puse la calefacción de tu asiento en " + nivel(t) + "."
+I've turned off your seat heat.	Apagué la calefacción de tu asiento.
+expr: "I've turned your seat heat down to " + level + "."	"Bajé la calefacción de tu asiento al nivel " + nivel(t) + "."
+expr: "I've set your seat ventilation to " + level + "."	"Puse la ventilación de tu asiento en " + nivel(t) + "."
+Driver Seat	Asiento del conductor
+This car doesn't have a heated steering wheel.	Este auto no tiene volante con calefacción.
+I've turned on the heated steering wheel.	Encendí el volante con calefacción.
+I've turned off the heated steering wheel.	Apagué el volante con calefacción.
+Steering Wheel	Volante
+Driver & Passenger	Conductor y pasajero
+Passenger	Pasajero
+Both Sides	Ambos lados
+Driver	Conductor
+
+## ccnc-home VoiceReceiver (ambient light)
+The ambient light didn't answer.	La luz ambiental no respondió.
+This car's ambient light colour can't be changed here.	El color de la luz ambiental de este auto no se puede cambiar aquí.
+That colour isn't one of the car's.	El auto no tiene ese color.
+Ambient Light	Luz ambiental
+expr: "I've set the ambient light to " + o.text + "."	"Puse la luz ambiental en " + color(o.text) + "."
+
+## ccnc-navi VoiceReceiver
+The navigation app isn't available.	La navegación no está disponible.
+expr: (home ? "Home" : "Work") + " isn't set in ccNC Navigation."	(home ? "No hay casa guardada" : "No hay trabajo guardado") + " en ccNC Navigation."
+The route didn't start.	La ruta no empezó.
+Taking you home.	Te llevo a casa.
+Taking you to work.	Te llevo al trabajo.
+Home	Casa
+Work	Trabajo
+The map didn't open.	El mapa no se abrió.
+expr: "I'm searching for " + q + "."	"Estoy buscando " + q + "."
+I've cancelled the route.	Cancelé la ruta.
+I can't do that with navigation yet.	Todavía no puedo hacer eso con la navegación.
+I couldn't find a charger nearby.	No encontré ningún cargador cerca.
+expr: name = p.name.isEmpty() ? "the nearest charger" : p.name	nombre = p.name.isEmpty() ? "el cargador más cercano" : p.name
+expr: "Taking you to " + name + (d[0] != null ? ", " + d[0] + " away." : ".")	(p.name.isEmpty() ? "Te llevo al cargador más cercano" : "Te llevo a " + nombre) + (d[0] != null ? ", a " + d[0] + "." : ".")
+Charging Station	Estación de carga
+
+## ccnc-settings VoiceReceiver (battery conditioning)
+I've stopped battery preconditioning.	Detuve el preacondicionamiento de la batería.
+Battery preconditioning isn't on.	El preacondicionamiento de la batería no está activado.
+Battery preconditioning is already on.	El preacondicionamiento de la batería ya está activado.
+Battery conditioning mode is off in Setup.	El modo de acondicionamiento de la batería está desactivado en Setup.
+Turn the car on first.	Primero enciende el auto.
+I've requested the vehicle to enable preconditioning. It may take about 2 minutes to activate.	Le pedí al vehículo que active el preacondicionamiento. Puede tardar unos 2 minutos en activarse.
+Requested	Solicitado
+I can't do that with Setup yet.	Todavía no puedo hacer eso con Setup.
+Battery Conditioning	Acondicionamiento de la batería
+
+## helper tables (Spanish versions of appFr, Windows.nom, niveau, the seat names)
+appEs: Climate=El clima | Setup=Setup | Ambient Light=La luz ambiental | Navigation=La navegación
+Windows.nombre: DRIVER=tu ventana | PASSENGER=la ventana del pasajero | DRIVER|PASSENGER=las ventanas delanteras | REAR_LEFT|REAR_RIGHT=las ventanas de atrás | REAR_LEFT=la ventana trasera izquierda | REAR_RIGHT=la ventana trasera derecha | default=todas las ventanas
+Windows opening, as the English "Opening %s%s." / "Closing %s.": "Abriendo " + nombre + ("" | " un poco" | " a la mitad") + "." / "Cerrando " + nombre + "."
+Windows status card captions (Windows.caption): Driver=Conductor | Passenger=Pasajero | Front=Delanteras | Rear=Traseras | Rear Left=Trasera izquierda | Rear Right=Trasera derecha | All Windows=Todas las ventanas
+All the windows are open. (Windows.status, not in t())=Todas las ventanas están abiertas.
+I don't have an arrival time yet. (Act, not in t())=Todavía no tengo hora de llegada.
+Windows state, as "%s is/are open.": nombre (capitalised) + (one ? " está abierta." : " están abiertas.") ; All the windows are closed.=Todas las ventanas están cerradas. ; Some windows are open.=Hay ventanas abiertas.
+nivel: 3=alto | 2=medio | 1=bajo | 0=apagado
+seat card title (siege): both=Asientos delanteros | rear=Asientos traseros | passenger=Asiento del pasajero | driver=Asiento del conductor
+seat reply (as the French block at VoiceReceiver:415): de = both "de los asientos delanteros" | rear "de los asientos traseros" | passenger "del asiento del pasajero" | driver "de tu asiento"; qué = (heat ? "la calefacción " : "la ventilación ") + de; say = last == 0 ? "Apagué " + qué + "." : "Puse " + qué + " en " + nivel(last) + "."
+ambient colour names (color): Polar White=blanco polar | Moon White=blanco luna | Ice Blue=azul hielo | Ocean Blue=azul océano | Jade Green=verde jade | Orchid Green=verde orquídea | Freesia Yellow=amarillo fresia | Sunrise Red=rojo amanecer | Aurora Purple=morado aurora | Lightning Violet=violeta relámpago | Red=rojo | Orange=naranja | Yellow=amarillo | Green=verde | Blue=azul | Purple=morado | White=blanco | Pink=rosa
+time / date / ETA / weather pieces (Act.timeFr/etaFr/describeFr counterparts; a time piece already ends in "p. m.", so add no
+"." after it): "Son las|5:42 p. m." (1:xx: "Es la|1:05 p. m.") ; "Hoy es|lunes,|15 de diciembre." ; "Llegarás a las|5:42 p. m.|Faltan|12|kilómetros." ; "Hace|menos 2 grados.|Nublado.|Hay un 60 por ciento de probabilidad de lluvia." ; "Máxima de|5 grados." / "Mínima de|5 grados." ; "Mañana." ; conditions: Despejado, Algunas nubes, Nubes dispersas, Nublado, Nublado, despejando más tarde, Despejado, nublado más tarde, Chubascos, Lluvia, Lluvia, despejando más tarde, Nieve, Nieve, despejando más tarde, Aguanieve, Aguanieve, despejando más tarde, Tormentas, Neblina

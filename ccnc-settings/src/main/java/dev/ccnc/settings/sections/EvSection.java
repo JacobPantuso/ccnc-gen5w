@@ -3,8 +3,6 @@ package dev.ccnc.settings.sections;
 import android.content.Context;
 import android.util.Log;
 
-import java.lang.reflect.Method;
-
 import dev.ccnc.settings.api.Category;
 import dev.ccnc.settings.api.Fn;
 import dev.ccnc.settings.api.Page;
@@ -16,6 +14,13 @@ import dev.ccnc.settings.api.Section;
  * the stock EV3 app's own wording, built from its settings table and changed through its smart-control receiver
  * (buildFromStockTable). When the table can't be read the charge limits are shown read only from
  * HEVManager.getHEVStatus(TARGET_SOC_QUICK / TARGET_SOC_SLOW) (automotive.jar). No stock screen is opened.
+ *
+ * Max. % Charge is the exception: EV3's smart-control receiver answers its keys (40012 DC / 40013 AC) on GET but
+ * refuses them on SET ("not supported", result 3) on every EV3 build seen (Hyundai Ioniq 6 CEEV, Kia EV6 CVEV V016),
+ * so ccNC writes them as EV3's own screen does: HEVManager.setTargetSOCext(AC, DC, 255, 255) in 0.5 % units, 255 =
+ * leave as is (EV3 a/a/c: data 20 -> first argument, data 19 -> second; data 19 = HEV flag 0x23 TARGET_SOC_QUICK = DC,
+ * data 20 = 0x22 TARGET_SOC_SLOW = AC). The car's answer is read back from those flags (log tag ccncSetup, "ev: charge
+ * limit"); when it doesn't take the value a Notice says so. A firmware without setTargetSOCext shows them read only.
  */
 public final class EvSection extends Section {
     @Override public String classId() { return "com.android.settings.ev"; }
@@ -25,6 +30,9 @@ public final class EvSection extends Section {
     private static final String TAG = "ccncSetup";
     private static final String EV3 = "com.hkmc.daudio.app.ev3";
     private static final int TARGET_SOC_SLOW = 0x22, TARGET_SOC_QUICK = 0x23;  // HEVManager$HEVFlag
+
+    @Override public boolean ready(Context x) { return VehicleSectionUsm.ev(x).settled(); }
+    @Override public void prepare(Context x) { VehicleSectionUsm.ev(x).prepare(); }
 
     @Override public void build(Category c) {
         if (buildFromStockTable(c)) return;
@@ -65,7 +73,6 @@ public final class EvSection extends Section {
         java.util.List<VehicleSectionUsm.Node> menus = u.menus();
         if (menus.isEmpty()) return false;
         u.prefetch(menus);
-        if (!u.anyAnswer()) u.awaitFirstAnswers();
         final Context x = c.context();
         Context e = null;
         try { e = x.createPackageContext(EV3, 0); } catch (Throwable ignored) { }
@@ -77,15 +84,43 @@ public final class EvSection extends Section {
             if (u.visible(m).isEmpty()) continue;
             if (m.key == 0) items.addAll(u.visible(m)); else items.add(m);
         }
+        // Winter Mode is in the EV3 table but did nothing on an Ioniq 6 that has Battery Conditioning (the owner's finding):
+        // hidden there. On a car without Battery Conditioning (some Ioniq 5 firmware) it is the only battery heating: shown.
+        boolean hasCond = u.known(EvConditioning.KEY) == -2;   // no answer yet: keep it hidden, as before
+        for (VehicleSectionUsm.Node n : items) {
+            if (isConditioning(n)) hasCond = true;
+            else if (n.key < 10000) for (VehicleSectionUsm.Node k : u.visible(n)) if (isConditioning(k)) hasCond = true;
+        }
+        hideWinter = hasCond;
+        if (hasCond) for (java.util.Iterator<VehicleSectionUsm.Node> it = items.iterator(); it.hasNext(); ) if (isWinter(it.next())) it.remove();
         final java.util.List<java.util.List<VehicleSectionUsm.Node>> groups = new java.util.ArrayList<java.util.List<VehicleSectionUsm.Node>>();
         for (int i = 0; i < 4; i++) groups.add(new java.util.ArrayList<VehicleSectionUsm.Node>());
         for (VehicleSectionUsm.Node n : items) groups.get(group(n)).add(n);
         for (java.util.List<VehicleSectionUsm.Node> g : groups) sortByOrder(g);
 
+        // Battery Conditioning gets its own page, laid out like the stock EV screen (EvConditioning).
+        // The switch may be loose or the only row of its own menu (a menu with more in it stays as it is).
+        VehicleSectionUsm.Node cond = null;
+        for (VehicleSectionUsm.Node n : groups.get(1)) {
+            if (isConditioning(n)) { cond = n; groups.get(1).remove(n); break; }
+            java.util.List<VehicleSectionUsm.Node> kids = n.key < 10000 ? u.visible(n) : null;
+            if (kids != null && kids.size() == 1 && isConditioning(kids.get(0))) { cond = kids.get(0); groups.get(1).remove(n); break; }
+        }
+
         String[] titles = {"Charging", "Battery", "Driving", "More"};
         int tabs = 0;
         for (int gi = 0; gi < 4; gi++) {
             final java.util.List<VehicleSectionUsm.Node> g = groups.get(gi);
+            if (gi == 1 && cond != null) {
+                final int ck = cond.key;
+                final String ct = conditioningTitle(cond.text);
+                final String cmode = cond.text == null || cond.text.trim().isEmpty() ? "Battery Conditioning Mode" : cond.text.trim();
+                c.tab(ct, new Fn.Build() { @Override public void build(Page p) {
+                    p.guideImage(art(x, "ev_bg_conditioning_mode"));
+                    EvConditioning.build(p, u, ck, ct, cmode);
+                } });
+                tabs++;
+            }
             if (g.isEmpty()) continue;
             final int which = gi;
             c.tab(titles[gi], new Fn.Build() { @Override public void build(Page p) {
@@ -93,7 +128,10 @@ public final class EvSection extends Section {
                 p.guideImage(art(x, tabArt(u, which)));
                 boolean maxShown = false;
                 for (VehicleSectionUsm.Node n : g) {
-                    if ((n.key == 40012 || n.key == 40013) && !maxShown && maxTitle != null) { p.heading(maxTitle); maxShown = true; }
+                    if (n.key == DC || n.key == AC) {
+                        if (!maxShown && maxTitle != null) p.heading(maxTitle);
+                        maxShown = true;
+                    }
                     row(u, p, n);
                 }
             } });
@@ -101,6 +139,27 @@ public final class EvSection extends Section {
         }
         Log.i(TAG, "ev: " + tabs + " tabs, " + items.size() + " settings from the EV3 table");
         return tabs > 0;
+    }
+
+    /** The stock Battery Conditioning switch: key 30003, or a switch worded so (not Winter Mode). */
+    static boolean isConditioning(VehicleSectionUsm.Node n) {
+        if (n.key == EvConditioning.KEY) return true;
+        String t = n.text == null ? "" : n.text.toLowerCase(java.util.Locale.US);
+        return n.key >= 30000 && n.key < 40000 && t.contains("conditioning") && !t.contains("winter");
+    }
+
+    /** Set when the EV page is built: this car has Battery Conditioning, so Winter Mode rows are left out. */
+    private static volatile boolean hideWinter = true;
+
+    /** Winter Mode (key 30004, or a switch worded so): hidden when the car has Battery Conditioning. */
+    static boolean isWinter(VehicleSectionUsm.Node n) {
+        return n.key == 30004 || (n.text != null && n.text.toLowerCase(java.util.Locale.US).contains("winter"));
+    }
+
+    /** "Battery Conditioning Mode" -> "Battery Conditioning", as the stock EV screen titles it. */
+    static String conditioningTitle(String t) {
+        String s = t == null ? "" : t.replaceFirst("(?i)\\s+mode$", "").trim();
+        return s.length() > 0 ? s : "Battery Conditioning";
     }
 
     private static final int[] ORDER = {40012, 40013, 10002, 10007, 10008, 30003, 30004, 30006, 10010, 10009};
@@ -129,10 +188,10 @@ public final class EvSection extends Section {
         return ORDER.length + (int) n.id;   // the rest in table order, after the known ones
     }
 
-    /** The tab's guide picture: Charging the charger, Battery winter / conditioning, Driving the regeneration level. */
+    /** The tab's guide picture: Charging the charger, Battery conditioning, Driving the regeneration level. */
     private static String tabArt(VehicleSectionUsm u, int group) {
         if (group == 0) return "ev_bg_charger";
-        if (group == 1) return u.value(30004) == 1 ? "ev_bg_winter_mode" : "ev_bg_conditioning_mode";
+        if (group == 1) return hideWinter ? "ev_bg_conditioning_mode" : null;   // without conditioning: Winter Mode, no picture
         if (group == 2) { String r = optionArt(10010, u.value(10010)); return r != null ? r : "ev_bg_smart_regeneration_distance_02"; }
         return null;
     }
@@ -180,6 +239,7 @@ public final class EvSection extends Section {
 
     /** One setting: a switch (3xxxx), a choice of options (1xxxx, with its picture), a charge limit (4xxxx) or a menu. */
     private static void row(final VehicleSectionUsm u, Page p, final VehicleSectionUsm.Node n) {
+        if (hideWinter && isWinter(n)) return;
         final int k = n.key;
         final Context x = p.context();
         if (k >= 30000 && k < 40000) {
@@ -210,9 +270,16 @@ public final class EvSection extends Section {
                         for (VehicleSectionUsm.Node sn : subs) row(u, q, sn);
                     } });
         } else if (k >= 40000 && k < 50000) {
+            final int flag = k == DC ? TARGET_SOC_QUICK : k == AC ? TARGET_SOC_SLOW : -1;
+            if (flag < 0 || !canWriteLimits(x)) {
+                // read only: an unknown level, or a firmware without HEVManager.setTargetSOCext
+                int v = u.value(k);
+                p.info(n.text, v >= 50 && v <= 100 ? v + "%" : null);
+                return;
+            }
             p.choice(n.text, PCT,
-                    new Fn.Int() { @Override public int get() { int v = u.value(k); return v >= 50 && v <= 100 ? (v - 50) / 10 : -1; } },
-                    new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < PCT.length) u.set(k, 50 + i * 10); } });
+                    new Fn.Int() { @Override public int get() { int v = u.value(k); return v >= 50 && v <= 100 && v % 10 == 0 ? (v - 50) / 10 : -1; } },
+                    new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < PCT.length) writeLimit(x, u, k, flag, 50 + i * 10); } });
         } else if (k < 10000) {
             if (!u.visible(n).isEmpty())
                 p.drill(n.text, null, new Fn.Build() { @Override public void build(Page q) {
@@ -224,20 +291,64 @@ public final class EvSection extends Section {
         }
     }
 
-    /** Charge limit in %, as EV3 shows it (the car reports 0.5 % steps: 200 = 100 %), or null when not reported. */
+    /** Charge limit in %, as EV3 shows it, or null when not reported. */
     static String pct(Context x, int flag) {
-        try {
-            Class<?> c = Class.forName("com.hkmc.hev.HEVManager");
-            Object m = c.getConstructor(Context.class).newInstance(x);
-            Method g = c.getMethod("getHEVStatus", int.class);
-            int v = ((Number) g.invoke(m, flag)).intValue();
-            if (v > 100 && v <= 200) v /= 2;
-            Log.i(TAG, "ev: flag " + flag + " = " + v);
-            return v > 0 && v <= 100 ? v + "%" : null;
-        } catch (Throwable t) {
-            Log.w(TAG, "ev: HEVManager unavailable: " + t);
-            return null;
-        }
+        int v = limitNow(x, flag);
+        return v > 0 ? v + "%" : null;
+    }
+
+    static final int DC = 40012, AC = 40013;
+    private static final String HEV = "com.hkmc.hev.HEVManager";
+    /** Per flag: the latest write's number (a later write makes earlier checks stand down). */
+    private static final java.util.Map<Integer, Integer> wanted = new java.util.concurrent.ConcurrentHashMap<Integer, Integer>();
+    private static int writes;
+
+    static boolean canWriteLimits(Context x) { return dev.ccnc.settings.api.Car.hasMethod(dev.ccnc.settings.api.Car.manager(x, HEV), "setTargetSOCext"); }
+
+    /** The limit the car reports for TARGET_SOC_SLOW / _QUICK, in % (EV3: raw x 0.5, valid 50..100); -1 when not reported. */
+    static int limitNow(Context x, int flag) {
+        int raw = dev.ccnc.settings.api.Car.getInt(dev.ccnc.settings.api.Car.manager(x, HEV), "getHEVStatus", flag, -1);
+        float v = raw * 0.5f;
+        Log.i(TAG, "ev: flag " + flag + " = " + raw);
+        return v >= 50f && v <= 100f ? Math.round(v) : -1;
+    }
+
+    /** Max. % Charge as EV3 writes it: setTargetSOCext(AC, DC, 255, 255) in 0.5 % units; then read back twice. */
+    static void writeLimit(final Context x, final VehicleSectionUsm u, final int key, final int flag, final int pct) {
+        final int half = Math.round(pct / 0.5f);
+        int ac = flag == TARGET_SOC_SLOW ? half : 255, dc = flag == TARGET_SOC_QUICK ? half : 255;
+        boolean ok = dev.ccnc.settings.api.Car.invoke(dev.ccnc.settings.api.Car.manager(x, HEV), "setTargetSOCext",
+                new Class<?>[] { int.class, int.class, int.class, int.class }, ac, dc, 255, 255);
+        String which = flag == TARGET_SOC_QUICK ? "DC" : "AC";
+        Log.i(TAG, "ev: charge limit " + which + " -> " + pct + "%: setTargetSOCext(" + ac + ", " + dc + ", 255, 255) " + (ok ? "sent" : "failed"));
+        if (!ok) { dev.ccnc.common.Notice.warn(x, "Couldn't change the charge limit."); return; }
+        final int n = ++writes;
+        wanted.put(flag, n);
+        u.local(key, pct);
+        android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        h.postDelayed(check(x, u, key, flag, pct, n, which, false), 2500);
+        h.postDelayed(check(x, u, key, flag, pct, n, which, true), 7000);
+    }
+
+    private static Runnable check(final Context x, final VehicleSectionUsm u, final int key, final int flag, final int pct,
+                                  final int n, final String which, final boolean last) {
+        return new Runnable() { @Override public void run() {
+            Integer w = wanted.get(flag);
+            if (w == null || w != n) return;   // changed again since
+            int now = limitNow(x, flag);
+            if (now == pct) {
+                wanted.remove(flag);
+                Log.i(TAG, "ev: charge limit " + which + " now " + now + "% (confirmed)");
+                u.local(key, now);
+                u.reread(key);
+            } else if (last) {
+                wanted.remove(flag);
+                Log.w(TAG, "ev: charge limit " + which + " still " + now + "% after asking for " + pct + "%");
+                if (now > 0) u.local(key, now);
+                u.reread(key);
+                dev.ccnc.common.Notice.warn(x, "The car didn't accept the new charge limit.");
+            }
+        } };
     }
 
     static String str(Context e, String name) {

@@ -37,7 +37,6 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
 
     private SeatOverlay(Context app) {
         this.app = app;
-        dev.ccnc.common.Themes.apply(app); // shared ccNC theme, as MainActivity does
         wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
         view = new ClimateView(app, this, true);
         view.setOnTouchListener(new android.view.View.OnTouchListener() {   // any touch keeps it open another 10 s
@@ -58,14 +57,62 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         }
         openedAt = now;
         Log.i(TAG, "seat button: opening");
-        SeatOverlay o = new SeatOverlay(c.getApplicationContext());
+        Context app = c.getApplicationContext();
+        dev.ccnc.common.Themes.apply(app); // shared ccNC theme, as MainActivity does
+        // One popup per process, made again only when the theme or font changed: each press used to build a new view
+        // (and decode its pictures again) before anything was drawn.
+        SeatOverlay o = made;
+        if (o == null || madeFor != dev.ccnc.common.Palette.VERSION) {
+            o = new SeatOverlay(app);
+            made = o;
+            madeFor = dev.ccnc.common.Palette.VERSION;
+        }
         o.carPlayLent = launched;
         return o.show();
     }
 
     private static long openedAt;
+    private static SeatOverlay made;
+    private static int madeFor;
 
-    private boolean show() {
+    /** Makes the popup ahead of the first seat press (KeepWarm), on the main thread. */
+    static void prepare(Context c) {
+        if (made != null && madeFor == dev.ccnc.common.Palette.VERSION) return;
+        made = new SeatOverlay(c.getApplicationContext());
+        madeFor = dev.ccnc.common.Palette.VERSION;
+    }
+
+    /**
+     * Draws one invisible, untouchable copy of the popup for a frame, then removes it (KeepWarm, at start-up). A
+     * process's first window sets up its drawing (OpenGL, the pictures' textures): measured on the emulator, the first
+     * seat popup of a process took 150 ms to come up and the next ones 25-30 ms. A copy of its own, so a real seat
+     * press meanwhile is never in its way.
+     */
+    static void prime(Context c) {
+        final Context app = c.getApplicationContext();
+        final WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
+        final ClimateView v = new ClimateView(app, new ClimateView.Callback() {
+            @Override public void onChanged() { }
+            @Override public void onBack() { }
+        }, true);
+        Climate.State last = Climate.last;
+        v.setState(last != null ? last.copy() : new Climate.State(), last != null);
+        WindowManager.LayoutParams lp = params();
+        lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        lp.alpha = 0f;
+        try { wm.addView(v, lp); } catch (Throwable t) { Log.w(TAG, "prime", t); return; }
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable remove = new Runnable() {
+            @Override public void run() {
+                h.removeCallbacks(this);
+                try { if (v.getParent() != null) wm.removeView(v); } catch (Throwable ignored) { }
+            }
+        };
+        v.afterNextDraw(remove);       // once its first frame is drawn
+        h.postDelayed(remove, 2000);   // in any case
+    }
+
+    private static WindowManager.LayoutParams params() {
         WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                 // TYPE_SYSTEM_ALERT, not TYPE_SYSTEM_OVERLAY: on Android 4.4 a system overlay never receives touches,
@@ -76,6 +123,17 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
+        return lp;
+    }
+
+    private boolean show() {
+        WindowManager.LayoutParams lp = params();
+        // The first frame shows the car's last reading (its seats and their levels), not an empty layout that
+        // re-flows once the first reading comes in.
+        Climate.State last = Climate.last;
+        state = last != null ? last.copy() : new Climate.State();
+        view.setState(state, last != null);
+        view.showSeats();   // (closing it hid the popup in the view)
         try {
             wm.addView(view, lp);
         } catch (Throwable t) {
@@ -84,17 +142,40 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         }
         attached = true;
         shown = this;
+        source = datc;   // (an earlier open's demo was stopped when it closed)
+        vehicleState = null;
+        hold.clear();
+        hold.show(state);   // what is on screen now: a tap is what differs from it
+        started = false;
 
         control = app.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("vehicle_control", true);
+        datc.setScreenControl(app.getSharedPreferences("climate", Context.MODE_PRIVATE).getBoolean("screen_control", false));
+        // The car is asked once the popup's first frame is drawn: connecting and registering with the climate service
+        // (four calls) ran before it and held the popup back. A tap before then connects first (onChanged).
+        view.afterNextDraw(startSource);
+        ui.postDelayed(startSource, 400);   // in any case
+        bumpIdle();
+        return true;
+    }
+
+    /** The car's climate service has been asked for this open (startSource). */
+    private boolean started;
+    private final Runnable startSource = new Runnable() { @Override public void run() { startSource(); } };
+
+    private void startSource() {
+        ui.removeCallbacks(startSource);
+        if (started || !attached) return;
+        started = true;
+        long t0 = android.os.SystemClock.uptimeMillis();
         source.start(this);
         if (!source.isVehicle()) { // no DATC service (bench, emulator): interactive demo
             source.stop();
             source = new Climate.DemoSource();
             source.start(this);
         }
+        long now = android.os.SystemClock.uptimeMillis();
+        Log.i(TAG, "seat popup up " + (t0 - openedAt) + " ms after the press; car asked in " + (now - t0) + " ms");
         view.setState(state, source.isVehicle());
-        bumpIdle();
-        return true;
     }
 
     /** Closes by itself after this long without a touch, like the stock popup: it can never be left stuck on screen. */
@@ -115,7 +196,9 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         } catch (Throwable t) {
             Log.w(TAG, "remove", t);
         }
-        source.stop();
+        ui.removeCallbacks(startSource);
+        if (started) source.stop();
+        started = false;
         // The stock climate service told CarPlay "car popup opening" (setoempopupstatus.ACTIVE) when the seat button
         // was pressed, so CarPlay lent the screen to the car and went Home. On DISMISS CarPlay only gives the screen
         // back if the popup is still in front, if the app in front is the STOCK launcher (it checks the class name
@@ -129,25 +212,48 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
     /** As in MainActivity: when the hold runs out, the car's last reading goes back on screen without waiting. */
     private final Runnable resync = new Runnable() {
         @Override public void run() {
-            if (vehicleState != null && source.isVehicle() && hold.accept(vehicleState)) {
-                state = vehicleState.copy();
+            if (vehicleState != null && source.isVehicle()) {
+                state = hold.show(vehicleState.copy());
                 view.setState(state, true);
             }
         }
     };
 
     @Override public void onClimate(Climate.State s) {
-        if (source.isVehicle()) vehicleState = s.copy();
-        if (source.isVehicle() && !hold.accept(s)) return;   // a tap the car hasn't applied yet stays on screen
+        if (source.isVehicle()) {
+            // Until the car's status, setpoints and seats are all in, the rest of a reading is defaults: nothing on
+            // screen changes and nothing is sent from it (the last whole reading stays up).
+            if (!s.complete) {
+                // No earlier reading to show (the first press after start-up, before KeepWarm read the car): the seats
+                // as soon as they are read, for the eye only, rather than every seat off until the rest comes in.
+                if (s.seatsFresh && vehicleState == null && Climate.last == null) {
+                    state = hold.show(s);
+                    view.setState(state, true);
+                }
+                return;
+            }
+            vehicleState = s.copy();
+            Climate.last = s.copy();
+            state = hold.show(s);   // a tap the car hasn't applied yet stays on screen; the rest is the car's
+            view.setState(state, true);
+            return;
+        }
         state = s;
-        view.setState(state, source.isVehicle());
+        view.setState(state, false);
     }
 
     /** The popup changed {@link #state}. Same rules as MainActivity: controls the car unless Vehicle control was turned off. */
     @Override public void onChanged() {
         bumpIdle();
+        startSource();   // tapped before the car was asked: ask it now
         if (source.isVehicle()) {
-            if (control && vehicleState != null) {
+            if (control && vehicleState == null) {
+                // Before the car's first whole reading (about 0.1 s after opening) what is on screen may not be the
+                // car's (an old reading, or nothing yet): a tap from it could send the wrong level, so it is let go.
+                Climate.State back = hold.lastShown();
+                if (back != null) state = back;
+                Log.i(TAG, "tap before the car's first reading: not sent");
+            } else if (control && vehicleState != null) {
                 hold.tapped(state);
                 ui.removeCallbacks(resync);
                 ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);

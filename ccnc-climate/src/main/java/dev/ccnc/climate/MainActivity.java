@@ -27,6 +27,8 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     private TextView controlPill;
     private DatcSource datc;
     private boolean control; // vehicle control (saved; on unless the owner turned it off)
+    /** Screen Control (saved, off by default): front climate sent anyway on a car that says it uses its own buttons. */
+    private boolean screenControl;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -34,12 +36,16 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         datc = new DatcSource();
         source = datc;
         control = getSharedPreferences("climate", MODE_PRIVATE).getBoolean("vehicle_control", true);
+        screenControl = getSharedPreferences("climate", MODE_PRIVATE).getBoolean("screen_control", false);
+        datc.setScreenControl(screenControl);
 
         FrameLayout root = new FrameLayout(this);
         root.addView(new Bg(this), new FrameLayout.LayoutParams(-1, -1));
         // ccNC's climate page fills the whole 1920 x 720 screen and draws its own bottom bar,
         // so it gets a slim status strip (home, date, clock) instead of the usual title bar.
         panel = new ClimateView(this, this);
+        if (Climate.last != null) { state = Climate.last.copy(); panel.setState(state, true); }   // the car's last reading at once
+        hold.show(state);   // what is on screen now: a tap is what differs from it
         root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
         root.addView(Chrome.statusStrip(this), new FrameLayout.LayoutParams(-1, Palette.px(this, 32), Gravity.TOP));
         root.addView(sourceBar(), lpLongPress());
@@ -59,7 +65,8 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         super.onNewIntent(i);
         setIntent(i);
         String a = i == null ? null : i.getAction();
-        boolean inFront = resumed || android.os.SystemClock.uptimeMillis() - pausedAt < 500;
+        // (Not after Back: this screen went to the back on purpose, and the button should bring it up again.)
+        boolean inFront = resumed || !wentBack && android.os.SystemClock.uptimeMillis() - pausedAt < 500;
         if (inFront && (CLIMATE_BUTTON.equals(a) || CLIMATE_PANEL.equals(a))) {
             // The car's climate button again while this screen is showing: close, like the stock climate screen,
             // back to the app that was there before (CarPlay included: it gets its screen back).
@@ -79,7 +86,26 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     private boolean resumed;
     private long pausedAt;
 
-    @Override protected void onResume() { super.onResume(); resumed = true; }
+    @Override protected void onResume() { super.onResume(); resumed = true; wentBack = false; }
+
+    /** Back sent this screen to the back (onBack); cleared when it is in front again. */
+    private boolean wentBack;
+
+    /**
+     * Out of sight (another app in front, or home): the car's climate isn't read every 1.5 s for nothing. onStart starts
+     * the source again, which reads the car's state at once. Not in onPause: a new intent for the screen in front
+     * pauses it for a moment, and the panel would lose its readings each time.
+     */
+    private boolean sourceStopped;
+
+    @Override protected void onStart() { super.onStart(); if (sourceStopped) { sourceStopped = false; source.start(this); } }
+
+    @Override protected void onStop() {
+        source.stop();
+        sourceStopped = true;
+        vehicleState = null;   // the car's reading is taken afresh when it comes back (a tap waits for it)
+        super.onStop();
+    }
 
     @Override protected void onPause() { resumed = false; pausedAt = android.os.SystemClock.uptimeMillis(); super.onPause(); }
 
@@ -113,7 +139,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
      */
     private final Runnable resync = new Runnable() {
         @Override public void run() {
-            if (vehicleState != null && source.isVehicle() && hold.accept(vehicleState)) { state = vehicleState.copy(); render(); }
+            if (vehicleState != null && source.isVehicle()) { state = hold.show(vehicleState.copy()); render(); }
         }
     };
 
@@ -124,13 +150,19 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     }
 
     @Override public void onClimate(Climate.State s) {
-        if (source.isVehicle()) vehicleState = s.copy();
-        if (source.isVehicle() && !hold.accept(s)) {   // a tap the car hasn't applied yet stays on screen...
-            // ...but the AUTO level is always the car's (ccNC never guesses its next one)
-            if (state.autoStep != s.autoStep || state.autoLevels != s.autoLevels) {
-                state.autoStep = s.autoStep; state.autoLevels = s.autoLevels;
-                panel.setState(state, source.isVehicle());
+        if (source.isVehicle()) {
+            // Until the car's status, setpoints and seats are all in, the rest of a reading is defaults: nothing on
+            // screen changes and nothing is sent from it.
+            if (!s.complete) {
+                // No earlier reading on screen: the seats as soon as they are read, for the eye only.
+                if (s.seatsFresh && vehicleState == null && Climate.last == null) { state = hold.show(s); render(); }
+                return;
             }
+            vehicleState = s.copy();
+            Climate.last = s.copy();   // for the seat popup's first frame
+            // A tap the car hasn't applied yet stays on screen; the rest (the AUTO level included) is the car's.
+            state = hold.show(s);
+            render();
             return;
         }
         state = s;
@@ -140,7 +172,13 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     /** The panel changed {@link #state}. */
     @Override public void onChanged() {
         if (source.isVehicle()) {
-            if (control && vehicleState != null && !datc.supportsControl()) {
+            if (control && vehicleState == null) {
+                // Before the car's first whole reading (about 0.1 s after opening) what is on screen may not be the
+                // car's (an old reading, or nothing yet): a tap from it could send the wrong level, so it is let go.
+                Climate.State back = hold.lastShown();
+                if (back != null) state = back;
+                android.util.Log.i("ccncClimate", "tap before the car's first reading: not sent");
+            } else if (control && vehicleState != null && !datc.frontAllowed()) {
                 // Front climate set with the car's own buttons only (supportFrontClimateControl false, e.g. a 2020
                 // Grandeur IG): seats and the steering wheel still go through; the rest goes back to the car's reading.
                 Climate.State seats = vehicleState.copy();
@@ -153,7 +191,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 held(seats);
                 datc.sendChanges(vehicleState, seats);
                 state = seats;
-                if (frontTapped) dev.ccnc.common.Notice.show(this, "This car's climate is set with its own buttons. Seats can be changed here.");
+                if (frontTapped) dev.ccnc.common.Notice.show(this, "Climate is set with the car's buttons. Hold Home for Screen Control.");
             } else if (control && vehicleState != null) {
                 held(state);
                 datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
@@ -178,11 +216,8 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     }
 
     private void toggleControl() {
+        if (!datc.supportsControl()) { toggleScreenControl(); return; }
         if (control) { setControl(false); return; }
-        if (!datc.supportsControl()) {
-            dev.ccnc.common.Notice.warn(this, "This car doesn't allow climate control from the head unit");
-            return;
-        }
         new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_HOLO_DARK)
                 .setTitle("Control the car's climate?")
                 .setMessage("ccNC Climate will change the car's climate and seat settings when you tap them. "
@@ -191,6 +226,41 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 .setPositiveButton("Turn on", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); }
                 }).show();
+    }
+
+    /**
+     * The switch on a car that says its climate is set with its own buttons (supportFrontClimateControl 0). Seats
+     * still go through while Vehicle control is on; Screen Control sends the front climate too. Some of these cars
+     * carry the changes out (2022 Kona gas), some may ignore them: the screen then goes back to the car's reading.
+     */
+    private void toggleScreenControl() {
+        if (control && screenControl) {
+            setScreenControl(false);
+            dev.ccnc.common.Notice.show(this, "Screen Control off");
+            return;
+        }
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_HOLO_DARK)
+                .setTitle("Use Screen Control?")
+                .setMessage("This car's climate is normally set with its own buttons. ccNC Climate will send changes anyway.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Turn On", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); setScreenControl(true); }
+                });
+        // The third choice is the other state this car had before Screen Control: View Only, or Seats Only (seats and
+        // the steering wheel from the screen, the climate from the car's buttons).
+        if (control) b.setNeutralButton("View Only", new android.content.DialogInterface.OnClickListener() {
+            @Override public void onClick(android.content.DialogInterface d, int w) { setControl(false); setScreenControl(false); }
+        });
+        else b.setNeutralButton("Seats Only", new android.content.DialogInterface.OnClickListener() {
+            @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); setScreenControl(false); }
+        });
+        b.show();
+    }
+
+    private void setScreenControl(boolean on) {
+        screenControl = on;
+        getSharedPreferences("climate", MODE_PRIVATE).edit().putBoolean("screen_control", on).apply();
+        datc.setScreenControl(on);
     }
 
     private void setControl(boolean on) {
@@ -219,5 +289,16 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         return v;
     }
 
-    @Override public void onBack() { finish(); }
+    /**
+     * Back: out of sight, not closed. The next climate button then only brings this screen back (no new screen built,
+     * no new connection to the car); finishing it made every open build it again.
+     */
+    @Override public void onBack() {
+        panel.hideSeats();   // comes back as the plain climate screen
+        wentBack = true;
+        if (!moveTaskToBack(true)) finish();
+    }
+
+    /** The car's back key too. */
+    @Override public void onBackPressed() { onBack(); }
 }

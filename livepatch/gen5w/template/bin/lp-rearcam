@@ -1,0 +1,60 @@
+#!/system/bin/sh
+# NEMESIS LivePatch exec tool: lp-rearcam <in> <out>. Puts ccNC's look into a copy of the stock camera app
+# (HKMC_RearCamera.apk: the reverse, surround-view and parking-assist screens). Only images change:
+#   - the controls (camera-view button plate and selection glow, back, plus / minus, zoom, brightness bars, check
+#     boxes, radio buttons) and the camera settings screens' surfaces (page, list, popup card, bottom buttons, slider)
+#     in the ccNC style, day and night (files/rearcam/rearcam.list, made by ccnc-rearcam/build.sh);
+#   - the car pictures in the body colour chosen in ccNC Setup (/data/ccnc/rearcam/paint; none = stock white).
+# The odex, the manifest, resources.arsc, layouts, META-INF, text, the parking-assist frames and every warning, sensor
+# and state image keep their content (the parking-assist guide popup shares the restyled popup card and buttons); the camera picture itself comes from the camera module and isn't touched. A group
+# of control images goes in only when the stock entries have the same kind, size and 9-patch layout.
+# Exit 0: written; 10: turned off, nothing fits this build, or the tool failed: left stock. This step is only looks,
+# so a failure here leaves the app stock instead of stopping ccNC's install (the record says "error").
+# Revision 2 (NEMESIS caches by this script's md5: raise it when rearcam.jar or the art changes).
+in="$1"; out="$2"; step=rearcam
+mark() {
+    mkdir -p /data/ccnc/livepatch 2>/dev/null && chmod 755 /data/ccnc /data/ccnc/livepatch 2>/dev/null
+    echo "$2" > "/data/ccnc/livepatch/$1" 2>/dev/null && chmod 644 "/data/ccnc/livepatch/$1" 2>/dev/null
+    return 0
+}
+# Turned off in ccNC Setup (/data/ccnc/lp-off/rearcam): the app passes through stock.
+if [ -e "${CCNC_LP_OFF:-/data/ccnc/lp-off}/$step" ]; then
+    mark $step off; mark $step.paint stock
+    echo "lp-rearcam: turned off in ccNC Setup; left stock"; exit 10
+fi
+# The body colour: a name Setup writes; anything else is stock.
+paint=stock
+[ -r /data/ccnc/rearcam/paint ] && read paint < /data/ccnc/rearcam/paint
+case "$paint" in black|grey|silver|red|blue|teal|green|gold) ;; *) paint=stock ;; esac
+# Any failure: leave the app stock (exit 10) so ccNC's install and Setup's Apply carry on.
+fail() { rm -f "$out"; mark $step error; mark $step.paint "$paint"; echo "lp-rearcam: $1; the camera app is left stock"; exit 10; }
+L=files/rearcam/rearcam.list
+[ -s files/rearcam.jar ] || fail "missing files/rearcam.jar"
+[ -s "$L" ] || fail "missing $L"
+[ -r "$in" ] || fail "cannot read $in"
+# dalvikvm, not app_process (NEMESIS and HMG-API both wrap app_process), as lp-welcome does.
+D=$PWD/lpr-dalvik
+mkdir -p "$D/dalvik-cache" || fail "cannot make $D"
+if [ -z "$BOOTCLASSPATH" ]; then
+    while read a b c; do
+        [ "$a" = export ] && [ "$b" = BOOTCLASSPATH ] && BOOTCLASSPATH="$c"
+    done < /init.environ.rc
+fi
+[ -n "$BOOTCLASSPATH" ] || fail "no BOOTCLASSPATH"
+export BOOTCLASSPATH ANDROID_DATA="$D" ANDROID_ROOT=/system
+rm -f "$out"
+/system/bin/dalvikvm -Xmx96m -cp files/rearcam.jar dev.ccnc.rearcam.Skin "$L" "$paint" "$in" "$out" > "$D.log" 2>&1
+rc=$?
+msg=""
+while read line; do msg="$line"; done < "$D.log"
+rm -rf "$D" "$D.log"
+case $rc in
+0) [ -s "$out" ] && { mark $step applied; mark $step.paint "$paint"; echo "lp-rearcam: $msg"; exit 0; }
+   fail "no output written" ;;
+10) rm -f "$out"
+   # rearcam.paint: the colour this result was built for, so Setup doesn't ask to apply it again
+   case $msg in already*) mark $step applied ;; *) mark $step unsupported ;; esac
+   mark $step.paint "$paint"
+   echo "lp-rearcam: $msg; left as it is"; exit 10 ;;
+esac
+fail "tool error $rc ($msg)"

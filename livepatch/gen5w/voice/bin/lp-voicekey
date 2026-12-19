@@ -1,0 +1,44 @@
+#!/system/bin/sh
+# NEMESIS LivePatch exec tool: lp-voicekey <in> <out>. The steering wheel voice button opens ccNC Voice: the stock voice
+# app (HKMC_VoiceHandler.odex) no longer answers a front-seat PTT press (its key handler's 0x108 case is taken out; rear
+# PTT and every other key unchanged); ccNC Home takes the press while this step's record says applied. ccNC's DexPatch
+# (files/ccnc-lp.jar, the ccNC package's tool) in voicekey mode, the same bytes the ccNC package made before 2.1.1.
+# LivePatch runs it as root from the package folder while it prepares the install, before the files are copied and
+# the app installed (it doesn't need the app). Uninstalling ccNC Voice takes the patch out (NEMESIS re-ports the file
+# without this step) at the restart NEMESIS asks for.
+# Exit 0: <out> written; 10: leave <in> as it is (already patched, e.g. by an older ccNC with its own voicekey step, or
+# this firmware doesn't fit: Voice still installs and the button stays the car's); anything else stops the install.
+# The output depends only on <in>. Head-unit shell rules: mksh + toolbox, no sed/awk/head/tail/cut/tr/printf.
+# Patcher revision 1. NEMESIS's cache key has this script's md5 but not files/ccnc-lp.jar's: raise the number
+# whenever DexPatch's voicekey output changes, or a reinstall of the same version reuses the old patched file.
+in="$1"; out="$2"
+# Result for ccNC (Home's VoiceKey, the developer menu): /data/ccnc/livepatch/voicekey = applied | unsupported | error
+# (CCNC_LP_DIR and DALVIKVM only change for the host tests in livepatch/tool/offline-test.sh)
+LPD=${CCNC_LP_DIR:-/data/ccnc/livepatch}
+mark() {
+    mkdir -p "$LPD" 2>/dev/null && chmod 755 "${LPD%/*}" "$LPD" 2>/dev/null
+    echo "$1" > "$LPD/voicekey" 2>/dev/null && chmod 644 "$LPD/voicekey" 2>/dev/null
+    return 0
+}
+[ -s files/ccnc-lp.jar ] || { echo "lp-voicekey: missing files/ccnc-lp.jar"; exit 1; }
+[ -r "$in" ] || { echo "lp-voicekey: cannot read $in"; exit 1; }
+# dalvikvm needs a writable dalvik-cache for the tool's own jar (never /data/dalvik-cache)
+D=$PWD/lp-dalvik
+mkdir -p "$D/dalvik-cache" || { echo "lp-voicekey: cannot make $D"; exit 1; }
+if [ -z "${BOOTCLASSPATH:-}" ]; then
+    while read a b c; do
+        [ "$a" = export ] && [ "$b" = BOOTCLASSPATH ] && BOOTCLASSPATH="$c"
+    done < /init.environ.rc
+fi
+[ -n "$BOOTCLASSPATH" ] || { echo "lp-voicekey: no BOOTCLASSPATH"; exit 1; }
+export BOOTCLASSPATH ANDROID_DATA="$D" ANDROID_ROOT=/system
+rm -f "$out"
+${DALVIKVM:-/system/bin/dalvikvm} -Xmx96m -cp files/ccnc-lp.jar ccnc.lp.DexPatch voicekey "$in" "$out"
+rc=$?
+rm -rf "$D"
+case $rc in
+0)  [ -s "$out" ] || { mark error; echo "lp-voicekey: wrote nothing"; exit 1; }; mark applied; exit 0 ;;
+10) rm -f "$out"; mark applied; exit 10 ;;
+1)  rm -f "$out"; mark unsupported; echo "lp-voicekey: doesn't fit this firmware; left stock"; exit 10 ;;
+*)  rm -f "$out"; mark error; echo "lp-voicekey: failed (tool error $rc); install stopped, nothing changed"; exit 1 ;;
+esac

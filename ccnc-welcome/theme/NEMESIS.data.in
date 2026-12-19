@@ -11,7 +11,7 @@ detailed-desc="Plays the ccNC theme @NAME@'s video when the head unit starts, in
 os=any
 models=any
 
-[patch.0]
+[patch.1]
 target=/system/app/WelcomeGoodbye.apk
 engine=exec
 tool=bin/lp-themevideo

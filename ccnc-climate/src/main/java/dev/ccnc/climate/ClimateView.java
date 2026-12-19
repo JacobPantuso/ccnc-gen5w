@@ -47,7 +47,7 @@ final class ClimateView extends View {
     private boolean popup, seatPopup;
 
     /** Opens the ccNC seat heat/vent popup (also what the car's seat buttons open). */
-    void showSeats() { seatPopup = true; popup = false; invalidate(); }
+    void showSeats() { seatPopup = true; popup = false; down = null; invalidate(); }   // (a touch cut off by a close is gone)
 
     void hideSeats() { seatPopup = false; popup = false; invalidate(); }
 
@@ -86,8 +86,11 @@ final class ClimateView extends View {
         warmSeatArt(c.getApplicationContext());
     }
 
-    /** Theme the seat art was last warmed for (null = not yet). */
-    private static Boolean warmed;
+    /** Loads the climate screen's and seat popup's pictures and fonts ahead of time (KeepWarm), in the background. */
+    static void warm(Context c) { warmSeatArt(c.getApplicationContext()); }
+
+    /** Palette.VERSION the art was last warmed for (null = not yet). */
+    private static Integer warmed;
 
     /**
      * Decodes the seat popup's art on a background thread as soon as a climate screen is made. Each seat level has its
@@ -96,11 +99,15 @@ final class ClimateView extends View {
      * to answer. Art.load and Art.ink are synchronized, and so is {@link #lightSeat}.
      */
     private static void warmSeatArt(final Context app) {
-        final boolean light = Palette.LIGHT;
-        if (warmed != null && warmed == light) return;
-        warmed = light;
+        final int version = Palette.VERSION;
+        if (warmed != null && warmed == version) return;
+        final boolean again = warmed != null;
+        warmed = version;
         new Thread(new Runnable() { @Override public void run() {
             long t0 = android.os.SystemClock.uptimeMillis();
+            // The theme changed: this process now stays running (KeepWarm), so the old theme's pictures (its wallpaper,
+            // the recoloured copies) are let go instead of piling up. The climate pictures themselves stay loaded.
+            if (again) { Art.flushExcept("ccnc/climate/"); synchronized (lightSeats) { lightSeats.clear(); } }
             String[] who = {"driver", "passenger"};
             for (String w : who) {
                 artFor(app, "set_bg_" + w + "_seat");
@@ -110,8 +117,21 @@ final class ClimateView extends View {
                     "clm_ic_seat_heat_l", "clm_ic_seat_heat_r", "clm_ic_seat_vent_l", "clm_ic_seat_vent_r",
                     "clm_ic_toggle_01", "clm_ic_toggle_01_s", "clm_ic_toggle_02", "clm_ic_toggle_02_s",
                     "clm_ic_toggle_03", "clm_ic_toggle_03_s", "clm_ic_toggle_02_r", "clm_ic_toggle_02_r_s",
-                    "clm_ic_toggle_03_r", "clm_ic_toggle_03_r_s", "cli_bg_seat"}) artFor(app, n);
-            android.util.Log.i("ccncSeats", "seat art ready in " + (android.os.SystemClock.uptimeMillis() - t0) + " ms");
+                    "clm_ic_toggle_03_r", "clm_ic_toggle_03_r_s", "cli_bg_seat", "clm_ic_close",
+                    // the climate screen's own
+                    "clm_bg_wind_top", "clm_bg_wind_mid", "clm_bg_wind_bot", "clm_ic_divider_h", "clm_ic_divider_w",
+                    "clm_bg_pop_fan", "clm_ic_pop_fan_02_off", "clm_ic_pop_fan_02_down", "clm_ic_pop_fan_02_up",
+                    "clm_ic_up_red", "clm_ic_down_blue", "clm_bg_set_polygon", "clm_ic_seat_on", "clm_ic_seat_off",
+                    "clm_ic_defog_on", "clm_ic_defog_off", "clm_ic_air_mid_on", "clm_ic_air_mid_off",
+                    "clm_ic_air_bot_on", "clm_ic_air_bot_off"}) artFor(app, n);
+            for (String n : new String[] {"clm_btn_toggle_", "clm_btn_toggle01_", "clm_btn_toggle02_"}) {
+                indicatorArt(app, n + "on");
+                indicatorArt(app, n + "off");
+            }
+            Art.ink(Art.chrome(app, "back"));
+            Fonts.get(app, Fonts.REGULAR);
+            Fonts.get(app, Fonts.SEMIBOLD);
+            android.util.Log.i("ccncSeats", "climate art ready in " + (android.os.SystemClock.uptimeMillis() - t0) + " ms");
         } }, "ccncSeatArt").start();
     }
 
@@ -243,7 +263,27 @@ final class ClimateView extends View {
 
     private void hit(RectF b, boolean change, Runnable run) { hits.add(new Hit(b, run, change)); }
 
-    private boolean pressed(RectF b) { return down != null && down.box.equals(b); }
+    private boolean pressed(RectF b) {
+        boolean p = down != null && down.box.equals(b);
+        if (p) pressDrawn = true;
+        return p;
+    }
+
+    /** This frame's control drew its own pressed look (pressed()); else {@link #drawPress} draws one over it. */
+    private boolean pressDrawn;
+
+    /**
+     * Pressed feedback for every control, the moment the finger is down. Only a few had a pressed look of their own
+     * (back, seats, close, air flow, the seat popup's tiles); the rest (fan, temperatures, A/C, AUTO, OFF, SYNC...)
+     * showed nothing until the finger was lifted, so a tap felt late. The dim layer and the popup panel (taps that do
+     * nothing or close) get none.
+     */
+    private void drawPress(Canvas c) {
+        Hit h = down;
+        if (h == null || pressDrawn || h.box.width() > getWidth() * 0.5f) return;
+        fill.setColor(Palette.PRESS);
+        c.drawRoundRect(h.box, 20f * k, 20f * k, fill);
+    }
 
     // ---- ccNC air-flow mode numbers <-> our mode ----
 
@@ -277,6 +317,22 @@ final class ClimateView extends View {
     // ---- the screen ----
 
     @Override protected void onDraw(Canvas c) {
+        pressDrawn = false;
+        drawScreen(c);
+        drawPress(c);
+        Runnable r = afterDraw;
+        if (r != null) { afterDraw = null; post(r); }
+    }
+
+    private Runnable afterDraw;
+
+    /**
+     * Runs {@code r} once this view has really been drawn (posted from its next onDraw). A frame callback is too early on
+     * Android 4.4: a new window's first layout pass draws nothing, the drawing comes a pass later.
+     */
+    void afterNextDraw(Runnable r) { afterDraw = r; invalidate(); }
+
+    private void drawScreen(Canvas c) {
         hits.clear();
         k = Math.min(getWidth() / DW, getHeight() / DH);
         ox = (getWidth() - DW * k) / 2f;
@@ -678,23 +734,35 @@ final class ClimateView extends View {
             s.driverOnly = !s.driverOnly; } });
     }
 
-    private final java.util.HashMap<String, Bitmap> ind = new java.util.HashMap<String, Bitmap>();
+    /** The indicator bars, decoded once per process (they were decoded again inside onDraw by every new screen). */
+    private static final java.util.HashMap<String, Bitmap> ind = new java.util.HashMap<String, Bitmap>();
+
+    private static Bitmap indicatorArt(Context c, String n) {
+        synchronized (ind) {
+            Bitmap b = ind.get(n);
+            if (b != null) return b;
+            java.io.InputStream in = null;
+            try {
+                in = c.getAssets().open("ccnc/climate/" + n + ".9.png");
+                Bitmap raw = android.graphics.BitmapFactory.decodeStream(in);
+                b = Bitmap.createBitmap(raw, 1, 1, raw.getWidth() - 2, raw.getHeight() - 2);
+            } catch (Exception e) {
+                return null;
+            } finally {
+                if (in != null) try { in.close(); } catch (java.io.IOException ignored) { }
+            }
+            ind.put(n, b);
+            return b;
+        }
+    }
 
     /** ccNC's toggle indicator art (9-patch, 1px guide border cropped), drawn w x 5. */
     private void indicator(Canvas c, float l, float t, float w, boolean on, boolean seat) { indicator(c, l, t, w, on, seat, false); }
 
     private void indicator(Canvas c, float l, float t, float w, boolean on, boolean seat, boolean cool) {
         String n = (seat ? (cool ? "clm_btn_toggle02_" : "clm_btn_toggle01_") : "clm_btn_toggle_") + (on ? "on" : "off");
-        Bitmap b = ind.get(n);
-        if (b == null) {
-            try {
-                java.io.InputStream in = getContext().getAssets().open("ccnc/climate/" + n + ".9.png");
-                Bitmap raw = android.graphics.BitmapFactory.decodeStream(in);
-                in.close();
-                b = Bitmap.createBitmap(raw, 1, 1, raw.getWidth() - 2, raw.getHeight() - 2);
-            } catch (Exception e) { return; }
-            ind.put(n, b);
-        }
+        Bitmap b = indicatorArt(getContext(), n);
+        if (b == null) return;
         r.set(ox + l * k, oy + t * k, ox + (l + w) * k, oy + (t + 5f) * k);
         if (Palette.LIGHT && !on) { // the off art is a dark grey bar: reads as "on" against a light background
             fill.setColor(gaugeOff());

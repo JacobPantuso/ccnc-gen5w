@@ -1,0 +1,21 @@
+; A ccNC Voice language pack: files only (files/voice: the speech model with ccNC's grammar, the brain and the
+; ready-made replies, about @SIZE_MB@ MB), which ccNC Voice reads where NEMESIS keeps them
+; (/data/nemesis/apps/ccnc.voice.@LANG@/files/voice; on /oem_data with NEMESIS's storage feature, which scripts/pre.sh
+; requires). ccNC Voice speaks this language when the head unit's language is set to it and this is installed, and
+; English otherwise. Built by mkvoicelang.sh. NEMESIS refuses to uninstall ccNC Voice while this is installed; ccNC
+; Setup's ccNC Voice switch takes the packs out first.
+[nemesis]
+version=1.2
+id=ccnc.voice.@LANG@
+name=@NAME@
+type=application
+package-version=@VERSION@
+favicon=icon.png
+short-desc="@SHORT@"
+detailed-desc="@DETAILED@"
+os=any
+models=any
+depends=usb-handler@>=@NEMESIS_MIN@,ccnc.voice@>=@VOICE_MIN@
+preinstall=scripts/pre.sh
+postinstall=scripts/post.sh
+preuninstall=scripts/preun.sh

@@ -22,7 +22,10 @@ import java.util.Set;
  * radio (HKMC_RadioNA) keeps its 40 favourites in its own process (RadioManager.mPresetItemList) and only mirrors
  * them to its database, rewriting all 40 rows from memory whenever anything changes; it exports no call, intent
  * or binder command that adds or removes one (IRemoteRadioService.sendCommand only does seek / tune / preset
- * up-down). So ccNC can't change the stock list, but it can read it: the stock app's provider
+ * up-down). Its provider rejects insert and delete on presets; an update is never read back into the stock app's
+ * memory (it reads the table once, when its process starts) and is overwritten by its next save. The only reload
+ * is its backup-restore broadcast, which replaces its whole database. So ccNC doesn't change the stock list, but
+ * it can read it: the stock app's provider
  * (content://com.hkmc.av.app.radiona/presets, exported) is imported on every start, so favourites saved in the
  * stock radio show up here too. A stock favourite removed in ccNC is remembered and not imported again.
  */
@@ -92,10 +95,12 @@ final class Favorites {
      */
     boolean importStock(Context c) {
         List<Radio.Preset> stock = new ArrayList<Radio.Preset>();
+        int rows = -1;
         Cursor q = null;
         try {
             q = c.getContentResolver().query(STOCK, null, null, null, "preset_no");
-            if (q == null) return false;
+            if (q == null) { Log.i(TAG, "stock favourites: no answer from the stock radio"); return false; }
+            rows = q.getCount();
             int cb = q.getColumnIndex("band"), cf = q.getColumnIndex("frequency"), cn = q.getColumnIndex("rbds_ps_name"), cp = q.getColumnIndex("preset_no");
             while (q.moveToNext()) {
                 int band = q.getInt(cb), no = cp >= 0 ? q.getInt(cp) : 0;
@@ -133,7 +138,8 @@ final class Favorites {
             }
             if (changed) save();
         }
-        Log.i(TAG, "stock favourites: " + stock.size() + " read" + (changed ? ", list updated" : ""));
+        // The stock table always has 40 rows (empty slots are band / frequency 0): "0 of 40" means no stock favourites.
+        Log.i(TAG, "stock favourites: " + stock.size() + " of " + rows + " rows" + (changed ? ", list updated" : ""));
         return changed;
     }
 

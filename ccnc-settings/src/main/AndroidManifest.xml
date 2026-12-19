@@ -15,6 +15,10 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_STATE" />
+    <!-- ccNC Voice's commands (battery conditioning): only ccNC apps may send them. Declared here too, as in Climate:
+         on Android 4.4 a permission only declared by an app installed later isn't granted. -->
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
     <!-- Native settings pages (no stock Gen5W screens): -->
     <!-- General > Time Zone: AlarmManager.setTimeZone (normal permission on this firmware). -->
     <uses-permission android:name="android.permission.SET_TIME_ZONE" />
@@ -46,6 +50,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- EV Battery Conditioning's Activate: the route-based start, kept alive while it runs (not exported). -->
+        <service android:name=".ConditioningService" android:exported="false" />
+        <!-- ccNC Voice: start or stop battery conditioning, as Battery Conditioning's Activate does. -->
+        <receiver android:name=".sections.VoiceReceiver" android:exported="true" android:permission="dev.ccnc.permission.VOICE">
+            <intent-filter>
+                <action android:name="dev.ccnc.action.VOICE_COMMAND" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name=".VehicleSettingsActivity"

@@ -24,11 +24,18 @@ import dev.ccnc.settings.api.Host;
  * Stock Vehicle Settings (com.android.vehiclesettings) data for VehicleSection:
  *  - the item tree from the stock app's own VehicleSettingsProvider (the table its search uses; rows carry the
  *    stock wording per locale, keyid/parentid and spc; keyid ranges: <10000 group, 1xxxx radio group,
- *    2xxxx radio option, 3xxxx check box, 4xxxx level). Only spc == 0 rows are shown (as the stock search does).
+ *    2xxxx radio option, 3xxxx check box, 4xxxx level). EV3 rows it marks spc 1 (not on this car) are hidden while
+ *    the table is live (see stockHides); otherwise the stock getters' answers decide.
  *  - values and changes through the stock app's exported VehicleSettingsSearchReceiver ("smart control"):
  *    SCONTROL_GET_REQ(type,keyID) -> SCONTROL_GET_RES(keyID,statusValue); SCONTROL_SET_REQ(type,keyID,statusValue).
  *    Check box: 0/1; radio group: keyID of the selected option; -1 unknown.
- *  - the stock left-menu feature checks (ui.uiUtils.checkFirstViewType) called through the stock class loader.
+ *  - the stock left-menu feature checks (ui.uiUtils.checkFirstViewType) called through the stock class loader, by the
+ *    obfuscated names of the build they were read from (CheckNames). The table is picked by firmware when known, else
+ *    by which table's names all exist with the right shape in this car's stock app; with no such table the checks are
+ *    skipped and the stock getters' answers decide.
+ *  - SCONTROL_SET_RES "result": 0 done. Vehicle Settings: 3 refused, 5 not now, 7 car off. EV3: 1 failed / timed out,
+ *    2 replaced by a newer request (ignored), 3 not supported. After a refused change the value is read back, and a
+ *    short Notice shows if it still isn't what was asked (it used to flip back with no word).
  */
 final class VehicleSectionUsm {
     static final String PKG = "com.android.vehiclesettings";
@@ -76,6 +83,16 @@ final class VehicleSectionUsm {
     private volatile long lastAnswer;
     private final Map<Integer, Long> asked = new java.util.concurrent.ConcurrentHashMap<Integer, Long>();
     private final Map<Integer, Integer> types = new java.util.concurrent.ConcurrentHashMap<Integer, Integer>();
+    /** Level range the stock answer gave (minValue / maxValue), when it gives one. */
+    private final Map<Integer, Integer> mins = new java.util.concurrent.ConcurrentHashMap<Integer, Integer>();
+    private final Map<Integer, Integer> maxs = new java.util.concurrent.ConcurrentHashMap<Integer, Integer>();
+    /** Changes ccNC asked for (key -> {time, asked value}): only their SET_RES can show a Notice. */
+    private final Map<Integer, long[]> pending = new java.util.concurrent.ConcurrentHashMap<Integer, long[]>();
+    /** Keys whose change came back refused: {time, asked value, result}; the Notice shows only if the re-read (within
+     *  30 s) still differs. */
+    private final Map<Integer, long[]> refusedWait = new java.util.concurrent.ConcurrentHashMap<Integer, long[]>();
+    /** The stock wording per key, for the Notice. */
+    private final Map<Integer, String> labels = new java.util.concurrent.ConcurrentHashMap<Integer, String>();
     /** keyIDs of this app's table: answers for other keys (the other stock app's) are ignored. */
     private final java.util.Set<Integer> known = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Integer, Boolean>());
     private volatile Host host;
@@ -105,11 +122,27 @@ final class VehicleSectionUsm {
             int t = i.getIntExtra("type", -1);
             Integer mine = types.get(key);
             if (t >= 0 && mine != null && mine != t) return;
-            if (SET_RES.equals(i.getAction())) { asked.remove(key); ask(key); return; }
+            if (SET_RES.equals(i.getAction())) {
+                int r = i.getIntExtra("result", 0);
+                boolean superseded = rootMajor < 0 && r == 2;
+                // EV3 answers 2 for a request a newer one replaced: keep the newer one's entry for its own answer
+                long[] at = superseded ? pending.get(key) : pending.remove(key);
+                Log.w(TAG, "set res " + key + " result " + r + (at == null ? " (not ours)" : ""));
+                if (at != null && !superseded && r != 0 && System.currentTimeMillis() - at[0] < 30000)
+                    refusedWait.put(key, new long[] {System.currentTimeMillis(), at[1], r});
+                asked.remove(key); ask(key); return;
+            }
             if (!i.hasExtra("statusValue")) return;
             int v = i.getIntExtra("statusValue", -1);
-            Log.w(TAG, "res " + key + "=" + v);
-            lastAnswer = System.currentTimeMillis();
+            if (i.hasExtra("minValue")) mins.put(key, i.getIntExtra("minValue", 0));
+            if (i.hasExtra("maxValue")) maxs.put(key, i.getIntExtra("maxValue", 0));
+            Log.w(TAG, "res " + key + "=" + v + (i.hasExtra("maxValue") ? " (" + mins.get(key) + ".." + maxs.get(key) + ")" : ""));
+            // a refused change that still landed (the stock app checks after 1-2 s; some take longer) says nothing
+            long[] rw = refusedWait.remove(key);
+            if (rw != null && System.currentTimeMillis() - rw[0] < 30000) {
+                if (v != rw[1]) refused(key, (int) rw[2]); else Log.w(TAG, "set " + key + " landed after result " + rw[2]);
+            }
+            lastAnswer = android.os.SystemClock.elapsedRealtime();
             Integer old = vals.put(key, v);
             if (old == null || old != v) { ui.removeCallbacks(refresh); ui.postDelayed(refresh, 150); }
         } catch (Throwable ignored) { }
@@ -117,22 +150,65 @@ final class VehicleSectionUsm {
 
     void attach(Host h) { host = h; }
 
+    /** The stock app said no to a change ccNC asked for: say so (the value is read back right after). */
+    private void refused(int key, int result) {
+        String what = labels.get(key);
+        final String msg;
+        if (rootMajor < 0 && result == 3) msg = (what != null ? what : "This setting") + " can't be changed on this car.";
+        else if (rootMajor > 0 && result == 7) msg = "Turn the car on to change this setting.";
+        else msg = "Couldn't change " + (what != null ? what : "this setting") + ".";
+        Log.w(TAG, "refused " + key + " result " + result);
+        ui.post(new Runnable() { @Override public void run() { dev.ccnc.common.Notice.warn(app, msg); } });
+    }
+
+    /** Level range from the stock answer; def when it gave none. */
+    int min(int key, int def) { Integer v = mins.get(key); return v == null ? def : v; }
+    int max(int key, int def) { Integer v = maxs.get(key); return v == null ? def : v; }
+    boolean hasRange(int key) { return mins.containsKey(key) && maxs.containsKey(key) && maxs.get(key) > mins.get(key); }
+
+    /** A value ccNC learned another way (e.g. the EV charge limits read from HEVManager); the page redraws. */
+    void local(int key, int v) {
+        Integer old = vals.put(key, v);
+        if (old == null || old != v) { ui.removeCallbacks(refresh); ui.postDelayed(refresh, 150); }
+    }
+
+    /** Ask the stock app for a fresh value now (after a change made another way). */
+    void reread(int key) { asked.remove(key); ask(key); }
+
     private static Handler bg() {
         android.os.HandlerThread t = new android.os.HandlerThread("ccncVeh");
         t.start();
         return new Handler(t.getLooper());
     }
 
-    /** First open: wait (max 2.5 s) until the stock app has answered the prefetch and gone quiet for 300 ms. */
-    void awaitFirstAnswers() {
-        long start = System.currentTimeMillis();
-        while (System.currentTimeMillis() - start < 2500) {
+    /** First open, off the UI thread: ask for the menus' values and wait for the answers (Section.prepare). */
+    void prepare() {
+        List<Node> ms = menus();
+        long start = android.os.SystemClock.elapsedRealtime();
+        prefetch(ms);
+        if (!settled && !ms.isEmpty() && !dev.ccnc.settings.api.Demo.on()) awaitFirstAnswers(start);
+        if (!ms.isEmpty() || dev.ccnc.settings.api.Demo.on()) settled = true;   // no table yet: wait again next open
+    }
+
+    /**
+     * First open: wait (max 2.5 s) until the stock app has answered the prefetch and gone quiet for 300 ms. Only answers
+     * after start count: one asked earlier by another screen (the Quick Control battery tile asks Battery Conditioning)
+     * must not end the wait before the rest have come in.
+     */
+    private void awaitFirstAnswers(long start) {
+        while (android.os.SystemClock.elapsedRealtime() - start < 2500) {
             long la = lastAnswer;
-            if (la > 0 && System.currentTimeMillis() - la > 300) break;
+            if (la >= start && android.os.SystemClock.elapsedRealtime() - la > 300) break;
             try { Thread.sleep(50); } catch (InterruptedException e) { break; }
         }
-        Log.w(TAG, "answers: " + vals.size() + " after " + (System.currentTimeMillis() - start) + " ms");
+        Log.w(TAG, "answers: " + vals.size() + " after " + (android.os.SystemClock.elapsedRealtime() - start) + " ms");
     }
+
+    /** Set once prepare() has waited for the first full round of answers. */
+    private volatile boolean settled;
+
+    /** The page can be built: the first full round of answers is in (Section.ready). */
+    boolean settled() { return settled; }
 
     boolean anyAnswer() { return !vals.isEmpty(); }
 
@@ -153,8 +229,16 @@ final class VehicleSectionUsm {
 
     /** Not tested on car. */
     void set(int key, int status) {
-        if (dev.ccnc.settings.api.Demo.on()) { vals.put(key, status); return; }
+        if (dev.ccnc.settings.api.Demo.on()) {
+            // emulator demo: Smart Regeneration is refused when turned on, as a car that can't hold it answers
+            if (rootMajor < 0 && key == 30006 && status == 1) { refused(key, 3); local(key, 0); return; }
+            vals.put(key, status);
+            return;
+        }
         try {
+            pending.put(key, new long[] {System.currentTimeMillis(), status});
+            refusedWait.remove(key);
+            Log.w(TAG, "set " + key + "=" + status + " (" + pkg + ")");
             Integer type = types.get(key);
             app.sendBroadcast(new Intent(SET_REQ).setPackage(pkg).putExtra("type", type == null ? 0 : type)
                     .putExtra("keyID", key).putExtra("statusValue", status));
@@ -174,6 +258,7 @@ final class VehicleSectionUsm {
                 Map<Integer, Integer> seed = new HashMap<Integer, Integer>();
                 menus = DemoData.menus(rootMajor < 0, seed);
                 vals.putAll(seed);
+                for (Node m : menus) label(m);
             }
             return menus;
         }
@@ -182,6 +267,7 @@ final class VehicleSectionUsm {
         Map<Integer, Node> byKey = new HashMap<Integer, Node>();
         List<Node> all = new ArrayList<Node>();
         Cursor c = null;
+        boolean anyShown = false;
         try {
             c = app.getContentResolver().query(uri, null, null, null, "_id");
             // The ssearch table (com.hkmc.ssearch.DataBaseHelperBase) numbers its rows "no", not "_id": a provider
@@ -204,6 +290,7 @@ final class VehicleSectionUsm {
                     n.name = cl >= 0 ? c.getString(cl) : null;
                     if (n.text == null || n.text.trim().length() == 0) continue;
                     n.text = n.text.trim();
+                    if (n.spc == 0) anyShown = true;
                     all.add(n);
                 }
             }
@@ -242,6 +329,16 @@ final class VehicleSectionUsm {
             if (p != null && p != n) p.kids.add(n);
         }
         for (Node m : out) types.put(m.key, m.type);
+        for (Node n : all) if (n.key > 1 && !labels.containsKey(n.key)) labels.put(n.key, n.text);
+        // EV3 keeps its search table's spc up to date with what this car reports (ssearch: e.g. Smart Regeneration is
+        // spc 1 when the car has no SMART_REGENERATION signal or uses the regen-level map instead). With the car off it
+        // marks every row 2, so the column is only used once a row is shown (0): then rows it marks 1 are left out.
+        spcLive = rootMajor < 0 && anyShown;
+        if (spcLive) {
+            java.util.Set<Integer> h = new java.util.TreeSet<Integer>();
+            for (Node n : all) if (stockHides(n)) h.add(n.key);
+            if (!h.isEmpty()) Log.w(TAG, "EV3 marks not on this car: " + h);
+        }
         if (rootMajor < 0) for (Node n : all) if (!types.containsKey(n.key)) types.put(n.key, n.type);
         known.clear();
         known.addAll(types.keySet());
@@ -250,6 +347,11 @@ final class VehicleSectionUsm {
         menus = out;
         menusAt = System.currentTimeMillis();
         return out;
+    }
+
+    private void label(Node n) {
+        if (n.key > 1 && n.text != null) labels.put(n.key, n.text);
+        for (Node k : n.kids) label(k);
     }
 
     /** Value the stock app reported (no new request); -2 = no answer yet. */
@@ -276,7 +378,14 @@ final class VehicleSectionUsm {
         return l;
     }
 
+    /** EV only: the stock table's spc column is current (see menus()). */
+    private volatile boolean spcLive;
+
+    /** EV3 says this setting isn't on this car (search table spc 1, while the table is current). */
+    boolean stockHides(Node k) { return spcLive && k.spc == 1 && k.key >= 10000 && (k.key < 20000 || k.key >= 30000); }
+
     private boolean has(Node k) {
+        if (stockHides(k)) return false;
         if (k.key >= 20000 && k.key < 30000) return true; // radio option: shown with its group
         if (k.key >= 10000) return leafOk(k);
         for (Node c : k.kids) if (has(c)) return true;
@@ -338,38 +447,123 @@ final class VehicleSectionUsm {
         return a == null || b == null ? null : Boolean.FALSE;
     }
 
-    /** Utils.Pf(): drive-mode menu (vs ECO). */
-    Boolean driveMode() { return call("Utils", "OY", false); }
+    /**
+     * The stock left-menu checks (ui.uiUtils.checkFirstViewType) by the obfuscated names of one stock build:
+     * {DA, DM, ECO, ASD, HUD, Cluster, Climate factory/check, Seat, Light, Door, DKey a, DKey b, Conv}. ECO is
+     * EcoUtils.c(Context, boolean) and DA Utils.isSupportDriverAssistance() on both. The same short names exist on
+     * other builds with other meanings (on the Kia V016 build Utils.tm is the Door check and Utils.Qb Blind-Spot
+     * Safety), so a table is used only on a firmware it was read from, or when it is the one table whose names all
+     * exist in this car's stock app as static boolean checks (see fits).
+     */
+    static final class CheckNames {
+        /** ro.build.product2 prefixes (car code + version) the names were read from; empty = matched by shape only. */
+        String[] builds = new String[0];
+        final String label, dm, asd, hud, cluster, climateFactory, climateCheck, seat, light, door, dkeyA, dkeyB, conv;
+        CheckNames(String label, String dm, String asd, String hud, String cluster, String climateFactory, String climateCheck,
+                   String seat, String light, String door, String dkeyA, String dkeyB, String conv) {
+            this.label = label; this.dm = dm; this.asd = asd; this.hud = hud; this.cluster = cluster;
+            this.climateFactory = climateFactory; this.climateCheck = climateCheck; this.seat = seat; this.light = light;
+            this.door = door; this.dkeyA = dkeyA; this.dkeyB = dkeyB; this.conv = conv;
+        }
+    }
+
+    /** The owner's Hyundai builds (Ioniq 6 CEEV): the names ccNC has always used. */
+    static final CheckNames HYUNDAI = new CheckNames("hyundai", "OY", "Py", "qc", "tl", "A", "vf", "Pk", "tj", "Cd", "Qb", "Qc", "tm");
+    /** Kia CVEV V016.010.260903 (EV6 US), read from its HKMC_VehicleSetting ui/aw. */
+    static final CheckNames KIA_V016 = new CheckNames("kia-v016", "Pb", "PB", "qe", "tn", "B", "vh", "Pn", "tl", "Ch", "Qe", "Qf", "to");
+    static {
+        HYUNDAI.builds = new String[] {"CEEV."}; // the owner's Ioniq 6, where these names were read
+        KIA_V016.builds = new String[] {"CVEV.USA.S5W_M.V016.010.260903"};
+    }
+    /** Every known table: add one per stock build read (its builds, or none to match by shape). */
+    static final CheckNames[] TABLES = {HYUNDAI, KIA_V016};
+
+    private CheckNames names;
+    private boolean namesChosen;
+
+    /**
+     * The name table for this car's stock build, the same way on every brand: a table read from this firmware, else
+     * the one table whose names all fit this car's stock app; null = skip the checks (no table, or more than one, fits).
+     */
+    synchronized CheckNames names() {
+        if (namesChosen) return names;
+        String fw = dev.ccnc.settings.api.Car.prop("ro.build.product2");
+        CheckNames byFw = null;
+        for (CheckNames t : TABLES) for (String b : t.builds) if (fw.startsWith(b)) byFw = t;
+        if (byFw != null) { names = byFw; namesChosen = true; Log.w(TAG, "menu checks: " + names.label + " (firmware " + fw + ")"); return names; }
+        ClassLoader l = loader();
+        if (l == null) return null; // try again next time: the stock app isn't readable yet
+        CheckNames only = null;
+        int fitting = 0;
+        StringBuilder why = new StringBuilder();
+        for (CheckNames t : TABLES) {
+            String miss = fits(l, t);
+            if (miss == null) { only = t; fitting++; }
+            why.append(' ').append(t.label).append(miss == null ? " fits" : " misses " + miss).append(';');
+        }
+        names = fitting == 1 ? only : null;
+        namesChosen = true;
+        Log.w(TAG, "menu checks: " + (names == null ? "skipped" : names.label) + " (firmware " + fw + ":" + why + ")");
+        return names;
+    }
+
+    /** null when every name of the table is a static boolean check in this stock app; else the first one that isn't. */
+    private static String fits(ClassLoader cl, CheckNames t) {
+        String[][] utils = {{"Utils", t.dm}, {"Utils", t.asd}, {"HeadUpUtils", t.hud}, {"ClusterUtils", t.cluster},
+                {"Utils", t.seat}, {"Utils", t.light}, {"DoorTrunkUtils", t.door}, {"Utils", t.dkeyA}, {"Utils", t.dkeyB},
+                {"Utils", t.conv}};
+        for (String[] u : utils) if (!staticCheck(cl, u[0], u[1])) return u[0] + "." + u[1];
+        try {
+            Class<?> c = cl.loadClass(PKG + ".util.o");
+            Method f = c.getMethod(t.climateFactory, Context.class);
+            if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) return "o." + t.climateFactory;
+            Method m = f.getReturnType().getMethod(t.climateCheck);
+            if (m.getReturnType() != boolean.class && m.getReturnType() != Boolean.class) return "o." + t.climateCheck;
+        } catch (Throwable e) { return "o." + t.climateFactory + "/" + t.climateCheck; }
+        return null;
+    }
+
+    private static boolean staticCheck(ClassLoader cl, String cls, String name) {
+        try {
+            Method m = cl.loadClass(PKG + ".util." + cls).getMethod(name);
+            return java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                    && (m.getReturnType() == boolean.class || m.getReturnType() == Boolean.class);
+        } catch (Throwable e) { return false; }
+    }
 
     /** The stock left-menu check for a menu (by its minor id); null when it can't be evaluated. */
     Boolean menuSupported(int minor) {
         if (dev.ccnc.settings.api.Demo.on()) return null; // demo: a menu shows when it has items
+        CheckNames n = names();
+        // with no table, only the check whose name isn't obfuscated still runs
+        if (n == null) return minor == 3315 ? call("Utils", "isSupportDriverAssistance", false) : null;
         switch (minor) {
-            // names from the car's build (KVT49L, ui/aw "checkFirstViewType"); a missing one logs and returns null
+            // a missing name logs and returns null (the stock getters' answers then decide)
             case 3315: return call("Utils", "isSupportDriverAssistance", false);
-            case 3316: return call("Utils", "OY", false);
+            case 3316: return call("Utils", n.dm, false);
             case 3318: return call("EcoUtils", "c", true);
-            case 3326: return call("Utils", "Py", false);
-            case 3314: return call("HeadUpUtils", "qc", false);
-            case 3321: return call("ClusterUtils", "tl", false);
-            case 3317: return climate();
-            case 3323: return call("Utils", "Pk", false);
-            case 3319: return call("Utils", "tj", false);
-            case 3320: return call("DoorTrunkUtils", "Cd", false);
-            case 3324: return or(call("Utils", "Qb", false), call("Utils", "Qc", false));
-            case 3322: return call("Utils", "tm", false);
+            case 3326: return call("Utils", n.asd, false);
+            case 3314: return call("HeadUpUtils", n.hud, false);
+            case 3321: return call("ClusterUtils", n.cluster, false);
+            case 3317: return climate(n);
+            case 3323: return call("Utils", n.seat, false);
+            case 3319: return call("Utils", n.light, false);
+            case 3320: return call("DoorTrunkUtils", n.door, false);
+            case 3324: return or(call("Utils", n.dkeyA, false), call("Utils", n.dkeyB, false));
+            case 3322: return call("Utils", n.conv, false);
             default: return null;
         }
     }
 
-    /** util.o.A(ctx).vf() */
-    private Boolean climate() {
+    /** util.o.<factory>(ctx).<check>() */
+    private Boolean climate(CheckNames n) {
         try {
             ClassLoader l = loader();
             if (l == null) return null;
             Class<?> c = l.loadClass(PKG + ".util.o");
-            Object o = c.getMethod("A", Context.class).invoke(null, stockCtx);
-            return (Boolean) c.getMethod("vf").invoke(o);
-        } catch (Throwable t) { Log.w(TAG, "stock check util.o.A/vf missing: " + t); return null; }
+            Method f = c.getMethod(n.climateFactory, Context.class);
+            Object o = f.invoke(null, stockCtx);
+            return (Boolean) f.getReturnType().getMethod(n.climateCheck).invoke(o); // as fits() tests it
+        } catch (Throwable t) { Log.w(TAG, "stock check util.o." + n.climateFactory + "/" + n.climateCheck + " missing: " + t); return null; }
     }
 }

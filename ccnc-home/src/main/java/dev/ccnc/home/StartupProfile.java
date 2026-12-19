@@ -61,7 +61,12 @@ public final class StartupProfile extends BroadcastReceiver {
         StartupDiary.note(c, "signal " + (a == null ? "?" : a.substring(a.lastIndexOf('.') + 1))
                 + (ACC.equals(a) && i.getExtras() != null ? " " + i.getExtras().toString().replace("Bundle", "") : ""));
         // A new start (cold boot, or waking from sleep): the Trip card counts from here.
-        if (SHOW_CONSENT.equals(a) || POWER_ON.equals(a) || android.content.Intent.ACTION_BOOT_COMPLETED.equals(a)) Trip.start(c);
+        if (SHOW_CONSENT.equals(a) || POWER_ON.equals(a) || android.content.Intent.ACTION_BOOT_COMPLETED.equals(a)) {
+            Trip.start(c);
+            Week.started(c);
+        }
+        // The Weekly Trips card: a reading at every start and ignition change, so drives made away from Home count.
+        if (ACC.equals(a) || SHOW_CONSENT.equals(a) || POWER_ON.equals(a)) Week.sample(c);
         if (ACC.equals(a) || SHOW_CONSENT.equals(a) || POWER_ON.equals(a)) again(c, a.substring(a.lastIndexOf('.') + 1));
         else if (PREVIEW.equals(a)) preview(c);
         else run(c);
@@ -101,6 +106,7 @@ public final class StartupProfile extends BroadcastReceiver {
             if (ok) { Log.i(TAG, "start-up chooser opened in Home (" + how + ")"); StartupDiary.note(c, "chooser opened (" + how + ")"); return; }
             StartupDiary.note(c, "chooser couldn't open in Home (" + how + ")");
             StartupHold.release("start-up chooser not opened here");
+            main.postDelayed(new Runnable() { @Override public void run() { ProfileCache.refresh(c); } }, 5000);
             if (StartupScreen.startChooser(c)) Log.i(TAG, "start-up chooser started in ccNC Profile (" + how + ")");
         } });
     }
@@ -171,6 +177,7 @@ public final class StartupProfile extends BroadcastReceiver {
                 StartupDiary.note(c, "fresh start, SystemUI step not active");
             }
             main.post(new Runnable() { @Override public void run() { StartupHold.release("no ccNC start-up chooser"); } });
+            main.postDelayed(new Runnable() { @Override public void run() { ProfileCache.refresh(c); } }, 5000);
             int def = Profiles.setting(c, "default_profile", -1);
             int auto = Profiles.setting(c, "auto_advance", 3);
             boolean early = EARLY_CONFIRM && Profiles.setting(c, "auto_advance_custom", 0) == 1 && auto >= 0 && auto < STOCK_AUTO;

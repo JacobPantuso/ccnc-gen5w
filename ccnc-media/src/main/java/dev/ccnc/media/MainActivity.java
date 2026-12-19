@@ -43,12 +43,23 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             {"Radio", "com.hkmc.av.app.radiona", ".RadioMainActivity", "me_ic_mode_radio_160_n.png"},
             {"USB Music", "com.daudio.av.app.usbmusic", ".ui.MusicActivity", "me_ic_mode_usbmusic_n.png"},
             {"Bluetooth Audio", "com.daudio.av.app.btaudio.ui", ".BtMusicMainActivity", "me_ic_mode_btaudio_n.png"},
-            {"Apple CarPlay", "com.daudio.app.dipo", ".ui.DipoActivity", "me_ic_mode_cp_n.png"},
     };
+    // The phone projection tile, only while a phone is connected: see refreshProjection(). Android Auto's screen
+    // isn't exported (openAndroidAuto()).
+    private static final String[] CARPLAY = {"Apple CarPlay", "com.daudio.app.dipo", ".ui.DipoActivity", "me_ic_mode_cp_n.png"};
+    private static final String[] ANDROID_AUTO = {"Android Auto", "com.google.android.projection.sink", "", "me_ic_mode_aa_n.png"};
+    /** ModeManager media modes while a phone is connected (ModeType.DIPO / GPM), as ccNC Home's Projection reads them. */
+    private static final int MODE_DIPO = 0x73, MODE_GPM = 0x74;
+    private static final String ACTION_MODE_AVAILABLE = "com.hkmc.intent.action.MEDIA_MODE_AVAILABLE";
 
     /** The source tiles. SiriusXM has no tile of its own: it lives under Radio (ccNC Radio's SiriusXM tab). */
     private String[][] sources = SOURCES;
     static final String SXM = "SiriusXM";
+    private boolean car;
+    /** Off the car: the projection state to show (carplay / aa / none), from the demo_projection extra. */
+    private String demoProjection = "none";
+    /** The projection that last sent a real track here, and that track: the tie-break, and one mode check a track. */
+    private String lastProjection, checkedTrack;
 
     private Media.Source active;
     private final Map<String, Media.State> known = new HashMap<String, Media.State>();
@@ -61,8 +72,9 @@ public final class MainActivity extends Activity implements Media.Source.Listene
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         dev.ccnc.common.Themes.apply(this);
-        boolean car = false;
+        car = false;
         try { Class.forName("com.hkmc.mode.ModeManager"); car = true; } catch (Throwable t) { }
+        demo(getIntent());
         active = car ? new VehicleSource(this) : new DemoSource();
         now.title = null; now.artist = null; now.album = null; now.durationMs = 0; now.positionMs = 0; now.playing = false;
 
@@ -89,10 +101,70 @@ public final class MainActivity extends Activity implements Media.Source.Listene
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (i != null && "dev.ccnc.action.HARD_KEY".equals(i.getAction())) showPlayer(false);
+        if (demo(i)) refreshProjection();
     }
 
-    @Override protected void onStart() { super.onStart(); active.start(this); }
-    @Override protected void onStop() { super.onStop(); active.stop(); }
+    @Override protected void onStart() {
+        super.onStart();
+        refreshProjection();
+        if (car) registerReceiver(modes, new android.content.IntentFilter(ACTION_MODE_AVAILABLE));
+        active.start(this);
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (car) try { unregisterReceiver(modes); } catch (Throwable ignored) { }
+        active.stop();
+    }
+
+    /** A phone connected or disconnected: the projection tile follows. */
+    private final android.content.BroadcastReceiver modes = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { refreshProjection(); }
+    };
+
+    /** Off the car only: demo_projection (carplay / aa / none) sets the projection state. */
+    private boolean demo(Intent i) {
+        if (car || i == null) return false;
+        String d = i.getStringExtra("demo_projection");
+        if (d == null) return false;
+        demoProjection = d;
+        return true;
+    }
+
+    /**
+     * The projection tile after Radio / USB / Bluetooth: the one a phone is connected with, none without a phone.
+     * Never both: with two phones connected, the one that has the sound (or played last here), else CarPlay.
+     */
+    private void refreshProjection() {
+        boolean cp, aa;
+        int mode = -1;
+        if (car) {
+            cp = false; aa = false;
+            for (int m : dev.ccnc.common.CarMedia.availableModes(this)) {
+                if (m == MODE_DIPO) cp = true;
+                if (m == MODE_GPM) aa = true;
+            }
+            if (cp && aa) mode = dev.ccnc.common.CarMedia.currentMode(this);
+        } else {
+            cp = "carplay".equals(demoProjection);
+            aa = "aa".equals(demoProjection);
+        }
+        if (cp && aa) {
+            boolean aaFirst = mode == MODE_GPM || (mode != MODE_DIPO && ANDROID_AUTO[0].equals(lastProjection));
+            if (aaFirst) cp = false; else aa = false;
+        }
+        String[] proj = cp ? CARPLAY : aa ? ANDROID_AUTO : null;
+        String[][] s = new String[SOURCES.length + (proj == null ? 0 : 1)][];
+        System.arraycopy(SOURCES, 0, s, 0, SOURCES.length);
+        if (proj != null) s[SOURCES.length] = proj;
+        sources = s;
+        if (home != null) home.invalidate();
+    }
+
+    private boolean shown(String name) {
+        for (String[] s : sources) if (s[0].equals(name)) return true;
+        return false;
+    }
 
     @Override public void onBackPressed() {
         if (player.getVisibility() == View.VISIBLE) showPlayer(false); else super.onBackPressed();
@@ -108,6 +180,13 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             k.album = s.valid ? s.album : null;
             k.art = s.valid ? s.art : null;
             known.put(s.source, k);
+            // A real track from a projection the tiles don't show (a missed connect broadcast): read the modes again.
+            // Not the "... is running" placeholder, which the projection apps also send with no phone.
+            if ((CARPLAY[0].equals(s.source) || ANDROID_AUTO[0].equals(s.source)) && s.valid && has(s.title)) {
+                lastProjection = s.source;
+                String track = s.source + "\n" + s.title;
+                if (!shown(s.source) && !track.equals(checkedTrack)) { checkedTrack = track; refreshProjection(); }
+            }
         }
         now = s;
         home.invalidate();
@@ -150,6 +229,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             } }, "ccncSxm").start();
             return;
         }
+        if (ANDROID_AUTO[1].equals(src[1])) { openAndroidAuto(); return; }
         // Bluetooth Audio's screen isn't exported: the mode manager opens it, as the stock media list does.
         if (dev.ccnc.common.CarMedia.BT_AUDIO_PKG.equals(src[1])) {
             int r = dev.ccnc.common.CarMedia.launchMode(this, dev.ccnc.common.CarMedia.MODE_BLUETOOTH);
@@ -168,6 +248,23 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         } catch (SecurityException e) {
             dev.ccnc.common.Notice.warn(this, src[0] + " can't be opened right now");
         }
+    }
+
+    /**
+     * Android Auto's screen (projection.sink .ui.MainActivity) isn't exported. While a phone is connected, its
+     * GPM_CUSTOM_SHORTCUT broadcast opens the screen and leaves the playing source alone (as ccNC Home does);
+     * otherwise the mode manager, which says when no phone is connected.
+     */
+    private void openAndroidAuto() {
+        if (dev.ccnc.common.CarMedia.hasMode(this, MODE_GPM)) {
+            try {
+                sendBroadcast(new Intent("com.hkmc.intent.action.GPM_CUSTOM_SHORTCUT").setPackage(ANDROID_AUTO[1]));
+                return;
+            } catch (Throwable ignored) { }
+        }
+        int r = dev.ccnc.common.CarMedia.launchMode(this, MODE_GPM);
+        if (r == dev.ccnc.common.CarMedia.NOT_AVAILABLE) dev.ccnc.common.Notice.show(this, "Connect a phone to use Android Auto");
+        else if (r != dev.ccnc.common.CarMedia.LAUNCHED) dev.ccnc.common.Notice.warn(this, "Android Auto can't be opened");
     }
 
     private Bitmap asset(String n) {
@@ -269,13 +366,15 @@ public final class MainActivity extends Activity implements Media.Source.Listene
 
     private String[] cur() {
         for (String[] s : sources) if (s[0].equals(current)) return s;
+        if (CARPLAY[0].equals(current)) return CARPLAY;
+        if (ANDROID_AUTO[0].equals(current)) return ANDROID_AUTO;
         return null;
     }
 
     // ---- media home ----
 
     private final class Home extends View {
-        private final RectF[] hit = new RectF[SOURCES.length + 2];
+        private final RectF[] hit = new RectF[SOURCES.length + 2];   // the card, the sources, the projection tile
         private int down = -2;
         Home(Context c) { super(c); }
 
@@ -333,7 +432,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
                 case MotionEvent.ACTION_DOWN: down = idx; invalidate(); return true;
                 case MotionEvent.ACTION_UP:
                     if (idx >= 0 && idx == down) {
-                        if (idx == 0) openNowPlaying(); else launchSource(sources[idx - 1]);
+                        if (idx == 0) openNowPlaying(); else if (idx - 1 < sources.length) launchSource(sources[idx - 1]);
                     }
                     down = -2; invalidate(); return true;
                 case MotionEvent.ACTION_CANCEL: down = -2; invalidate(); return true;

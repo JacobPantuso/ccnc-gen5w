@@ -52,6 +52,8 @@ final class WelcomePage extends View {
     // Trip card: since the car was started. Distance in the car's unit (-1 unknown), drive minutes, battery % used (-1 unknown).
     private int tripDist = -1, tripMin = -1, tripSocUsed = -1;
     private boolean tripKm = true;
+    private Week.Summary week;   // the Weekly Trips card; null until the first refresh
+    private final Paint weekBar = new Paint(Paint.ANTI_ALIAS_FLAG);
     /** The phone's track is playing (not only paused on screen): the Dynamic card shows it. */
     private boolean npPlaying;
     // App cards
@@ -159,6 +161,9 @@ final class WelcomePage extends View {
     void setTrip(int dist, boolean km, int minutes, int socUsed) {
         tripDist = dist; tripKm = km; tripMin = minutes; tripSocUsed = socUsed; changed();
     }
+
+    /** The last 7 days for the Weekly Trips card. */
+    void setWeek(Week.Summary s) { week = s; changed(); }
 
     /**
      * What card {@code i} draws now: its own kind, or for "dynamic" the first of charging, the phone's music, the
@@ -316,6 +321,7 @@ final class WelcomePage extends View {
         if (kind.equals("weather")) drawWeather(c, b);
         else if (kind.equals("ev") || kind.equals("charging")) drawEv(c, b);
         else if (kind.equals("trip")) drawTrip(c, b);
+        else if (kind.equals("week")) drawWeek(c, b);
         else if (kind.startsWith("app:")) drawApp(c, b, slot);
         else drawPhone(c, b);
     }
@@ -334,16 +340,52 @@ final class WelcomePage extends View {
         big.setTextSize(64f * dp);
         String dv = tripDist < 0 ? duration(tripMin) : tripDist + (tripKm ? " km" : " mi");
         fit(big, dv, avail);
-        c.drawText(dv, b.left + pad, b.bottom - pad - 52f * dp, big);
+        c.drawText(dv, b.left + pad, bigBaseline(b, pad, icon), big);
         sub.setTextSize(18f * dp);
         if (tripDist >= 0) line(c, duration(tripMin), b.left + pad, b.bottom - pad - 26f * dp, avail);
         if (tripSocUsed >= 0) line(c, tripSocUsed + "% battery used", b.left + pad, b.bottom - pad, avail);
+    }
+
+    /** The last 7 days: a bar per day (today in the accent colour) where the icon goes, the distance, trips and battery. */
+    private void drawWeek(Canvas c, RectF b) {
+        float pad = 26f * dp, avail = b.width() - 2 * pad, icon = iconSize(b);
+        Week.Summary s = week;
+        int max = 0;
+        if (s != null) for (int d : s.dist) max = Math.max(max, d);
+        {   // drawn over a theme's card picture too: the bars are this card's content
+            float gap = 8f * dp, bw = (avail - gap * (Week.DAYS - 1)) / Week.DAYS, base = b.top + pad + icon, r = Math.min(bw / 2f, 4f * dp);
+            Paint f = weekBar;
+            for (int i = 0; i < Week.DAYS; i++) {
+                float h = max > 0 && s != null ? Math.max(4f * dp, icon * s.dist[i] / max) : 4f * dp;
+                float x = b.left + pad + i * (bw + gap);
+                f.setColor(i == Week.DAYS - 1 ? Theme.current.accent() : (title.getColor() & 0x00ffffff) | 0x40000000);
+                tmp.set(x, base - h, x + bw, base);
+                c.drawRoundRect(tmp, r, r, f);
+            }
+        }
+        title.setTextSize(22f * dp);
+        c.drawText(dev.ccnc.common.Lang.t("Last 7 Days"), b.left + pad, b.top + pad + icon + 34f * dp, title);
+        big.setTextSize(64f * dp);
+        String dv = s == null || !s.known ? "--" : s.total / 10 + (tripKm ? " km" : " mi");
+        fit(big, dv, avail);
+        c.drawText(dv, b.left + pad, bigBaseline(b, pad, icon), big);
+        sub.setTextSize(18f * dp);
+        if (s != null && s.known) line(c, s.trips == 1 ? "1 trip" : s.trips + " trips", b.left + pad, b.bottom - pad - 26f * dp, avail);
+        if (s != null && s.used > 0) line(c, s.used + "% battery used", b.left + pad, b.bottom - pad, avail);
     }
 
     /** "1 h 05 min", "12 min", "--". */
     static String duration(int min) {
         if (min < 0) return "--";
         return min >= 60 ? (min / 60) + " h " + String.format(Locale.US, "%02d", min % 60) + " min" : min + " min";
+    }
+
+    /** The big number's baseline above the card's bottom padding: room under it for the bar or the first line. */
+    private static final float BIG_RISE = 64f;
+
+    /** The big number's baseline: BIG_RISE up, but never closer than 56 dp under the title (short cards in edit mode). */
+    private float bigBaseline(RectF b, float pad, float icon) {
+        return Math.max(b.bottom - pad - BIG_RISE * dp, b.top + pad + icon + (34f + 56f) * dp);
     }
 
     private float iconSize(RectF b) { return Math.min(b.width() * 0.34f, 90f * dp); }
@@ -359,7 +401,7 @@ final class WelcomePage extends View {
         big.setTextSize(64f * dp);
         String tv = temp.isEmpty() ? "--" : temp;
         fit(big, tv, avail);
-        c.drawText(tv, b.left + pad, b.bottom - pad - 52f * dp, big);
+        c.drawText(tv, b.left + pad, bigBaseline(b, pad, icon), big);
         sub.setTextSize(18f * dp);
         if (!condition.isEmpty()) line(c, condition, b.left + pad, b.bottom - pad - 26f * dp, avail);
         if (!place.isEmpty()) line(c, place, b.left + pad, b.bottom - pad, avail);
@@ -376,7 +418,7 @@ final class WelcomePage extends View {
         big.setTextSize(64f * dp);
         String sv = evSoc < 0 ? "--" : evSoc + "%";
         fit(big, sv, avail);
-        c.drawText(sv, b.left + pad, b.bottom - pad - 52f * dp, big);
+        c.drawText(sv, b.left + pad, bigBaseline(b, pad, icon), big);
         // level bar
         float by = b.bottom - pad - 40f * dp;
         tmp.set(b.left + pad, by, b.right - pad, by + 6f * dp);

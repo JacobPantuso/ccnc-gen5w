@@ -19,7 +19,7 @@
 
 ---
 
-> ☕ **Enjoying ccNC-Gen5W?** It's free and took a *lot* of late nights to build, and a fair amount of paid AI usage
+> ☕ **Enjoying ccNC-Gen5W?** It's free and took many late nights to build, and a fair amount of research
 > along the way. If you enjoy the experience, consider [donating](https://buymeacoffee.com/jacobpantuso). It helps keep updates and new features coming.
 
 ## Overview

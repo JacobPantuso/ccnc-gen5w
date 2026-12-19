@@ -33,6 +33,40 @@ Everything is built with plain shell scripts, no Gradle.
 | `livepatch/tool/offline-test.sh` | The patch tool's tests. The file tests need the stock odex files of a CEEV.CAN 250818 unit (`CCNC_STOCK`), which aren't in this repository; without them only the wrapper tests run |
 | `./ccnc-release.sh` | The legacy 1.x packages (separate apps and system packages). Needs the sample theme's artwork, not in this repository |
 
+## CI (GitHub Actions)
+
+CI never sees ccNC's private inputs (fonts, artwork, videos, firmware files, the release key): they aren't in this
+repository, and they never go into an artifact, a cache or a secret either.
+
+- **`ci.yml`** runs on every pull request and on pushes to `release/**`, `feature/**`, `fix/**` and `ci/**`:
+  - workflow lint (actionlint) and script lint (`ci/lint.sh`)
+  - the package descriptor check (`ci/check-packages.py`)
+  - the UI text check (`ci/ui_text.py`):
+    - a pull request fails on wordy or badly cased text it adds or changes
+    - notes and jargon are only warnings
+    - `ci/allow.txt` accepts a text as it is
+    - a push only reports
+  - every app and patcher built as a car build against blank stand-ins (`ci/stub-assets.sh`, then `ci/build-all.sh`),
+    signed with a throwaway key and then thrown away
+  - the unit tests (`ci/unit-tests.sh`)
+
+  The patch tool's firmware tests are skipped there; run them locally with the stock files.
+- **`release.yml`** runs when a GitHub release is published. It builds nothing. It checks that the tag is on
+  `release/<version>` (only a warning once that branch is deleted), then runs `ci/verify-release.sh`, which checks:
+  - SHA256SUMS
+  - the versions
+  - that every APK is a car build signed with the release key
+
+  GitHub runs it from the tagged commit, so it only works for releases tagged after CI is in the release line.
+  To re-check an older tag, use its "Run workflow" button on the Actions tab, or run
+  `ci/verify-release.sh v<version> <folder>` locally on the files from `gh release download`.
+
+Releases are still built locally with `mkgen5w.sh`, which refuses a tree where `ci/stub-assets.sh` has run. Push
+`release/<version>` and `v<version>`, then publish the release with the zips and one `SHA256SUMS`. It must list
+every attached zip, Voice and language packs included: concatenate the `.sha256` files that `mkgen5w.sh`,
+`mkvoice.sh` and `mkvoicelang.sh` write. Each script runs
+locally too; `ci/stub-assets.sh` needs `CCNC_STUBS=1` outside CI.
+
 ## The release package
 
 `livepatch/gen5w/template` is the NEMESIS package: `NEMESIS.data.in` (with `[patch.N]` LivePatch steps),
@@ -54,5 +88,7 @@ See [`livepatch/gen5w/README.md`](livepatch/gen5w/README.md).
 | `hmgapi` | ccNC for Gen5W as an HMG-API mod (template, build and test scripts) |
 | `livepatch/tool` | The LivePatch dex patcher (volume, side pop-ups, climate buttons) |
 | `ccnc-welcome` | The startup-video patcher and videos |
+| `ccnc-rearcam` | The camera screen's look: control art and the car-colour patcher (LivePatch step `rearcam`) |
+| `ccnc-valet` | The Valet Mode lock screen's look: layouts, keypad art and the patcher (LivePatch step `valet`) |
 | `ccnc-apps`, `ccnc-volume`, `ccnc-sideosd`, `ccnc-climatebtn` | Legacy 1.x packages (kept for reference) |
 | `ccnc-themekit` | Theme-pack tools (also in [ccnc-themes](https://github.com/JacobPantuso/ccnc-themes)) |
