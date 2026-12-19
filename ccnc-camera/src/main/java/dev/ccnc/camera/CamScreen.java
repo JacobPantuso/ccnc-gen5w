@@ -774,7 +774,13 @@ final class CamScreen extends ContextWrapper {
     private void follow(int vm) {
         if (SystemClock.uptimeMillis() - chosenAt < 1500) return;   // a choice of ours is on its way to the module
         int r = indexOf(Svm.REAR_MODES, vm), f = indexOf(Svm.FRONT_MODES, vm);
-        boolean nf = f >= 0 || (r < 0 && front), n3 = vm == Svm.MODE_3D;
+        boolean n3 = vm == Svm.MODE_3D;
+        // Neither front nor rear (the 3D view): the gear decides, so a 3D open in D offers the front views (car
+        // 2026-12-18: 3D picked in R, then the camera button in D showed the rear views); in P keep what was shown.
+        // R is the car's reverse gear as stock's AvmMode reads it; "rear view on" (inReverse) only when that's unknown,
+        // as the camera button turns it on out of R too.
+        int gr = CamWindow.gearR();
+        boolean nf = f >= 0 || (r < 0 && (n3 && svm.gear() == Svm.NOT_PARKED ? (gr >= 0 ? gr == 0 : !inReverse()) : front));
         int nl = f >= 0 ? f : r >= 0 ? r : layout;
         if (nf == front && nl == layout && n3 == threeD) return;
         Log.i(TAG, "draw only: module shows view_mode " + vm + (nf ? " (front)" : " (rear)"));
