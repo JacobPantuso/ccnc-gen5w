@@ -553,7 +553,7 @@ public final class Runner extends Service {
         outside((int) Math.round(r.tempC * 10));
     }
 
-    /** The car's weather temperature changed: "below" / "above" fire when it crosses, and on the first reading. */
+    /** The outside temperature changed (the car's sensor, else the weather; WeatherFeed): "below" / "above" fire when it crosses, and on the first reading. */
     private void outside(int tenths) {
         int was = outsideTenths;
         if (was == Integer.MIN_VALUE && since("outside_at") != 0) was = Store.misc(this).getInt("outside", was);   // restarted
@@ -571,7 +571,7 @@ public final class Runner extends Service {
     }
 
     /**
-     * The weather temperature (tenths C) for an "if" step: the last reading, one from the last 3 h, or a new one
+     * The outside temperature (tenths C) for an "if" step: the last reading, one from the last 3 h, or a new one
      * asked for (up to 45 s: at start-up the weather comes a little after the car); null if none. Off the runner thread.
      */
     static Integer outsideNow(Context c) {
