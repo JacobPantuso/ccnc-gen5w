@@ -273,28 +273,36 @@ final class Actions {
     }
 
     private static final String DIPO = "com.daudio.app.dipo";
-    private static final long KEEP_MS = 8000, KEEP_TICK_MS = 500;
+    private static final long KEEP_MS = 8000, KEEP_MAX_MS = 12000, KEEP_TICK_MS = 500;
 
     /**
      * CarPlay opened by a routine: when CarPlay has just connected, the stock CarPlay service opens it itself and then
-     * sends the head unit Home (seen 3.5 s after a routine had opened it), which covered the routine's CarPlay. For 8 s,
-     * if the home screen comes up after CarPlay was on top, CarPlay is opened again, once.
+     * sends the head unit Home (on the car, 1.6 to 3.5 s after the routine opened it), which covered the routine's
+     * CarPlay; at start-up CarPlay may also not reach the top at first. So for 8 s (longer while CarPlay keeps coming up,
+     * at most 12 s), whenever the home screen is on top and CarPlay is connected, CarPlay is opened again: up to 3 times
+     * since CarPlay was last on top, 1 s apart, 6 in all. Each change of the top screen meanwhile is logged.
      */
     private static void keepCarPlay(final Context c, final Intent i) {
         final Handler h = new Handler(android.os.Looper.getMainLooper());
-        final long until = SystemClock.elapsedRealtime() + KEEP_MS;
+        final long start = SystemClock.elapsedRealtime();
         h.postDelayed(new Runnable() {
-            private boolean seen;
+            private String last;
+            private int again, total;
+            private long againAt, until = start + KEEP_MS;
             @Override public void run() {
                 String top = topPackage(c);
-                if (DIPO.equals(top)) seen = true;
-                else if (seen && top != null && isHome(c, top)) {
-                    if (Runner.reversing) return;   // the camera comes first
+                long now = SystemClock.elapsedRealtime();
+                if (top != null && !top.equals(last)) { last = top; Log.i(Store.TAG, "  on top: " + top); }
+                if (DIPO.equals(top)) { again = 0; until = Math.min(Math.max(until, now + 4000), start + KEEP_MAX_MS); }
+                else if (top != null && isHome(c, top) && !Runner.reversing && again < 3 && total < 6 && now - againAt >= 1000
+                        && Signals.projection(c)[0] != 0) {   // unknown counts as connected: early in a boot it can't be read
+                    again++;
+                    total++;
+                    againAt = now;
                     Log.i(Store.TAG, "  CarPlay was covered by the home screen: opened again");
                     try { c.startActivity(i); } catch (Throwable t) { Log.w(Store.TAG, "CarPlay again", t); }
-                    return;
                 }
-                if (SystemClock.elapsedRealtime() < until) h.postDelayed(this, KEEP_TICK_MS);
+                if (now < until) h.postDelayed(this, KEEP_TICK_MS);
             }
         }, KEEP_TICK_MS);
     }
