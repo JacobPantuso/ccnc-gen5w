@@ -18,7 +18,7 @@ import dev.ccnc.common.Palette;
  * reports and controls it (Vehicle control is on by default; long-press over the home button turns it off);
  * off the car it is an interactive demo.
  */
-public final class MainActivity extends Activity implements Climate.Source.Listener, ClimateView.Callback {
+public final class MainActivity extends Activity implements Climate.Source.Listener, Climate.Source.Refused, ClimateView.Callback {
 
     private Climate.Source source;
     private Climate.State state = new Climate.State();
@@ -104,6 +104,8 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         source.stop();
         sourceStopped = true;
         vehicleState = null;   // the car's reading is taken afresh when it comes back (a tap waits for it)
+        dropQueued();          // a tap still waiting for the car isn't sent after the screen comes back
+        render();
         super.onStop();
     }
 
@@ -139,9 +141,36 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
      */
     private final Runnable resync = new Runnable() {
         @Override public void run() {
+            if (queued && vehicleState == null) { dropQueued(); render(); return; }   // the car never answered
             if (vehicleState != null && source.isVehicle()) { state = hold.show(vehicleState.copy()); render(); }
         }
     };
+
+    /**
+     * Taps made before the car's first whole reading (just after the screen opens or comes back): shown at once and
+     * sent as soon as that reading comes in, instead of being let go (which felt like a button that didn't work).
+     * {@link #beforeQueue} is what the screen showed before them, put back if the car never answers.
+     */
+    private boolean queued;
+    private Climate.State beforeQueue;
+
+    private void dropQueued() {
+        if (!queued) return;
+        queued = false;
+        hold.clear();
+        if (beforeQueue != null) state = beforeQueue;
+        beforeQueue = null;
+        hold.show(state);
+    }
+
+    /** The car's service refused a change: the car's reading goes back on screen now, not when the hold runs out. */
+    @Override public void onRefused() {
+        if (vehicleState == null || queued) return;   // from an earlier connection: nothing on screen came from it
+        android.util.Log.i("ccncClimate", "the car refused a change: back to its reading");
+        ui.removeCallbacks(resync);
+        hold.clear();
+        if (vehicleState != null && source.isVehicle()) { state = vehicleState.copy(); hold.show(state); render(); }
+    }
 
     private void held(Climate.State s) {
         hold.tapped(s);
@@ -161,7 +190,14 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
             vehicleState = s.copy();
             Climate.last = s.copy();   // for the seat popup's first frame
             // A tap the car hasn't applied yet stays on screen; the rest (the AUTO level included) is the car's.
+            if (queued) hold.rebase(beforeQueue, s);   // taps made on a wrong value are let go
             state = hold.show(s);
+            if (queued) {   // taps made while waiting for this reading: sent now, from it
+                queued = false;
+                beforeQueue = null;
+                onChanged();   // renders
+                return;
+            }
             render();
             return;
         }
@@ -173,11 +209,10 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     @Override public void onChanged() {
         if (source.isVehicle()) {
             if (control && vehicleState == null) {
-                // Before the car's first whole reading (about 0.1 s after opening) what is on screen may not be the
-                // car's (an old reading, or nothing yet): a tap from it could send the wrong level, so it is let go.
-                Climate.State back = hold.lastShown();
-                if (back != null) state = back;
-                android.util.Log.i("ccncClimate", "tap before the car's first reading: not sent");
+                // Before the car's first whole reading (about 0.1 s after opening): shown now, sent when it comes in.
+                if (!queued) { beforeQueue = hold.lastShown(); queued = true; }
+                held(state);
+                android.util.Log.i("ccncClimate", "tap before the car's first reading: sent when it comes in");
             } else if (control && vehicleState != null && !datc.frontAllowed()) {
                 // Front climate set with the car's own buttons only (supportFrontClimateControl false, e.g. a 2020
                 // Grandeur IG): seats and the steering wheel still go through; the rest goes back to the car's reading.

@@ -43,6 +43,15 @@ final class Climate {
             shown = s.copy();
         }
 
+        /**
+         * Taps made before the car's first reading were made on {@code before}, what the screen showed then (an older
+         * reading, or defaults). A control the car turns out to have somewhere else was tapped from a wrong value, so
+         * it is let go rather than sent (a seat stepped from a stale level, a temperature counted from an old one).
+         */
+        void rebase(State before, State reading) {
+            for (int f = 0; f < N; f++) if (before == null || !same(f, before, reading)) until[f] = 0L;
+        }
+
         /** What to show for this car reading: the reading, with the controls still waiting for the car as tapped. */
         State show(State reading) {
             State out = reading;
@@ -209,6 +218,8 @@ final class Climate {
 
     interface Source {
         interface Listener { void onClimate(State s); }
+        /** A Listener that also wants to know at once when the car's service refused a change it was sent. */
+        interface Refused { void onRefused(); }
         void start(Listener l);
         void stop();
         boolean isVehicle();
