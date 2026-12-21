@@ -33,7 +33,9 @@ import dev.ccnc.common.WeatherFeed;
  * ("ccncAuto"); each routine runs on its own thread, one run per routine at a time.
  *
  * Readings that are polled (every 2 s: gear P, READY, charging, CarPlay / Android Auto, day / night) count only once
- * two polls in a row agree, so a single failed read can't fire anything; the first value after start is the baseline.
+ * two polls in a row agree, so a single failed read can't fire anything; the first value after start is the baseline,
+ * except READY, CarPlay and Android Auto already on at the runner's first known reading, which count as a start /
+ * connect once per boot.
  * Broadcast triggers: Bluetooth (ACL), Valet Mode (VALET_ON / OFF), the car's position (stock navigation's
  * NAVI_GPS_CHANGED), the car's weather (weather_update). Times are checked once a minute.
  *
@@ -448,6 +450,23 @@ public final class Runner extends Service {
         return false;
     }
 
+    private String bootId;
+    private boolean bootIdTried;
+
+    /** This boot's id from the kernel (a new one every boot), or null if it can't be read. */
+    private String bootId() {
+        if (bootId != null || bootIdTried) return bootId;
+        bootIdTried = true;
+        java.io.BufferedReader in = null;
+        try {
+            in = new java.io.BufferedReader(new java.io.FileReader("/proc/sys/kernel/random/boot_id"));
+            String s = in.readLine();
+            if (s != null && !s.trim().isEmpty()) bootId = s.trim();
+        } catch (Throwable t) { Log.w(Store.TAG, "boot id", t); }
+        finally { if (in != null) try { in.close(); } catch (Throwable ignored) { } }
+        return bootId;
+    }
+
     /** A time stored for this boot (elapsedRealtime), or 0: one from before a reboot is later than now. */
     private long since(String key) {
         long t = Store.misc(this).getLong(key, 0), now = SystemClock.elapsedRealtime();
@@ -515,6 +534,16 @@ public final class Runner extends Service {
             if (v == 1 && !seenOn) Store.misc(this).edit().putLong("ready_at", SystemClock.elapsedRealtime()).apply();
             if (v == 0) Store.misc(this).edit().remove("ready_at").apply();
             if (v == 1 && old == -2 && !seenOn) { carOn("READY at start"); return; }   // the runner started with the car
+        }
+        if ((k == CARPLAY || k == AA) && v >= 0) {
+            // On a cold boot the car's media modes can't be read yet when the runner starts, and wired CarPlay is often
+            // up by the time they can: the first known reading is already "on". That is a connect, once per boot (kept
+            // with the boot's id), so a runner restarted mid-drive doesn't take a running session for a new one.
+            String key = k == CARPLAY ? "carplay_boot" : "aa_boot", boot = bootId();
+            boolean fresh = v == 1 && old < 0 && boot != null && !boot.equals(Store.misc(this).getString(key, null));
+            if (v == 1 && boot != null) Store.misc(this).edit().putString(key, boot).apply();
+            if (v == 0) Store.misc(this).edit().remove(key).apply();
+            if (fresh) { fire(k == CARPLAY ? "carplay" : "aa", 1); return; }
         }
         if (v < 0 || old < 0) return;
         switch (k) {
