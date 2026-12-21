@@ -243,6 +243,7 @@ public final class Runner extends Service {
         IntentFilter ev = new IntentFilter();
         // boot, power-on, ignition and Valet Mode come through Wake (the manifest's receiver) even while this runs
         for (String x : new String[]{BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED, CONSENT_DONE, MEDIA_MODES,
+                android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED, android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
                 REVERSE_ON, REVERSE_OFF, ROUTE, android.net.ConnectivityManager.CONNECTIVITY_ACTION})
             ev.addAction(x);
         register(new BroadcastReceiver() { @Override public void onReceive(Context c, final Intent i) {
@@ -305,6 +306,18 @@ public final class Runner extends Service {
             if (last != null && now - last < BT_GAP_MS) return;
             btSeen.put(key, now);
             phone(on, name);
+        } else if (a.equals(android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+                || a.equals(android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)) {
+            // Handsfree / audio connected: the phone is on Bluetooth, even when its ACL broadcast came before the runner
+            // was listening (a cold boot with wireless CarPlay). Only names it: "bt" triggers stay with the ACL events.
+            try {
+                if (x == null || x.getInt(android.bluetooth.BluetoothProfile.EXTRA_STATE, -1) != android.bluetooth.BluetoothProfile.STATE_CONNECTED) return;
+                BluetoothDevice d = (BluetoothDevice) x.getParcelable(BluetoothDevice.EXTRA_DEVICE);
+                if (d == null) return;
+                String addr = String.valueOf(d.getAddress());
+                btAt.put(addr, Long.MAX_VALUE);
+                if (d.getName() != null && !d.getName().trim().isEmpty()) btName.put(addr, d.getName().trim());
+            } catch (Throwable t) { Log.w(Store.TAG, "bt profile", t); }
         } else if (a.equals(MEDIA_MODES)) {
             if (now - mediaPollAt < 1000) return;   // a burst would make "two polls agree" meaningless
             mediaPollAt = now;
@@ -351,8 +364,16 @@ public final class Runner extends Service {
         } catch (Throwable t) { return ""; }
     }
 
-    /** The phones connected over Bluetooth at start-up (later ones come with their ACL broadcasts). */
+    private long askedAt;
+
+    /**
+     * Asks Bluetooth which phones are connected (handsfree or audio): at start-up, and when a CarPlay / Android Auto
+     * routine's phone isn't known (at most every 5 s). Later ones come with their ACL and profile broadcasts.
+     */
     private void connectedPhones() {
+        final long asked = SystemClock.elapsedRealtime();
+        if (askedAt != 0 && asked - askedAt < 5000) return;
+        askedAt = asked;
         try {
             final android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
             if (ad == null) return;
@@ -363,7 +384,8 @@ public final class Runner extends Service {
                             for (BluetoothDevice d : proxy.getConnectedDevices()) {
                                 final String n = d.getName() == null ? "" : d.getName().trim(), a = String.valueOf(d.getAddress());
                                 h.post(new Runnable() { @Override public void run() {
-                                    if (!btAt.containsKey(a)) btAt.put(a, Long.MAX_VALUE);
+                                    Long was = btAt.get(a);   // connected now, unless it left after the question
+                                    if (was == null || was == Long.MAX_VALUE || was < asked) btAt.put(a, Long.MAX_VALUE);
                                     if (!n.isEmpty()) btName.put(a, n);
                                 } });
                             }
@@ -749,11 +771,16 @@ public final class Runner extends Service {
             else { Set<String> was = startedWith.remove(type); if (was != null) phones.addAll(was); }
         }
         Log.i(Store.TAG, "trigger " + type + " " + a + (phones == null ? "" : " phones " + phones) + (type.equals("wifi") ? " " + ssid : ""));
-        boolean projection = a == 1 && (type.equals("carplay") || type.equals("aa"));
+        boolean projection = a == 1 && (type.equals("carplay") || type.equals("aa")), asked = false;
         for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
             if (!r.on || !r.when.type.equals(type) || !(r.when.a == a || type.equals("car_on") || type.equals("profile"))) continue;
             if (matches(r.when, phones)) trigger(r);
-            else if (projection) waitForPhone(r, type);   // its phone isn't on Bluetooth (yet)
+            else if (projection) {
+                // its phone isn't known: Bluetooth may have connected it before the runner was listening (a cold
+                // boot with wireless CarPlay), so ask Bluetooth which phones are connected now, then wait for it
+                if (!asked) { asked = true; connectedPhones(); }
+                waitForPhone(r, type);
+            }
         }
     }
 
@@ -762,14 +789,15 @@ public final class Runner extends Service {
     private final Set<Long> waitingPhone = new HashSet<Long>();
 
     /**
-     * A routine for a named phone, when CarPlay or Android Auto came up before that phone was on Bluetooth (wired
-     * CarPlay at start-up is up 20 s or more before the phone is back on Bluetooth): it runs once the phone shows up,
-     * within two minutes and while the connection lasts, if the routine is still on and for this connect.
+     * A routine for a named phone, when CarPlay or Android Auto came up and that phone wasn't known on Bluetooth (not
+     * yet connected, or connected before the runner was listening, which the Bluetooth query catches): it runs once the
+     * phone shows up, within two minutes and while the connection lasts, if the routine is still on and for this connect.
      */
     private void waitForPhone(final Model.Routine r, final String type) {
         if (!waitingPhone.add(r.id)) return;
         final int k = type.equals("carplay") ? CARPLAY : AA;
         final long until = SystemClock.elapsedRealtime() + PHONE_WAIT_MS;
+        final int[] ticks = {0};
         Log.i(Store.TAG, "\"" + r.title() + "\": waiting for " + r.when.label + " on Bluetooth");
         h.postDelayed(new Runnable() { @Override public void run() {
             if (value[k] != 1) { waitingPhone.remove(r.id); return; }   // disconnected meanwhile
@@ -781,7 +809,10 @@ public final class Runner extends Service {
                 Set<String> with = startedWith.get(type);
                 if (with != null) with.addAll(now);   // so the matching "disconnected" finds this phone
                 trigger(cur);
-            } else if (SystemClock.elapsedRealtime() < until) h.postDelayed(this, POLL_MS);
+            } else if (SystemClock.elapsedRealtime() < until) {
+                if (++ticks[0] % 5 == 0) connectedPhones();   // ask Bluetooth again every 10 s
+                h.postDelayed(this, POLL_MS);
+            }
             else { waitingPhone.remove(r.id); Log.i(Store.TAG, "\"" + r.title() + "\": " + r.when.label + " didn't show up on Bluetooth"); }
         } }, POLL_MS);
     }
