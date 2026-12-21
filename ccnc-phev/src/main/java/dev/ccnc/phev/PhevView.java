@@ -20,6 +20,7 @@ import java.util.Locale;
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
+import dev.ccnc.common.Screen;
 
 /**
  * ccNC PHEV scene, the stock PHEV app's screens in ccNC's EV look (sibling of ccnc-ev's EvView):
@@ -61,9 +62,17 @@ final class PhevView extends View {
     private final HashMap<String, Bitmap> cache = new HashMap<String, Bitmap>();
     private final RectF r = new RectF();
     private float k;
+    /** Text scale: k raised to the text floor (Screen.textK); k itself at 1920. */
+    private float tk;
+    /** Design px the content sits lower than the top: on the 8" unit it is centred above the tab row (0 at 1920). */
+    private float oy;
+    /** The vertical offset in force while drawing: targets are kept in the view's own design coordinates. */
+    private float ty;
+    /** The design's content band: its 626 height less the 96 px tab row. */
+    private static final float CONTENT_H = 626f - 96f;
     private int tab = HOME, pressed = -1, ecoPage = 0;
 
-    /** Touch targets of the last frame (canvas coordinates): rect + action id. */
+    /** Touch targets of the last frame (the view's design coordinates, content offset included): rect + action id. */
     private final ArrayList<RectF> hitBox = new ArrayList<RectF>();
     private final ArrayList<Integer> hitId = new ArrayList<Integer>();
     private static final int T_TAB = 0, T_TILE = 10, T_PAGE = 20, T_RESET = 30, T_DELETE = 31, T_STOCK = 32;
@@ -87,7 +96,7 @@ final class PhevView extends View {
     }
 
     private void target(float x, float y, float w, float h, int id) {
-        hitBox.add(new RectF(x, y, x + w, y + h));
+        hitBox.add(new RectF(x, y + ty, x + w, y + ty + h));
         hitId.add(id);
     }
 
@@ -180,9 +189,27 @@ final class PhevView extends View {
         c.drawRoundRect(r, X(radius), X(radius), p);
     }
 
+    /**
+     * Pixel size for a design text size: the text floor (Screen.textK) for labels and values; the big display numbers
+     * (56 and up) stay on k, as they are already large and sit in tight spots (as EvView).
+     */
+    private float ts(float size) { return size >= 56f ? X(size) : size * tk; }
+
     private void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a) {
+        txt(c, t, x, y, size, 0f, color, face, a);
+    }
+
+    /**
+     * Text at the floor size; {@code maxW} (design px, 0 = no limit): text the floor would push past it shrinks back to
+     * fit, never below its plain scaled size (so at 1920, where tk is k, nothing changes).
+     */
+    private void txt(Canvas c, String t, float x, float y, float size, float maxW, int color, int face, Paint.Align a) {
         p.setTypeface(Fonts.get(getContext(), face));
-        p.setTextSize(X(size));
+        p.setTextSize(ts(size));
+        if (maxW > 0f && ts(size) > X(size)) {
+            float w = p.measureText(t);
+            if (w > X(maxW)) p.setTextSize(Math.max(X(size), ts(size) * X(maxW) / w));
+        }
         p.setColor(color);
         p.setTextAlign(a);
         c.drawText(t, X(x), X(y), p);
@@ -190,7 +217,7 @@ final class PhevView extends View {
 
     private float width(String t, float size, int face) {
         p.setTypeface(Fonts.get(getContext(), face));
-        p.setTextSize(X(size));
+        p.setTextSize(ts(size));
         return p.measureText(t) / k;
     }
 
@@ -213,7 +240,7 @@ final class PhevView extends View {
         p.setColor(Palette.alpha(Palette.ACCENT, 0xB0));
         c.drawRoundRect(r, X(32f), X(32f), p);
         p.setStyle(Paint.Style.FILL);
-        txt(c, label, x + w / 2f, y + 43f, 28f, normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
+        txt(c, label, x + w / 2f, y + 43f, 28f, w - 32f, normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
         target(x, y, w, 64f, id);
     }
 
@@ -274,14 +301,21 @@ final class PhevView extends View {
 
     @Override protected void onDraw(Canvas c) {
         k = Math.min(getWidth() / 1920f, getHeight() / 626f);
+        tk = Screen.textK(k);
+        // The 8" unit scales by width and has height over: the content is centred between the top and the tab row
+        // (which keeps to the bottom) instead of leaving a blank band above the tabs. The 10.25" unit: as before.
+        oy = Screen.narrow(getContext()) ? Math.max(0f, (getHeight() / k - 96f - CONTENT_H) / 2f) : 0f;
         hitBox.clear();
         hitId.clear();
         c.save();
-        c.translate(X(ox()), 0);
+        c.translate(X(ox()), X(oy));
+        ty = oy;
         if (tab == HOME) home(c);
         else if (tab == ENERGY) energy(c);
         else if (tab == CHARGE_MGMT) chargeMgmt(c);
         else eco(c);
+        c.translate(0, -X(oy));
+        ty = 0f;
         tabs(c);
         c.restore();
     }
@@ -294,36 +328,37 @@ final class PhevView extends View {
         tile(c, x0, y0, w, h, "EV Range", 0);
         float vy = y0 + 150f;
         value(c, num(s.ev()), unit(), x0 + 30f, vy, 72f, normal(), Paint.Align.LEFT);
-        txt(c, "Total Range  " + num(s.total()) + " " + unit(), x0 + 30f, y0 + 205f, 26f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        txt(c, "Total Range  " + num(s.total()) + " " + unit(), x0 + 30f, y0 + 205f, 26f, w - 60f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         target(x0, y0, w, h, T_TILE + ENERGY);
 
         float x1 = x0 + w + gap;
         tile(c, x1, y0, w, h, "Energy Information", 1);
         value(c, s.soc < 0 ? "--" : String.valueOf(s.soc), "%", x1 + 30f, vy, 72f, normal(), Paint.Align.LEFT);
         battery(c, x1 + 238f, y0 + 92f, 132f, 64f, s.soc, s.charging());
-        txt(c, s.charging() ? "Charging" : "Battery", x1 + 30f, y0 + 205f, 26f, s.charging() ? ink(CHARGE) : dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        txt(c, s.charging() ? "Charging" : "Battery", x1 + 30f, y0 + 205f, 26f, w - 60f, s.charging() ? ink(CHARGE) : dim(), Fonts.REGULAR, Paint.Align.LEFT);
         target(x1, y0, w, h, T_TILE + ENERGY);
 
         float y1 = y0 + h + gap;
         tile(c, x0, y1, w, h, "Charge Management", 2);
         if (s.charging()) {
             txt(c, "Charging", x0 + 30f, y1 + 128f, 34f, ink(CHARGE), Fonts.SEMIBOLD, Paint.Align.LEFT);
-            txt(c, "Done in " + dur(s.remCharging), x0 + 30f, y1 + 180f, 28f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
+            txt(c, "Done in " + dur(s.remCharging), x0 + 30f, y1 + 180f, 28f, w - 60f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
         } else {
             String nd = nextDeparture();
-            txt(c, "Scheduled Charging", x0 + 30f, y1 + 112f, 26f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, !s.departKnown() ? "--" : s.scheduled() ? "On" : "Off", x0 + w - 30f, y1 + 112f, 30f,
+            String on = !s.departKnown() ? "--" : s.scheduled() ? "On" : "Off";
+            txt(c, "Scheduled Charging", x0 + 30f, y1 + 112f, 26f, w - 60f - width(on, 30f, Fonts.SEMIBOLD) - 16f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            txt(c, on, x0 + w - 30f, y1 + 112f, 30f,
                     s.scheduled() ? ink(HIGHLIGHT) : normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
             line(c, x0 + 30f, y1 + 134f, w - 60f);
             txt(c, "Next Departure", x0 + 30f, y1 + 172f, 24f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, !s.departKnown() ? "--" : nd == null ? "None" : nd, x0 + 30f, y1 + 212f, 30f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            txt(c, !s.departKnown() ? "--" : nd == null ? "None" : nd, x0 + 30f, y1 + 212f, 30f, w - 60f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
         }
         target(x0, y1, w, h, T_TILE + CHARGE_MGMT);
 
         tile(c, x1, y1, w, h, "ECO Driving", 3);
         float avg = s.avgFuel();
         value(c, avg < 0 ? "--.-" : String.format(Locale.US, "%.1f", avg), s.fuelUnit(), x1 + 30f, y1 + 150f, 60f, normal(), Paint.Align.LEFT);
-        txt(c, "Average Fuel Economy", x1 + 30f, y1 + 205f, 26f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        txt(c, "Average Fuel Economy", x1 + 30f, y1 + 205f, 26f, w - 60f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         spark(c, x1 + 262f, y1 + 22f, 110f, 46f);
         target(x1, y1, w, h, T_TILE + ECO);
 
@@ -335,7 +370,7 @@ final class PhevView extends View {
         card(c, x, y, w, h);
         int id = T_TILE + (idx == 0 || idx == 1 ? ENERGY : idx == 2 ? CHARGE_MGMT : ECO);
         press(c, x, y, w, h, id, 16f);
-        txt(c, title, x + 30f, y + 56f, 30f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, title, x + 30f, y + 56f, 30f, w - 60f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
     }
 
     /** Small battery glyph filled to soc (green + bolt while charging). */
@@ -486,7 +521,7 @@ final class PhevView extends View {
         p.setColor(active != 0 ? active : Palette.alpha(dim(), 0x90));
         c.drawCircle(X(cx), X(cy), X(rad), p);
         p.setStyle(Paint.Style.FILL);
-        txt(c, label, cx, cy + 10f, 26f, active != 0 && active != normal() ? ink(active) : normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
+        txt(c, label, cx, cy + 10f, 26f, 2f * rad - 12f, active != 0 && active != normal() ? ink(active) : normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
     }
 
     /** Battery node: 8 segments for CHARGE_STATE 0..8 (stock hev_flow_battery_*_00..08), green while charging. */
@@ -507,7 +542,7 @@ final class PhevView extends View {
             p.setColor(i < bars ? (charging ? CHARGE : HIGHLIGHT) : track());
             c.drawRoundRect(r, X(3f), X(3f), p);
         }
-        txt(c, "Battery" + (s.soc >= 0 ? "  " + s.soc + "%" : ""), cx, y + h - 12f, 22f, normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
+        txt(c, "Battery" + (s.soc >= 0 ? "  " + s.soc + "%" : ""), cx, y + h - 12f, 22f, w - 16f, normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
     }
 
     // ---------------------------------------------------------------- Energy Information (stock energy_information_view)
@@ -591,7 +626,7 @@ final class PhevView extends View {
         for (int i = 0; i < rows.length; i++) {
             float ry = 24f + 84f + i * 80f;
             txt(c, rows[i][0], x + 40f, ry + 50f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, rows[i][1], x + w - 40f, ry + 50f, 30f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
+            txt(c, rows[i][1], x + w - 40f, ry + 50f, 30f, w - 80f - width(rows[i][0], 30f, Fonts.REGULAR) - 24f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
             line(c, x + 40f, ry + 79f, w - 80f);
         }
         float ey = 24f + 84f + 4 * 80f;
@@ -601,7 +636,7 @@ final class PhevView extends View {
         else if (!s.schedKnown()) ex = "--";
         else ex = DAY[s.sched[0]] + " " + time(s.sched[1], Math.min(59, s.sched[5])) + "  ~  "
                 + (s.sched[3] >= 0 && s.sched[3] < 7 ? DAY[s.sched[3]] + " " : "") + time(s.sched[4], Math.min(59, s.sched[2]));
-        txt(c, ex, x + w - 40f, ey + 50f, 30f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
+        txt(c, ex, x + w - 40f, ey + 50f, 30f, w - 80f - width("Expected Charging Time", 30f, Fonts.REGULAR) - 24f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
 
         float x2 = x + w + 30f, w2 = 1850f - x2;
         card(c, x2, 24f, w2, 330f);
@@ -611,13 +646,13 @@ final class PhevView extends View {
         for (int i = 0; i < 2; i++) {
             float ry = 24f + 84f + i * 80f;
             txt(c, name[i], x2 + 40f, ry + 50f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, cur[i] < 0 ? "--" : CURRENT[cur[i]], x2 + w2 - 40f, ry + 50f, 30f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
+            txt(c, cur[i] < 0 ? "--" : CURRENT[cur[i]], x2 + w2 - 40f, ry + 50f, 30f, w2 - 80f - width(name[i], 30f, Fonts.REGULAR) - 24f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
             if (i == 0) line(c, x2 + 40f, ry + 79f, w2 - 80f);
         }
-        txt(c, "Scheduled Charging will be activated", x2 + 40f, 24f + 270f, 24f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-        txt(c, "based on departure time.", x2 + 40f, 24f + 302f, 24f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        txt(c, "Scheduled Charging will be activated", x2 + 40f, 24f + 270f, 24f, w2 - 80f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        txt(c, "based on departure time.", x2 + 40f, 24f + 302f, 24f, w2 - 80f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         button(c, "Change in Stock App", x2 + (w2 - 400f) / 2f, 400f, 400f, T_STOCK);
-        txt(c, "ccNC shows these settings; the stock app changes them.", x2 + w2 / 2f, 500f, 22f, dim(), Fonts.REGULAR, Paint.Align.CENTER);
+        txt(c, "ccNC shows these settings; the stock app changes them.", x2 + w2 / 2f, 500f, 22f, w2 - 40f, dim(), Fonts.REGULAR, Paint.Align.CENTER);
     }
 
     // ---------------------------------------------------------------- ECO Driving (stock eco_driving_*)

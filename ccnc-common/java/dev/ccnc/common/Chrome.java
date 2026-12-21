@@ -197,14 +197,34 @@ public final class Chrome {
         });
     }
 
+    /** Width in pixels of the bottom row's back/home pill on a screen w pixels wide (330 at 1920). */
+    public static float navPillW(int w) { return BottomBars.PILL_L * w / Screen.DESIGN_W; }
+
+    /**
+     * Width in pixels of the bottom row's now-playing pill on a screen w pixels wide (472 at 1920). It shrinks no
+     * further than the text floor, so the title still has room on the 8" unit.
+     */
+    public static float playPillW(int w) { return BottomBars.PILL_R * Screen.textK(w / Screen.DESIGN_W); }
+
+    /**
+     * The clear stretch of the bottom row between the two pills, as {left, right} pixels on a screen w pixels wide,
+     * centred on the screen (both sides clear the wider pill, so it holds for left- and right-hand drive). Apps put
+     * their own bottom-row controls inside it: 472 to 1448 at 1920.
+     */
+    public static int[] bottomGap(int w) {
+        int side = Math.round(Math.max(navPillW(w), playPillW(w)));
+        return new int[]{side, w - side};
+    }
+
     /**
      * ccNC's BOTTOMBAR windows (statusbarhmi): two translucent glass pills 90 px high on the bottom
      * row. Left: back and home. Right: now playing, with the cover (90 x 90), a 4 px progress line,
-     * the title and the artist; tapping it opens the media app. Sizes are ccNC's 1920 x 720 pixels.
+     * the title and the artist; tapping it opens the media app. Sizes are ccNC's 1920 x 720 pixels:
+     * widths follow the screen's width, text and icons keep to the text floor, heights stay 90.
      */
     private static final class BottomBars extends View {
         static final int H = 90;
-        private static final float PILL_L = 330f, PILL_R = 472f, RAD = 20f;
+        static final float PILL_L = 330f, PILL_R = 472f, RAD = 20f;
         private static final String[] ACTIONS = {"com.hkmc.audio.usb.widgetupdate", "com.hkmc.audio.btaudio.widgetupdate",
                 "com.hkmc.radio.widgetupdate", "com.hkmc.radio.dab.widgetupdate", "com.hkmc.sxmradio.widgetupdate",
                 "com.hkmc.dipoaudio.widgetupdate", "com.hkmc.gpmaudio.widgetupdate", "com.hkmc.audio.mymusic.widgetupdate",
@@ -224,9 +244,11 @@ public final class Chrome {
         /** Right-hand drive: back/home on the right (next to the driver), now playing on the left. */
         private final boolean rhd = Drive.rhd(getContext());
 
-        /** Left edges of the two pills, in ccNC pixels. */
-        private float navL() { return rhd ? getWidth() / scale() - PILL_L : 0f; }
-        private float npL() { return rhd ? 0f : getWidth() / scale() - PILL_R; }
+        /** Widths and left edges of the two pills, in screen pixels. */
+        private float navW() { return navPillW(getWidth()); }
+        private float npW() { return playPillW(getWidth()); }
+        private float navL() { return rhd ? getWidth() - navW() : 0f; }
+        private float npL() { return rhd ? 0f : getWidth() - npW(); }
 
         private final android.content.BroadcastReceiver rx = new android.content.BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) { onFeed(i); }
@@ -335,16 +357,17 @@ public final class Chrome {
             super.onDetachedFromWindow();
         }
 
-        private float scale() { return getWidth() / 1920f; }
+        /** Width scale (1 at 1920) for positions, and the same raised to the text floor for text and icons. */
+        private float scale() { return getWidth() / Screen.DESIGN_W; }
+        private float textK() { return Screen.textK(scale()); }
 
         private int hit(float x, float y) {
-            float k = scale();
             if (y < 0 || y > getHeight()) return -1;
-            float px = x / k, nl = navL(), ml = npL();
-            if (px >= nl && px <= nl + PILL_L) return px < nl + PILL_L / 2f ? 0 : 1;
-            if (nowPlaying && px >= ml && px <= ml + PILL_R) return 2;
+            float nl = navL(), nw = navW(), ml = npL();
+            if (x >= nl && x <= nl + nw) return x < nl + nw / 2f ? 0 : 1;
+            if (nowPlaying && x >= ml && x <= ml + npW()) return 2;
             Object[] ca = center();
-            if (ca != null) { float w = centerW(ca), cl = (getWidth() / k - w) / 2f; if (px >= cl && px <= cl + w) return 3; }
+            if (ca != null) { float w = centerW(ca), cl = (getWidth() - w) / 2f; if (x >= cl && x <= cl + w) return 3; }
             return -1;
         }
 
@@ -374,17 +397,18 @@ public final class Chrome {
 
         private Object[] center() { synchronized (CENTER) { return CENTER.get(a); } }
 
-        /** The middle pill's width in ccNC pixels: its label plus 64 px a side, at least 260. */
+        /** The middle pill's width in screen pixels: its label plus 64 px a side, at least 260 (at 1920). */
         private float centerW(Object[] ca) {
+            float t = textK();
             cp.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
-            cp.setTextSize(30f);
-            return Math.max(260f, cp.measureText(String.valueOf(ca[1])) + 128f);
+            cp.setTextSize(30f * t);
+            return Math.max(260f * t, cp.measureText(String.valueOf(ca[1])) + 128f * t);
         }
 
         private final Paint cp = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         private void pill(Canvas c, float l, float rt, boolean pressed) {
-            r.set(l, 1f, rt, getHeight() / scale() - 1f);
+            r.set(l, 1f, rt, getHeight() - 1f);
             fill.setColor(0x1F85BAFF);
             c.drawRoundRect(r, RAD, RAD, fill);
             if (pressed) { fill.setColor(Palette.PRESS); c.drawRoundRect(r, RAD, RAD, fill); }
@@ -392,24 +416,25 @@ public final class Chrome {
             c.drawRoundRect(r, RAD, RAD, line);
         }
 
+        // Drawn in screen pixels: x positions inside the pills follow the width scale k, icon and text sizes the
+        // text scale t, and everything vertical keeps ccNC's 90 px row (the bar is 90 px high on both units).
         @Override protected void onDraw(Canvas c) {
-            float k = scale();
-            c.save();
-            c.scale(k, k); // draw in ccNC's own pixels
+            float k = scale(), t = textK(), hh = getHeight();
             // Back and home.
             float nl = navL();
-            pill(c, nl, nl + PILL_L, false);
-            float[] cx = {nl + 83f, nl + 235f};
+            pill(c, nl, nl + navW(), false);
+            float[] cx = {nl + 83f * k, nl + 235f * k};
+            float ir = 40f * t, pr = 38f * t;
             Bitmap[] ic = {back, home};
             for (int i = 0; i < 2; i++) {
-                if (down == i) { fill.setColor(Palette.PRESS); c.drawCircle(cx[i], 45f, 38f, fill); }
-                if (ic[i] != null) { r.set(cx[i] - 40f, 5f, cx[i] + 40f, 85f); c.drawBitmap(Art.ink(ic[i]), null, r, bmp); }   // dark in light themes
+                if (down == i) { fill.setColor(Palette.PRESS); c.drawCircle(cx[i], 45f, pr, fill); }
+                if (ic[i] != null) { r.set(cx[i] - ir, 45f - ir, cx[i] + ir, 45f + ir); c.drawBitmap(Art.ink(ic[i]), null, r, bmp); }   // dark in light themes
             }
             Object[] ca = center();
             if (ca != null) {   // the app's action, centred
-                float w = centerW(ca), l = (getWidth() / k - w) / 2f;
+                float w = centerW(ca), l = (getWidth() - w) / 2f;
                 if (Boolean.TRUE.equals(ca[2])) {
-                    r.set(l, 1f, l + w, getHeight() / k - 1f);
+                    r.set(l, 1f, l + w, hh - 1f);
                     fill.setColor(Palette.alpha(Palette.ACCENT, 0x66));
                     c.drawRoundRect(r, RAD, RAD, fill);
                     if (down == 3) { fill.setColor(Palette.PRESS); c.drawRoundRect(r, RAD, RAD, fill); }
@@ -417,12 +442,12 @@ public final class Chrome {
                     c.drawRoundRect(r, RAD, RAD, line);
                 } else pill(c, l, l + w, down == 3);
                 cp.setColor(Palette.TEXT);
-                String t = String.valueOf(ca[1]);
-                c.drawText(t, l + (w - cp.measureText(t)) / 2f, 45f - (cp.descent() + cp.ascent()) / 2f, cp);
+                String s = String.valueOf(ca[1]);
+                c.drawText(s, l + (w - cp.measureText(s)) / 2f, 45f - (cp.descent() + cp.ascent()) / 2f, cp);
             }
             if (nowPlaying) {
-                float l = npL(); // now-playing pill origin in ccNC pixels
-                pill(c, l, l + PILL_R, down == 2);
+                float l = npL(), pw = npW(); // now-playing pill origin and width
+                pill(c, l, l + pw, down == 2);
                 // Cover (or the media icon on a plain tile), 90 x 90, rounded.
                 r.set(l, 0f, l + 90f, 90f);
                 if (art != null) {
@@ -442,16 +467,16 @@ public final class Chrome {
                     if (mi != null) { r.set(l + 21f, 21f, l + 69f, 69f); c.drawBitmap(Art.ink(mi), null, r, bmp); }
                 }
                 // Progress line along the top of the text area.
-                float tx = l + 90f, tw = PILL_R - 90f;
+                float tx = l + 90f, tw = pw - 90f;
                 if (dur > 0) {
                     // Clipped to the card's rounded outline so the line follows its top-right corner.
                     c.save();
                     android.graphics.Path clip = new android.graphics.Path();
-                    r.set(l, 1f, l + PILL_R, getHeight() / k - 1f);
+                    r.set(l, 1f, l + pw, hh - 1f);
                     clip.addRoundRect(r, RAD, RAD, android.graphics.Path.Direction.CW);
                     c.clipPath(clip);
                     bar.setColor(Palette.alpha(Palette.TEXT, 0x33));
-                    r.set(tx, 1f, l + PILL_R, 5f);
+                    r.set(tx, 1f, l + pw, 5f);
                     c.drawRect(r, bar);
                     bar.setColor(Palette.ACCENT);
                     r.set(tx, 1f, tx + tw * Math.min(1f, (float) pos / dur), 5f);
@@ -460,18 +485,18 @@ public final class Chrome {
                 }
                 // Title (28 px) and artist, left margin 18.
                 if (!title.isEmpty()) {
+                    tp.setTextSize(28f * t);
                     tp.setColor(Palette.TEXT);
-                    float avail = tw - 28f;
+                    float avail = tw - 28f * t;
                     boolean two = !artist.isEmpty();
-                    String t = android.text.TextUtils.ellipsize(title, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString();
-                    c.drawText(t, tx + 18f, two ? 40f : 54f, tp);
+                    String s = android.text.TextUtils.ellipsize(title, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString();
+                    c.drawText(s, tx + 18f * t, two ? 40f : 54f, tp);
                     if (two) {
                         tp.setColor(Palette.SUBTEXT);
-                        c.drawText(android.text.TextUtils.ellipsize(artist, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString(), tx + 18f, 76f, tp);
+                        c.drawText(android.text.TextUtils.ellipsize(artist, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString(), tx + 18f * t, 76f, tp);
                     }
                 }
             }
-            c.restore();
         }
 
         private String sourceIcon() {

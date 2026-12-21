@@ -14,6 +14,7 @@ import java.util.Calendar;
 
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
+import dev.ccnc.common.Screen;
 
 /**
  * ccNC Weather scene (WEATHER.Main) painted in 1920 x 720 screen coordinates: location row, then the
@@ -43,6 +44,14 @@ final class WeatherView extends View {
     private final Paint bmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF r = new RectF();
     private float k;
+    /** Text scale: k raised to the text floor (Screen.textK); k itself at 1920. */
+    private float tk;
+    /** Design px the location row and the forecast sit lower: centred above the bottom bars on the 8" unit (0 at 1920). */
+    private float lift;
+    /** The content below the tab row: the location row's top (101) to the forecast's bottom (596). */
+    private static final float BODY_TOP = 101f, BODY_BOTTOM = 596f;
+    /** Height in screen px of the bottom bars over the page (Chrome's BOTTOMBAR pills, 90 px on every screen). */
+    private static final int DOCK_PX = 90;
 
     WeatherView(Context c) { super(c); }
 
@@ -53,15 +62,23 @@ final class WeatherView extends View {
     private void txt(Canvas c, String s, float x, float cy, float w, float size, int color, int face, Paint.Align a) {
         if (s == null || s.length() == 0) return;
         text.setTypeface(Fonts.get(getContext(), face));
-        text.setTextSize(X(size));
+        text.setTextSize(ts(size));
         text.setColor(color);
         text.setTextAlign(Paint.Align.LEFT);
-        String t = TextUtils.ellipsize(s, new TextPaint(text), X(w), TextUtils.TruncateAt.END).toString();
+        String t = s;
+        float sw = text.measureText(s);
+        // Text the floor pushes past its box shrinks back toward its plain scaled size to fit; text too long even at that
+        // is cut with an ellipsis at the floor size. At 1920 (floor = plain size) only the ellipsis applies, as before.
+        if (sw > X(w) && ts(size) > X(size) && sw * X(size) / ts(size) <= X(w)) text.setTextSize(ts(size) * X(w) / sw);
+        else t = TextUtils.ellipsize(s, new TextPaint(text), X(w), TextUtils.TruncateAt.END).toString();
         float tw = text.measureText(t);
         float px = a == Paint.Align.CENTER ? X(x) + (X(w) - tw) / 2f : a == Paint.Align.RIGHT ? X(x + w) - tw : X(x);
         Paint.FontMetrics fm = text.getFontMetrics();
         c.drawText(t, px, X(cy) - (fm.ascent + fm.descent) / 2f, text);
     }
+
+    /** Pixel size for a design text size: the text floor (Screen.textK); the big temperature (60) stays on k. */
+    private float ts(float size) { return size >= 56f ? X(size) : size * tk; }
 
     private void img(Canvas c, Bitmap b, float x, float y, float w, float h) {
         if (b == null) return;
@@ -94,7 +111,7 @@ final class WeatherView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (e.getAction() == MotionEvent.ACTION_UP && e.getY() < X(94)) {
+        if (e.getAction() == MotionEvent.ACTION_UP && e.getY() < 94f * tk) {   // the tab row, grown with its text on the 8" unit
             float x = e.getX() / k;
             if (x > 560 && x < 960) forecastTab = true;
             else if (x >= 960 && x < 1360) forecastTab = false;
@@ -106,10 +123,26 @@ final class WeatherView extends View {
 
     @Override protected void onDraw(Canvas c) {
         k = Math.min(getWidth() / DW, getHeight() / DH);
+        tk = Screen.textK(k);
+        // The 8" unit scales the 1920-wide page by width and has height over: the location row and the forecast are
+        // centred between the top bar and the bottom bars instead of leaving a blank band above the bars. The tab row
+        // stays in the top bar. The 10.25" unit: as before.
+        lift = 0f;
+        if (Screen.narrow(getContext())) {
+            float top = dev.ccnc.common.Palette.px(getContext(), 56) / k, bottom = (getHeight() - DOCK_PX) / k;   // MainActivity's top bar
+            lift = Math.max(0f, (top + bottom) / 2f - (BODY_TOP + BODY_BOTTOM) / 2f);
+        }
         // Status-bar tab bar: Forecast | Today
         txt(c, "Forecast", 560, 47, 400, 32, forecastTab ? white() : dim(), Fonts.SEMIBOLD, Paint.Align.CENTER);
         txt(c, "Today", 960, 47, 400, 32, forecastTab ? dim() : white(), Fonts.SEMIBOLD, Paint.Align.CENTER);
         if (data == null) return;
+        c.save();
+        c.translate(0, X(lift));
+        body(c);
+        c.restore();
+    }
+
+    private void body(Canvas c) {
 
         // Location row
         img(c, Art.weather(getContext(), "we_ic_current"), 36, 106, 32, 32);
@@ -131,14 +164,14 @@ final class WeatherView extends View {
             if (s.icon > 0 && s.icon < TEXT.length) txt(c, TEXT[s.icon], x, oy + 289, 252, 32, white(), Fonts.REGULAR, Paint.Align.CENTER);
             String mx = temp(s.temp), mn = Double.isNaN(s.min) ? "" : "/ " + temp(s.min);
             text.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
-            text.setTextSize(X(32));
+            text.setTextSize(ts(32));
             float wmx = text.measureText(mx) / k, wmn = text.measureText(mn) / k;
             float lx = x + (252 - wmx - 6 - wmn) / 2f;
             txt(c, mx, lx, oy + 446 - 8 - 94 + 20, wmx + 2, 32, white(), Fonts.REGULAR, Paint.Align.LEFT);
             txt(c, mn, lx + wmx + 6, oy + 446 - 8 - 94 + 20, wmn + 2, 32, dim(), Fonts.REGULAR, Paint.Align.LEFT);
             String rain = pct(s.rain);
             if (rain.length() > 0) {
-                text.setTextSize(X(32));
+                text.setTextSize(ts(32));
                 float wr = text.measureText(rain) / k;
                 float rx = x + (252 - 32 - 8 - wr) / 2f;
                 img(c, Art.weather(getContext(), "we_ic_umb_pro"), rx, oy + 446 - 8 - 94 + 54, 32, 32);

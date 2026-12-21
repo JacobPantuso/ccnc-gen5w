@@ -99,9 +99,12 @@ public final class Page {
 
     // ---- palette (a grid of colours) ----------------------------------------------------------
 
-    /** Colour dots, 8 to a row; the one get() names has a ring. Tap calls set(index) and redraws the page. */
+    /**
+     * Colour dots in 96 px cells, as many to a row as the list fits (8 on the 1920 unit, 6 on the 8" one); the one
+     * get() names has a ring. Tap calls set(index) and redraws the page.
+     */
     public Row palette(final int[] colours, final Fn.Int get, final Fn.SetInt set) {
-        final int cols = 8, cell = (Skin.LIST_W - 124) / cols, rows = (colours.length + cols - 1) / cols;
+        final int cols = Math.max(4, (Skin.LIST_W - 124) / 96), cell = (Skin.LIST_W - 124) / cols, rows = (colours.length + cols - 1) / cols;
         final int h = rows * cell + 48;
         FrameLayout r = new FrameLayout(c);
         final int sel = safe(get);
@@ -384,7 +387,10 @@ public final class Page {
 
     // ---- sliding switch (segmented) -------------------------------------------------------------
 
-    /** ccNC SLIDINGSWITCH delegate: title, then segments 278 x 78 (bco_sdsw_op_bg / _btn_s); tap = set(index). */
+    /**
+     * ccNC SLIDINGSWITCH delegate: title, then segments 278 x 78 (bco_sdsw_op_bg / _btn_s); tap = set(index). On the
+     * 8" unit's narrower list the segments shrink so they all stay inside it.
+     */
     public Row segmented(String t, String[] labels, final Fn.Int get, final Fn.SetInt set) {
         FrameLayout r = new FrameLayout(c);
         TextView tv = Skin.text(c, t, 32, Skin.fg(), true, 40, 1);
@@ -400,6 +406,7 @@ public final class Page {
         }
         if (sbg != null) sw.setBackground(sbg);
         int cur = safe(get);
+        int segW = Skin.LIST_W < 896 ? Math.min(278, (Skin.LIST_W - 2 * 37) / Math.max(1, labels.length)) : 278;
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             FrameLayout seg = new FrameLayout(c);
@@ -411,7 +418,7 @@ public final class Page {
             seg.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { try { set.set(idx); } catch (Throwable ignored) { } host.refresh(); }
             });
-            sw.addView(seg, new LinearLayout.LayoutParams(278, 78));
+            sw.addView(seg, new LinearLayout.LayoutParams(segW, 78));
         }
         r.addView(sw, lp(-2, 78, 37, 18 + 40 + 35));
         r.setMinimumHeight(18 + 40 + 35 + 78 + 30);

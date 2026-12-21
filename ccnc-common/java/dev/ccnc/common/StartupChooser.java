@@ -894,14 +894,19 @@ public final class StartupChooser {
                 }
                 float nameAlpha = (on ? 1f : 0.7f) * unfold * exitFade;
                 if (nameAlpha <= 0.01f) continue;
+                // Names and the Password caption keep to the text floor (Screen.textK) on the 8" unit; a name that would
+                // then run into its neighbour's shrinks back toward its plain size (a slot is 240 apart).
+                float tk = Screen.textK(k);
                 text.setTypeface(Fonts.get(getContext(), on ? Fonts.SEMIBOLD : Fonts.REGULAR));
-                text.setTextSize((on ? 38f : 30f) * k);
+                text.setTextSize((on ? 38f : 30f) * tk);
+                float nw = text.measureText(names[i]), room = 228f * k;
+                if (tk > k && nw > room) text.setTextSize(Math.max((on ? 38f : 30f) * k, text.getTextSize() * room / nw));
                 text.setColor(on ? Palette.TEXT : Palette.SUBTEXT);
                 text.setAlpha((int) (255 * nameAlpha));
                 text.setTextAlign(Paint.Align.CENTER);
                 c.drawText(names[i], x, y + 170f * k * scale, text);
                 if (locked[i]) {
-                    text.setTextSize(22f * k);
+                    text.setTextSize(22f * tk);
                     text.setColor(Palette.SUBTEXT);
                     text.setAlpha((int) (255 * nameAlpha));
                     c.drawText("Password", x, y + 206f * k * scale, text);

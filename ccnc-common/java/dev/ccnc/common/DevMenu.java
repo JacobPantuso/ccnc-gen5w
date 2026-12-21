@@ -190,7 +190,9 @@ public final class DevMenu {
             body.addView(sc, new LinearLayout.LayoutParams(0, -1, 1f));
             panel.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(px(1040), px(400), Gravity.CENTER);
+            // 1040 wide, or the screen less a margin each side where that is narrower (the 8" unit: 1040 dp is 1560 px).
+            int panelW = Math.min(px(1040), a.getResources().getDisplayMetrics().widthPixels - 2 * px(24));
+            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(panelW, px(400), Gravity.CENTER);
             root.addView(panel, pl);
             setContentView(root);
             select(0);
@@ -414,7 +416,7 @@ public final class DevMenu {
             row("Firmware", fw, 0);
             row("Brand", cap(Fonts.brand(a)) + "  (" + brandSource() + ")", 0);
             android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
-            boolean screen = dm.widthPixels == 1920 && dm.heightPixels >= 700;
+            boolean screen = (dm.widthPixels == 1920 || dm.widthPixels == 1280) && dm.heightPixels >= 700;   // 10.25" or 8" unit
             row("Screen", dm.widthPixels + " x " + dm.heightPixels + " @ " + dm.densityDpi + " dpi", screen ? GOOD : WARN);
             heading("System Patches on This Firmware");
             note("LivePatch fits each patch to this firmware when it installs. A patch that installs successfully is supported.");

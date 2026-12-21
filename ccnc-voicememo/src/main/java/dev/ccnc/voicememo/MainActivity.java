@@ -285,11 +285,14 @@ public final class MainActivity extends Activity {
         // list x = 44+428+40
         if (items.isEmpty()) {
             put(txt(qs(rec ? "Voice memos are saved in this system until deleted. Please go to the menu to delete." : "There are no saved Voice Memos."),
-                    32, c1(), Fonts.REGULAR, Gravity.CENTER), 512, 0, 1920 - 512 - 512, 720 - top - 130);
+                    32, c1(), Fonts.REGULAR, Gravity.CENTER), 512, 0, emptyW(), 720 - top - 130);
         } else {
             hscroll(false);
         }
     }
+
+    /** The empty-list text box from x 512: 896 wide (to 1408) at 1920, to 44 from the edge on a narrower screen. */
+    private int emptyW() { return Math.min(1920 - 512 - 512, dev.ccnc.common.Screen.width(this) - 512 - 44); }
 
     private void buildDelete() {
         put(txt("Edit", 32, c1(), Fonts.SEMIBOLD, Gravity.BOTTOM), 44 + 50, 0, 300, 84);
@@ -324,7 +327,7 @@ public final class MainActivity extends Activity {
         }
         sv.addView(row);
         int x = del ? 44 + 492 : 44 + 428 + 40;
-        put(sv, x, 0, 1920 - x, 520);
+        put(sv, x, 0, dev.ccnc.common.Screen.width(this) - x, 520);   // to the screen's right edge
     }
 
     private final class Card extends View {

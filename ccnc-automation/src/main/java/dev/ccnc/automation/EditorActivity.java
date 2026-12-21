@@ -68,9 +68,14 @@ public final class EditorActivity extends Activity {
         steps = column(cols, "Do", 0.58f, 24);
         col.addView(cols, new LinearLayout.LayoutParams(-1, -1));
         delete = new DeletePill(this);
-        // right of the centred Run Now pill (260 wide), clear of now playing on the right (or back / home there in RHD)
-        FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(DeletePill.W, 90, Gravity.BOTTOM | Gravity.LEFT);
-        dl.leftMargin = getResources().getDisplayMetrics().widthPixels / 2 + 130 + 24;
+        // right of the centred Run Now pill (260 wide at 1920), clear of now playing on the right (or back / home there
+        // in RHD): 1114 to 1374 at 1920; on the 8" unit it narrows to what is left before the pill (Chrome.bottomGap)
+        int sw = dev.ccnc.common.Screen.width(this);
+        float k = dev.ccnc.common.Screen.k(this), tk = dev.ccnc.common.Screen.textK(k);
+        int dx = Math.round(sw / 2f + 130 * tk + 24 * k);
+        int dw = Math.min(Math.round(DeletePill.W * tk), Chrome.bottomGap(sw)[1] - Math.round(24 * k) - dx);
+        FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(dw, 90, Gravity.BOTTOM | Gravity.LEFT);
+        dl.leftMargin = dx;
         root.addView(delete, dl);
         setContentView(root);
         Chrome.action(this, this, "Run Now", false, new Runnable() { @Override public void run() {
@@ -179,7 +184,7 @@ public final class EditorActivity extends Activity {
         DeletePill(Context c) {
             super(c);
             t.setTypeface(Fonts.get(c, Fonts.SEMIBOLD));
-            t.setTextSize(30);
+            t.setTextSize(30 * dev.ccnc.common.Screen.textK(dev.ccnc.common.Screen.k(c)));
             t.setTextAlign(Paint.Align.CENTER);
             setClickable(true);
             setSoundEffectsEnabled(false);

@@ -48,8 +48,10 @@ final class ClimateNotice {
     static final String DATC_TAG = "DATCService";
     static final int DATC_ID = 0;
 
-    static final int H = VolumeOsdService.H, WIN_W = VolumeOsdService.WIN_W, TIMEOUT_MS = 3000;
+    static final int H = VolumeOsdService.H, TIMEOUT_MS = 3000;
     static final int MIN_W = 900, MAX_W = 1700, PAD = 40, ICON = 64, GAP = 20, LIFT = H + 8;
+    /** The popup keeps at least this much room each side: 1700 wide fits a 1920 screen, at most 1200 a 1280 one. */
+    static final int MARGIN = 40;
 
     static final int RECIRC = 0, WASHER = 1, AIR = 2, INFO = 3, SEAT = 4, WARN = 5, USB = 6;
 
@@ -285,7 +287,7 @@ final class ClimateNotice {
         if (!attached) {
             // The car (Android 4.4) uses the volume bar's system type; Android 8+ (emulator) only allows the overlay type.
             int type = android.os.Build.VERSION.SDK_INT >= 26 ? 2038 : VolumeOsdService.VOL_TYPE;
-            lp = new WindowManager.LayoutParams(WIN_W, H, type,
+            lp = new WindowManager.LayoutParams(VolumeOsdService.winW(c), H, type,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT);
@@ -364,12 +366,13 @@ final class ClimateNotice {
 
         @Override protected void onDraw(Canvas cv) {
             if (!active) return;
-            int iw = iconW(), maxText = MAX_W - 2 * PAD - iw - GAP;
+            int maxW = Math.min(MAX_W, getWidth() - 2 * MARGIN), minW = Math.min(MIN_W, maxW);
+            int iw = iconW(), maxText = maxW - 2 * PAD - iw - GAP;
             tp.setTextSize(32);
             if (tp.measureText(msg) > maxText) tp.setTextSize(26);
             String s = TextUtils.ellipsize(msg, tp, maxText, TextUtils.TruncateAt.END).toString();
             float tw = tp.measureText(s);
-            int w = Math.max(MIN_W, Math.min(MAX_W, (int) Math.ceil(tw) + 2 * PAD + iw + GAP));
+            int w = Math.max(minW, Math.min(maxW, (int) Math.ceil(tw) + 2 * PAD + iw + GAP));
             int x0 = (getWidth() - w) / 2;
             VolumeOsdService.OsdView.nine(cv, bg, new Rect(x0, 0, x0 + w, H), p);
             int start = x0 + (w - (iw + GAP + (int) Math.ceil(tw))) / 2;

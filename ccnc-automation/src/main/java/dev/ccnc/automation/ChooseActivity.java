@@ -32,7 +32,9 @@ import dev.ccnc.common.menu.Look;
 public final class ChooseActivity extends Activity {
     static final String TITLE = "title", GROUPS = "groups", GROUP_ICONS = "groupIcons", LABELS = "labels", ICONS = "icons",
             GROUP_OF = "groupOf", SELECTED = "selected", INDEX = "index";
-    private static final int COLS = 4, GAP = 24, SIDE_W = 400;
+    private static final int GAP = 24, SIDE_W = 400;
+    /** Cards per row: 4 on the 10.25" unit, 3 on the 8" one so they keep their width beside the 400 px group list. */
+    private int cols;
 
     private String[] groups, groupIcons, labels, icons;
     private int[] groupOf;
@@ -62,6 +64,7 @@ public final class ChooseActivity extends Activity {
         if (groups == null || labels == null || icons == null || groupOf == null || groupOf.length != labels.length) { finish(); return; }
         group = selected >= 0 && selected < groupOf.length ? groupOf[selected] : first();
         if (b != null) group = b.getInt("group", group);
+        cols = dev.ccnc.common.Screen.narrow(this) ? 3 : 4;
 
         FrameLayout root = new FrameLayout(this);
         root.addView(new Bg(this), new FrameLayout.LayoutParams(-1, -1));
@@ -129,7 +132,7 @@ public final class ChooseActivity extends Activity {
         int n = 0;
         for (int k = 0; k < labels.length; k++) {
             if (groupOf[k] != group) continue;
-            if (n % COLS == 0) {
+            if (n % cols == 0) {
                 row = new LinearLayout(this);
                 LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, h);
                 if (n > 0) rp.topMargin = GAP;
@@ -137,7 +140,7 @@ public final class ChooseActivity extends Activity {
             }
             final int idx = k;
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
-            if (n % COLS > 0) cp.leftMargin = GAP;
+            if (n % cols > 0) cp.leftMargin = GAP;
             row.addView(new Choice(this, icons[k], labels[k], k == selected, new Runnable() { @Override public void run() {
                 setResult(RESULT_OK, new Intent().putExtra(INDEX, idx));
                 finish();
@@ -145,7 +148,7 @@ public final class ChooseActivity extends Activity {
             n++;
         }
         // an unfinished last row keeps its cards the same width
-        while (row != null && n % COLS != 0) {
+        while (row != null && n % cols != 0) {
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1);
             cp.leftMargin = GAP;
             row.addView(new View(this), cp);

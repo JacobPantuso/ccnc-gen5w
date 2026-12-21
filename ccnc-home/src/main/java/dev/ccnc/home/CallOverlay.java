@@ -405,6 +405,8 @@ final class CallOverlay {
         private final Map<Integer, RectF> hit = new HashMap<Integer, RectF>();
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final TextPaint t = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        /** ccNC px -> view px, and the letterbox offset: one scale for both axes, so an 8" screen doesn't squash it sideways. */
+        private float k = 1f, ox, oy;
 
         CallView(Context c) { super(c); }
 
@@ -424,7 +426,12 @@ final class CallOverlay {
 
         private void draw0(Canvas c) {
             c.save();
-            c.scale(getWidth() / 1920f, getHeight() / 720f);
+            k = Math.min(getWidth() / 1920f, getHeight() / 720f);
+            if (k <= 0) k = 1f;
+            ox = (getWidth() - 1920f * k) / 2f;
+            oy = (getHeight() - 720f * k) / 2f;
+            c.translate(ox, oy);
+            c.scale(k, k);
             hit.clear();
             if (s.mode == CallLogic.INCOMING) incoming(c); else inCall(c);
             c.restore();
@@ -571,7 +578,7 @@ final class CallOverlay {
         @Override public boolean onTouchEvent(MotionEvent e) {
             int a = e.getAction();
             if (a == MotionEvent.ACTION_CANCEL) { pressed = B_NONE; invalidate(); return true; }
-            float x = e.getX() * 1920f / Math.max(1, getWidth()), y = e.getY() * 720f / Math.max(1, getHeight());
+            float x = (e.getX() - ox) / k, y = (e.getY() - oy) / k;   // the inverse of draw0's translate + scale
             int id = B_NONE;
             for (Map.Entry<Integer, RectF> h : hit.entrySet()) if (h.getValue().contains(x, y)) id = h.getKey();
             if (a == MotionEvent.ACTION_DOWN) { pressed = id; invalidate(); }

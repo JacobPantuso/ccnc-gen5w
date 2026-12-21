@@ -302,12 +302,15 @@ final class WelcomePage extends View {
         String tm = new SimpleDateFormat(h24 ? "H:mm" : "h:mm", loc).format(now);
         clock.setTextSize(Math.min(132f * dp, h * 0.42f));
         float clockBase = h * 0.66f;
+        String ap = h24 ? null : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
+        if (ap != null) ampm.setTextSize(26f * dp);
+        // The clock (and AM/PM) stays left of the cards: on the 8" screen the column is narrower than the
+        // full-size clock, so the time is drawn smaller there. On the 10.25" screen it always fits as it is.
+        float clockAvail = ap == null ? leftW + 4f * dp : leftW - 8f * dp - ampm.measureText(ap);   // the clock starts 4 dp left of the column
+        float tw = clock.measureText(tm);
+        if (tw > clockAvail && clockAvail > 0) clock.setTextSize(clock.getTextSize() * clockAvail / tw);
         c.drawText(tm, side - 4f * dp, clockBase, clock);
-        if (!h24) {
-            ampm.setTextSize(26f * dp);
-            String ap = new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
-            c.drawText(ap, side + clock.measureText(tm) + 8f * dp, clockBase, ampm);
-        }
+        if (ap != null) c.drawText(ap, side + clock.measureText(tm) + 8f * dp, clockBase, ampm);
         date.setTextSize(24f * dp);
         String d = new SimpleDateFormat("EEEE, MMMM d", loc).format(now);
         c.drawText(TextUtils.ellipsize(d, date, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.82f, date);

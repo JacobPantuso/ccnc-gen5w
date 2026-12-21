@@ -58,6 +58,10 @@ public final class Keyboard extends Dialog {
 
     // The panel, in ccNC pixels.
     private static final float ROW_W = 1268, KEYS_H = 4 * 80 + 3 * 12, PAD = 36, FIELD_H = 84;
+    /** The whole panel's height: top padding, title, field, keys and bottom padding with their gaps. */
+    private static final float PANEL_H = 28 + 56 + 16 + FIELD_H + 24 + KEYS_H + PAD;
+    /** Clear room kept at each screen edge, ccNC pixels. */
+    private static final float EDGE = 40;
 
     private final Done done;
     private final Field field;
@@ -71,7 +75,11 @@ public final class Keyboard extends Dialog {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setBackgroundDrawable(new ColorDrawable(Popup.scrimColor()));
         android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
-        final float s = Math.min(dm.widthPixels / 1920f, dm.heightPixels / 720f);
+        // The panel's scale: the screen's, raised to the text floor (Screen.textK) so keys and text stay a size a finger
+        // and an eye can use on the 8" unit, as far as the bigger panel still fits the screen. 1 on the 10.25" unit.
+        final float fit = Math.min(dm.widthPixels / 1920f, dm.heightPixels / 720f);
+        final float room = Math.min((dm.widthPixels - 2 * EDGE * fit) / (ROW_W + 2 * PAD), (dm.heightPixels - 2 * EDGE * fit) / PANEL_H);
+        final float s = Math.max(fit, Math.min(Screen.textK(fit), room));
 
         FrameLayout root = new FrameLayout(a);
         root.setClipChildren(false);   // a pressed key's bubble may rise over the line

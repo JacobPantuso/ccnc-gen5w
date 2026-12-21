@@ -10,7 +10,7 @@
 # META-INF keep their content. Nothing reads or changes the valet PIN or its database.
 # Exit 0: written; 10: turned off, nothing fits this build, or the tool failed: left stock. This step is only looks,
 # so a failure here leaves the app stock instead of stopping ccNC's install (the record says "error").
-# Revision 1 (NEMESIS caches by this script's md5: raise it when valet.jar or files/valet change).
+# Revision 2 (NEMESIS caches by this script's md5: raise it when valet.jar or files/valet change).
 in="$1"; out="$2"; step=valet
 mark() {
     mkdir -p /data/ccnc/livepatch 2>/dev/null && chmod 755 /data/ccnc /data/ccnc/livepatch 2>/dev/null

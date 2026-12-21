@@ -258,7 +258,8 @@ final class Intro {
         row.addView(later, margins(-2, -2, 0, 0, 0, 0));
         row.addView(now, margins(-2, -2, px(20), 0, 0, 0));
         col.addView(row, margins(-2, -2, 0, 44, 0, 0));
-        o.addView(col, new FrameLayout.LayoutParams(px(1100), -2, Gravity.CENTER));
+        // 1100 dp, or the screen less a 40 dp margin each side where that is narrower (the 8" unit).
+        o.addView(col, new FrameLayout.LayoutParams(Math.min(px(1100), dev.ccnc.common.Screen.width(a) - px(80)), -2, Gravity.CENTER));
         final Runnable dismiss = new Runnable() { @Override public void run() {
             laterAt = SystemClock.elapsedRealtime();
             close();

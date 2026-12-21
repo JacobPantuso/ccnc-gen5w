@@ -22,6 +22,7 @@ import java.util.Locale;
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
+import dev.ccnc.common.Screen;
 
 /**
  * ccNC EV scene (evhmi): Home.Main with the car battery graph, plus the tab bar (Home, Energy Info, Charging, Setting).
@@ -58,6 +59,12 @@ final class EvView extends View {
     private final RectF[] tabBox = new RectF[5];
     private final Path bolt = new Path();
     private float k;
+    /** Text scale: k raised to the text floor (Screen.textK); k itself at 1920. */
+    private float tk;
+    /** Design px the content sits lower than the top: on the 8" unit it is centred above the tab row (0 at 1920). */
+    private float oy;
+    /** The design's content band: its 626 height less the 96 px tab row. */
+    private static final float CONTENT_H = 626f - 96f;
     /** tab: the tab id shown; pressed: index in the bar. picked: a tab was chosen since the app was opened. */
     private int tab = 0, pressed = -1, quiet;
     private boolean liveShown, picked, fresh = true;
@@ -186,9 +193,27 @@ final class EvView extends View {
         d.draw(c);
     }
 
+    /**
+     * Pixel size for a design text size: the text floor (Screen.textK) for labels and values; the big display numbers
+     * (56 and up) stay on k, as they are already large and sit in tight spots (the ring, the card heads).
+     */
+    private float ts(float size) { return size >= 56f ? X(size) : size * tk; }
+
     private void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a) {
+        txt(c, t, x, y, size, 0f, color, face, a);
+    }
+
+    /**
+     * Text at the floor size; {@code maxW} (design px, 0 = no limit): text the floor would push past it shrinks back to
+     * fit, never below its plain scaled size (so at 1920, where tk is k, nothing changes).
+     */
+    private void txt(Canvas c, String t, float x, float y, float size, float maxW, int color, int face, Paint.Align a) {
         p.setTypeface(Fonts.get(getContext(), face));
-        p.setTextSize(X(size));
+        p.setTextSize(ts(size));
+        if (maxW > 0f && ts(size) > X(size)) {
+            float w = p.measureText(t);
+            if (w > X(maxW)) p.setTextSize(Math.max(X(size), ts(size) * X(maxW) / w));
+        }
         p.setColor(color);
         p.setTextAlign(a);
         c.drawText(t, X(x), X(y), p);
@@ -196,20 +221,25 @@ final class EvView extends View {
 
     private float width(String t, float size, int face) {
         p.setTypeface(Fonts.get(getContext(), face));
-        p.setTextSize(X(size));
+        p.setTextSize(ts(size));
         return p.measureText(t) / k;
     }
 
     @Override protected void onDraw(Canvas c) {
         k = Math.min(getWidth() / 1920f, getHeight() / 626f);
+        tk = Screen.textK(k);
+        // The 8" unit scales by width and has height over: the content is centred between the top and the tab row
+        // (which keeps to the bottom) instead of leaving a blank band above the tabs. The 10.25" unit: as before.
+        oy = Screen.narrow(getContext()) ? Math.max(0f, (getHeight() / k - 96f - CONTENT_H) / 2f) : 0f;
         float ox = (getWidth() / k - 1920f) / 2f;
         c.save();
-        c.translate(X(ox), 0);
+        c.translate(X(ox), X(oy));
         int soc = s.soc; // already in % (EvData.half)
         if (tab == LIVE) live(c, s.charging() || lastCharging == null ? s : lastCharging);
         else if (tab == 0) home(c, soc);
         else if (tab == 1) energy(c);
         else charging(c);
+        c.translate(0, -X(oy));
         tabs(c);
         c.restore();
     }
@@ -290,9 +320,9 @@ final class EvView extends View {
         for (int i = 0; i < 3; i++) {
             float tx = rx + i * (tw + 24f);
             card(c, tx, ty, tw, th);
-            txt(c, tiles[i][0], tx + 28f, ty + 48f, 26f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, tiles[i][1], tx + 28f, ty + 112f, 44f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
-            if (!tiles[i][2].isEmpty()) txt(c, tiles[i][2], tx + 28f, ty + 158f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            txt(c, tiles[i][0], tx + 28f, ty + 48f, 26f, tw - 56f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            txt(c, tiles[i][1], tx + 28f, ty + 112f, 44f, tw - 56f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            if (!tiles[i][2].isEmpty()) txt(c, tiles[i][2], tx + 28f, ty + 158f, 28f, tw - 56f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         }
     }
 
@@ -305,7 +335,7 @@ final class EvView extends View {
         for (int i = 0; i < rows.length; i++) {
             float ry = y + i * 92f;
             txt(c, rows[i][0], x, ry + 52f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, rows[i][1], x + w, ry + 52f, 32f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
+            txt(c, rows[i][1], x + w, ry + 52f, 32f, w - width(rows[i][0], 30f, Fonts.REGULAR) - 24f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
             if (i < rows.length - 1) line(c, x, ry + 91f, w);
         }
     }
@@ -422,8 +452,9 @@ final class EvView extends View {
             card(c, x, cy, cw, ch);
             if (Palette.LIGHT) { p.setColor(DOT[i]); c.drawCircle(X(x + 36f), X(cy + 42f), X(8f), p); }
             else img(c, "ev_ic_widget_dot_0" + (new int[]{1, 3, 2, 4})[i], x + 28f, cy + 34f, 16f, 16f, false);
-            txt(c, TITLE[i], x + 56f, cy + 53f, 30f, ink(DOT[i]), Fonts.SEMIBOLD, Paint.Align.LEFT);
-            txt(c, kw(now[i], i == 0 || i == 3), x + cw - 28f, cy + 53f, 26f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
+            String kwNow = kw(now[i], i == 0 || i == 3);
+            txt(c, TITLE[i], x + 56f, cy + 53f, 30f, cw - 56f - 28f - width(kwNow, 26f, Fonts.REGULAR) - 12f, ink(DOT[i]), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            txt(c, kwNow, x + cw - 28f, cy + 53f, 26f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
 
             String a = kwh(amt[i]);
             txt(c, a, x + 28f, cy + 150f, 64f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
@@ -493,7 +524,7 @@ final class EvView extends View {
                 float hx = x + 860f * target[i] / 100f - 47f;
                 p.setColor(Palette.LIGHT ? Palette.TEXT : 0xFFDFEDFE); // light themes: dark handle, light value
                 c.drawCircle(X(hx + 47f), X(by + 20f), X(47f), p);
-                txt(c, target[i] + "%", hx + 47f, by + 31f, 28f, Palette.LIGHT ? 0xFFFFFFFF : 0xFF0B1117, Fonts.SEMIBOLD, Paint.Align.CENTER);
+                txt(c, target[i] + "%", hx + 47f, by + 31f, 28f, 86f, Palette.LIGHT ? 0xFFFFFFFF : 0xFF0B1117, Fonts.SEMIBOLD, Paint.Align.CENTER);
             }
         }
         schedule(c, 1080f, 30f, 1830f - 1080f);
@@ -613,7 +644,7 @@ final class EvView extends View {
     /** One stat tile on Charging Now: {label, value, unit}. */
     private void tile(Canvas c, float x, float y, float w, float h, String[] t) {
         card(c, x, y, w, h);
-        txt(c, t[0], x + 30f, y + 54f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        txt(c, t[0], x + 30f, y + 54f, 28f, w - 60f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         txt(c, t[1], x + 30f, y + 140f, 64f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
         txt(c, t[2], x + 40f + width(t[1], 64f, Fonts.SEMIBOLD), y + 140f, 32f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
     }
@@ -688,7 +719,7 @@ final class EvView extends View {
             }
             // Only the ring moves: redraw just its box.
             float ox = ox(), m = sw / 2f + 32f;   // ripple's widest ring, with a margin
-            ringDirty.set((int) X(ox + cx - R - m), (int) X(cy - R - m), (int) Math.ceil(X(ox + cx + R + m)), (int) Math.ceil(X(cy + R + m)));
+            ringDirty.set((int) X(ox + cx - R - m), (int) X(oy + cy - R - m), (int) Math.ceil(X(ox + cx + R + m)), (int) Math.ceil(X(oy + cy + R + m)));
             removeCallbacks(ringTick);
             postDelayed(ringTick, 40);
         }
