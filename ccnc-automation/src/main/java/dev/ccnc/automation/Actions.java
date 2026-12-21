@@ -265,7 +265,56 @@ final class Actions {
         if (Apps.androidAuto(pkg)) return androidAuto(c);
         Intent i = Apps.launch(c, pkg);
         if (i == null) return new Result(false, "That app isn't installed.");
-        try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return new Result(true, null); }
-        catch (Throwable t) { return new Result(false, "That app didn't open."); }
+        try {
+            c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (pkg.startsWith(DIPO)) keepCarPlay(c.getApplicationContext(), i);
+            return new Result(true, null);
+        } catch (Throwable t) { return new Result(false, "That app didn't open."); }
+    }
+
+    private static final String DIPO = "com.daudio.app.dipo";
+    private static final long KEEP_MS = 8000, KEEP_TICK_MS = 500;
+
+    /**
+     * CarPlay opened by a routine: when CarPlay has just connected, the stock CarPlay service opens it itself and then
+     * sends the head unit Home (seen 3.5 s after a routine had opened it), which covered the routine's CarPlay. For 8 s,
+     * if the home screen comes up after CarPlay was on top, CarPlay is opened again, once.
+     */
+    private static void keepCarPlay(final Context c, final Intent i) {
+        final Handler h = new Handler(android.os.Looper.getMainLooper());
+        final long until = SystemClock.elapsedRealtime() + KEEP_MS;
+        h.postDelayed(new Runnable() {
+            private boolean seen;
+            @Override public void run() {
+                String top = topPackage(c);
+                if (DIPO.equals(top)) seen = true;
+                else if (seen && top != null && isHome(c, top)) {
+                    if (Runner.reversing) return;   // the camera comes first
+                    Log.i(Store.TAG, "  CarPlay was covered by the home screen: opened again");
+                    try { c.startActivity(i); } catch (Throwable t) { Log.w(Store.TAG, "CarPlay again", t); }
+                    return;
+                }
+                if (SystemClock.elapsedRealtime() < until) h.postDelayed(this, KEEP_TICK_MS);
+            }
+        }, KEEP_TICK_MS);
+    }
+
+    /** The package on top of the screen, or null. */
+    private static String topPackage(Context c) {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            java.util.List<android.app.ActivityManager.RunningTaskInfo> t = am.getRunningTasks(1);
+            return t == null || t.isEmpty() || t.get(0).topActivity == null ? null : t.get(0).topActivity.getPackageName();
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Whether the package is a home screen (ccNC Home or the stock one). */
+    private static boolean isHome(Context c, String pkg) {
+        try {
+            for (android.content.pm.ResolveInfo r : c.getPackageManager().queryIntentActivities(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0))
+                if (r.activityInfo != null && pkg.equals(r.activityInfo.packageName)) return true;
+        } catch (Throwable ignored) { }
+        return false;
     }
 }
