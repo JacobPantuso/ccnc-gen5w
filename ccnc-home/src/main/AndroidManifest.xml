@@ -109,12 +109,13 @@
                 <action android:name="com.mobis.action.WELCOME_GOODBYE_STATUS" />
             </intent-filter>
         </receiver>
-        <!-- The car's NAV key -> ccNC Navigation, the MEDIA key's source list -> ccNC Media, the MEDIA key on radio -> ccNC Radio (HardKeyReceiver).
+        <!-- The car's NAV key -> ccNC Navigation, the MEDIA key's source list -> ccNC Media, SETUP -> ccNC Settings, the MEDIA key on radio -> ccNC Radio (HardKeyReceiver).
              priority 1000 runs ahead of every stock receiver of these ordered broadcasts (all 0). The MAP key stays stock. -->
         <receiver android:name=".HardKeyReceiver" android:exported="true">
             <intent-filter android:priority="1000">
                 <action android:name="com.hkmc.intent.action.NAVI_SHORTCUT" />
                 <action android:name="com.mobis.intent.action.MEDIAGATE_SHORTCUT" />
+                <action android:name="com.hkmc.intent.action.SETUP_SHORTCUT" />
             </intent-filter>
             <!-- The radio bands' shortcuts (MEDIA key with the radio playing): ccNC Radio comes up over the stock screen. -->
             <intent-filter android:priority="1000">

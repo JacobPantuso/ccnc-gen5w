@@ -14,7 +14,7 @@ import java.io.File;
  *                     then passes the file through stock and records "off" in /data/ccnc/livepatch/<step>. A change
  *                     takes effect when NEMESIS rebuilds the package's files ({@link #apply}: nemesis livepatch repair,
  *                     which never takes a cached result) and the head unit restarts.
- *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
+ *   NAV / MEDIA / SETUP keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
  *   ccNC Voice        its own NEMESIS package (ccnc.voice, which depends on ccNC), with the voice button's LivePatch
  *                     step (voicekey: the stock voice app stops answering the button; ccNC Home's VoiceKey opens ccNC
@@ -58,9 +58,9 @@ public final class SystemChanges {
             new Step("climate", LIVEPATCH, "Climate Buttons Open ccNC Climate",
                     "Turning this off will use the stock Gen5W climate screens.",
                     "Turn this on to open ccNC Climate with the car's climate buttons."),
-            new Step("hardkeys", RUNTIME, "NAV and MEDIA Keys Open ccNC Apps",
+            new Step("hardkeys", RUNTIME, "NAV, MEDIA, SETUP Open ccNC Apps",
                     "Turning this off will open the stock Gen5W apps.",
-                    "Turn this on to open ccNC Navigation and ccNC Media."),
+                    "Turn this on to open ccNC Navigation, ccNC Media and ccNC Settings."),
             new Step("voice", PACKAGE, "ccNC Voice",
                     "Turning this off will uninstall ccNC Voice.",
                     "Install ccNC Voice from the NEMESIS Store."),
@@ -255,7 +255,7 @@ public final class SystemChanges {
     }
 
     /**
-     * Turns one change on or off. A LivePatch step only writes its switch here (apply() rebuilds); the NAV / MEDIA
+     * Turns one change on or off. A LivePatch step only writes its switch here (apply() rebuilds); the NAV / MEDIA / SETUP
      * keys apply at once. Returns null when done, else why not.
      */
     public static String set(Step s, boolean on) {
