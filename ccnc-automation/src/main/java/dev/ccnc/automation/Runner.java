@@ -749,9 +749,41 @@ public final class Runner extends Service {
             else { Set<String> was = startedWith.remove(type); if (was != null) phones.addAll(was); }
         }
         Log.i(Store.TAG, "trigger " + type + " " + a + (phones == null ? "" : " phones " + phones) + (type.equals("wifi") ? " " + ssid : ""));
-        for (Model.Routine r : new ArrayList<Model.Routine>(routines))
-            if (r.on && r.when.type.equals(type) && (r.when.a == a || type.equals("car_on") || type.equals("profile"))
-                    && matches(r.when, phones)) trigger(r);
+        boolean projection = a == 1 && (type.equals("carplay") || type.equals("aa"));
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
+            if (!r.on || !r.when.type.equals(type) || !(r.when.a == a || type.equals("car_on") || type.equals("profile"))) continue;
+            if (matches(r.when, phones)) trigger(r);
+            else if (projection) waitForPhone(r, type);   // its phone isn't on Bluetooth (yet)
+        }
+    }
+
+    private static final long PHONE_WAIT_MS = 120000;
+    /** Routines waiting for their phone (waitForPhone): one wait each. */
+    private final Set<Long> waitingPhone = new HashSet<Long>();
+
+    /**
+     * A routine for a named phone, when CarPlay or Android Auto came up before that phone was on Bluetooth (wired
+     * CarPlay at start-up is up 20 s or more before the phone is back on Bluetooth): it runs once the phone shows up,
+     * within two minutes and while the connection lasts, if the routine is still on and for this connect.
+     */
+    private void waitForPhone(final Model.Routine r, final String type) {
+        if (!waitingPhone.add(r.id)) return;
+        final int k = type.equals("carplay") ? CARPLAY : AA;
+        final long until = SystemClock.elapsedRealtime() + PHONE_WAIT_MS;
+        Log.i(Store.TAG, "\"" + r.title() + "\": waiting for " + r.when.label + " on Bluetooth");
+        h.postDelayed(new Runnable() { @Override public void run() {
+            if (value[k] != 1) { waitingPhone.remove(r.id); return; }   // disconnected meanwhile
+            Model.Routine cur = find(r.id);   // edited, switched off or removed meanwhile: the current version, or none
+            if (cur == null || !cur.on || !cur.when.type.equals(type) || cur.when.a != 1) { waitingPhone.remove(r.id); return; }
+            Set<String> now = phonesNow();
+            if (matches(cur.when, now)) {
+                waitingPhone.remove(r.id);
+                Set<String> with = startedWith.get(type);
+                if (with != null) with.addAll(now);   // so the matching "disconnected" finds this phone
+                trigger(cur);
+            } else if (SystemClock.elapsedRealtime() < until) h.postDelayed(this, POLL_MS);
+            else { waitingPhone.remove(r.id); Log.i(Store.TAG, "\"" + r.title() + "\": " + r.when.label + " didn't show up on Bluetooth"); }
+        } }, POLL_MS);
     }
 
     private void trigger(final Model.Routine r) {
