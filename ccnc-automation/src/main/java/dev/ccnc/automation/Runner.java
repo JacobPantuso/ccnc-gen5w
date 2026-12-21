@@ -284,7 +284,9 @@ public final class Runner extends Service {
     private void event(String a, Bundle x, boolean sticky) {
         if (a == null) return;
         long now = SystemClock.elapsedRealtime();
-        if (a.equals(Intent.ACTION_BOOT_COMPLETED) || a.equals(POWER_ON) || a.equals(ACC) && accOn(x)) carOn("broadcast " + a);
+        if (a.equals(ACC) && accOff(x)) carOffSeen("ACC " + accDesc(x));
+        if (a.equals(Intent.ACTION_BOOT_COMPLETED) || a.equals(POWER_ON) || a.equals(ACC) && accOn(x))
+            carOn("broadcast " + a + (a.equals(ACC) ? " " + accDesc(x) : ""));
         else if (a.equals(VALET_ON)) { if (x == null || !x.containsKey("VALET_IS_RESTART")) fire("valet", 1); }   // not again after a reboot
         else if (a.equals(VALET_OFF)) fire("valet", 0);
         else if (a.equals(CONSENT_DONE)) { if (activeProfile() != profile) reload(true); else profileChosen(); }
@@ -404,9 +406,39 @@ public final class Runner extends Service {
         } catch (Throwable t) { return -1; }
     }
 
-    /** ACC on only when the broadcast says so plainly; anything else (switching off sends several) isn't a start. */
+    /**
+     * The head unit's power state, as the stock WifiService reads it (android.ibox.mode.EXTRA_ACC_STATUS and
+     * EXTRA_PREVIOUS_ACC_STATUS, ints): OFF 255, ACC on 0, LOGINCON 1, ADM 2, SYSTEMREADY 5, ACC_OFF_DELAY_MODE 6
+     * (the car is off but the head unit stays up for a while), PRESYSTEMOFF 7. -1 when the broadcast doesn't carry it.
+     * Switching off goes 0 -> 2 -> 6 -> 7 -> 255; a cold boot 5 -> 0; turning back on while the unit is up 6 (or 2, 7) -> 0.
+     */
+    static final String ACC_STATUS = "android.ibox.mode.EXTRA_ACC_STATUS", ACC_PREVIOUS = "android.ibox.mode.EXTRA_PREVIOUS_ACC_STATUS";
+    static final int ACC_OFF = 255, ACC_ON = 0, ACC_LOGIN = 1, ACC_ADM = 2, ACC_OFF_DELAY = 6, ACC_PRE_OFF = 7;
+
+    private static int accInt(Bundle x, String k) {
+        if (x == null) return -1;
+        Object v = x.get(k);
+        return v instanceof Integer ? (Integer) v : -1;
+    }
+
+    private static boolean accIsOff(int v) { return v == ACC_OFF || v == ACC_OFF_DELAY || v == ACC_ADM || v == ACC_PRE_OFF; }
+    private static boolean accIsOn(int v) { return v == ACC_ON || v == ACC_LOGIN; }
+
+    private static String accDesc(Bundle x) { return accInt(x, ACC_PREVIOUS) + "->" + accInt(x, ACC_STATUS); }
+
+    /** The car was switched off (the head unit may stay up, ACC_OFF_DELAY_MODE): the next start is a new one. */
+    private static boolean accOff(Bundle x) { return accIsOff(accInt(x, ACC_STATUS)); }
+
+    /**
+     * A start: the power state comes to on (0 or 1) from anything else (a boot phase, a switch-off step, or not known).
+     * Turning the car back on while the head unit was still up after switching off is 6 -> 0, which the old reading (any
+     * "acc" extra equal to 1) never took for a start. 0 <-> 1 isn't a new start; the 2-minute gap keeps a boot's
+     * BOOT_COMPLETED, power-on and ACC from firing twice. Without these extras, the old reading.
+     */
     private static boolean accOn(Bundle x) {
         if (x == null) return false;
+        int now = accInt(x, ACC_STATUS), prev = accInt(x, ACC_PREVIOUS);
+        if (now >= 0) return accIsOn(now) && !accIsOn(prev);
         for (String k : x.keySet()) {
             if (!k.toLowerCase(java.util.Locale.US).contains("acc")) continue;
             Object v = x.get(k);
@@ -420,6 +452,17 @@ public final class Runner extends Service {
     private long since(String key) {
         long t = Store.misc(this).getLong(key, 0), now = SystemClock.elapsedRealtime();
         return t > 0 && t <= now ? t : 0;
+    }
+
+    /**
+     * The car went off: the gap that keeps one start's several signals from firing twice no longer applies, so turning
+     * it back on a minute later is a start (it used to be ignored for 2 minutes).
+     */
+    private void carOffSeen(String why) {
+        if (carOnAt == 0 && since("car_on_at") == 0) return;
+        carOnAt = 0;
+        Store.misc(this).edit().remove("car_on_at").apply();
+        Log.i(Store.TAG, "car off: " + why);
     }
 
     private void carOn(String why) {
@@ -476,7 +519,7 @@ public final class Runner extends Service {
         if (v < 0 || old < 0) return;
         switch (k) {
             case GEAR: fire("gear", v); break;            // 1 into P, 0 out of P
-            case READY: if (v == 1) carOn("READY"); else fire("car_off", 0); break;
+            case READY: if (v == 1) carOn("READY"); else { carOffSeen("READY off"); fire("car_off", 0); } break;
             case CHARGE: charge(v); break;
             case SOC: crossed("soc", old, v); break;
             case RANGE: crossed("range", old, v); break;
