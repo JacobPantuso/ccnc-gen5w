@@ -38,6 +38,9 @@ final class EvData {
             whDrive = grossMotorWh - whRegen;
         }
 
+        // A valid downhill reading can equal the missing-value sentinel (-1 Wh).
+        boolean hasMotorHistory() { return grossMotorWh >= 0; }
+
         float regenShare(long total) {
             // Replace net motor consumption with gross, even on a net downhill trip.
             if (grossMotorWh >= 0) total += grossMotorWh - Math.max(0, whDrive);
@@ -239,7 +242,7 @@ final class EvData {
         int c3 = at(co2, 3);
         if (noHistory) { s.whDrive = s.whClimate = s.whElec = s.whBatt = -1; }
         else {
-            s.whClimate = h2 < 0 ? -1 : Math.max(0, h2 - Math.max(0, datc));
+            s.whClimate = h2 < 0 || h2 == 0xffff ? -1 : Math.max(0, h2 - Math.max(0, datc));
             s.whElec = h3 < 0 || h3 == 0xff ? -1 : h3 * 10;
             s.whBatt = c3 < 0 && datc < 0 ? -1 : Math.max(0, c3) * (vcms ? 100 : 10) + Math.max(0, datc);
         }
