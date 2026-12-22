@@ -461,7 +461,8 @@ final class EvView extends View {
             txt(c, "kWh", x + 38f + width(a, 64f, Fonts.SEMIBOLD), cy + 150f, 32f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
 
             // Share of the total used; for regeneration, how much came back compared with what was used.
-            float share = total > 0 && amt[i] >= 0 ? Math.max(0f, amt[i]) / total : -1f;
+            float share = i == 3 ? s.regenShare(total)
+                    : total > 0 && amt[i] >= 0 ? (float) amt[i] / total : -1f;
             float mx = x + 28f, mw = cw - 56f, my = cy + 186f;
             r.set(X(mx), X(my), X(mx + mw), X(my + 8f));
             p.setColor(track());

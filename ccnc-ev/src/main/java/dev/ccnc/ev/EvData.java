@@ -26,6 +26,24 @@ final class EvData {
         int dteSlow = -1, dteQuick = -1;
         /** Energy used since the trip started (Wh), as the stock EV app scales it; -1 = not reported. Drive can be negative (net of regen). */
         int whDrive = -1, whElec = -1, whClimate = -1, whBatt = -1, whRegen = -1;
+        private int grossMotorWh = -1;
+
+        // HEVManager.DrivingHistoryIndex gives MOT_POWER and GEN_POWER in Wh.
+        void readMotorHistory(int[] h) {
+            grossMotorWh = whDrive = whRegen = -1;
+            if (h == null || h.length < 4 || h[0] < 0 || h[0] >= 0xffff
+                    || h[1] < 0 || h[1] >= 0xffff) return;
+            grossMotorWh = h[0];
+            whRegen = h[1];
+            whDrive = grossMotorWh - whRegen;
+        }
+
+        float regenShare(long total) {
+            // Replace net motor consumption with gross, even on a net downhill trip.
+            if (grossMotorWh >= 0) total += grossMotorWh - Math.max(0, whDrive);
+            return total > 0 && whRegen >= 0 ? (float) whRegen / total : -1f;
+        }
+
         /** Power right now (kW); NaN = not reported. Drive is negative while regenerating. */
         float kwDrive = Float.NaN, kwElec = Float.NaN, kwClimate = Float.NaN, kwBatt = Float.NaN;
         String error;
@@ -212,7 +230,7 @@ final class EvData {
      * (x 100 once VCMS is ready) + 0x34 (Wh). Right now: drive = signed 10-bit 0x25, climate = (0x2a + off-peak data
      * [10] - 0x33 x 4) / 100 (not below 0), electronics = 0x24 / 100, battery = (0x33 x 4 + getCO2Rdc()[2], x 10 once
      * VCMS is ready) / 100 (kW).
-     * The stock app reads no regeneration on these cars, so none is shown.
+     * Show the recovered Wh separately while keeping the stock net drive reading.
      */
     private void energyGen1(Snapshot s, int gen) {
         int[] h = arr("getDrivingHistory"), co2 = arr("getCO2Rdc"), eco = arr("getLastEconomicChargeTime");
@@ -221,12 +239,11 @@ final class EvData {
         int c3 = at(co2, 3);
         if (noHistory) { s.whDrive = s.whClimate = s.whElec = s.whBatt = -1; }
         else {
-            s.whDrive = h0 - h1;
             s.whClimate = h2 < 0 ? -1 : Math.max(0, h2 - Math.max(0, datc));
             s.whElec = h3 < 0 || h3 == 0xff ? -1 : h3 * 10;
             s.whBatt = c3 < 0 && datc < 0 ? -1 : Math.max(0, c3) * (vcms ? 100 : 10) + Math.max(0, datc);
         }
-        s.whRegen = -1;
+        s.readMotorHistory(h);
         Integer d = signed(0x25, 10);
         s.kwDrive = d != null ? d : Float.NaN;
         int b = raw(0x33, 0xffff), cl = raw(0x2a, 0xffff), e10 = at(eco, 10), el = raw(0x24, 0xffff), c2 = at(co2, 2);
