@@ -20,6 +20,8 @@ import java.util.HashMap;
 import java.util.Locale;
 
 import dev.ccnc.common.Art;
+import dev.ccnc.common.Charge;
+import dev.ccnc.common.ChargePage;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Screen;
@@ -30,7 +32,7 @@ import dev.ccnc.common.Screen;
  */
 final class EvView extends View {
 
-    interface Actions { void openStock(); }
+    interface Actions { void openStock(); /** Row of the schedule card: 0 / 1 departure, 2 climate, 3 off-peak hours. */ void editSchedule(int row); }
 
     private static final int HIGHLIGHT = 0xFF27A6D0, NORMAL = 0xFFDFEDFE, DIM = 0x80DFEDFE;
     /** Theme-aware colours, read at draw time: the dark-theme values above as before, ccNC's dark ink in light themes. */
@@ -57,6 +59,9 @@ final class EvView extends View {
     private final HashMap<String, Bitmap> cache = new HashMap<String, Bitmap>();
     private final RectF r = new RectF();
     private final RectF[] tabBox = new RectF[5];
+    /** The schedule card's rows on the Charging tab (screen px); empty until drawn or while the car hasn't sent them. */
+    private final RectF[] schedBox = {new RectF(), new RectF(), new RectF(), new RectF()};
+    private int schedPressed = -1;
     private final Path bolt = new Path();
     private float k;
     /** Text scale: k raised to the text floor (Screen.textK); k itself at 1920. */
@@ -70,10 +75,13 @@ final class EvView extends View {
     private boolean liveShown, picked, fresh = true;
     /** Last snapshot taken while charging: Charging Now keeps showing it during the two quiet polls before it goes. */
     private EvData.Snapshot lastCharging;
+    /** DC: the charging screen's page in place of the ring. */
+    private final ChargePage dcPage;
 
     EvView(Context c, Actions a) {
         super(c);
         actions = a;
+        dcPage = new ChargePage(c);
         for (int i = 0; i < tabBox.length; i++) tabBox[i] = new RectF();
         setClickable(true);
     }
@@ -92,6 +100,7 @@ final class EvView extends View {
             if (s.charging()) {
                 quiet = 0;
                 lastCharging = s;
+                if (s.fast > 0) dcPage.set(charge(s));
                 if (!liveShown) { liveShown = true; pressed = -1; if (!picked) tab = LIVE; }
             } else if (liveShown && (first || ++quiet >= 2)) {
                 // Just opened or back: no waiting, the charge ended while the app was away.
@@ -120,19 +129,28 @@ final class EvView extends View {
         int[] o = order();
         for (int i = 0; i < o.length; i++) if (tabBox[i].contains(e.getX(), e.getY())) hit = i;
         switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: pressed = hit; invalidate(); return true;
+            case MotionEvent.ACTION_DOWN: pressed = hit; schedPressed = hit < 0 ? schedRow(e) : -1; invalidate(); return true;
             case MotionEvent.ACTION_UP:
                 int f = pressed;
                 pressed = -1;
+                int row = schedPressed;
+                schedPressed = -1;
+                if (row >= 0 && row == schedRow(e)) { dev.ccnc.common.Chrome.beep(getContext()); actions.editSchedule(row); }
                 if (f >= 0 && f == hit) {
                     int id = o[f];
                     if (id == 3) actions.openStock(); else { tab = id; picked = true; }
                 }
                 invalidate();
                 return true;
-            case MotionEvent.ACTION_CANCEL: pressed = -1; invalidate(); return true;
+            case MotionEvent.ACTION_CANCEL: pressed = -1; schedPressed = -1; invalidate(); return true;
             default: return true;
         }
+    }
+
+    private int schedRow(MotionEvent e) {
+        if (tab != 2) return -1;
+        for (int i = 0; i < schedBox.length; i++) if (schedBox[i].contains(e.getX(), e.getY())) return i;
+        return -1;
     }
 
     private Bitmap bmp(String name, boolean ninePatch) {
@@ -232,16 +250,44 @@ final class EvView extends View {
         // (which keeps to the bottom) instead of leaving a blank band above the tabs. The 10.25" unit: as before.
         oy = Screen.narrow(getContext()) ? Math.max(0f, (getHeight() / k - 96f - CONTENT_H) / 2f) : 0f;
         float ox = (getWidth() / k - 1920f) / 2f;
+        EvData.Snapshot now = s.charging() || lastCharging == null ? s : lastCharging;
+        if (tab == LIVE && now.fast > 0) dc(c);
         c.save();
         c.translate(X(ox), X(oy));
         int soc = s.soc; // already in % (EvData.half)
-        if (tab == LIVE) live(c, s.charging() || lastCharging == null ? s : lastCharging);
+        if (tab == LIVE) { if (now.fast <= 0) live(c, now); }
         else if (tab == 0) home(c, soc);
         else if (tab == 1) energy(c);
         else charging(c);
         c.translate(0, -X(oy));
         tabs(c);
         c.restore();
+    }
+
+    private static Charge charge(EvData.Snapshot s) {
+        Charge g = new Charge();
+        g.soc = s.soc;
+        g.limit = s.targetQuick > 0 && s.targetQuick < 100 ? s.targetQuick : Charge.NONE;
+        g.minutes = Charge.minutes(s.remMin);
+        g.range = s.dte;
+        g.miles = !s.km();
+        g.kw = Float.isNaN(s.chargeKw) ? 0 : s.chargeKw;
+        return g;
+    }
+
+    /** Charging Now on DC: the car-off charging screen's page, in the theme's colours, centred above the tab row. */
+    private void dc(Canvas c) {
+        float h = getHeight() - X(96f), f = h / (ChargePage.BOTTOM - ChargePage.TOP + 90f);
+        dcPage.colors(normal(), dim(), track());
+        dcPage.width(getWidth() / f);
+        c.save();
+        c.translate(0, h / 2f);
+        c.scale(f, f);
+        c.translate(0, -(ChargePage.TOP + ChargePage.BOTTOM) / 2f);
+        dcPage.draw(c);
+        c.restore();
+        // Only the page moves, not the tabs.
+        postInvalidateOnAnimation(0, 0, getWidth(), (int) h);
     }
 
     private void home(Canvas c, int soc) {
@@ -314,7 +360,7 @@ final class EvView extends View {
         if (n < 3) {
             boolean set = s.offPeakKnown() && s.offMode() != 0;
             tiles[n++] = new String[]{"Off-peak Hours", s.offPeak == null ? "--" : set ? time(s.offStartH(), s.offStartM()) : "Not set",
-                    set ? "to " + time(s.offEndH(), s.offEndM()) + (s.offMode() == 2 ? " (only)" : "") : ""};
+                    set ? "to " + time(s.offEndH(), s.offEndM()) + (s.offOnly() ? " (only)" : "") : ""};
         }
         float tw = (rw - 2 * 24f) / 3f, ty = ry + rh + 24f, th = 500f - ty;
         for (int i = 0; i < 3; i++) {
@@ -330,27 +376,23 @@ final class EvView extends View {
     private String chgTo() { int t = s.fast > 0 ? s.targetQuick : s.targetSlow; return t > 0 ? "to " + t + "%" : ""; }
 
 
-    /** Home info list under the range (ccNC Home.Main widgets: charge limit, schedule): label left, value right. */
-    private void infoRows(Canvas c, float x, float y, float w, String[][] rows) {
-        for (int i = 0; i < rows.length; i++) {
-            float ry = y + i * 92f;
-            txt(c, rows[i][0], x, ry + 52f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, rows[i][1], x + w, ry + 52f, 32f, w - width(rows[i][0], 30f, Fonts.REGULAR) - 24f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
-            if (i < rows.length - 1) line(c, x, ry + 91f, w);
-        }
-    }
+    private String time(int h, int m) { return time(getContext(), h, m); }
 
-    private String time(int h, int m) {
-        if (android.text.format.DateFormat.is24HourFormat(getContext())) return String.format(Locale.US, "%02d:%02d", h, m);
+    static String time(Context c, int h, int m) {
+        if (android.text.format.DateFormat.is24HourFormat(c)) return String.format(Locale.US, "%02d:%02d", h, m);
         return String.format(Locale.US, "%d:%02d %s", h % 12 == 0 ? 12 : h % 12, m, h < 12 ? "AM" : "PM");
     }
 
-    private static final String[] DAY = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    /** In the order of the car's day bits. */
+    static final String[] DAY = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+
+    /** The day bit (0 = Monday) of a date. */
+    private static int day(java.util.Calendar c) { return (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7; }
 
     private String days(int bits) {
         if (bits == 0x7F) return "Every day";
-        if (bits == 0x3E) return "Weekdays";
-        if (bits == 0x41) return "Weekends";
+        if (bits == 0x1F) return "Weekdays";
+        if (bits == 0x60) return "Weekends";
         if (bits == 0) return "Once";
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < 7; i++) if ((bits & 1 << i) != 0) b.append(b.length() > 0 ? " " : "").append(DAY[i]);
@@ -369,14 +411,14 @@ final class EvView extends View {
                 t.set(java.util.Calendar.HOUR_OF_DAY, s.departHour(i));
                 t.set(java.util.Calendar.MINUTE, s.departMin(i));
                 t.set(java.util.Calendar.SECOND, 0);
-                int dow = t.get(java.util.Calendar.DAY_OF_WEEK) - 1;
+                int dow = day(t);
                 if (t.before(now) || bits != 0 && (bits & 1 << dow) == 0) continue;
                 if (best == null || t.before(best)) best = t;
                 break;
             }
         }
         if (best == null) return null;
-        return DAY[best.get(java.util.Calendar.DAY_OF_WEEK) - 1] + " " + time(best.get(java.util.Calendar.HOUR_OF_DAY), best.get(java.util.Calendar.MINUTE));
+        return DAY[day(best)] + " " + time(best.get(java.util.Calendar.HOUR_OF_DAY), best.get(java.util.Calendar.MINUTE));
     }
 
     private String offPeakText() {
@@ -489,17 +531,17 @@ final class EvView extends View {
             txt(c, title[i], x, y + 32f, 32f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
             float by = y + 70f;
             r.set(X(x), X(by), X(x + 860f), X(by + 40f));
-            p.setColor(track());
+            p.setColor(Palette.or(Palette.SLIDER_TRACK, track()));
             c.drawRoundRect(r, X(20f), X(20f), p);
             if (target[i] >= 0) {
                 r.set(X(x), X(by), X(x + 860f * target[i] / 100f), X(by + 40f));
-                p.setColor(range());
+                p.setColor(Palette.SLIDER_TRACK != 0 ? Palette.alpha(Palette.on(Palette.SLIDER_TRACK), 0x26) : range());
                 c.drawRoundRect(r, X(20f), X(20f), p);
             }
             if (soc >= 0) {
                 float cw = 860f * soc / 100f;
                 r.set(X(x), X(by), X(x + cw), X(by + 40f));
-                p.setColor(HIGHLIGHT);
+                p.setColor(Palette.or(Palette.SLIDER, HIGHLIGHT));
                 c.drawRoundRect(r, X(20f), X(20f), p);
                 String t = soc + "%";
                 float tw = width(t, 28f, Fonts.REGULAR);
@@ -514,42 +556,66 @@ final class EvView extends View {
                     }
                 }
                 // On the highlight fill (light text there in every theme) when it fits inside it, else on the track.
-                int tc = Palette.LIGHT && lx + tw > cw - 10f ? Palette.TEXT : NORMAL;
+                boolean onFill = lx + tw <= cw - 10f;
+                int tc = onFill ? (Palette.SLIDER != 0 ? Palette.on(Palette.SLIDER) : NORMAL)
+                        : Palette.SLIDER_TRACK != 0 ? Palette.on(Palette.SLIDER_TRACK) : Palette.LIGHT ? Palette.TEXT : NORMAL;
                 txt(c, t, x + lx, by + 30f, 28f, tc, Fonts.REGULAR, Paint.Align.LEFT);
             } else {
-                txt(c, "--%", x + 10f, by + 30f, 28f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
+                txt(c, "--%", x + 10f, by + 30f, 28f, Palette.SLIDER_TRACK != 0 ? Palette.on(Palette.SLIDER_TRACK) : normal(), Fonts.REGULAR, Paint.Align.LEFT);
             }
             // Handle at the target: circle with the target value.
             if (target[i] >= 0) {
                 float hx = x + 860f * target[i] / 100f - 47f;
-                p.setColor(Palette.LIGHT ? Palette.TEXT : 0xFFDFEDFE); // light themes: dark handle, light value
+                int knob = Palette.or(Palette.SLIDER_KNOB, Palette.LIGHT ? Palette.TEXT : 0xFFDFEDFE); // light themes: dark handle, light value
+                p.setColor(knob);
                 c.drawCircle(X(hx + 47f), X(by + 20f), X(47f), p);
-                txt(c, target[i] + "%", hx + 47f, by + 31f, 28f, 86f, Palette.LIGHT ? 0xFFFFFFFF : 0xFF0B1117, Fonts.SEMIBOLD, Paint.Align.CENTER);
+                txt(c, target[i] + "%", hx + 47f, by + 31f, 28f, 86f, Palette.on(knob), Fonts.SEMIBOLD, Paint.Align.CENTER);
             }
         }
         schedule(c, 1080f, 30f, 1830f - 1080f);
     }
 
-    /** Scheduled Charging and Climate (stock EV3 Charge Management), read-only: both departures and off-peak hours. */
+    /** Scheduled Charging and Climate (stock EV3 Charge Management): both departures, their climate and off-peak hours; a tap edits one (ScheduleEditor). */
     private void schedule(Canvas c, float x, float y, float w) {
-        card(c, x - 30f, y, w + 60f, 370f);
+        card(c, x - 30f, y, w + 60f, 462f);
         txt(c, "Scheduled Charging and Climate", x, y + 54f, 30f, ink(HIGHLIGHT), Fonts.SEMIBOLD, Paint.Align.LEFT);
-        String[][] rows = new String[3][];
-        for (int i = 0; i < 2; i++) {
-            String v;
-            if (s.depart == null) v = "--";
-            else if (!s.departSet(i)) v = "Off";
-            else {
-                v = time(s.departHour(i), s.departMin(i)) + "  " + days(s.departDays(i));
-                if (s.climateOn(i)) v += "  \u00b7  " + (s.climateF(i) ? String.valueOf((int) s.climateTemp(i)) + "\u00b0F"
-                        : String.format(Locale.US, "%.1f\u00b0C", s.climateTemp(i))) + (s.climateDefrost(i) ? " + Defog" : "");
-            }
-            rows[i] = new String[]{"Departure " + (i + 1), v};
-        }
+        String[][] rows = new String[4][];
+        boolean known = s.depart != null && s.depart.length == 28;
+        for (int i = 0; i < 2; i++) rows[i] = new String[]{"Departure " + (i + 1), !known ? "--" : !s.departSet(i) ? "Off"
+                : time(s.departHour(i), s.departMin(i)) + "  " + days(s.departDays(i)), ""};
+        rows[2] = new String[]{"Scheduled Climate", !known ? "--" : !s.climateOn() ? "Off" : (s.climateF()
+                ? (int) s.climateTemp() + "\u00b0F" : String.format(Locale.US, "%.1f\u00b0C", s.climateTemp())) + (s.climateDefrost() ? " + Defog" : ""), ""};
         String op = offPeakText();
-        if (s.offPeakKnown() && s.offMode() == 2) op += " (only)";
-        rows[2] = new String[]{"Off-peak Hours", s.offPeak == null ? "--" : op};
-        infoRows(c, x, y + 80f, w, rows);
+        rows[3] = new String[]{"Off-peak Hours", s.offPeak == null ? "--" : op,
+                !s.offPeakKnown() || s.offMode() == EvData.OFF_NONE ? "" : s.offOnly() ? "Only charge off-peak" : "Prioritize off-peak"};
+        float ox = ox();
+        for (int i = 0; i < 4; i++) {
+            float ry = y + 80f + i * 92f;
+            boolean can = i < 3 ? known : s.offPeakKnown();
+            if (can) schedBox[i].set(X(ox + x - 30f), X(oy + ry), X(ox + x + w + 30f), X(oy + ry + 92f)); else schedBox[i].setEmpty();
+            if (can && schedPressed == i) {
+                r.set(X(x - 16f), X(ry + 4f), X(x + w + 16f), X(ry + 88f));
+                p.setColor(Palette.PRESS);
+                c.drawRoundRect(r, X(14f), X(14f), p);
+            }
+            boolean two = !rows[i][2].isEmpty();
+            float right = can ? x + w - 34f : x + w, room = right - x - width(rows[i][0], 30f, Fonts.REGULAR) - 24f;
+            txt(c, rows[i][0], x, ry + 56f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            txt(c, rows[i][1], right, ry + (two ? 42f : 56f), 31f, room, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
+            if (two) txt(c, rows[i][2], right, ry + 76f, 25f, room, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
+            if (can) {   // chevron: this row opens an editor
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(X(3.5f));
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setColor(dim());
+                float cx = x + w - 4f, cy = ry + 46f;
+                c.drawLine(X(cx - 9f), X(cy - 10f), X(cx), X(cy), p);
+                c.drawLine(X(cx), X(cy), X(cx - 9f), X(cy + 10f), p);
+                p.setStyle(Paint.Style.FILL);
+                p.setStrokeCap(Paint.Cap.BUTT);
+            }
+            if (i < 3) line(c, x, ry + 91f, w);
+        }
     }
 
     /** EVEllipseEffect stand-in: a soft light ellipse sweeping across the filled part of the battery art while charging. */
@@ -650,13 +716,12 @@ final class EvView extends View {
     }
 
     /**
-     * Charging Now: a ring with the battery level and a mark at the charge limit, AC/DC and range in it; time to the
-     * limit with the clock time it gets there; tiles for power, energy and range added, then range at the limit and the
+     * Charging Now on AC (DC: {@link #dc}): a ring with the battery level and a mark at the charge
+     * limit, and range in it; time to the limit with the clock time it gets there; tiles for power, energy and range added, then range at the limit and the
      * limit itself to fill in. Tiles the car gives nothing for are left out.
      */
     private void live(Canvas c, EvData.Snapshot s) {
-        boolean dc = s.fast > 0;
-        int soc = s.soc, lim = dc ? s.targetQuick : s.targetSlow;
+        int soc = s.soc, lim = s.targetSlow;
         if (lim <= 0 || lim > 100) lim = -1;
         String u = s.km() ? "km" : "mi";
 
@@ -741,7 +806,7 @@ final class EvView extends View {
         p.setStyle(Paint.Style.FILL);
 
         // In the ring: AC/DC, level, range.
-        String type = dc ? "DC Charging" : "AC Charging";
+        String type = "AC Charging";
         float tw = 24f + width(type, 30f, Fonts.SEMIBOLD), tx = cx - tw / 2f;
         boltPath(tx, cy - 122f, 18f, 30f);
         p.setColor(ink(HIGHLIGHT));
@@ -768,13 +833,13 @@ final class EvView extends View {
             txt(c, String.valueOf(m), x, 220f, 124f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
             x += width(String.valueOf(m), 124f, Fonts.SEMIBOLD) + 10f;
             txt(c, "m", x, 220f, 56f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            liveTexts(s, lim, dc, u);
+            liveTexts(s, lim, u);
             txt(c, readyText, L, 280f, 32f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         } else {
             txt(c, "Charging", L, 200f, 96f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
         }
 
-        liveTexts(s, lim, dc, u);
+        liveTexts(s, lim, u);
         String[][] tiles = liveTiles;
         int n = liveTileCount;
         float gap = 24f, ty = 318f, th = 182f, cw = n > 0 ? (W - (n - 1) * gap) / Math.max(n, 2) : 0f;
@@ -782,7 +847,7 @@ final class EvView extends View {
     }
 
     /** Builds the "Ready at" line and the tiles (what the car gives, at most three) once per snapshot and minute. */
-    private void liveTexts(EvData.Snapshot s, int lim, boolean dc, String u) {
+    private void liveTexts(EvData.Snapshot s, int lim, String u) {
         long minute = System.currentTimeMillis() / 60000L;
         if (s == liveKey && minute == liveMinute) return;
         liveKey = s;
@@ -790,7 +855,7 @@ final class EvView extends View {
         java.util.Calendar now = java.util.Calendar.getInstance(), done = (java.util.Calendar) now.clone();
         done.add(java.util.Calendar.MINUTE, Math.max(0, s.remMin));
         String day = done.get(java.util.Calendar.DAY_OF_YEAR) != now.get(java.util.Calendar.DAY_OF_YEAR)
-                ? DAY[done.get(java.util.Calendar.DAY_OF_WEEK) - 1] + " " : "";
+                ? DAY[day(done)] + " " : "";
         readyText = "Ready at " + day + time(done.get(java.util.Calendar.HOUR_OF_DAY), done.get(java.util.Calendar.MINUTE));
         String[][] tiles = new String[3][];
         int n = 0;
@@ -799,7 +864,7 @@ final class EvView extends View {
         if (s.addedWh > 0)
             tiles[n++] = new String[]{"Energy Added", String.format(Locale.US, "%.1f", s.addedWh / 1000f), "kWh"};
         if (s.addedDist > 0) tiles[n++] = new String[]{"Range Added", String.valueOf(s.addedDist), u};
-        int atLim = dc ? s.dteQuick : s.dteSlow;
+        int atLim = s.dteSlow;
         if (n < 3 && atLim > 0 && lim > 0) tiles[n++] = new String[]{"Range at " + lim + "%", String.valueOf(atLim), u};
         liveTiles = tiles;
         liveTileCount = n;

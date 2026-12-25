@@ -33,6 +33,8 @@ public final class ChooseActivity extends Activity {
     static final String TITLE = "title", GROUPS = "groups", GROUP_ICONS = "groupIcons", LABELS = "labels", ICONS = "icons",
             GROUP_OF = "groupOf", SELECTED = "selected", INDEX = "index";
     private static final int GAP = 24, SIDE_W = 400;
+    /** The least height of a group on the left; when they don't all fit, the list scrolls. */
+    private static final int TAB_H = 66;
     /** Cards per row: 4 on the 10.25" unit, 3 on the 8" one so they keep their width beside the 400 px group list. */
     private int cols;
 
@@ -40,7 +42,7 @@ public final class ChooseActivity extends Activity {
     private int[] groupOf;
     private int selected, group, cardH;
     private LinearLayout side, grid;
-    private ScrollView gridScroll;
+    private ScrollView gridScroll, sideScroll;
 
     /** Opens the page for {@code a}; the answer comes to its onActivityResult under {@code request}. */
     static void open(Activity a, int request, String title, String[] groups, String[] groupIcons, String[] labels, String[] icons,
@@ -81,8 +83,15 @@ public final class ChooseActivity extends Activity {
         side = new LinearLayout(this);
         side.setOrientation(LinearLayout.VERTICAL);
         side.setPadding(0, 14, 0, 14);
-        side.setBackgroundDrawable(Views.panel());
-        body.addView(side, new LinearLayout.LayoutParams(SIDE_W, -1));
+        sideScroll = new ScrollView(this);
+        sideScroll.setFillViewport(true);
+        sideScroll.setVerticalScrollBarEnabled(false);
+        sideScroll.setVerticalFadingEdgeEnabled(true);
+        sideScroll.setFadingEdgeLength(60);
+        sideScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sideScroll.setBackgroundDrawable(Views.panel());
+        sideScroll.addView(side);
+        body.addView(sideScroll, new LinearLayout.LayoutParams(SIDE_W, -1));
 
         gridScroll = new ScrollView(this);
         gridScroll.setVerticalScrollBarEnabled(false);
@@ -117,10 +126,12 @@ public final class ChooseActivity extends Activity {
             if (count(g) == 0) continue;
             final int gg = g;
             String icon = groupIcons != null && g < groupIcons.length ? groupIcons[g] : null;
-            side.addView(new Tab(this, icon, groups[g], g == group, new Runnable() { @Override public void run() {
+            Tab tab = new Tab(this, icon, groups[g], g == group, new Runnable() { @Override public void run() {
                 if (group == gg) return;
                 group = gg; fill(); gridScroll.scrollTo(0, 0);
-            } }), new LinearLayout.LayoutParams(-1, 0, 1));
+            } });
+            tab.setMinimumHeight(TAB_H);
+            side.addView(tab, new LinearLayout.LayoutParams(-1, TAB_H, 1));
         }
         fillGrid();
     }

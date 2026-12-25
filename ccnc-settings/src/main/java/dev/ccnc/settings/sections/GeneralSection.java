@@ -7,6 +7,8 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
 
+import dev.ccnc.common.Dst;
+import dev.ccnc.common.Lang;
 import dev.ccnc.settings.api.Ask;
 import dev.ccnc.settings.api.Car;
 import dev.ccnc.settings.api.Category;
@@ -27,7 +29,7 @@ import dev.ccnc.settings.api.Sys;
  *   Software Info/Update  versions, read only. The USB / OTA update itself is the system updater (uid system,
  *                         REBOOT / recovery): BLOCKED for a normal app, said so on the page.
  *   System Info           storage figures (StatFs), read only like the stock page.
- *   Date & Time           GPS auto time, 12/24 h, DST (stock helpers, as before); Time Zone = the stock ZoneList write
+ *   Date & Time           GPS auto time, 12/24 h, DST (stock helpers, as before, and ccNC's automatic one); Time Zone = the stock ZoneList write
  *                         AlarmManager.setTimeZone("Mobis/" + utc label) (SET_TIME_ZONE is a normal permission here);
  *                         manual date/time = the stock TimePolicyManager.setCurrentTimeMillis(SRC_USER, millis). The
  *                         service ends in SystemClock.setCurrentTimeMillis without clearing the caller identity, so
@@ -92,9 +94,7 @@ public final class GeneralSection extends Section {
                         new Fn.SetInt() { @Override public void set(int v) { st.set24(x, v == 0); } });
                 // "summer_time" pref; stock keeps it only for regions where ag.ye() is true.
                 if (st.bool(GeneralStock.AG, GeneralStock.DST_CHECK)) {
-                    p.toggle(p.word(3018, "Daylight Saving Time"),
-                            new Fn.Bool() { @Override public boolean get() { return st.dst(x); } },
-                            new Fn.SetBool() { @Override public void set(boolean on) { st.setDst(x, on); } });
+                    daylightSaving(p, x, st);
                 }
                 timeZone(p, x);
                 if (!st.gpsAuto(x)) manualTime(p, x);
@@ -142,6 +142,36 @@ public final class GeneralSection extends Section {
             p.info(title, android.text.format.Formatter.formatFileSize(p.context(), free) + " Available Of "
                     + android.text.format.Formatter.formatFileSize(p.context(), total));
         } catch (Throwable ignored) { }
+    }
+
+    // ---- Daylight Saving Time ------------------------------------------------------------------------
+
+    /**
+     * ccNC's automatic switch (ccNC Automation's AutoDst does the work) and the car's own. With automatic on, the
+     * car's own is only shown, except while Automation can't tell which rule applies: then it's the driver's.
+     */
+    private static void daylightSaving(final Page p, final Context x, final GeneralStock st) {
+        final String title = Lang.t(p.word(3018, "Daylight Saving Time"));
+        final boolean auto = st.dstAuto(x);
+        p.toggle(Lang.t("Automatic Daylight Saving Time"),
+                new Fn.Bool() { @Override public boolean get() { return st.dstAuto(x); } },
+                new Fn.SetBool() { @Override public void set(boolean on) {
+                    st.setDstAuto(x, on);
+                    Runnable again = new Runnable() { @Override public void run() { p.host().refresh(); } };
+                    android.os.Handler h = new android.os.Handler();
+                    h.post(again);
+                    if (on) h.postDelayed(again, 3000);   // Automation has looked at the place by then
+                } });
+        int state = auto ? st.dstState(x) : Dst.NO_PLACE;
+        if (state == Dst.READY) { p.info(title, Lang.t(st.dst(x) ? "On" : "Off")); return; }
+        String sub = !auto ? null : Lang.t(state == Dst.OTHER_ZONE ? "Set this yourself, or choose the time zone you're in."
+                : "It can't be set automatically yet. Set it yourself.");
+        p.toggle(title, sub,
+                new Fn.Bool() { @Override public boolean get() { return st.dst(x); } },
+                new Fn.SetBool() { @Override public void set(boolean on) {
+                    if (st.dstAuto(x) && st.dstState(x) == Dst.READY) p.host().refresh();   // found the place since this page was drawn
+                    else st.setDst(x, on);
+                } });
     }
 
     // ---- Time Zone (stock ZoneList) -----------------------------------------------------------------

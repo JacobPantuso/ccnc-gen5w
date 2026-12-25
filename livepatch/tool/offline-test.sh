@@ -55,6 +55,26 @@ else
   skip "HKMC_USBMusic.odex of 250818 not found: usbfiles tests"
 fi
 
+# 3a2. callpopup (the stock incoming-call popup under ccNC's call screen: window type 2008 -> 2002), on CEEV.CAN 250818's
+# HKMC_BtPhoneContacts.odex: one byte of code plus the dex checksum. GOLD_CP has NOT run on a car yet.
+# $CCNC_BTPHONE_VARIANTS = more of these files from other Gen5W builds (not in the repository: Hyundai firmware).
+BT=${CCNC_BTPHONE:-$HOME/Documents/GEN5W/car-data/sessions/2026-12-06-call/pull/HKMC_BtPhoneContacts.odex}
+STOCK_CP=986e4cbee2657391119a10f7909a1659 GOLD_CP=a16a67b3f21db2c028c437e5163de0ad
+if [ -f "$BT" ] && [ "$(md5f "$BT")" = $STOCK_CP ]; then
+  [ "$(run callpopup "$BT" $T/cp.odex)" = 0 ] && [ "$(md5f $T/cp.odex)" = $GOLD_CP ] && ok "callpopup output = expected bytes" || bad "callpopup output ($(cat $T/log))"
+  [ "$(run callpopup $T/cp.odex $T/cp.2)" = 10 ] && [ ! -e $T/cp.2 ] && ok "callpopup re-run exits 10" || bad "callpopup re-run"
+  [ "$(cmp -l "$BT" $T/cp.odex | wc -l | tr -d ' ')" -le 5 ] && ok "callpopup changes one byte and the checksum" || bad "callpopup diff size"
+  [ -f "$USB" ] && { [ "$(run callpopup "$USB" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "callpopup refuses HKMC_USBMusic (1)" || bad "callpopup wrong file"; }
+  for f in ${CCNC_BTPHONE_VARIANTS:-$HOME/Documents/GEN5W/car-data/stock-firmware/*/app/HKMC_BtPhoneContacts.odex}; do
+    [ -f "$f" ] || continue
+    [ "$(run callpopup "$f" $T/cpv)" = 0 ] && [ "$(run check callpopup $T/cpv)" = 10 ] && [ "$(cmp -l "$f" $T/cpv | wc -l | tr -d ' ')" -le 5 ] \
+      && ok "callpopup fits $(basename "$(dirname "$(dirname "$f")")")" || bad "callpopup on $f ($(tail -1 $T/log))"
+    rm -f $T/cpv
+  done
+else
+  skip "HKMC_BtPhoneContacts.odex of 250818 not found: callpopup tests"
+fi
+
 # 3b. voicekey (the stock voice app stops answering the steering wheel voice button), on CEEV.CAN 250818's
 # HKMC_VoiceHandler.odex: only the key handler's sparse-switch payload changes (0x108 out, 0x7fff0108 last, same target),
 # plus the dex checksum. GOLD_VK has NOT run on a car yet.
@@ -341,9 +361,9 @@ if [ -d "$UNIT" ]; then
   for f in "$UNIT"/app/app/*.odex "$UNIT"/priv-app/priv-app/*.odex; do
     [ -f "$f" ] || continue
     b=$(basename "$f" .odex)
-    for m in volume sideosd climate consent usbfiles lowbattery camview; do
+    for m in volume sideosd climate consent usbfiles lowbattery callpopup camview; do
       r=$(run $m "$f" $T/y); rm -f $T/y
-      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
+      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|callpopup:HKMC_BtPhoneContacts:0|callpopup:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
     done
     n=$((n+1))
   done

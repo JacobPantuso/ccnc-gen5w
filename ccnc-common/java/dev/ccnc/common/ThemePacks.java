@@ -18,7 +18,8 @@ import java.util.Map;
  * Community theme packs. A pack is a folder installed (by its NEMESIS package) into ccNC Home's storage,
  * files/themes/<id>/, holding:
  *   theme.json   {"name", "author", "version", "brands": ["hyundai","kia"], "light": false,
- *                 "colors": {"background": ["#rrggbb" x4], "glow1", "glow2", "shade", "card", "subtext", "accent"},
+ *                 "colors": {"background": ["#rrggbb" x4], "glow1", "glow2", "shade", "card", "subtext", "accent",
+ *                            optional: "popup", "popup_text", "alert", "alert_button", "slider", "slider_track", "slider_knob"},
  *                 "wallpaper": "wallpaper.jpg", "icons": "icons", "boot_video": "boot.mp4", "shutdown_video": "shutdown.mp4",
  *                 "font": {"name", "regular": "fonts/X-Regular.ttf", "semibold", "bold", "numeric", "numeric_semibold"}}
  *   fonts/<name>.ttf|.otf  optional font (only "regular" is required; missing weights fall back, see {@link Font})
@@ -150,6 +151,19 @@ public final class ThemePacks {
                     wall == null || wall.length() == 0 ? null : SCHEME + id + "/" + wall,
                     icons == null || icons.length() == 0 ? null : SCHEME + id + "/" + icons);
             if (cards != null && cards.length() > 0 && !"null".equals(cards)) t.cards = SCHEME + id + "/" + cards;
+            t.popup = solid(k, "popup");
+            t.popupText = solid(k, "popup_text");
+            if (t.popup == 0) t.popupText = 0;   // ccNC's own popup keeps its own text
+            else if (t.popupText == 0 || !readable(t.popupText, t.popup)) t.popupText = Palette.on(t.popup);
+            t.alert = solid(k, "alert");
+            if (t.alert != 0 && (!readable(t.text, t.alert) || gap(t.subtext, t.alert) < 0.25f)) {   // its text is the theme's
+                Log.w(TAG, "theme pack " + id + ": alert colour left out, the theme's text can't be read on it");
+                t.alert = 0;
+            }
+            t.alertButton = solid(k, "alert_button");
+            t.slider = solid(k, "slider");
+            t.sliderTrack = solid(k, "slider_track");
+            t.sliderKnob = solid(k, "slider_knob");
             Pack pack = new Pack(id, name, o.optString("author", ""), o.optString("version", ""), brands,
                     o.optString("boot_video", null), o.optString("shutdown_video", null), t, json);
             pack.font = font(id, name, o.optJSONObject("font"));
@@ -177,6 +191,18 @@ public final class ThemePacks {
         out.files[Fonts.NUMERIC_SEMIBOLD] = v[4] != null ? v[4] : out.files[Fonts.SEMIBOLD];
         return out;
     }
+
+    /** An optional colour, made opaque; 0 when it isn't there or isn't a colour. */
+    private static int solid(JSONObject k, String key) {
+        String s = k.optString(key);
+        if (s.length() == 0) return 0;
+        try { return Color.parseColor(s.trim()) | 0xFF000000; } catch (Throwable e) { return 0; }
+    }
+
+    /** Far enough apart in brightness to read one on the other (validate.py checks the same). */
+    private static boolean readable(int text, int fill) { return gap(text, fill) >= 0.4f; }
+
+    private static float gap(int a, int b) { return Math.abs(Palette.lum(a) - Palette.lum(b)); }
 
     private static int color(String s, int def) {
         if (s == null || s.length() == 0) return def;

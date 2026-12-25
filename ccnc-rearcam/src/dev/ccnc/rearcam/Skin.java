@@ -16,7 +16,8 @@ import java.util.zip.*;
  *    from firmware art). The list's lines are "group entry file". A group goes in only when every one of its
  *    entries is in the apk as the same kind of image (PNG or lossless WebP), of the same pixel size and, for a
  *    compiled 9-patch, with the same stretch divs and padding; otherwise the whole group stays stock.
- *    "-" = no art (the controls stay stock).
+ *    "-" = no art (the controls stay stock). A group ending in {@link #OLDER} is for apps without a night image set,
+ *    the others for apps with one; of groups named "x{@link #OR}1", "x{@link #OR}2" the first that fits goes in.
  *
  * 2. The car's body colour ({@code paint}: a name from {@link #PAINTS}, or "stock" for none). The stock app's car
  *    renders ({@link #paintable}: the parking-sensor car and the camera-view pictures) are decoded here, repainted
@@ -35,6 +36,15 @@ public final class Skin {
     static final int[] PAINTS = {0xFF15181E, 0xFF4A4F56, 0xFF9DA2A8, 0xFF8E1418, 0xFF1D3866, 0xFF1F6468, 0xFF2E4A3A, 0xFF8A7650};
 
     static final String DAY = "res/drawable-nodpi/", NIGHT = "res/drawable-night-nodpi/";
+
+    static final String OLDER = "@older", OR = "#";
+
+    /** Whether the app has the night image set (the newer generation). */
+    static boolean night(ZipFile z) {
+        for (Enumeration<? extends ZipEntry> en = z.entries(); en.hasMoreElements();)
+            if (en.nextElement().getName().startsWith(NIGHT)) return true;
+        return false;
+    }
 
     public static void main(String[] a) {
         if (a.length != 4) { System.err.println("usage: Skin <list|-> <paint> <in.apk> <out.apk>"); System.exit(2); }
@@ -68,9 +78,15 @@ public final class Skin {
         try {
             Map<String, byte[]> repl = new HashMap<String, byte[]>();
             int ours = 0, used = 0;
-            List<String> skipped = new ArrayList<String>();
+            Map<String, String> skipped = new LinkedHashMap<String, String>();
             if (listFile != null) {
+                boolean night = night(in);
+                Set<String> done = new HashSet<String>();
                 for (Map.Entry<String, LinkedHashMap<String, File>> g : groups(listFile).entrySet()) {
+                    if (g.getKey().endsWith(OLDER) == night) continue;      // drawn for the other generation
+                    int or = g.getKey().indexOf(OR);
+                    String name = or < 0 ? g.getKey().replace(OLDER, "") : g.getKey().substring(0, or);
+                    if (done.contains(name)) continue;
                     String why = null;
                     Map<String, byte[]> mine = new HashMap<String, byte[]>();
                     boolean same = true;
@@ -84,13 +100,15 @@ public final class Skin {
                         if (!Arrays.equals(stock, art)) same = false;
                         mine.put(e.getKey(), art);
                     }
-                    if (why != null) { skipped.add(g.getKey() + " (" + why + ")"); continue; }
+                    if (why != null) { skipped.put(name, name + " (" + why + ")"); continue; }
+                    done.add(name);
+                    skipped.remove(name);
                     if (same) { ours++; continue; }
                     repl.putAll(mine);
                     used++;
                 }
             }
-            for (String s : skipped) System.out.println("left stock: " + s);
+            for (String s : skipped.values()) System.out.println("left stock: " + s);
             int painted = 0, paintSkipped = 0;
             if (body != 0) {
                 for (Enumeration<? extends ZipEntry> en = in.entries(); en.hasMoreElements();) {

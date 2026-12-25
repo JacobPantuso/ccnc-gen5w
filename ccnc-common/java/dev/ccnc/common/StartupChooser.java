@@ -379,7 +379,10 @@ public final class StartupChooser {
         if (bgWin == null && bgView != null && bgView.getParent() == frame) bgView.setAlpha(1 - clamp01((e - EXIT_MS / 3f) / (EXIT_MS * 2 / 3f)));   // one window
     }
 
-    /** Ticks run once per display frame (Choreographer), so every frame moves by its own frame time: no judder. */
+    /**
+     * While something moves, ticks run once per display frame (Choreographer), so every frame moves by its own frame
+     * time: no judder. While nothing does, a timer runs them, for the car's answers and the time-outs.
+     */
     private final Choreographer.FrameCallback frameCb = new Choreographer.FrameCallback() {
         @Override public void doFrame(long ns) {
             frameMs = ns / 1000000L;
@@ -389,7 +392,40 @@ public final class StartupChooser {
     };
     private long frameMs;
 
-    private void next() { Choreographer.getInstance().postFrameCallback(frameCb); }
+    private static final long REST_MS = 50;
+    /** The next tick comes from the timer, not from a frame. */
+    private boolean resting;
+
+    /** Exactly one next tick: on the next frame while anything moves, else in REST_MS. */
+    private void next() {
+        if (moving()) {
+            if (resting) { resting = false; lastTick = 0; }   // the motion clock goes on from here, without a jump
+            Choreographer.getInstance().postFrameCallback(frameCb);
+        } else {
+            resting = true;
+            frameMs = 0; lastFrameMs = 0;   // the time between two rests isn't a late frame
+            ui.postDelayed(tick, REST_MS);
+        }
+    }
+
+    /** What's drawn changes with every frame: the hand-over, the row unfolding or sliding, the ring's pulse or its countdown. */
+    private boolean moving() {
+        if (exitAt >= 0) return true;
+        if (rearHidden) return false;   // the rear view is on: nothing of it is seen (rearWatch wakes it)
+        long m = motionNow();
+        return state == COUNTING || unfoldStarted && m < unfoldAt + UNFOLD_MS || swapAt >= 0 && m - swapAt < SWAP_MS
+                || pulseAt >= 0 && m - pulseAt < PULSE_UP_MS + PULSE_DOWN_MS;
+    }
+
+    /** A tap, or the rear view went: draws it as it is now, and doesn't wait for the timer. */
+    private void wake() {
+        if (state == GONE || !resting) return;
+        resting = false;
+        lastTick = 0;
+        ui.removeCallbacks(tick);
+        if (cards != null) cards.invalidate();
+        Choreographer.getInstance().postFrameCallback(frameCb);
+    }
 
     // Frame timing for the log (the car's log only reports stalls of 30 frames or more).
     private long lastFrameMs;
@@ -534,7 +570,7 @@ public final class StartupChooser {
                     say("Waiting for the car to be ready. Tap a profile to continue now.");
                 }
             }
-            cards.invalidate();
+            if (!resting && !rearHidden) cards.invalidate();   // a frame of motion, its last one included
             next();
         } catch (Throwable t) {
             leave("error: " + t);
@@ -623,6 +659,7 @@ public final class StartupChooser {
             if (on != rearHidden) {
                 rearHidden = on;
                 Log.i(TAG, on ? "rear view on: chooser hidden" : "rear view off: chooser shown again");
+                if (!on) wake();
             }
             hideForRearView(bgWin, rearHidden);   // each time: a window added meanwhile (cover, show) gets it too
             hideForRearView(root, rearHidden);
@@ -807,7 +844,7 @@ public final class StartupChooser {
                     int i = down;
                     down = -1;
                     invalidate();
-                    if (i >= 0 && hit(e.getX(), e.getY()) == i) ask(i, true);
+                    if (i >= 0 && hit(e.getX(), e.getY()) == i) { ask(i, true); wake(); }
                     return true;
                 case MotionEvent.ACTION_CANCEL: down = -1; invalidate(); return true;
             }

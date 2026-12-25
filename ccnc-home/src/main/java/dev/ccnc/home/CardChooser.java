@@ -163,8 +163,8 @@ final class CardChooser extends Dialog {
     private GradientDrawable ring(boolean on) {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(20 * dp);
-        g.setColor(on ? Palette.alpha(Palette.ACCENT, 0x26) : 0);
-        if (on) g.setStroke(Math.max(2, Math.round(2 * dp)), Palette.ACCENT);
+        g.setColor(on ? Palette.alpha(Popup.mainColor(), 0x26) : 0);
+        if (on) g.setStroke(Math.max(2, Math.round(2 * dp)), Popup.mainColor());
         return g;
     }
 

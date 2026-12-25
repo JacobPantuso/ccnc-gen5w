@@ -208,6 +208,7 @@ public final class VolumeOsdService extends Service {
     }
 
     private void show(int v) {
+        if (!view.active) view.look = OsdLook.of(this);
         view.level = Math.max(0, Math.min(MAX, v));
         view.invalidate();
         if (!attached) {
@@ -369,6 +370,7 @@ public final class VolumeOsdService extends Service {
 
     void showTop(String title, String msg) {
         if (top == null || title == null) return;
+        top.look = OsdLook.of(this);
         top.set(title, msg == null ? "" : msg);
         if (!topAttached) {
             WindowManager.LayoutParams lp = new WindowManager.LayoutParams(winW(this), TH,
@@ -398,6 +400,7 @@ public final class VolumeOsdService extends Service {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG), mp = new Paint(Paint.ANTI_ALIAS_FLAG);
         final int divColor;
+        OsdLook look = OsdLook.STOCK;
 
         TopView(Context c) {
             super(c);
@@ -411,12 +414,13 @@ public final class VolumeOsdService extends Service {
         void set(String t, String m) { title = t; msg = m; since = System.currentTimeMillis(); invalidate(); }
 
         @Override protected void onDraw(Canvas cv) {
-            OsdView.nine(cv, bg, new Rect(0, 0, getWidth(), TH), p);
+            tp.setColor(look.text); mp.setColor(look.text);
+            OsdView.nine(cv, look.panel(bg), new Rect(0, 0, getWidth(), TH), p);
             int cy = 44;                                  // body is 88 high
             Paint.FontMetrics fm = tp.getFontMetrics();
             float by = cy - (fm.ascent + fm.descent) / 2f;
             cv.drawText(TextUtils.ellipsize(title, new android.text.TextPaint(tp), 340, TextUtils.TruncateAt.END).toString(), 60, by, tp);
-            Paint dp = new Paint(); dp.setColor(divColor);
+            Paint dp = new Paint(); dp.setColor(look.fill == 0 ? divColor : (look.text & 0x00FFFFFF) | 0x33000000);
             cv.drawRect(420, cy - 22, 421, cy + 22, dp);
             int mx = 440, mw = Math.max(0, getWidth() - 490);
             mp.setTextSize(32);
@@ -447,6 +451,7 @@ public final class VolumeOsdService extends Service {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
         final int numColor, coverColor;
+        OsdLook look = OsdLook.STOCK;
 
         OsdView(Context c) {
             super(c);
@@ -492,7 +497,9 @@ public final class VolumeOsdService extends Service {
             // patch it may still flash underneath. Only the 910x97 ccNC bar is drawn.
             int bw = barW(getWidth());
             cv.translate(barX(getWidth()), 0);
-            nine(cv, bg, new Rect(0, 0, bw, H));
+            nine(cv, look.panel(bg), new Rect(0, 0, bw, H));
+            int color = look.level(numColor);
+            lab.setColor(look.text); txt.setColor(look.number(numColor));
             // [label] 24 [vol icon 64] [number 48] 12 [bar 400], centred: the active stream's name, mute state, level.
             // In a bar narrower than 910 the 400 px level bar gives up the room (never on a 1920 or 1280 screen).
             float lw = label == null || label.isEmpty() ? 0 : lab.measureText(label);
@@ -505,14 +512,14 @@ public final class VolumeOsdService extends Service {
             if (lw > 0) cv.drawText(label, start, base, lab);
             int iconX = start + (int) (lw > 0 ? lw + 24 : 0), numCx = iconX + 64 + 24, barX = iconX + 64 + 48 + 12;
             Bitmap ic = muted || level == 0 ? off : on;
-            cv.drawBitmap(ic, null, new Rect(iconX, (H - 64) / 2, iconX + 64, (H - 64) / 2 + 64), p);
+            cv.drawBitmap(look.icon(ic), null, new Rect(iconX, (H - 64) / 2, iconX + 64, (H - 64) / 2 + 64), p);
             txt.setAlpha(muted ? 110 : 255);
             cv.drawText(Integer.toString(level), numCx, base, txt);
             txt.setAlpha(255);
             int by = (H - 4) / 2;
-            nine(cv, track, new Rect(barX, by, barX + tw, by + 4));
+            nine(cv, track, new Rect(barX, by, barX + tw, by + 4), look.tint(look.track(), p));
             int fw = muted ? 0 : Math.round((float) tw * level / MAX);
-            if (fw > 0) nine(cv, fill, new Rect(barX, by, barX + Math.max(fw, 6), by + 4));
+            if (fw > 0) nine(cv, fill, new Rect(barX, by, barX + Math.max(fw, 6), by + 4), look.tint(color == numColor ? 0 : color, p));
         }
     }
 }

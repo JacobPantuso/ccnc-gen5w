@@ -198,6 +198,7 @@ final class Usm {
         for (int i = 0; i < n.length; i++) if (n[i] != o[i]) ch = true;
         drvOpt = n[0]; astOpt = n[1]; rlOpt = n[2]; rrOpt = n[3]; drv = n[4]; ast = n[5]; rl = n[6]; rr = n[7];
         swOpt = n[8]; swInf = n[9]; swStep1 = n[10]; swStep2 = n[11];
+        if (swStep2 < 0 && vrWheel()) WheelFollow.start(bcm);   // the wheel's own button (a Kia EV6)
         if (ch) Log.i(TAG, "STATE drvOpt=" + drvOpt + " astOpt=" + astOpt + " rlOpt=" + rlOpt + " rrOpt=" + rrOpt
                 + " drv=" + drv + " ast=" + ast + " rl=" + rl + " rr=" + rr + " swOpt=" + swOpt + " swInf=" + swInf
                 + " swStep1=" + swStep1 + " swStep2=" + swStep2);
@@ -263,10 +264,11 @@ final class Usm {
     boolean pressWheel() {
         if (!connect()) return false;
         int sw = code("setSWRC_SteeringwheelWarmerSet", S_SW);
+        boolean target = !WheelFollow.on();   // before the press: the car can report the new state during it
         boolean a = set(sw, 1);
         try { Thread.sleep(150); } catch (InterruptedException ignored) { }
         boolean ok = set(sw, 0) && a;
-        if (ok && swStep2 < 0) wheelPressedOn = !wheelPressedOn;   // no state from the car: follow our own presses
+        if (ok && swStep2 < 0) WheelFollow.pressed(target, android.os.SystemClock.uptimeMillis());   // no state from the car: follow our own presses
         return ok;
     }
 
@@ -279,7 +281,10 @@ final class Usm {
      * (cp-climate, 2026-11-18); the Ioniq 6 answers the USM wheel getters, so it never takes this path.
      */
     boolean setWheel(boolean on) {
-        if (vrWheel() && vrWheelSet(on ? 1 : 0)) { wheelPressedOn = on; return true; }
+        if (vrWheel()) {
+            if (vrWheelSet(on ? 1 : 0)) { WheelFollow.pressed(on, android.os.SystemClock.uptimeMillis()); return true; }
+            if (WheelFollow.on() == on) return false;   // the press below toggles: it would do the opposite
+        }
         return pressWheel();
     }
 
@@ -326,8 +331,6 @@ final class Usm {
     private boolean frontFromBcm;
     /** BCM getStrgWhlHeatingOpt when the seats came from the BCM: 1 heated wheel, 0 none, -1 not read. */
     private int bcmWheelOpt = -1;
-    /** Wheel on/off as ccNC's own presses left it, for a car whose USM doesn't report the indicator. */
-    private boolean wheelPressedOn;
 
     /**
      * Wheel heat is available when HeatingOpt == 1 and SWInf == 1 (stock mV()). On units whose USM answers none of
@@ -342,8 +345,11 @@ final class Usm {
         return swOpt == -1 && swInf == -1 && frontFromBcm && (bcmWheelOpt != 0 || sportage());
     }
 
-    /** On when IndStep2 == 1 (stock mU()); where the car doesn't report it, as ccNC's last press left it. */
-    boolean wheelOn() { return swStep2 >= 0 ? swStep2 == 1 : wheelPressedOn; }
+    /** On when IndStep2 == 1 (stock mU()); where USM doesn't report it, as the BCM or ccNC's last press left it. */
+    boolean wheelOn() { return swStep2 >= 0 ? swStep2 == 1 : WheelFollow.on(); }
+
+    /** The wheel is told "on" or "off" rather than pressed, so asking for what it already is changes nothing. */
+    boolean wheelByLevel() { return vrWheel(); }
 
     /** SEAT_STATES value to (heat level, vent level): 6..8 heat 1..3, 3..5 vent 1..3. */
     static int heatLevel(int st) { return st >= 6 && st <= 8 ? st - 5 : 0; }

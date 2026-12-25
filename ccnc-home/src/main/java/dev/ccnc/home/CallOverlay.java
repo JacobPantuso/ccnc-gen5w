@@ -3,16 +3,26 @@ package dev.ccnc.home;
 import android.app.ActivityManager;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -35,7 +45,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import dev.ccnc.common.Art;
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Fonts;
@@ -45,7 +54,7 @@ import dev.ccnc.common.SystemChanges;
 import dev.ccnc.common.Themes;
 
 /**
- * ccNC's incoming-call and in-call screens for Bluetooth calls, drawn over the stock ones (no system patch). The stock
+ * ccNC's incoming-call and in-call screens for Bluetooth calls, drawn over the stock ones. The stock
  * screens keep running underneath, so taking this window away always leaves a working call screen; {@link CallLogic}
  * decides when that happens. Lives in ccNC Home's VolumeOsdService, the one ccNC process that always runs.
  *
@@ -54,22 +63,23 @@ import dev.ccnc.common.Themes;
  * BLUETOOTH permission. No Mute: the stock app keeps its own mute flag, and a mute it doesn't know of could outlive the call.
  *
  * Window: TYPE_SYSTEM_ALERT. On this car's PhoneWindowManager that is layer 17, the same as the stock incoming popup
- * (2008), so the later window is on top: ccNC's is added after it and once more a second later. The rear camera (20)
- * is above both; activities (2) are below.
+ * (2008), so the later window is on top. The LivePatch step "callpopup" gives the stock popup type 2002 (layer 3: over
+ * every activity, under ccNC's window); without it (left stock on another firmware) ccNC's window is added after the
+ * popup and once more a second later. The rear camera (20) is above both; activities (2) are below.
  *
  * Threads: calls and checks on "ccncCall", drawing on the main thread. Each watches the other while the window is up.
  *
- * Layout from ccNC's phonehmi QML (PHONE_IncomingCommon, PHONE_Call_Form, the caller panel, DtmfButton, CallButton, EndButton).
+ * The icons are ccNC's (assets/call); the layout is ccNC for Gen5W's own.
  */
 final class CallOverlay {
     static final String TAG = "ccncCall";
     private static final String HF = "com.broadcom.bt.hfdevice.BluetoothHfDevice";
     private static final String HF_EVENTS = "com.broadcom.bt.hfdevice.IBluetoothHfDeviceEventHandler";
     private static final String STOCK_PKG = "com.hkmc.bluetooth", STOCK_INCALL = "com.android.phone.InCallScreen";
-    private static final int MODE_DIPO = 0x73, MODE_GPM = 0x74;
+    private static final int MODE_GPM = 0x74;
     /** BluetoothHfDevice.GET_BT_STATUS_CALL: 0 = BTCALL_IDLE. */
     private static final int STATUS_CALL = 0x0a, STATUS_ERROR = 0x64, AUDIO_CONNECTED = 2;
-    private static final int TICK_MS = 300, STALE_MS = 2500, MAIN_STUCK_MS = 5000, RAISE_MS = 1000, NAME_MS = 1500;
+    private static final int TICK_MS = 300, STALE_MS = 2500, MAIN_STUCK_MS = 5000, RAISE_MS = 1000;
 
     private static CallOverlay instance;
 
@@ -92,7 +102,6 @@ final class CallOverlay {
     private CallLogic.Call call;
     private long activeSince;
     private String lookedUp;
-    private long lookupAt;
     private int lastMode = -1;
 
     /** What the window draws; handed over whole, never changed after. */
@@ -101,7 +110,19 @@ final class CallOverlay {
         String name = "", number = "", device = "";
         long activeSince;
         boolean audioKnown, onCar;
+        /** The name is still being looked up. */
+        boolean looking;
+        /** ENDED: it never got past ringing. */
+        boolean rang;
     }
+    /** The last thing shown, for the moment after the call. */
+    private Shown kept;
+    /** The callpopup patch is in: the stock popup can't cover ccNC's window. */
+    private volatile boolean popupUnder;
+    /** An SOS call is on; the stock phone app keeps its popup away then too. */
+    private volatile boolean sos;
+    private static final String SOS = "com.hkmc.telematics.safety.action.EMERGENCY", SOS_X = "com.hkmc.telematics.safety.extra.";
+    private static final int SOS_NONE = 5;
 
     // ---- shared ----
     /** Results of the name lookup: null while it runs. */
@@ -120,6 +141,12 @@ final class CallOverlay {
     // ---------------------------------------------------------------- hands-free
 
     private void connect() throws Exception {
+        ctx.registerReceiver(new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) {
+            // type SOS_NONE: not an emergency, as the stock phone app reads it
+            sos = i.getBooleanExtra(SOS_X + "EMERGENCY_ON", false) && i.getIntExtra(SOS_X + "EMERGENCY_TYPE", -1) != SOS_NONE;
+            Log.i(TAG, "SOS " + sos);
+            work.post(tick);
+        } }, new IntentFilter(SOS), null, main);
         Class.forName(HF).getMethod("getProxy", Context.class, BluetoothProfile.ServiceListener.class)
                 .invoke(null, ctx, new BluetoothProfile.ServiceListener() {
             @Override public void onServiceConnected(int profile, final BluetoothProfile p) {
@@ -164,7 +191,9 @@ final class CallOverlay {
                 String num = (String) at(info, "GetCallerNumber");
                 if (TextUtils.isEmpty(num)) num = (String) get(info, "GetIncomingNumber");
                 c.number = num == null ? "" : num.trim();
-                if (c.status != CallLogic.ST_ACTIVE) activeSince = 0;
+                if (c.status == CallLogic.ST_NOCALL && call != null) {               // between two states: still that call
+                    if (c.number.length() == 0) c.number = call.number;
+                } else if (c.status != CallLogic.ST_ACTIVE) activeSince = 0;
                 else if (activeSince == 0) activeSince = SystemClock.elapsedRealtime();
                 // no numbers or names in the log
                 Log.i(TAG, "calls=" + c.count + " status=" + c.status + " dir=" + c.direction + " tmu=" + c.tmu);
@@ -188,7 +217,7 @@ final class CallOverlay {
             work.removeCallbacks(this);
             Shown s = new Shown();
             try { s = check(); }
-            catch (Throwable t) { Log.w(TAG, "check failed, stock call screen", t); logic.handOver("check failed"); s.mode = CallLogic.NONE; }
+            catch (Throwable t) { Log.w(TAG, "check failed, stock call screen", t); if (call == null) logic.reset(); else logic.handOver("check failed"); s = new Shown(); }
             workBeat = SystemClock.elapsedRealtime();
             final Shown f = s;
             main.post(new Runnable() { @Override public void run() { apply(f); } });
@@ -197,7 +226,7 @@ final class CallOverlay {
                 Log.e(TAG, "main thread stuck with the call screen up: restarting ccNC Home");
                 android.os.Process.killProcess(android.os.Process.myPid());
             }
-            if (call != null || up) work.postDelayed(this, TICK_MS);
+            if (call != null || up || f.mode != CallLogic.NONE) work.postDelayed(this, TICK_MS);
         }
     };
 
@@ -212,14 +241,25 @@ final class CallOverlay {
             else if (st == STATUS_ERROR) logic.handOver("call status unreadable");
         }
         if (call == null) {
-            logic.update(null, null, now);
-            who = null; lookedUp = null; lastMode = -1;
+            who = null; lookedUp = null;
+            CallLogic.Env e = null;
+            if (logic.showing()) try { e = new CallLogic.Env(); readCar(e); } catch (Throwable t) { e = null; Log.w(TAG, "after the call", t); }
+            int m = logic.update(null, e, now);
+            if (m == CallLogic.ENDED && kept != null) {
+                s.mode = m;
+                s.name = kept.name; s.number = kept.number; s.device = kept.device;
+                s.rang = kept.mode == CallLogic.INCOMING;
+                if (lastMode != m) Log.i(TAG, "show " + m);
+                lastMode = m;
+            } else { logic.reset(); kept = null; lastMode = -1; }
             return s;
         }
+        if (lastMode == -1 || lastMode == CallLogic.ENDED) popupUnder = SystemChanges.live("callpopup");
         CallLogic.Env e = new CallLogic.Env();
         BluetoothDevice dev = null;
         if (logic.stock == null) {                                                // once stock has the call, nothing to read
             e.enabled = SystemChanges.callScreenOn(ctx);
+            e.popupUnder = popupUnder;
             if (p != null) {
                 List<?> l = (List<?>) get(p, "getConnectedDevices");
                 if (l != null && !l.isEmpty()) { e.handsFree = true; dev = (BluetoothDevice) l.get(0); }
@@ -228,13 +268,13 @@ final class CallOverlay {
         }
         s.mode = logic.update(call, e, now);
         if (logic.stock != null) {
-            if (lastMode != -2) Log.i(TAG, "stock call screen: " + logic.stock);
+            if (lastMode != -2) Log.i(TAG, "stock call screen: " + logic.stock + (projectionBy == null ? "" : " (" + projectionBy + ")"));
             lastMode = -2;
             return s;
         }
-        lookUp(call.number, now);
-        String[] w = who;
-        if (w == null && now - lookupAt < NAME_MS) { s.mode = CallLogic.NONE; return s; }
+        lookUp(call.number);
+        String[] w = who;                                                         // null while it runs: shown without, filled in after
+        s.looking = w == null;
         s.name = w == null ? "" : w[0];
         s.number = w == null ? "" : w[1];
         s.activeSince = activeSince;
@@ -246,18 +286,26 @@ final class CallOverlay {
                 s.audioKnown = true; s.onCar = as == AUDIO_CONNECTED;
             } catch (Throwable t) { Log.w(TAG, "audio state", t); }
         }
-        if (s.mode != lastMode) { Log.i(TAG, "show " + s.mode); lastMode = s.mode; }
+        if (s.mode != lastMode) { Log.i(TAG, "show " + s.mode + (logic.waiting == null ? "" : ": " + logic.waiting)); lastMode = s.mode; }
+        if (s.mode != CallLogic.NONE) kept = s;
         return s;
     }
 
+    /** What said CarPlay / Android Auto has the screen, for the log. */
+    private String projectionBy;
+
     /** CarPlay / Android Auto, the rear camera and the activity in front. Whatever can't be read stays "unknown". */
     private void readCar(CallLogic.Env e) {
+        e.sos = sos;
+        projectionBy = null;
         try {
             if (modes == null) modes = Class.forName("com.hkmc.mode.ModeManager").getConstructor(Context.class).newInstance(ctx);
             int[] l = (int[]) modes.getClass().getMethod("getAvailableMediaModes").invoke(modes);
             if (l != null) {
                 e.projectionKnown = true;
-                for (int m : l) if (m == MODE_DIPO || m == MODE_GPM) e.projection = true;   // connected, wired or wireless
+                // Android Auto keeps the phone on hands-free, so its calls come here too. CarPlay in this list doesn't mean it is
+                // running (isDiPOActivated below does, as for the stock app): the stock popup would show, so ccNC's does.
+                for (int m : l) if (m == MODE_GPM) { e.projection = true; projectionBy = "Android Auto connected"; }
             }
             e.camera = (Boolean) get(modes, "isRearViewOn");
             e.cameraKnown = true;
@@ -266,14 +314,14 @@ final class CallOverlay {
         try {
             if (dipo == null) dipo = ctx.getSystemService("dipo");
             if (dipo == null) e.projectionKnown = false;             // can't rule CarPlay out: the stock screens show
-            else if ((Boolean) get(dipo, "isDiPOActivated")) e.projection = true;
+            else if ((Boolean) get(dipo, "isDiPOActivated")) { e.projection = true; projectionBy = "CarPlay running"; }
         } catch (Throwable t) { e.projectionKnown = false; Log.w(TAG, "CarPlay state", t); }
         List<ActivityManager.RunningTaskInfo> r =
                 ((ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE)).getRunningTasks(1);
         ComponentName top = r == null || r.isEmpty() ? null : r.get(0).topActivity;
         if (top == null) { e.projectionKnown = false; return; }
         String pk = top.getPackageName();
-        if (Projection.CARPLAY_PKG.equals(pk) || Projection.ANDROID_AUTO_PKG.equals(pk)) e.projection = true;
+        if (Projection.CARPLAY_PKG.equals(pk) || Projection.ANDROID_AUTO_PKG.equals(pk)) { e.projection = true; projectionBy = "in front"; }
         e.stockInCallFront = STOCK_PKG.equals(pk) && STOCK_INCALL.equals(top.getClassName());
     }
 
@@ -281,9 +329,9 @@ final class CallOverlay {
      * Name from the car's own phonebook (the columns ccNC Phone reads), on its own thread. The provider answers null in
      * privacy mode (and while its database is closed): then neither name nor number is shown.
      */
-    private void lookUp(final String number, long now) {
+    private void lookUp(final String number) {
         if (number.equals(lookedUp)) return;
-        lookedUp = number; lookupAt = now; who = null;
+        lookedUp = number; who = null;
         new Thread(new Runnable() { @Override public void run() {
             String[] r = {"", ""};
             Cursor c = null;
@@ -340,7 +388,7 @@ final class CallOverlay {
         mainBeat = SystemClock.elapsedRealtime();
         if (root == null) return;
         if (mainBeat - workBeat > STALE_MS) { Log.w(TAG, "checks stopped, stock call screen"); hide(); return; }
-        if (view != null) view.invalidate();     // the timer
+        if (view != null) view.tickClock();
         main.postDelayed(this, 500);
     } };
 
@@ -379,7 +427,7 @@ final class CallOverlay {
         wm.addView(r, lp);
         up = true;
         main.removeCallbacks(watch); main.post(watch);
-        main.removeCallbacks(raise); main.postDelayed(raise, RAISE_MS);
+        main.removeCallbacks(raise); if (!popupUnder) main.postDelayed(raise, RAISE_MS);
     }
 
     private void hide() {
@@ -411,10 +459,27 @@ final class CallOverlay {
         CallView(Context c) { super(c); }
 
         void set(Shown n) {
-            if (n.mode != s.mode) { keypad = false; done = false; pressed = B_NONE; typed = ""; }
+            if (n.mode != s.mode) { changedAt = SystemClock.uptimeMillis(); keypad = false; done = false; pressed = B_NONE; typed = ""; }
+            boolean same = n.mode == s.mode && n.looking == s.looking && n.rang == s.rang && n.activeSince == s.activeSince && n.audioKnown == s.audioKnown && n.onCar == s.onCar
+                    && TextUtils.equals(n.name, s.name) && TextUtils.equals(n.number, s.number) && TextUtils.equals(n.device, s.device)
+                    && drawnVersion == Palette.VERSION;
             s = n;
-            invalidate();
+            if (same) tickClock(); else invalidate();
         }
+
+        /** Buttons change places between states: a tap meant for the one before mustn't hit the one that took its place. */
+        private static final int SETTLE_MS = 500;
+        private long changedAt;
+        private int drawnVersion = -1;
+        private String drawnClock = "";
+
+        /** The call's length as shown, or "" when it isn't (not active yet, or its start isn't known). */
+        private String clock() {
+            return s.mode == CallLogic.ACTIVE && s.activeSince > 0 ? CallLogic.clock(SystemClock.elapsedRealtime() - s.activeSince) : "";
+        }
+
+        /** Redraws when the timer shows another second. */
+        void tickClock() { if (!clock().equals(drawnClock)) invalidate(); }
 
         @Override protected void onDraw(Canvas c) {
             try { draw0(c); }
@@ -425,6 +490,13 @@ final class CallOverlay {
         }
 
         private void draw0(Canvas c) {
+            if (drawnVersion != -1 && drawnVersion != Palette.VERSION) {   // day / night during a call: the background too, and all of both
+                postInvalidate();
+                View bg = root == null ? null : root.getChildAt(0);
+                if (bg != null) bg.postInvalidate();
+            }
+            drawnVersion = Palette.VERSION;
+            drawnClock = clock();
             c.save();
             k = Math.min(getWidth() / 1920f, getHeight() / 720f);
             if (k <= 0) k = 1f;
@@ -433,68 +505,109 @@ final class CallOverlay {
             c.translate(ox, oy);
             c.scale(k, k);
             hit.clear();
-            if (s.mode == CallLogic.INCOMING) incoming(c); else inCall(c);
+            screen(c);
             c.restore();
         }
 
         private String title() {
             if (s.name.length() > 0) return s.name;
             if (s.number.length() > 0) return s.number;
-            return s.mode == CallLogic.INCOMING ? "Incoming Call" : "Bluetooth Call";
+            return s.looking ? "" : "Unknown Caller";
         }
 
-        /** PHONE_IncomingCommon: 896 wide pop_bg, 210 high caller row, 412 x 74 button cells (5 px margins), 28 below. */
-        private void incoming(Canvas c) {
-            int w = 896, h = 210 + 24 + 74 + 28, x = (1920 - w) / 2, y = (720 - h) / 2;
-            Bitmap bg = Palette.LIGHT ? null : art("pop_bg.9.png");
-            if (bg != null) VolumeOsdService.OsdView.nine(c, bg, new Rect(x, y, x + w, y + h), p);
-            else box(c, new RectF(x, y, x + w, y + h), Popup.panelColor(), 24);
-            pic(c, "bt_ic_thumbnail_bg_120.png", x + 46, y + 45, 120, false);
-            pic(c, "bt_ic_thumbnail_default_120.png", x + 46, y + 45, 120, false);
-            boolean two = s.name.length() > 0 && s.number.length() > 0;
-            int tx = x + 46 + 120 + 48, cy = two ? y + 41 + 32 : y + 41 + 66;
-            pic(c, "bt_ic_call_incoming_n.png", tx, cy - 20, 40, true);
-            text(c, title(), tx + 60, cy, 576, 46, true, Palette.TEXT, Paint.Align.LEFT);
-            if (two) text(c, s.number, tx, y + 41 + 72 + 30, 636, 26, false, Palette.SUBTEXT, Paint.Align.LEFT);
-            p.setColor(Palette.DIVIDER);
-            c.drawRect(x + 30, y + 209, x + 866, y + 210, p);
-            int by = y + 210 + 24 + 5;
-            button(c, B_ACCEPT, new RectF(x + 28 + 5, by, x + 28 + 407, by + 64), "bt_btn_bg_accept", 0xFF1F9D55, "bt_ic_call_connecting", "Accept", 32);
-            button(c, B_DECLINE, new RectF(x + 440 + 5, by, x + 440 + 407, by + 64), "bt_btn_bg_reject", 0xFFC5303A, "bt_ic_call_end", "Decline", 32);
-            close(c);
-        }
-
-        /** PHONE_Call_Form: buttons column at x=76, caller panel 896 x 508 at (512, 122), phone name on the right. */
-        private void inCall(Canvas c) {
-            boolean active = s.mode == CallLogic.ACTIVE;
+        /**
+         * One layout for every state, so nothing jumps from ringing to talking to the end: the contact's circle on the
+         * left (the dial keys take its place), who and what on the right, the buttons under it.
+         */
+        private void screen(Canvas c) {
+            boolean in = s.mode == CallLogic.INCOMING, active = s.mode == CallLogic.ACTIVE, ended = s.mode == CallLogic.ENDED;
+            boolean ringing = !active && !ended, typing = active && keypad;
+            glow(c, ended ? 0x18 : 0x40);
             text(c, "Phone", 60, 60, 600, 36, true, Palette.TEXT, Paint.Align.LEFT);
-            RectF k = new RectF(76, 122 + 16 + 168 * 2, 76 + 360, 122 + 16 + 168 * 2 + 140);
-            if (active) {
-                plate(c, k, "bt_btn_bg_3tab", pressed == B_KEYPAD || keypad, Popup.softFill());
-                pic(c, "bt_ic_tab_dial_3tab_n.png", (int) k.centerX() - 40, (int) k.centerY() - 40, 80, true);
-                if (art("bt_ic_tab_dial_3tab_n.png") == null) text(c, "Keypad", k.centerX(), k.centerY(), 300, 32, false, Palette.TEXT, Paint.Align.CENTER);
-                hit.put(B_KEYPAD, k);
+            if (typing) keys(c); else contact(c, ringing);
+
+            int x = 760, y = 470, h = 120;
+            String st = ended ? "Call Ended" : in ? "Incoming Call" : active ? drawnClock : "Calling";
+            int tone = ended ? Palette.SUBTEXT : Palette.ACCENT;
+            Bitmap ic = art(in || s.rang && ended ? "bt_ic_call_incoming_n.png" : ringing ? "bt_ic_call_calling_n.png" : "bt_ic_call_connecting_n.png");
+            if (ic != null) {
+                p.setColor(0xFF000000);
+                p.setColorFilter(new PorterDuffColorFilter(tone, PorterDuff.Mode.SRC_IN));
+                c.drawBitmap(ic, null, new Rect(x, 156, x + 44, 200), p);
+                p.setColorFilter(null);
             }
-            int x = 512, y = 122;
-            if (active && keypad) keys(c);
-            else {
-                pic(c, "bt_ic_thumbnail_bg_220.png", x + 97, y + 73, 220, false);
-                pic(c, "bt_ic_thumbnail_default_220.png", x + 97, y + 73, 220, false);
-                int tx = x + 97 + 220 + 30;
-                pic(c, active ? "bt_ic_call_connecting_n.png" : "bt_ic_call_calling_n.png", tx, y + 99, 40, true);
-                String st = !active ? "Calling" : s.activeSince > 0 ? CallLogic.clock(SystemClock.elapsedRealtime() - s.activeSince) : "";
-                text(c, st, tx + 46, y + 119, 400, 32, false, Palette.TEXT, Paint.Align.LEFT);
-                text(c, title(), tx, y + 139 + 49, 471, 64, true, Palette.TEXT, Paint.Align.LEFT);
-                if (s.name.length() > 0) text(c, s.number, tx, y + 139 + 98 + 24, 471, 32, false, Palette.SUBTEXT, Paint.Align.LEFT);
-            }
-            float by = active && keypad ? y + 420 : y + 345;
-            boolean sw = active && s.audioKnown;
-            if (sw) button(c, B_AUDIO, new RectF(x, by, x + 438, by + 84), "bt_btn_bg_call", Popup.softFill(),
-                    s.onCar ? "bt_ic_useprivate" : "bt_ic_handsfree", s.onCar ? "Use Phone" : "Use Hands-Free", 40);
-            button(c, B_END, sw ? new RectF(x + 458, by, x + 896, by + 84) : new RectF(x + 229, by, x + 667, by + 84),
-                    "bt_btn_bg_end", 0xFFC5303A, "bt_ic_end", "End", 40);
-            text(c, s.device, 1448 + 226, 409, 392, 40, false, Palette.TEXT, Paint.Align.CENTER);
+            text(c, st, ic == null ? x : x + 60, 178, 900, 38, true, tone, Paint.Align.LEFT);
+            text(c, title(), x - 4, 272, 1080, 88, true, Palette.TEXT, Paint.Align.LEFT);
+            String num = s.name.length() > 0 ? s.number : "";
+            if (typing && typed.length() > 0) text(c, typed, x, 366, 1080, 48, true, Palette.TEXT, Paint.Align.LEFT);
+            else text(c, num.length() > 0 && s.device.length() > 0 ? num + "  ·  " + s.device : num + s.device, x, 366, 1080, 40, false, Palette.SUBTEXT, Paint.Align.LEFT);
+            if (ended) return;
+
+            if (in) {
+                button(c, B_ACCEPT, new RectF(x, y, x + 520, y + h), GREEN, "bt_ic_call_connecting", "Accept");
+                button(c, B_DECLINE, new RectF(x + 540, y, x + 1060, y + h), RED, "bt_ic_call_end", "Decline");
+            } else if (active) {
+                if (s.audioKnown) {
+                    button(c, B_AUDIO, new RectF(x, y, x + 420, y + h), 0, s.onCar ? "bt_ic_useprivate" : "bt_ic_handsfree", s.onCar ? "Use Phone" : "Use Hands-Free");
+                    x += 440;
+                }
+                button(c, B_KEYPAD, new RectF(x, y, x + 270, y + h), 0, "bt_ic_tab_dial_3tab", "Keypad");
+                button(c, B_END, new RectF(x + 290, y, x + 620, y + h), RED, "bt_ic_end", "End");
+            } else button(c, B_END, new RectF(x, y, x + 520, y + h), RED, "bt_ic_end", "End");
             close(c);
+        }
+
+        private static final int CX = 400, CY = 350, R = 160, PULSE_MS = 2200;
+        private static final int GREEN = 0xFF1F9D55, RED = 0xFFC5303A;
+
+        /** A soft light behind the contact's circle. */
+        private void glow(Canvas c, int alpha) {
+            p.setColor(0xFF000000);
+            p.setShader(new RadialGradient(CX, CY, 760, Palette.alpha(Palette.ACCENT, alpha), Palette.alpha(Palette.ACCENT, 0), Shader.TileMode.CLAMP));
+            c.drawCircle(CX, CY, 760, p);
+            p.setShader(null);
+        }
+
+        /** The contact's initials (a figure without a name) in a circle; rings go out from it while it rings. */
+        private void contact(Canvas c, boolean ringing) {
+            removeCallbacks(pulse);
+            if (ringing) {
+                float at = SystemClock.uptimeMillis() % PULSE_MS / (float) PULSE_MS;
+                for (int i = 0; i < 2; i++) {
+                    float f = (at + i * 0.5f) % 1f;
+                    p.setColor(Palette.alpha(Palette.ACCENT, (int) (0x60 * (1 - f))));
+                    c.drawCircle(CX, CY, R + 90 * f, p);
+                }
+                postDelayed(pulse, 40);
+            } else {
+                p.setColor(Palette.alpha(Palette.ACCENT, 0x24));
+                c.drawCircle(CX, CY, R + 34, p);
+            }
+            float dim = Math.min(0.92f, 0.42f / Math.max(0.1f, Palette.lum(Palette.ACCENT)));   // white has to read on it, whatever the accent
+            p.setColor(0xFF000000);
+            p.setShader(new LinearGradient(CX, CY - R, CX, CY + R, shade(Palette.ACCENT, dim), shade(Palette.ACCENT, dim * 0.45f), Shader.TileMode.CLAMP));
+            c.drawCircle(CX, CY, R, p);
+            p.setShader(null);
+            String i = CallLogic.initials(s.name);
+            if (i.length() > 0) { text(c, i, CX, CY, 2 * R, 128, true, 0xFFFFFFFF, Paint.Align.CENTER); return; }
+            c.save();
+            Path clip = new Path();
+            clip.addCircle(CX, CY, R, Path.Direction.CW);
+            c.clipPath(clip);
+            p.setColor(0xF2FFFFFF);
+            c.drawCircle(CX, CY - 40, 54, p);
+            c.drawOval(new RectF(CX - 104, CY + 34, CX + 104, CY + 230), p);
+            p.setColor(0xFF000000);
+            c.restore();
+        }
+
+        private final Runnable pulse = new Runnable() { @Override public void run() {
+            int r = R + 95;
+            invalidate((int) (ox + (CX - r) * k), (int) (oy + (CY - r) * k), (int) (ox + (CX + r) * k) + 1, (int) (oy + (CY + r) * k) + 1);
+        } };
+
+        private int shade(int color, float f) {
+            return 0xFF000000 | (int) (Color.red(color) * f) << 16 | (int) (Color.green(color) * f) << 8 | (int) (Color.blue(color) * f);
         }
 
         /** Top right: gives the call to the stock screens. */
@@ -504,60 +617,45 @@ final class CallOverlay {
             hit.put(B_CLOSE, cl);
         }
 
-        /** ccNC Phone's dial keys (190 x 96 every 194 x 101); what was typed above the buttons' column. */
+        /** The dial keys, in the contact's place. */
         private void keys(Canvas c) {
+            removeCallbacks(pulse);
             for (int i = 0; i < 12; i++) {
-                float x = 512 + 159 + (i % 3) * 194, y = 126 + (i / 3) * 101;
-                RectF r = new RectF(x, y, x + 190, y + 96);
-                box(c, r, pressed == B_KEY0 + i ? Palette.alpha(Palette.ACCENT, 0x80) : Popup.softFill(), 14);
+                float x = 104 + (i % 3) * 200, y = 124 + (i / 3) * 118;
+                RectF r = new RectF(x, y, x + 186, y + 104);
+                box(c, r, pressed == B_KEY0 + i ? Palette.alpha(Palette.ACCENT, 0x80) : Popup.softFill(), 22);
                 boolean l = LETTERS[i].length() > 0;
-                text(c, KEYS.substring(i, i + 1), r.centerX(), y + (l ? 38 : 48), 180, 52, false, Palette.TEXT, Paint.Align.CENTER);
-                if (l) text(c, LETTERS[i], r.centerX(), y + 77, 180, 20, false, Palette.SUBTEXT, Paint.Align.CENTER);
+                text(c, KEYS.substring(i, i + 1), r.centerX(), y + (l ? 42 : 52), 180, 52, false, Palette.TEXT, Paint.Align.CENTER);
+                if (l) text(c, LETTERS[i], r.centerX(), y + 82, 180, 20, false, Palette.SUBTEXT, Paint.Align.CENTER);
                 hit.put(B_KEY0 + i, r);
             }
-            text(c, typed, 76 + 180, 200, 360, 40, false, Palette.TEXT, Paint.Align.CENTER);
         }
 
-        private void button(Canvas c, int id, RectF r, String bg, int plain, String icon, String label, int size) {
-            boolean art = plate(c, r, bg, pressed == id, plain);
-            int ink = art && !Palette.LIGHT || id != B_AUDIO ? 0xFFFFFFFF : Palette.TEXT;
-            face(size, false, ink);
+        /** {@code fill} 0: a neutral button in the theme's own colours. */
+        private void button(Canvas c, int id, RectF r, int fill, String icon, String label) {
+            boolean on = id == B_KEYPAD && keypad;
+            int ink = fill != 0 ? 0xFFFFFFFF : Palette.TEXT, base = fill != 0 ? fill : Popup.softFill();
+            box(c, r, fill != 0 ? pressed == id ? shade(fill, 0.75f) : base : pressed == id || on ? Palette.alpha(Palette.ACCENT, 0x80) : base, 30);
+            face(42, true, ink);
             float w = t.measureText(label);
             Bitmap ic = art(icon + "_n.png");
-            float x = r.centerX() - (w + (ic == null ? 0 : 58)) / 2f;
+            float x = r.centerX() - (w + (ic == null ? 0 : 60)) / 2f;
             if (ic != null) {
-                if (ink != 0xFFFFFFFF) ic = Art.ink(ic);
-                c.drawBitmap(ic, null, new RectF(x, r.centerY() - 20, x + 40, r.centerY() + 20), p);
-                x += 58;
+                p.setColor(0xFF000000);
+                p.setColorFilter(new PorterDuffColorFilter(ink, PorterDuff.Mode.SRC_IN));
+                c.drawBitmap(ic, null, new RectF(x, r.centerY() - 22, x + 44, r.centerY() + 22), p);
+                p.setColorFilter(null);
+                x += 60;
             }
-            text(c, label, x, r.centerY(), r.width(), size, false, ink, Paint.Align.LEFT);
+            text(c, label, x, r.centerY(), r.width(), 42, true, ink, Paint.Align.LEFT);
             if (done && (id == B_ACCEPT || id == B_DECLINE || id == B_END)) return;       // one tap is enough
             hit.put(id, r);
-        }
-
-        /** ccNC's button art; a plain rounded box when it isn't in the build, and for neutral buttons on light themes. */
-        private boolean plate(Canvas c, RectF r, String bg, boolean down, int plain) {
-            boolean neutral = bg.equals("bt_btn_bg_3tab") || bg.equals("bt_btn_bg_call");
-            Bitmap b = neutral && Palette.LIGHT ? null : art(bg + (down ? "_p" : "_n") + ".9.png");
-            if (b == null) { box(c, r, down ? Palette.alpha(Palette.ACCENT, 0x80) : plain, 16); return false; }
-            Rect d = new Rect();
-            r.round(d);
-            p.setColor(0xFF000000);
-            VolumeOsdService.OsdView.nine(c, b, d, p);
-            return true;
         }
 
         private void box(Canvas c, RectF r, int color, float radius) {
             p.setColor(color);
             c.drawRoundRect(r, radius, radius, p);
             p.setColor(0xFF000000);
-        }
-
-        private void pic(Canvas c, String name, int x, int y, int size, boolean ink) {
-            Bitmap b = art(name);
-            if (b == null) return;
-            p.setColor(0xFF000000);
-            c.drawBitmap(ink ? Art.ink(b) : b, null, new Rect(x, y, x + size, y + size), p);
         }
 
         private void face(float size, boolean semi, int color) {
@@ -581,7 +679,7 @@ final class CallOverlay {
             float x = (e.getX() - ox) / k, y = (e.getY() - oy) / k;   // the inverse of draw0's translate + scale
             int id = B_NONE;
             for (Map.Entry<Integer, RectF> h : hit.entrySet()) if (h.getValue().contains(x, y)) id = h.getKey();
-            if (a == MotionEvent.ACTION_DOWN) { pressed = id; invalidate(); }
+            if (a == MotionEvent.ACTION_DOWN) { pressed = SystemClock.uptimeMillis() - changedAt < SETTLE_MS ? B_NONE : id; invalidate(); }
             else if (a == MotionEvent.ACTION_UP) {
                 int was = pressed;
                 pressed = B_NONE;

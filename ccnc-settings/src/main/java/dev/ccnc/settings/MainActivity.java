@@ -147,10 +147,13 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
             if (open.equalsIgnoreCase(e.label) || (e.item != null && open.equals(e.item.classId))
                     || (e.section != null && open.equals(e.section.classId()))) {
                 final int t = i.getIntExtra("tab", -1);
+                final String star = i.getStringExtra("star");     // "head" / "wheel": that star button's tab (Home's StarKeyReceiver)
                 final String tt = i.getStringExtra("tab_title");   // a tab by its title (Home's theme picker: Theme Settings)
                 if (!ready(e)) body.removeAllViews();   // an empty page, not the grid, while it gets ready
                 openEntry(e, false, new Runnable() { @Override public void run() {
                     if (cat != null && t >= 0 && t < cat.tabs.size()) selectTab(t);
+                    String st = star == null ? null : dev.ccnc.settings.sections.ButtonSection.starTab("wheel".equals(star));
+                    if (st != null) selectTabTitled(st, -1);
                     if (tt != null) selectTabTitled(tt, -1);   // kept on the intent: a theme-change rebuild lands here again
                 } });
                 break;

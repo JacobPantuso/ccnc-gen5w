@@ -19,7 +19,8 @@ import dev.ccnc.settings.sections.VehicleSectionUsm.Node;
  * app's item table, with values read / changed through the stock app's smart-control receiver (USM path).
  * Level items (4xxxx: e.g. a volume or brightness step) get a slider only when the stock answer gives their range
  * (minValue / maxValue); otherwise they're READ ONLY, since a safety-related level must not be written outside its
- * range. The head-up display's image Height / Rotation / Brightness aren't in the stock table: HudPosition adds them
+ * range. A radio group the stock table lists switches under (Parking Safety: Surround View Monitor Auto On) opens a page
+ * with its options and those switches, as stock does. The head-up display's image Height / Rotation / Brightness aren't in the stock table: HudPosition adds them
  * to the Head-Up Display tab. A stock group whose children this car doesn't report is left out.
  * Nothing opens the stock Vehicle Settings screen. These are driving / safety systems: every write is the stock
  * app's own (its smart-control receiver calls USMManager), and nothing is written unless a row is tapped.
@@ -106,10 +107,14 @@ public final class VehicleSection extends Section {
     /** Draws parent's items; true when the HUD sliders went into its Display Control group. */
     private static boolean fill(final VehicleSectionUsm u, Page p, Node parent) {
         u.attach(p.host());
+        return fill(u, p, parent, u.visible(parent));
+    }
+
+    private static boolean fill(final VehicleSectionUsm u, Page p, final Node parent, List<Node> rows) {
         boolean hudDone = false;
         String art = parent.major == 3315 || parent.key == 14 || parent.key == 38 || parent.key == 40 || parent.key == 53 ? DA_ART.get(parent.key) : null;
         if (art != null) p.guide(art);
-        for (final Node n : u.visible(parent)) {
+        for (final Node n : rows) {
             final int k = n.key;
             if (k >= 30000 && k < 40000) {
                 p.toggle(n.text,
@@ -118,16 +123,28 @@ public final class VehicleSection extends Section {
             } else if (k >= 10000 && k < 20000) {
                 final List<Node> opts = new ArrayList<Node>();
                 for (Node o : u.visible(n)) if (o.key >= 20000 && o.key < 30000) opts.add(o);
-                if (opts.isEmpty()) continue;
-                String[] labels = new String[opts.size()];
+                final List<Node> nested = u.nested(n);
+                // the group itself isn't on this car, only something the stock table lists under it
+                if (!u.leafOk(n) || opts.isEmpty()) { fill(u, p, n, nested); continue; }
+                final String[] labels = new String[opts.size()];
                 for (int i = 0; i < labels.length; i++) labels[i] = opts.get(i).text;
-                p.choice(n.text, labels,
-                        new Fn.Int() { @Override public int get() {
-                            int v = u.value(k);
-                            for (int i = 0; i < opts.size(); i++) if (opts.get(i).key == v) return i;
-                            return -1;
-                        } },
-                        new Fn.SetInt() { @Override public void set(int i) { if (i >= 0 && i < opts.size()) u.set(k, opts.get(i).key); } });
+                final Fn.Int get = new Fn.Int() { @Override public int get() {
+                    int v = u.value(k);
+                    for (int i = 0; i < opts.size(); i++) if (opts.get(i).key == v) return i;
+                    return -1;
+                } };
+                final Fn.SetInt set = new Fn.SetInt() { @Override public void set(int i) {
+                    if (i >= 0 && i < opts.size()) u.set(k, opts.get(i).key);
+                } };
+                if (nested.isEmpty()) p.choice(n.text, labels, get, set);
+                else p.drill(n.text, new Fn.Str() { @Override public String get() {
+                    int i = get.get();
+                    return i >= 0 && i < labels.length ? labels[i] : null;
+                } }, new Fn.Build() { @Override public void build(Page q) {
+                    u.attach(q.host());
+                    q.radios(labels, get, set);
+                    fill(u, q, n, u.nested(n));
+                } });
                 if (k == CustomAmbient.COLOR_GROUP && hasCustom(u, n) && CustomAmbient.supported()) {
                     final String t = p.word(24016, "Set Custom Color");
                     // the colour list has no custom option, so this row says when the custom colour is the one in use

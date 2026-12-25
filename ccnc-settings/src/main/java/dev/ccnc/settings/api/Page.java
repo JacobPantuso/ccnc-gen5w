@@ -350,9 +350,17 @@ public final class Page {
             bg = Skin.nine(c, "bco_slider_bg_n");
             fill = Skin.nine(c, "bco_slider_bg_bar_n");
             // The knob art is light grey (made for a dark page): in light themes it is drawn in the sub-text ink.
-            knob = dev.ccnc.common.Palette.LIGHT
+            if (dev.ccnc.common.Palette.SLIDER_TRACK != 0) tint(bg, dev.ccnc.common.Palette.SLIDER_TRACK);
+            if (dev.ccnc.common.Palette.SLIDER != 0) tint(fill, dev.ccnc.common.Palette.SLIDER);
+            int own = dev.ccnc.common.Palette.SLIDER_KNOB;
+            knob = own != 0 ? tint(Skin.bitmap(c, "bco_slider_btn_box_n"), own) : dev.ccnc.common.Palette.LIGHT
                     ? new android.graphics.drawable.BitmapDrawable(c.getResources(), dev.ccnc.common.Art.ink(Skin.bmp(c, "bco_slider_btn_box_n"), Skin.sub()))
                     : Skin.bitmap(c, "bco_slider_btn_box_n");
+        }
+        /** The art's shape in one colour (a theme's slider colours). */
+        private static Drawable tint(Drawable d, int color) {
+            if (d != null) d.mutate().setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+            return d;
         }
         void step(int d) {
             value = Math.max(min, Math.min(max, value + d));
@@ -363,7 +371,7 @@ public final class Page {
         @Override protected void onDraw(Canvas cv) {
             int w = getWidth(), h = getHeight(), th = 8, ty = (h - th) / 2;
             int kx = knobX();
-            if (dev.ccnc.common.Palette.LIGHT) { // the track art is a dark slate bar: a light grey groove instead
+            if (dev.ccnc.common.Palette.LIGHT && dev.ccnc.common.Palette.SLIDER_TRACK == 0) { // the track art is a dark slate bar: a light grey groove instead
                 if (track == null) { track = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); track.setColor(dev.ccnc.common.Palette.alpha(dev.ccnc.common.Palette.TEXT, 0x26)); }
                 cv.drawRoundRect(new android.graphics.RectF(0, ty, w, ty + th), th / 2f, th / 2f, track);
             } else if (bg != null) { bg.setBounds(0, ty, w, ty + th); bg.draw(cv); }

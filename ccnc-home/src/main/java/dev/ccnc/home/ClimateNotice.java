@@ -283,6 +283,7 @@ final class ClimateNotice {
             box = new FrameLayout(c);   // a window doesn't apply its root view's translation/alpha (see VolumeOsdService)
             box.addView(view, new FrameLayout.LayoutParams(-1, -1));
         }
+        view.look = OsdLook.of(c);
         view.set(m);
         if (!attached) {
             // The car (Android 4.4) uses the volume bar's system type; Android 8+ (emulator) only allows the overlay type.
@@ -342,6 +343,7 @@ final class ClimateNotice {
         volatile boolean active;
         private int icon;
         private String msg = "";
+        private OsdLook look = OsdLook.STOCK;
         private final Bitmap bg;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -374,7 +376,8 @@ final class ClimateNotice {
             float tw = tp.measureText(s);
             int w = Math.max(minW, Math.min(maxW, (int) Math.ceil(tw) + 2 * PAD + iw + GAP));
             int x0 = (getWidth() - w) / 2;
-            VolumeOsdService.OsdView.nine(cv, bg, new Rect(x0, 0, x0 + w, H), p);
+            tp.setColor(look.text);
+            VolumeOsdService.OsdView.nine(cv, look.panel(bg), new Rect(x0, 0, x0 + w, H), p);
             int start = x0 + (w - (iw + GAP + (int) Math.ceil(tw))) / 2;
             drawIcon(cv, start, (H - iw) / 2, iw);
             Paint.FontMetrics fm = tp.getFontMetrics();
@@ -386,13 +389,13 @@ final class ClimateNotice {
             if (icon == USB) { usb(cv, l, t, size); return; }
             Bitmap b = icons[icon >= 0 && icon < icons.length ? icon : RECIRC];
             if (b == null || b.getWidth() < 2) return;
-            cv.drawBitmap(b, null, new Rect(l, t, l + size, t + size), icon == SEAT ? white : p);
+            cv.drawBitmap(look.icon(b), null, new Rect(l, t, l + size, t + size), icon == SEAT && look.fill == 0 ? white : p);
         }
 
-        /** The USB trident, in white line art like the other notice icons. */
+        /** The USB trident, in line art like the other notice icons. */
         private void usb(Canvas cv, int l, int t, int size) {
             Paint s = new Paint(Paint.ANTI_ALIAS_FLAG);
-            s.setColor(0xFFFFFFFF);
+            s.setColor(look.text);
             s.setStyle(Paint.Style.STROKE);
             s.setStrokeWidth(size * 0.055f);
             s.setStrokeCap(Paint.Cap.ROUND);

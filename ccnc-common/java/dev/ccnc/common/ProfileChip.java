@@ -68,14 +68,21 @@ public final class ProfileChip extends View implements Profiles.Listener {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        watch = Profiles.watch(a, this);
         live.add(this);
         StartupChooser.watchChip(chipShown);
-        onProfilesChanged();
+    }
+
+    /** Follows the profiles only while its window can be seen, and reads them again each time it is shown. */
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        boolean on = visibility == VISIBLE;
+        if (on == (watch != null)) return;
+        if (on) { watch = Profiles.watch(a, this); onProfilesChanged(); }
+        else { Profiles.unwatch(a, watch); watch = null; }
     }
 
     @Override protected void onDetachedFromWindow() {
-        Profiles.unwatch(a, watch);
+        if (watch != null) Profiles.unwatch(a, watch);
         watch = null;
         live.remove(this);
         StartupChooser.unwatchChip(chipShown);

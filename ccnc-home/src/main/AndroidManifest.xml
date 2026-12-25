@@ -109,13 +109,14 @@
                 <action android:name="com.mobis.action.WELCOME_GOODBYE_STATUS" />
             </intent-filter>
         </receiver>
-        <!-- The car's NAV key -> ccNC Navigation, the MEDIA key's source list -> ccNC Media, SETUP -> ccNC Settings, the MEDIA key on radio -> ccNC Radio (HardKeyReceiver).
+        <!-- The car's NAV key -> ccNC Navigation, the MEDIA key's source list -> ccNC Media, SETUP -> ccNC Settings (held: the stock settings), the MEDIA key on radio -> ccNC Radio (HardKeyReceiver).
              priority 1000 runs ahead of every stock receiver of these ordered broadcasts (all 0). The MAP key stays stock. -->
         <receiver android:name=".HardKeyReceiver" android:exported="true">
             <intent-filter android:priority="1000">
                 <action android:name="com.hkmc.intent.action.NAVI_SHORTCUT" />
                 <action android:name="com.mobis.intent.action.MEDIAGATE_SHORTCUT" />
                 <action android:name="com.hkmc.intent.action.SETUP_SHORTCUT" />
+                <action android:name="com.hkmc.intent.action.SETUP_SHORTCUT_LONG" />
             </intent-filter>
             <!-- The radio bands' shortcuts (MEDIA key with the radio playing): ccNC Radio comes up over the stock screen. -->
             <intent-filter android:priority="1000">
@@ -124,6 +125,30 @@
                 <action android:name="com.hkmc.intent.action.AM_SHORTCUT" />
                 <action android:name="com.hkmc.intent.action.RADIO_SHORTCUT" />
                 <action android:name="com.hkmc.intent.action.SXM_SHORTCUT" />
+            </intent-filter>
+        </receiver>
+        <!-- A star button (head unit or steering wheel) set to a ccNC app: one action per app (dev.ccnc.common.StarKey). -->
+        <receiver android:name=".StarKeyReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="dev.ccnc.star.media" />
+                <action android:name="dev.ccnc.star.navi" />
+                <action android:name="dev.ccnc.star.phone" />
+                <action android:name="dev.ccnc.star.climate" />
+                <action android:name="dev.ccnc.star.radio" />
+                <action android:name="dev.ccnc.star.weather" />
+                <action android:name="dev.ccnc.star.ev" />
+                <action android:name="dev.ccnc.star.dog" />
+                <action android:name="dev.ccnc.star.phev" />
+                <action android:name="dev.ccnc.star.voicememo" />
+                <action android:name="dev.ccnc.star.automation" />
+                <action android:name="dev.ccnc.star.profile" />
+                <action android:name="dev.ccnc.star.settings" />
+                <action android:name="dev.ccnc.star.RESET" />
+            </intent-filter>
+            <!-- A star button held: ahead of the stock Button settings (0), whose page would reset a ccNC choice. -->
+            <intent-filter android:priority="1000">
+                <action android:name="com.mobis.intent.action.CUSTOM_SHORTCUT" />
+                <action android:name="com.mobis.intent.action.SWRC_CUSTOM_SHORTCUT" />
             </intent-filter>
         </receiver>
         <!-- ccNC's low-battery popup (LowBatteryPopup): the LivePatch step "lowbattery" turns the EV app's own popup launch

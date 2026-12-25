@@ -13,7 +13,14 @@
     "shade": "#80080302",
     "card": "#703A2018",
     "subtext": "#D9B8A8",
-    "accent": "#FF6B35"
+    "accent": "#FF6B35",
+    "popup": "#3A1A12",
+    "popup_text": "#FFE9DF",
+    "alert": "#2A130E",
+    "alert_button": "#FF6B35",
+    "slider": "#FF6B35",
+    "slider_track": "#54332A",
+    "slider_knob": "#FFE9DF"
   },
   "wallpaper": "wallpaper.jpg",
   "icons": "icons",

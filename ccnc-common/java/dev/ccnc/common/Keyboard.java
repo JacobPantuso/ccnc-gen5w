@@ -269,7 +269,7 @@ public final class Keyboard extends Dialog {
             fill.setColor(Palette.LIGHT ? 0x0F000000 : 0x33000000);
             c.drawRoundRect(r, rad, rad, fill);
             line.setStrokeWidth(2 * s);
-            line.setColor(Palette.ACCENT);
+            line.setColor(Popup.mainColor());
             c.drawRoundRect(r, rad, rad, line);
 
             float left = left(), right = right(), inner = right - left;
@@ -285,7 +285,7 @@ public final class Keyboard extends Dialog {
             p.setColor(Palette.TEXT);
             c.drawText(text, 0, text.length(), left - scroll, base, p);
             if (caretOn) {
-                fill.setColor(Palette.ACCENT);
+                fill.setColor(Popup.mainColor());
                 float x = left - scroll + caretX;
                 c.drawRect(x - 1.5f * s, h / 2f - 26 * s, x + 1.5f * s, h / 2f + 26 * s, fill);
             }
@@ -564,15 +564,15 @@ public final class Keyboard extends Dialog {
             if (down != null && inside && down.kind == CHAR) bubble(c, down);
         }
 
-        private int onAccent() { return Palette.lum(Palette.ACCENT) > 0.55f ? 0xFF0B1117 : 0xFFFFFFFF; }
+        private int onAccent() { return Palette.on(Popup.mainColor()); }
 
         private void draw(Canvas c, Key k) {
             boolean pressed = k == down && inside, light = Palette.LIGHT;
             float rad = kh * 0.275f;
             int bg;
-            if (k.kind == ACTION) bg = pressed ? Palette.alpha(Palette.ACCENT, 0xB0) : Palette.ACCENT;
-            else if (k.kind == SHIFT && shift > 0) bg = Palette.alpha(Palette.ACCENT, pressed ? 0x80 : 0x59);
-            else if (pressed) bg = Palette.alpha(Palette.ACCENT, 0x66);
+            if (k.kind == ACTION) bg = pressed ? Palette.alpha(Popup.mainColor(), 0xB0) : Popup.mainColor();
+            else if (k.kind == SHIFT && shift > 0) bg = Palette.alpha(Popup.mainColor(), pressed ? 0x80 : 0x59);
+            else if (pressed) bg = Palette.alpha(Popup.mainColor(), 0x66);
             else if (k.kind != CHAR && k.kind != SPACE) bg = light ? 0x0F16212A : 0x14FFFFFF;
             else bg = Popup.softFill();
             fill.setColor(bg);
@@ -612,10 +612,10 @@ public final class Keyboard extends Dialog {
             float w = Math.max(k.r.width(), kw) + kw * 0.14f, h = kh * 1.25f;
             float l = Math.max(-gap, Math.min(getWidth() + gap - w, k.r.centerX() - w / 2f)), b = k.r.top - gap * 0.7f;
             tmp.set(l, b - h, l + w, b);
-            fill.setColor(Palette.LIGHT ? 0xFFFFFFFF : 0xFF2A3846);
+            fill.setColor(Palette.LIGHT ? 0xFFFFFFFF : Palette.ALERT != 0 ? Palette.lift(Palette.ALERT) : 0xFF2A3846);
             c.drawRoundRect(tmp, kh * 0.3f, kh * 0.3f, fill);
             line.setStrokeWidth(Math.max(1.5f, kh / 40f));
-            line.setColor(Palette.ACCENT);
+            line.setColor(Popup.mainColor());
             c.drawRoundRect(tmp, kh * 0.3f, kh * 0.3f, line);
             float was = big.getTextSize();
             big.setTextSize(was * 1.37f);

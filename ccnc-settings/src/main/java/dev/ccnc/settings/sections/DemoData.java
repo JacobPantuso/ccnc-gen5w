@@ -103,6 +103,13 @@ final class DemoData {
         radio(g, vals, 10110, "Forward Safety", 0, "Active Assist", "Warning Only", "Off");
         check(g, vals, 30111, "Lane Safety", true);
         radio(g, vals, 10120, "Blind-Spot Safety", 0, "Active Assist", "Warning Only", "Off");
+        radio(m, vals, 10083, "Parking Safety", new int[] {20089, 20090, 20091}, 0, "Active Assist", "Warning Only", "Off");
+        Node ps = m.kids.get(m.kids.size() - 1);
+        check(ps, vals, 30084, "Surround View Monitor Auto On", true);
+        check(ps, vals, 30085, "Parking Distance Warning Auto On", false);
+        radio(m, vals, 10045, "Driver Attention Warning", new int[] {20050}, 0, "High Sensitivity");
+        vals.put(10045, -1);
+        check(m.kids.get(m.kids.size() - 1), vals, 30046, "Leading Vehicle Departure Alert", true);
         g = group(m, 38, "Warning Volume");
         radio(g, vals, 10130, "Warning Volume", 1, "High", "Medium", "Low", "Off");
         m = menu(out, 3316, 3, "Drive Mode");
@@ -110,16 +117,18 @@ final class DemoData {
         m = menu(out, 3321, 5, "Cluster");
         check(m, vals, 30301, "Wiper/Lights Display", true);
         check(m, vals, 30302, "Icy Road Warning", true);
+        check(m, vals, 30533, "Welcome Sound", true);
         level(m, vals, 40301, "Cluster Voice Guidance Volume", 3);
         m = menu(out, 3317, 6, "Climate");
         check(m, vals, 30401, "Auto Defog", true);
         check(m, vals, 30402, "Activate Recirculation Upon Washer Fluid Use", true);
+        check(m, vals, 30616, "After-Blow", true);
         m = menu(out, 3323, 7, "Seat");
         check(m, vals, 30501, "Seat Easy Access", true);
         radio(m, vals, 10500, "Heated/Ventilated Features", 0, "Auto Comfort Control", "Off");
         m = menu(out, 3319, 8, "Lights");
         // The car's colour group key (10753), with its Custom Color page row (761), so Set Custom Color shows.
-        radio(m, vals, 10753, "Ambient Light Colour", 3, "Polar White", "Moon White", "Ice Blue", "Ocean Blue",
+        radio(m, vals, 10753, "Ambient Light Colour", new int[] {20762, 20763, 20764, 20765, 20766, 20767, 20768, 20769, 20770, 20771}, 3, "Polar White", "Moon White", "Ice Blue", "Ocean Blue",
                 "Jade Green", "Orchid Green", "Freesia Yellow", "Sunrise Red", "Aurora Purple", "Lightning Violet");
         Node grp = m.kids.get(m.kids.size() - 1), cust = node(761, "Custom Color");
         cust.parent = grp.key;
@@ -127,13 +136,17 @@ final class DemoData {
         level(m, vals, 40601, "Ambient Light Brightness", 5);
         radio(m, vals, 10620, "One Touch Turn Signal", 1, "Off", "3 Flashes", "5 Flashes", "7 Flashes");
         check(m, vals, 30601, "High Beam Assist", true);
+        check(m, vals, 30781, "Dimmed While Driving", false);
+        check(m, vals, 30800, "Headlight Delay", true);
         m = menu(out, 3320, 9, "Door");
         radio(m, vals, 10700, "Automatically Lock", 0, "Enable on Speed", "Enable on Shift", "Off");
         check(m, vals, 30701, "Two Press Unlock", false);
         check(m, vals, 30702, "Power Tailgate", true);
+        radio(m, vals, 10876, "Power Tailgate Opening Height", new int[] {20877, 20878, 20879, 20880}, 0, "Full Open", "Level 3", "Level 2", "Level 1");
         m = menu(out, 3322, 10, "Convenience");
         check(m, vals, 30801, "Welcome Mirror/Light", true);
         check(m, vals, 30802, "Wireless Charging System", true);
+        check(m, vals, 30968, "Wireless Charging", true);
         check(m, vals, 30803, "Auto Rear Wiper (In R)", false);
         return out;
     }

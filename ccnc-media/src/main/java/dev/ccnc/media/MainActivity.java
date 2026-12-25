@@ -493,9 +493,9 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             float py = H - 40 - 28 - 20, bw = ax - 104 - 146;
             if (valid && now.durationMs > 0) {
                 Paint b = new Paint(Paint.ANTI_ALIAS_FLAG);
-                b.setColor(ink(0x33FFFFFF, Palette.alpha(Palette.TEXT, 0x33)));
+                b.setColor(Palette.or(Palette.SLIDER_TRACK, ink(0x33FFFFFF, Palette.alpha(Palette.TEXT, 0x33))));
                 cv.drawRect(104, py, 104 + bw, py + 4, b);
-                b.setColor(ink(0xFFFFFFFF, Palette.TEXT));
+                b.setColor(Palette.or(Palette.SLIDER, ink(0xFFFFFFFF, Palette.TEXT)));
                 float f = Math.min(1f, (float) now.positionMs / now.durationMs);
                 cv.drawRect(104, py, 104 + bw * f, py + 4, b);
                 text(cv, mmss(now.positionMs), 104, py + 48, 200, 28, Fonts.REGULAR, ink(0x80FFFFFF, Palette.SUBTEXT));

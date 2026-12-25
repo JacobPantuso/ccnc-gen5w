@@ -27,8 +27,8 @@ import java.io.File;
  *               countdown up) or an install is still running, nothing shows. Once the owner chose Later there, this
  *               asks again, then every {@link #NAG_MS}. Restart Now restarts through NEMESIS root.
  *   Welcome     once, after the first install (Home's first install = its last update) and its restart: installed, and
- *               a QR code to the version's GitHub release (its notes).
- *   What's New  the first start after an update: updated, and the same QR code. Both: {@link #showDone}.
+ *               the release's highlights, and QR codes to its GitHub release (the notes) and Buy Me a Coffee.
+ *   What's New  the first start after an update: updated, and the same. Both: {@link #showDone}.
  * All three look the same whatever the theme.
  * The installed version is the package's (/data/ccnc/version, written by post.sh), not an app's. Without it (an app
  * installed by hand) only Restart can show.
@@ -44,6 +44,7 @@ final class Intro {
     static final String QUEUE = "/data/nemesis/queue";
     static final String NEMESIS_REBOOT = QUEUE + "/reboot.req";
     static final String REPO = "https://github.com/JacobPantuso/ccnc-gen5w";
+    static final String COFFEE = "https://buymeacoffee.com/jacobpantuso";
     /** After Later, the Restart screen waits this long before it shows again. */
     static final long NAG_MS = 10 * 60 * 1000L;
     static final int NONE = 0, RESTART = 1, WELCOME = 2, WHATS_NEW = 3;
@@ -308,34 +309,93 @@ final class Intro {
         showDone("What's New", "ccNC updated to " + version + " successfully.", "Continue", version);
     }
 
-    /** Title, status and button on the left; the version's release notes as a QR code on the right; centred together. */
+    /**
+     * Title, status, the release's highlights ({@link Highlights}, none for a version without a list) and the button on
+     * the left; QR codes to its release notes and to Buy Me a Coffee on the right, one above the other.
+     */
     private void showDone(String title, String status, String button, final String version) {
         FrameLayout o = overlay();
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        java.util.List<Highlights> news = Highlights.of(version, hasEvApp());
+        // Both columns within the screen less its margins; the 8" unit gets narrower cards.
+        boolean narrow = narrow();
+        // 480 dp high (720 px at 240 dpi): this comes to about 457, so there is no room for a third row or line.
+        int gap = px(narrow ? 28 : 64), qr = px(150);
+        int cards = dev.ccnc.common.Screen.width(a) - px(narrow ? 56 : 112) - gap - qr;
 
         LinearLayout left = new LinearLayout(a);
         left.setOrientation(LinearLayout.VERTICAL);
-        TextView t = text(title, 44, FG, bold), st = text(status, 22, SUB, regular);
+        TextView t = text(title, 34, FG, bold), st = text(status, 18, SUB, regular);
         t.setSingleLine(true);   // one line each: the column is as wide as the longer one
         st.setSingleLine(true);
         left.addView(t, new LinearLayout.LayoutParams(-2, -2));   // wrap: a match-parent title wouldn't size the column
-        left.addView(st, margins(-2, -2, 0, 16, 0, 0));
+        left.addView(st, margins(-2, -2, 0, 6, 0, 0));
+        for (int i = 0; i < news.size(); i += 3) {
+            LinearLayout line = new LinearLayout(a);
+            for (int k = i; k < i + 3; k++) {
+                View card = k < news.size() ? card(news.get(k)) : new View(a);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
+                if (k > i) lp.leftMargin = px(12);
+                line.addView(card, lp);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cards, px(128));
+            lp.topMargin = px(i == 0 ? 18 : 12);
+            left.addView(line, lp);
+        }
         TextView done = pill(button, true);
-        left.addView(done, margins(-2, -2, 0, 40, 0, 0));
+        left.addView(done, margins(-2, -2, 0, news.isEmpty() ? 32 : 18, 0, 0));
         row.addView(left, new LinearLayout.LayoutParams(-2, -2));
 
         LinearLayout right = column();
-        right.addView(qrCard(REPO + "/releases/tag/v" + version), new LinearLayout.LayoutParams(px(240), px(240)));
-        TextView cap = text("Scan to see the release notes.", 18, SUB, regular);
-        cap.setGravity(Gravity.CENTER);
-        right.addView(cap, margins(-2, -2, 0, 14, 0, 0));
-        row.addView(right, margins(-2, -2, 120, 0, 0, 0));
+        addQr(right, REPO + "/releases/tag/v" + version, "Release Notes", qr, 0);
+        addQr(right, COFFEE, "Support the Project", qr, 20);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
+        rp.leftMargin = news.isEmpty() ? px(narrow ? 60 : 120) : gap;
+        row.addView(right, rp);
 
         o.addView(row, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         final Runnable finish = new Runnable() { @Override public void run() { seen(version); close(); } };
         done.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { beep(); finish.run(); } });
         back = finish;
+    }
+
+    /** The features marked EV only are on cars whose firmware has the stock EV app (as {@link AppRepo}). */
+    private boolean hasEvApp() {
+        try { a.getPackageManager().getPackageInfo(AppRepo.STOCK_EV_PKG, 0); return true; }
+        catch (Throwable t) { return false; }
+    }
+
+    private boolean narrow() { return dev.ccnc.common.Screen.narrow(a); }
+
+    private void addQr(LinearLayout to, String url, String label, int size, float top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.topMargin = px(top);
+        to.addView(qrCard(url), lp);
+        TextView cap = text(label, 15, FG, bold);   // "Support the Project" as wide as the code
+        cap.setGravity(Gravity.CENTER);
+        cap.setSingleLine(true);
+        to.addView(cap, margins(-2, -2, 0, 8, 0, 0));
+    }
+
+    /** One feature: icon, name and a line about it. */
+    private View card(Highlights h) {
+        LinearLayout c = new LinearLayout(a);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setPadding(px(narrow() ? 12 : 14), 0, px(narrow() ? 3 : 10), 0);
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(px(18));
+        d.setColor(0x14FFFFFF);
+        c.setBackground(d);
+        c.addView(new Highlights.Icon(a, h), new LinearLayout.LayoutParams(px(36), px(36)));
+        TextView n = text(h.title, narrow() ? 16 : 19, FG, bold), s = text(h.text, 16, SUB, regular);
+        n.setSingleLine(true);
+        s.setMaxLines(2);
+        s.setLineSpacing(0, 1f);
+        c.addView(n, margins(-2, -2, 0, 8, 0, 0));
+        c.addView(s, margins(-2, -2, 0, 2, 0, 0));
+        return c;
     }
 
     // ---- views ----

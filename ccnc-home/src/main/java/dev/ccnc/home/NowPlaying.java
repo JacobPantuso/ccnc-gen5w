@@ -20,7 +20,8 @@ final class NowPlaying {
             "com.hkmc.audio.usb.widgetupdate", "com.hkmc.audio.btaudio.widgetupdate", "com.hkmc.radio.widgetupdate",
             "com.hkmc.radio.dab.widgetupdate", "com.hkmc.sxmradio.widgetupdate", "com.hkmc.dipoaudio.widgetupdate",
             "com.hkmc.gpmaudio.widgetupdate", "com.hkmc.audio.mymusic.widgetupdate", "com.hkmc.audio.audiocd.widgetupdate",
-            "com.hkmc.audio.mp3cd.widgetupdate", "com.hkmc.audio.ipod.widgetupdate"};
+            "com.hkmc.audio.mp3cd.widgetupdate", "com.hkmc.audio.ipod.widgetupdate",
+            "com.hkmc.melon_music.widgetupdate", "com.hkmc.genie_music.widgetupdate"};
 
     String action = "", title, artist;
     Bitmap art;
@@ -43,6 +44,9 @@ final class NowPlaying {
     boolean fromPhone() {
         return action.contains("dipoaudio") || action.contains("gpmaudio") || action.contains("btaudio");
     }
+
+    /** True when the track is from the car's own Melon or Genie. */
+    boolean fromStreaming() { return dev.ccnc.common.CarMedia.isStreamingFeed(action); }
 
     private final Context ctx;
     private final Listener listener;
@@ -74,7 +78,8 @@ final class NowPlaying {
         if (!i.getAction().equals(action)) { action = i.getAction(); title = null; artist = null; art = null; valid = false; logoKey = null; }
         live = action.contains("radio");
         if (live) { radio(i); return; }
-        if (i.hasExtra("valid_media") && !i.getBooleanExtra("valid_media", true)) {
+        if (i.hasExtra("valid_media") && !i.getBooleanExtra("valid_media", true)
+                || fromStreaming() && i.getIntExtra("playstate", -1) == 2) {   // a message instead of a song
             title = null; artist = null; art = null; valid = false;
         } else {
             if (i.hasExtra("valid_media")) valid = true;
@@ -134,8 +139,9 @@ final class NowPlaying {
         ui.removeCallbacks(recheck);
         final String key = dev.ccnc.common.CarMedia.logoKey(i), shown = t;
         long nowMs = android.os.SystemClock.uptimeMillis();
-                    if (key != null && (!key.equals(logoKey) || (art == null && nowMs - logoTried > 15000))) {   // retry: ccNC Radio may get it later
-                        logoTried = nowMs;   // the station's logo, from ccNC Radio
+        if (key != null && (!key.equals(logoKey) || (art == null && nowMs - logoTried > dev.ccnc.common.CarMedia.logoRetryMs(logoTries)))) {   // retry: ccNC Radio may get it later
+            logoTries = key.equals(logoKey) ? logoTries + 1 : 1;
+            logoTried = nowMs;   // the station's logo, from ccNC Radio
             logoKey = key;
             final Intent feed = new Intent(i);
             new Thread(new Runnable() { @Override public void run() {
@@ -149,6 +155,7 @@ final class NowPlaying {
 
     private String logoKey;
     private long logoTried;
+    private int logoTries;
 
     private String artTried;
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());

@@ -339,12 +339,24 @@ final class DatcSource implements Climate.Source {
         final Climate.State from = fromState.copy(), to = toState.copy();
         // Ahead of any queued reads, so a tap reaches the car straight away.
         android.os.Handler w = worker;
-        if (w != null) w.postAtFrontOfQueue(new Runnable() { @Override public void run() { sendChecked(from, to); } });
+        // Each post sends the oldest waiting tap, not its own: posted at the front, a second tap made while the worker
+        // was busy went out before the first and the car ended on the wrong level.
+        final java.util.concurrent.ConcurrentLinkedQueue<Climate.State[]> q = taps;
+        if (w != null) {
+            q.add(new Climate.State[] {from, to});
+            w.postAtFrontOfQueue(new Runnable() { @Override public void run() {
+                Climate.State[] t = q.poll();
+                if (t != null) sendChecked(t[0], t[1]);
+            } });
+        }
         else refused();   // not connected to the car: nothing can be sent, so the screen goes back now
     }
 
     /** A write in the send running now failed (worker thread only). */
     private boolean sendFailed;
+
+    /** Taps waiting for the worker, oldest first. A new one per worker (start), so nothing is left over from an earlier one. */
+    private java.util.concurrent.ConcurrentLinkedQueue<Climate.State[]> taps = new java.util.concurrent.ConcurrentLinkedQueue<Climate.State[]>();
 
     /** Sends, and when the car's service refused any of it, tells the screen at once instead of after Climate.Hold. */
     private void sendChecked(Climate.State from, Climate.State to) {
@@ -476,6 +488,7 @@ final class DatcSource implements Climate.Source {
             workerThread = new android.os.HandlerThread("ccncDatc");
             workerThread.start();
             worker = new android.os.Handler(workerThread.getLooper());
+            taps = new java.util.concurrent.ConcurrentLinkedQueue<Climate.State[]>();
         }
         try {
             Class<?> sm = Class.forName("android.os.ServiceManager");

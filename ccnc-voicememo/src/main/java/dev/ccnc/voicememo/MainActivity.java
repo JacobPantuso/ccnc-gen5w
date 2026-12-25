@@ -382,8 +382,8 @@ public final class MainActivity extends Activity {
         Progress(Context c, float f) { super(c); this.f = f; }
         @Override protected void onDraw(Canvas c) {
             int h = getHeight(), w = getWidth();
-            p.setColor(wash()); c.drawRoundRect(new RectF(0, h / 2 - 3, w, h / 2 + 3), 3, 3, p);
-            p.setColor(Palette.ACCENT); c.drawRoundRect(new RectF(0, h / 2 - 3, w * f, h / 2 + 3), 3, 3, p);
+            p.setColor(Palette.or(Palette.SLIDER_TRACK, wash())); c.drawRoundRect(new RectF(0, h / 2 - 3, w, h / 2 + 3), 3, 3, p);
+            p.setColor(Palette.or(Palette.SLIDER, Palette.ACCENT)); c.drawRoundRect(new RectF(0, h / 2 - 3, w * f, h / 2 + 3), 3, 3, p);
         }
     }
 

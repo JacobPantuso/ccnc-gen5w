@@ -175,6 +175,15 @@ public final class SystemChanges {
         return r == null ? "" : r.trim();
     }
 
+    /**
+     * The step's patched file is what the car runs: its record is from before this start. NEMESIS writes the record when it
+     * builds the file and only puts the file in place at the next start.
+     */
+    public static boolean live(String id) {
+        long boot = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+        return "applied".equals(record(id)) && new File(REC_DIR, id).lastModified() < boot;
+    }
+
     /** ccNC Voice's package is installed (NEMESIS keeps its folder until it's uninstalled). */
     public static boolean voiceInstalled() { return new File(VOICE_DIR).isDirectory(); }
 

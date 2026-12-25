@@ -163,6 +163,14 @@ final class CardView extends View {
         bandPath.addRoundRect(new RectF(0, h * 0.60f, w, h), new float[]{0, 0, 0, 0, r, r, r, r}, Path.Direction.CW);
     }
 
+    /** Dog Mode's chip, in the line under its name (it has no subtitle). */
+    private void experimental(Canvas c, float x, float cy, float size, float max, Theme t, boolean dim) {
+        int color = t.accent();
+        if (dim) color = color & 0x00FFFFFF | 0x80000000;
+        dev.ccnc.common.Chip.draw(c, dev.ccnc.common.Chip.EXPERIMENTAL, x, cy, size, max,
+                dev.ccnc.common.Fonts.get(getContext(), dev.ccnc.common.Fonts.SEMIBOLD), color);
+    }
+
     @Override protected void onDraw(Canvas c) {
         if (entry.stackBack != null) { drawStack(c); return; }
         float peek = peekPx();
@@ -259,6 +267,7 @@ final class CardView extends View {
                 y += sub.getTextSize() * 1.25f;
             }
         }
+        if (entry.experimental()) experimental(c, pad, h * 0.845f, 11.5f * dp, avail, t, dim);
         if (hasGear()) {
             float gx = w / 2f, gy = h * 0.92f, gr = gearR();
             c.drawCircle(gx, gy, gr, ring);
@@ -451,7 +460,7 @@ final class CardView extends View {
         c.drawRoundRect(in, r, r, ln);
 
         // Icon on the left, title and subtitle on the right.
-        float is = Math.min(46f * dp, hh * 0.46f), ix = 14f * dp, iy = top + (hh - is) / 2f - (TextUtils.isEmpty(e.subtitle) ? 0 : 4f * dp);
+        float is = Math.min(46f * dp, hh * 0.46f), ix = 14f * dp, iy = top + (hh - is) / 2f - (TextUtils.isEmpty(e.subtitle) && !e.experimental() ? 0 : 4f * dp);
         if (pic != null) {
             // the picture is the card's art
         } else if (e.art != null) {
@@ -470,11 +479,12 @@ final class CardView extends View {
         sub.setTextSize(Math.min(13f * dp, w * 0.075f));
         title.setColor(t.title);
         sub.setColor(t.subtitle);
-        float ty = top + hh / 2f + (TextUtils.isEmpty(e.subtitle) ? title.getTextSize() * 0.35f : -2f * dp);
+        float ty = top + hh / 2f + (TextUtils.isEmpty(e.subtitle) && !e.experimental() ? title.getTextSize() * 0.35f : -2f * dp);
         float ts = title.getTextSize();
         fit(title, e.label, avail);
         c.drawText(TextUtils.ellipsize(e.label, title, avail, TextUtils.TruncateAt.END).toString(), tx, ty, title);
         title.setTextSize(ts);
+        if (e.experimental()) experimental(c, tx, ty + 17f * dp, 10.5f * dp, avail, t, false);
         if (!TextUtils.isEmpty(e.subtitle)) {
             String line = e.subtitle.split("\n")[0];
             float ss = sub.getTextSize();

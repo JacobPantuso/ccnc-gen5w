@@ -9,7 +9,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -17,10 +16,6 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 /**
  * ccNC's system bar for our apps. ccNC draws it in its own process (statusbarhmi): indicators and
@@ -67,6 +62,8 @@ public final class Chrome {
         bt.setStyle(Paint.Style.STROKE); bt.setStrokeWidth(1.6f * dp); bt.setStrokeJoin(Paint.Join.ROUND); bt.setStrokeCap(Paint.Cap.ROUND);
         final Bitmap home = Art.chrome(a, "home");
         final RectF r = new RectF();
+        final ClockText text = new ClockText();
+        final Path q = new Path();
         View v = new View(a) {
             private final Runnable tick = new Runnable() { @Override public void run() { invalidate(); postDelayed(this, 20000); } };
             @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); post(tick); }
@@ -86,12 +83,9 @@ public final class Chrome {
                 float w = getWidth(), h = getHeight(), base = h / 2f + 6 * dp;
                 if (isPressed()) { hi.setColor(Palette.PRESS); c.drawCircle(26 * dp, h / 2f, 20 * dp, hi); }
                 if (home != null) { r.set(8 * dp, h / 2f - 18 * dp, 44 * dp, h / 2f + 18 * dp); c.drawBitmap(Art.ink(home), null, r, p); }
-                Date now = new Date();
-                Locale loc = Locale.getDefault();
-                c.drawText(new SimpleDateFormat("EEE, MMM", loc).format(now) + ". " + new SimpleDateFormat("d", loc).format(now), w / 2f, base, date);
-                boolean h24 = DateFormat.is24HourFormat(getContext());
-                String t = new SimpleDateFormat(h24 ? "H:mm" : "h:mm", loc).format(now);
-                String ap = h24 ? "" : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
+                text.update(getContext());
+                c.drawText(text.date, w / 2f, base, date);
+                String t = text.time, ap = text.ampm;
                 float right = w - 22 * dp, apW = ap.isEmpty() ? 0 : ampm.measureText(ap) + 3 * dp, tW = time.measureText(t);
                 if (!ap.isEmpty()) c.drawText(ap, right - apW + 3 * dp, base, ampm);
                 c.drawText(t, right - apW - tW, base, time);
@@ -99,7 +93,7 @@ public final class Chrome {
                 try { ad = BluetoothAdapter.getDefaultAdapter(); } catch (Throwable ignored) {}
                 if (btOn(ad)) {
                     float cx = right - apW - tW - 20 * dp, cy = base - 7 * dp, s = 8 * dp;
-                    Path q = new Path();
+                    q.rewind();
                     q.moveTo(cx - s * 0.55f, cy - s * 0.45f); q.lineTo(cx + s * 0.5f, cy + s * 0.45f); q.lineTo(cx, cy + s);
                     q.lineTo(cx, cy - s); q.lineTo(cx + s * 0.5f, cy - s * 0.45f); q.lineTo(cx - s * 0.55f, cy + s * 0.45f);
                     c.drawPath(q, bt);
@@ -228,7 +222,8 @@ public final class Chrome {
         private static final String[] ACTIONS = {"com.hkmc.audio.usb.widgetupdate", "com.hkmc.audio.btaudio.widgetupdate",
                 "com.hkmc.radio.widgetupdate", "com.hkmc.radio.dab.widgetupdate", "com.hkmc.sxmradio.widgetupdate",
                 "com.hkmc.dipoaudio.widgetupdate", "com.hkmc.gpmaudio.widgetupdate", "com.hkmc.audio.mymusic.widgetupdate",
-                "com.hkmc.audio.audiocd.widgetupdate", "com.hkmc.audio.mp3cd.widgetupdate", "com.hkmc.audio.ipod.widgetupdate"};
+                "com.hkmc.audio.audiocd.widgetupdate", "com.hkmc.audio.mp3cd.widgetupdate", "com.hkmc.audio.ipod.widgetupdate",
+                "com.hkmc.melon_music.widgetupdate", "com.hkmc.genie_music.widgetupdate"};
 
         private final Activity a;
         private final boolean nowPlaying;
@@ -277,7 +272,8 @@ public final class Chrome {
                     title = t[0]; artist = t[1]; pos = 0; dur = 0;
                     final String key = CarMedia.logoKey(i), shown = title;
                     long nowMs = android.os.SystemClock.uptimeMillis();
-                    if (key != null && (!key.equals(logoKey) || (art == null && nowMs - logoTried > 15000))) {   // retry: ccNC Radio may get it later
+                    if (key != null && (!key.equals(logoKey) || (art == null && nowMs - logoTried > CarMedia.logoRetryMs(logoTries)))) {   // retry: ccNC Radio may get it later
+                        logoTries = key.equals(logoKey) ? logoTries + 1 : 1;
                         logoTried = nowMs;   // the station's logo, from ccNC Radio
                         logoKey = key;
                         final Intent feed = new Intent(i);
@@ -295,7 +291,11 @@ public final class Chrome {
             if (i.hasExtra("valid_media") && !i.getBooleanExtra("valid_media", true)) {
                 title = ""; artist = ""; art = null; pos = 0; dur = 0;
             } else {
-                if (i.hasExtra("filename")) title = nz(i.getStringExtra("filename")).trim();
+                if (i.hasExtra("filename")) {
+                    String t = nz(i.getStringExtra("filename")).trim();
+                    if (!t.equals(title)) { artist = ""; art = null; }   // a new song: its cover may have been sent while hidden (fetchArt)
+                    title = t;
+                }
                 if (i.hasExtra("artist_name")) {
                     String t = nz(i.getStringExtra("artist_name"));
                     int bullet = t.indexOf('\u2022');
@@ -318,6 +318,7 @@ public final class Chrome {
 
         private String artTried, logoKey;
         private long logoTried;
+        private int logoTries;
 
         /** No cover yet for this title: ask ccNC Home for the one it collected (sent before this screen opened). */
         private void fetchArt() {
@@ -341,9 +342,26 @@ public final class Chrome {
         private boolean secs;
         private static boolean seconds(long total) { return total > 0 && total < 20000; }
 
-        @Override protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            if (!nowPlaying) return;
+        private boolean listening;
+
+        /**
+         * The feed is only followed while this window can be seen: behind another app every update of every ccNC app
+         * still open would be read for nothing. The track stays as it was, and the car is asked for it again on show.
+         */
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            listen(visibility == VISIBLE);
+        }
+
+        private void listen(boolean on) {
+            if (!nowPlaying || on == listening) return;
+            listening = on;
+            artTried = null;
+            if (!on) { try { getContext().unregisterReceiver(rx); } catch (Throwable ignored) {} return; }
+            if (!action.isEmpty() && !CarMedia.isCurrentSource(getContext(), action)) {   // another source took over meanwhile
+                action = ""; title = ""; artist = ""; art = null; pos = 0; dur = 0; logoKey = null;
+                invalidate();
+            }
             try {
                 android.content.IntentFilter f = new android.content.IntentFilter();
                 for (String act : ACTIONS) f.addAction(act);
@@ -353,7 +371,7 @@ public final class Chrome {
         }
 
         @Override protected void onDetachedFromWindow() {
-            if (nowPlaying) try { getContext().unregisterReceiver(rx); } catch (Throwable ignored) {}
+            listen(false);
             super.onDetachedFromWindow();
         }
 
@@ -516,6 +534,8 @@ public final class Chrome {
         private final float dp;
         private final Paint date = new Paint(Paint.ANTI_ALIAS_FLAG), time = new Paint(Paint.ANTI_ALIAS_FLAG),
                 ampm = new Paint(Paint.ANTI_ALIAS_FLAG), bt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final ClockText text = new ClockText();
+        private final Path btPath = new Path();
         private final Runnable tick = new Runnable() {
             @Override public void run() { invalidate(); postDelayed(this, 20000); }
         };
@@ -612,9 +632,8 @@ public final class Chrome {
             int col = Palette.TEXT;
             date.setColor(col); time.setColor(col); ampm.setColor(col); bt.setColor(col);
             float w = getWidth(), base = getHeight() / 2f + 8 * dp;
-            Date now = new Date();
-            Locale loc = Locale.getDefault();
-            String ds = new SimpleDateFormat("EEE, MMM", loc).format(now) + ". " + new SimpleDateFormat("d", loc).format(now);
+            text.update(getContext());
+            String ds = text.date;
             // The date steps aside whenever the left side (title, breadcrumb, tags) reaches into its space, so a long
             // sub-menu title never runs into it.
             float half = date.measureText(ds) / 2f + 24 * dp, leftEnd = 0;
@@ -623,9 +642,7 @@ public final class Chrome {
                 if (v.getVisibility() == VISIBLE && v.getLeft() < w / 2f) leftEnd = Math.max(leftEnd, v.getLeft() + contentRight(v));
             }
             if (showDate && leftEnd < w / 2f - half) c.drawText(ds, w / 2f, base, date);
-            boolean h24 = DateFormat.is24HourFormat(getContext());
-            String t = new SimpleDateFormat(h24 ? "H:mm" : "h:mm", loc).format(now);
-            String ap = h24 ? "" : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
+            String t = text.time, ap = text.ampm;
             float right = w - 24f * dp;
             float apW = ap.isEmpty() ? 0 : ampm.measureText(ap) + 3f * dp;
             float tW = time.measureText(t);
@@ -637,7 +654,8 @@ public final class Chrome {
         }
 
         private void glyph(Canvas c, float cx, float cy, float s) {
-            Path p = new Path();
+            Path p = btPath;
+            p.rewind();
             p.moveTo(cx - s * 0.55f, cy - s * 0.45f);
             p.lineTo(cx + s * 0.5f, cy + s * 0.45f);
             p.lineTo(cx, cy + s);

@@ -44,6 +44,9 @@ public final class CarMedia {
     /** ModeConstants.ModeType on this unit: FM1, FM2, AM, SiriusXM. */
     public static final int MODE_FM = 0x2, MODE_FM2 = 0x3, MODE_AM = 0x4, MODE_SXM = 0xd;
 
+    /** The Korean cars' music streaming app (HKMC_MusicStreaming): Melon, Genie and VIBE. */
+    public static boolean isStreamingMode(int m) { return m == 131 || m == 132 || m == 134; }
+
     public static boolean isRadioMode(int m) { return m == MODE_FM || m == MODE_FM2 || m == MODE_AM; }
     public static final String BT_AUDIO_PKG = "com.daudio.av.app.btaudio.ui";
 
@@ -154,12 +157,16 @@ public final class CarMedia {
     private static boolean matches(int m, String action) {
         if (m < 0) return true;
         boolean radioFeed = action.equals("com.hkmc.radio.widgetupdate"), sxmFeed = action.contains("sxmradio"),
-                btFeed = action.contains("btaudio");
+                btFeed = action.contains("btaudio"), streamFeed = isStreamingFeed(action);
         if (isRadioMode(m)) return radioFeed;
         if (m == MODE_SXM) return sxmFeed;
         if (m == MODE_BLUETOOTH) return btFeed;
-        return !radioFeed && !sxmFeed && !btFeed && !action.contains("radio.dab");
+        if (isStreamingMode(m)) return streamFeed;
+        return !radioFeed && !sxmFeed && !btFeed && !streamFeed && !action.contains("radio.dab");
     }
+
+    /** Melon's or Genie's now-playing feed. Its playstate: 1 playing, 0 not, 2 "filename" is a message (no network...), -1 unchanged. */
+    public static boolean isStreamingFeed(String action) { return action.contains("melon_music") || action.contains("genie_music"); }
 
     /** Forget the cached source (call when the source changes). */
     public static void sourceChanged() { cachedAt = 0; }
@@ -208,6 +215,9 @@ public final class CarMedia {
             return null;
         } finally { if (in != null) try { in.close(); } catch (Throwable ignored) { } }
     }
+
+    /** How long to wait before asking for a missing logo again: 15 s for the first four tries, then 5 minutes. */
+    public static long logoRetryMs(int tries) { return tries < 4 ? 15000 : 300000; }
 
     /** "<kind>_<units>" for a radio / SiriusXM feed (kinds as ccNC Radio: 1 AM, 2 FM, 3 SiriusXM), or null. */
     public static String logoKey(Intent feed) {
