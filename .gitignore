@@ -38,6 +38,8 @@ ccnc-themes/
 !docs/screenshots/*.png
 !ccnc-themekit/template/*.png
 !livepatch/gen5w/template/icon.png
+# drawn for ccNC, not Hyundai / Kia's
+!ccnc-phev/art/car/*.webp
 ccnc-home/apps/
 ccnc-home/preview/
 ccnc-home/screenshots/

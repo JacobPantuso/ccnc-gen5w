@@ -24,8 +24,8 @@ import dev.ccnc.common.Screen;
 
 /**
  * ccNC PHEV scene, the stock PHEV app's screens in ccNC's EV look (sibling of ccnc-ev's EvView):
- * Home (the four stock widgets + Energy Flow), Energy Information, Charge Management and ECO Driving
- * (Fuel Economy graph + History), with the tab bar at the bottom. Drawn on a 1920 x 626 canvas scaled to fit.
+ * Home (range, charging and economy cards + a see-through car with the Energy Flow), Energy Information,
+ * Charge Management and ECO Driving (Fuel Economy graph + History), with the tab bar at the bottom. Drawn on a 1920 x 626 canvas scaled to fit.
  */
 final class PhevView extends View {
 
@@ -40,7 +40,7 @@ final class PhevView extends View {
 
     private static final int HIGHLIGHT = 0xFF27A6D0, NORMAL = 0xFFDFEDFE, DIM = 0x80DFEDFE;
     /** Energy flow colours: engine power, electric drive, charging / regeneration. */
-    private static final int ENGINE = 0xFFF29A38, ELECTRIC = 0xFF27A6D0, CHARGE = 0xFF2FBF71;
+    private static final int ENGINE = 0xFFF29A38, ELECTRIC = 0xFF35B3DE, CHARGE = 0xFF45D183;
     private static int normal() { return Palette.LIGHT ? Palette.TEXT : NORMAL; }
     private static int dim() { return Palette.LIGHT ? Palette.SUBTEXT : DIM; }
     private static int track() { return Palette.LIGHT ? Palette.alpha(Palette.TEXT, 0x1F) : 0xFF19242E; }
@@ -52,7 +52,7 @@ final class PhevView extends View {
     }
 
     static final int HOME = 0, ENERGY = 1, CHARGE_MGMT = 2, ECO = 3;
-    private static final String[] TABS = {"ev_home", "energy_info", "charging", null}; // ECO is drawn (leaf)
+    private static final String[] TABS = {"Home", "Energy", "Charging", "ECO Driving"};
 
     private final Actions actions;
     private PhevData.Snapshot s = new PhevData.Snapshot();
@@ -75,7 +75,7 @@ final class PhevView extends View {
     /** Touch targets of the last frame (the view's design coordinates, content offset included): rect + action id. */
     private final ArrayList<RectF> hitBox = new ArrayList<RectF>();
     private final ArrayList<Integer> hitId = new ArrayList<Integer>();
-    private static final int T_TAB = 0, T_TILE = 10, T_PAGE = 20, T_RESET = 30, T_DELETE = 31, T_STOCK = 32;
+    private static final int T_TAB = 0, T_CARD = 10, T_PAGE = 20, T_RESET = 30, T_DELETE = 31, T_STOCK = 32;
 
     PhevView(Context c, Actions a) {
         super(c);
@@ -109,8 +109,8 @@ final class PhevView extends View {
                 pressed = -1;
                 if (f >= 0 && f == h) {
                     dev.ccnc.common.Chrome.beep(getContext());
-                    if (f < T_TILE) tab = f - T_TAB;
-                    else if (f < T_PAGE) tab = f - T_TILE;
+                    if (f < T_CARD) tab = f - T_TAB;
+                    else if (f < T_PAGE) tab = f - T_CARD;
                     else if (f < T_RESET) ecoPage = f - T_PAGE;
                     else if (f == T_RESET) actions.askReset();
                     else if (f == T_DELETE) actions.askDeleteHistory();
@@ -223,7 +223,11 @@ final class PhevView extends View {
 
     /** Number + unit on one baseline (the EV app's value style). */
     private float value(Canvas c, String v, String unit, float x, float y, float size, int color, Paint.Align a) {
-        float us = Math.max(22f, size * 0.5f), w = width(v, size, Fonts.SEMIBOLD) + (unit.length() > 0 ? 10f + width(unit, us, Fonts.REGULAR) : 0f);
+        return value(c, v, unit, x, y, size, Math.max(22f, size * 0.5f), color, a);
+    }
+
+    private float value(Canvas c, String v, String unit, float x, float y, float size, float us, int color, Paint.Align a) {
+        float w = width(v, size, Fonts.SEMIBOLD) + (unit.length() > 0 ? 10f + width(unit, us, Fonts.REGULAR) : 0f);
         float x0 = a == Paint.Align.RIGHT ? x - w : a == Paint.Align.CENTER ? x - w / 2f : x;
         txt(c, v, x0, y, size, color, Fonts.SEMIBOLD, Paint.Align.LEFT);
         if (unit.length() > 0) txt(c, unit, x0 + width(v, size, Fonts.SEMIBOLD) + 10f, y, us, dim(), Fonts.REGULAR, Paint.Align.LEFT);
@@ -323,155 +327,196 @@ final class PhevView extends View {
     // ---------------------------------------------------------------- Home (stock phev_mainview)
 
     private void home(Canvas c) {
-        // Four widgets (stock: EV Range, Energy Information, Charge Management, ECO Driving), each opens its screen.
-        float x0 = 70f, y0 = 24f, w = 400f, h = 238f, gap = 22f;
-        tile(c, x0, y0, w, h, "EV Range", 0);
-        float vy = y0 + 150f;
-        value(c, num(s.ev()), unit(), x0 + 30f, vy, 72f, normal(), Paint.Align.LEFT);
-        txt(c, "Total Range  " + num(s.total()) + " " + unit(), x0 + 30f, y0 + 205f, 26f, w - 60f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-        target(x0, y0, w, h, T_TILE + ENERGY);
-
-        float x1 = x0 + w + gap;
-        tile(c, x1, y0, w, h, "Energy Information", 1);
-        value(c, s.soc < 0 ? "--" : String.valueOf(s.soc), "%", x1 + 30f, vy, 72f, normal(), Paint.Align.LEFT);
-        battery(c, x1 + 238f, y0 + 92f, 132f, 64f, s.soc, s.charging());
-        txt(c, s.charging() ? "Charging" : "Battery", x1 + 30f, y0 + 205f, 26f, w - 60f, s.charging() ? ink(CHARGE) : dim(), Fonts.REGULAR, Paint.Align.LEFT);
-        target(x1, y0, w, h, T_TILE + ENERGY);
-
-        float y1 = y0 + h + gap;
-        tile(c, x0, y1, w, h, "Charge Management", 2);
-        if (s.charging()) {
-            txt(c, "Charging", x0 + 30f, y1 + 128f, 34f, ink(CHARGE), Fonts.SEMIBOLD, Paint.Align.LEFT);
-            txt(c, "Done in " + dur(s.remCharging), x0 + 30f, y1 + 180f, 28f, w - 60f, normal(), Fonts.REGULAR, Paint.Align.LEFT);
-        } else {
-            String nd = nextDeparture();
-            String on = !s.departKnown() ? "--" : s.scheduled() ? "On" : "Off";
-            txt(c, "Scheduled Charging", x0 + 30f, y1 + 112f, 26f, w - 60f - width(on, 30f, Fonts.SEMIBOLD) - 16f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, on, x0 + w - 30f, y1 + 112f, 30f,
-                    s.scheduled() ? ink(HIGHLIGHT) : normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
-            line(c, x0 + 30f, y1 + 134f, w - 60f);
-            txt(c, "Next Departure", x0 + 30f, y1 + 172f, 24f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-            txt(c, !s.departKnown() ? "--" : nd == null ? "None" : nd, x0 + 30f, y1 + 212f, 30f, w - 60f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
-        }
-        target(x0, y1, w, h, T_TILE + CHARGE_MGMT);
-
-        tile(c, x1, y1, w, h, "ECO Driving", 3);
-        float avg = s.avgFuel();
-        value(c, avg < 0 ? "--.-" : String.format(Locale.US, "%.1f", avg), s.fuelUnit(), x1 + 30f, y1 + 150f, 60f, normal(), Paint.Align.LEFT);
-        txt(c, "Average Fuel Economy", x1 + 30f, y1 + 205f, 26f, w - 60f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-        spark(c, x1 + 262f, y1 + 22f, 110f, 46f);
-        target(x1, y1, w, h, T_TILE + ECO);
-
-        flow(c, 930f, 10f, 950f, 515f);
+        // Left: the stock widgets' values on three cards, each opens its screen. Right: the car and its energy flow.
+        rangeCard(c, 70f, 20f, 664f, 236f);
+        chargeCard(c, 70f, 272f, 324f, 228f);
+        economyCard(c, 410f, 272f, 324f, 228f);
+        flow(c, 776f, 1074f);
     }
 
-    /** A home widget: card, title, pressed state. */
-    private void tile(Canvas c, float x, float y, float w, float h, String title, int idx) {
+    /** A home card that opens a screen: background, pressed state, touch target. */
+    private void homeCard(Canvas c, float x, float y, float w, float h, int screen) {
         card(c, x, y, w, h);
-        int id = T_TILE + (idx == 0 || idx == 1 ? ENERGY : idx == 2 ? CHARGE_MGMT : ECO);
-        press(c, x, y, w, h, id, 16f);
-        txt(c, title, x + 30f, y + 56f, 30f, w - 60f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        press(c, x, y, w, h, T_CARD + screen, 16f);
+        target(x, y, w, h, T_CARD + screen);
     }
 
-    /** Small battery glyph filled to soc (green + bolt while charging). */
-    private void battery(Canvas c, float x, float y, float w, float h, int soc, boolean chg) {
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(X(3f));
-        p.setColor(normal());
-        r.set(X(x), X(y), X(x + w - 10f), X(y + h));
-        c.drawRoundRect(r, X(10f), X(10f), p);
-        p.setStyle(Paint.Style.FILL);
-        r.set(X(x + w - 8f), X(y + h * 0.3f), X(x + w), X(y + h * 0.7f));
-        c.drawRoundRect(r, X(3f), X(3f), p);
-        if (soc > 0) {
-            float fw = (w - 22f) * Math.min(100, soc) / 100f;
-            r.set(X(x + 6f), X(y + 6f), X(x + 6f + fw), X(y + h - 6f));
-            p.setColor(chg ? CHARGE : soc <= 15 ? 0xFFE5484D : HIGHLIGHT);
-            c.drawRoundRect(r, X(6f), X(6f), p);
+    /** {@code size}, made smaller when {@code t} would be wider than {@code maxW} (design px). */
+    private float fit(String t, float size, float maxW) {
+        float w = width(t, size, Fonts.SEMIBOLD);
+        return w <= maxW ? size : size * maxW / w;
+    }
+
+    /** Electric and total range, with the battery as a bar. */
+    private void rangeCard(Canvas c, float x, float y, float w, float h) {
+        homeCard(c, x, y, w, h, ENERGY);
+        float l = x + 28f, r2 = x + w - 28f;
+        txt(c, "Electric Range", l, y + 50f, 27f, 300f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        value(c, num(s.ev()), unit(), l, y + 148f, 96f, 36f, normal(), Paint.Align.LEFT);
+        txt(c, "Total Range", r2, y + 78f, 27f, 240f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
+        value(c, num(s.total()), unit(), r2, y + 148f, 62f, 30f, normal(), Paint.Align.RIGHT);
+        String soc = s.soc < 0 ? "--" : s.soc + "%";
+        txt(c, soc, r2, y + 205f, 30f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
+        float bw = w - 56f - 20f - width("100%", 30f, Fonts.SEMIBOLD), by = y + 186f;
+        r.set(X(l), X(by), X(l + bw), X(by + 16f));
+        p.setColor(track());
+        c.drawRoundRect(r, X(8f), X(8f), p);
+        if (s.soc > 0) {
+            r.set(X(l), X(by), X(l + Math.max(16f, bw * Math.min(100, s.soc) / 100f)), X(by + 16f));
+            p.setColor(batteryCharging() ? CHARGE : s.soc <= 15 ? LOW : ELECTRIC);
+            c.drawRoundRect(r, X(8f), X(8f), p);
         }
-        if (chg) bolt(c, x + (w - 10f) / 2f, y + h / 2f, h * 0.62f, Palette.LIGHT ? 0xFFFFFFFF : 0xFF0B1117);
     }
 
-    private void bolt(Canvas c, float cx, float cy, float s, int color) {
-        Path b = new Path();
-        b.moveTo(X(cx + s * 0.12f), X(cy - s * 0.5f));
-        b.lineTo(X(cx - s * 0.28f), X(cy + s * 0.08f));
-        b.lineTo(X(cx - s * 0.02f), X(cy + s * 0.08f));
-        b.lineTo(X(cx - s * 0.12f), X(cy + s * 0.5f));
-        b.lineTo(X(cx + s * 0.28f), X(cy - s * 0.08f));
-        b.lineTo(X(cx + s * 0.02f), X(cy - s * 0.08f));
-        b.close();
-        p.setColor(color);
-        c.drawPath(b, p);
+    /** Plugged in: time left. Otherwise the next departure and whether scheduled charging is on. */
+    private void chargeCard(Canvas c, float x, float y, float w, float h) {
+        homeCard(c, x, y, w, h, CHARGE_MGMT);
+        float l = x + 28f, tw = w - 56f;
+        txt(c, "Charging", l, y + 50f, 27f, tw, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        if (s.charging()) {
+            String left = dur(s.remCharging);
+            txt(c, left, l, y + 116f, fit(left, 52f, tw), ink(CHARGE), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            txt(c, "Until Fully Charged", l, y + 156f, 25f, tw, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        } else {
+            String next = nextDeparture();
+            if (!s.departKnown()) next = "--";
+            else if (next == null) next = "None";
+            txt(c, next, l, y + 110f, fit(next, 38f, tw), normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            txt(c, "Next Departure", l, y + 151f, 25f, tw, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        }
+        String on = !s.departKnown() ? "--" : s.scheduled() ? "On" : "Off";
+        txt(c, "Schedule", l, y + 198f, 25f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        txt(c, on, l + width("Schedule", 25f, Fonts.REGULAR) + 8f, y + 198f, 25f, s.scheduled() ? ink(ELECTRIC) : normal(),
+                Fonts.SEMIBOLD, Paint.Align.LEFT);
     }
 
-    /** Mini fuel-economy bars on the ECO widget (newest right). */
+    /** Average fuel economy over the newest bars of the graph. */
+    private void economyCard(Canvas c, float x, float y, float w, float h) {
+        homeCard(c, x, y, w, h, ECO);
+        float l = x + 28f, tw = w - 56f, avg = s.avgFuel();
+        txt(c, "Average Economy", l, y + 50f, 27f, tw, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        value(c, avg < 0 ? "--.-" : String.format(Locale.US, "%.1f", avg), s.fuelUnit(), l, y + 130f, 56f, 28f, normal(), Paint.Align.LEFT);
+        spark(c, l, y + 161f, tw, 44f);
+    }
+
+    /** Mini fuel-economy bars (newest right), scaled to the tallest one shown: the full graph has the axis. */
     private void spark(Canvas c, float x, float y, float w, float h) {
-        float max = s.fuelScale(), bw = w / 13f;
-        for (int i = 0; i < 12; i++) {
-            float v = s.fuelBars[11 - i];
-            float bh = v < 0 ? 4f : Math.max(4f, h * Math.min(1f, v / max));
-            r.set(X(x + i * bw + bw * 0.5f), X(y + h - bh), X(x + i * bw + bw * 1.3f), X(y + h));
-            p.setColor(v < 0 ? track() : Palette.alpha(HIGHLIGHT, 0xD0));
-            c.drawRoundRect(r, X(2f), X(2f), p);
+        final int n = 16;
+        float max = 0f, step = w / n;
+        for (int i = 0; i < n; i++) max = Math.max(max, s.fuelBars[i]);
+        for (int i = 0; i < n; i++) {
+            float v = s.fuelBars[n - 1 - i], bh = v < 0 || max <= 0 ? 4f : Math.max(4f, h * v / max);
+            r.set(X(x + i * step), X(y + h - bh), X(x + i * step + step * 0.6f), X(y + h));
+            p.setColor(v < 0 ? track() : i == n - 1 ? ELECTRIC : Palette.alpha(ELECTRIC, 0x80));
+            c.drawRoundRect(r, X(3f), X(3f), p);
         }
     }
 
     // ---------------------------------------------------------------- Energy Flow (stock ui/d/a + ui/define/b)
 
-    /** Car art coordinates (hev_bg_flow_car_sedan, 896 x 508) of the flow nodes. The car faces left. */
-    private static final float[] WHEEL = {236f, 304f}, ENG = {392f, 214f}, MOT = {392f, 394f}, BAT = {650f, 304f};
+    /** Battery at or below this charge is drawn in red. */
+    private static final int LOW = 0xFFE5484D;
 
-    private float ax, ay, as; // art origin and scale for the current frame
+    /** Title and sentence per HEV_SYSTEM_MODE (PhevData.FLOW). */
+    private static final String[][] MODE = {
+            {"Ready", "Ready to drive"},
+            {"Idle", "No energy is moving"},
+            {"Electric", "Battery is driving the wheels"},
+            {"Hybrid", "Engine and motor are driving together"},
+            {"Engine", "Engine is driving the wheels"},
+            {"Charging", "Engine is charging the battery"},
+            {"Regenerating", "Slowing down is charging the battery"},
+            {"Engine Braking", "Engine is slowing the car"},
+            {"Charging", "Engine is driving and charging the battery"},
+            {"Charging", "Engine is charging while the motor drives"},
+            {"Charging", "Engine and wheels are charging the battery"},
+            {"Regenerating", "Slowing down is charging the battery"},
+    };
 
-    private float PX(float[] pt) { return ax + pt[0] * as; }
-    private float PY(float[] pt) { return ay + pt[1] * as; }
+    /**
+     * The see-through car (front to the left), 930 x 440, in layers cut to their content: the shell over the powertrain,
+     * and each part again as it looks when it works. ccNC's own art (ccnc-phev/art/car), not from the unit.
+     */
+    private static final float CAR_X = 848f, CAR_Y = 58f;
 
-    private void flow(Canvas c, float x, float y, float w, float h) {
-        txt(c, "Energy Flow", x + 10f, y + 44f, 32f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
-        String mode = s.charging() ? "Plugged In" : s.mode < 0 ? "--" : s.modeName();
-        txt(c, mode, x + w - 10f, y + 44f, 30f, s.mode >= 5 && s.mode != 7 || s.charging() ? ink(CHARGE) : ink(HIGHLIGHT),
-                Fonts.SEMIBOLD, Paint.Align.RIGHT);
-        // Car art (light grey lines; dark ink in light themes), scaled into the area under the title.
-        as = Math.min(w / 896f, (h - 60f) / 508f);
-        ax = x + (w - 896f * as) / 2f;
-        ay = y + 60f + (h - 60f - 508f * as) / 2f;
-        Bitmap car = bmp("hev_bg_flow_car_sedan", false);
-        bp.setAlpha(Palette.LIGHT ? 255 : 200);
-        draw(c, Palette.LIGHT ? Art.ink(car, Palette.SUBTEXT) : car, ax, ay, 896f * as, 508f * as);
-        bp.setAlpha(255);
+    // Energy paths on the car art (x, y pairs), each in the direction named.
+    private static final float[]
+            FUEL = {655.7f, 160.8f, 637.8f, 107.4f, 634.6f, 101.4f, 629.8f, 97.7f, 623.3f, 96.2f, 351.6f, 96f, 336.7f, 96.6f,
+                    322.9f, 100.3f, 220.8f, 141.1f},                                             // tank -> engine
+            ENGINE_MOTOR = {202f, 189.4f, 202f, 238.8f},
+            MOTOR_BATTERY = {218.2f, 242.5f, 259.7f, 242.4f, 274.2f, 240.5f, 309.3f, 231f, 346.5f, 224.8f, 380.5f, 220f},
+            PLUG_BATTERY = {767.5f, 391.3f, 742.1f, 370.5f, 732.4f, 364.7f, 670.3f, 339.7f, 652.8f, 331.6f, 600.3f, 304.5f},
+            SHAFT_BOTTOM = {205.7f, 295.2f, 205.7f, 381.6f}, SHAFT_TOP = {205.7f, 253.8f, 205.7f, 58.4f}, // -> wheel
+            SHAFT_TOP_END = {205.7f, 96f, 205.7f, 58.4f};                                        // only past the engine
 
-        boolean anim = false;
-        // Paths: [0] engine <-> wheels, [1] wheels <-> motor, [2] engine -> motor, [3] motor <-> battery.
-        // 2 = forward (first named -> second), 3 = reverse, 1 = ready (idle line), 0 = off.
-        anim |= path(c, ENG, WHEEL, s.flow(0), ENGINE, ENGINE, braking());        // 2 engine -> wheels, 3 wheels -> engine (braking)
-        anim |= path(c, WHEEL, MOT, s.flow(1), CHARGE, ELECTRIC, 0);               // 2 wheels -> motor (regen), 3 motor -> wheels
-        anim |= path(c, ENG, MOT, s.flow(2), ENGINE, ENGINE, 0);                   // 2 engine -> motor (generation)
-        anim |= path(c, MOT, BAT, s.flow(3), CHARGE, ELECTRIC, 0);                 // 2 motor -> battery, 3 battery -> motor
+    private final Path route = new Path();
 
-        // Wheels: the two front wheels of the art glow when power reaches them.
-        boolean wheels = s.flow(0) >= 2 || s.flow(1) >= 2;
-        int wc = s.flow(1) == 2 ? CHARGE : s.flow(1) == 3 ? ELECTRIC : s.flow(0) == 3 ? braking() : ENGINE;
-        for (float wy : new float[]{190f, 418f}) {
-            p.setColor(wheels ? Palette.alpha(wc, 0x50) : Palette.alpha(dim(), 0x18));
-            r.set(X(ax + 180f * as), X(ay + (wy - 30f) * as), X(ax + 292f * as), X(ay + (wy + 30f) * as));
-            c.drawOval(r, p);
+    /** A column of the energy-flow table; nothing flows from the engine or motor while plugged in. */
+    private int f(int col) { return s.charging() ? 0 : s.flow(col); }
+
+    /** The battery is taking energy: plugged in, or from the motor. */
+    private boolean batteryCharging() { return s.charging() || s.flow(3) == 2; }
+
+    private void flow(Canvas c, float x, float w) {
+        boolean known = s.mode >= 0 && s.mode < MODE.length;
+        String title = s.charging() ? "Charging" : known ? MODE[s.mode][0] : "--";
+        String line = s.charging() ? s.std120 == 1 ? portableName() : stationName() : known ? MODE[s.mode][1] : "";
+        txt(c, title, x, 48f, 36f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, line, x + w, 48f, 27f, w - width(title, 36f, Fonts.SEMIBOLD) - 40f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
+
+        boolean engine = f(4) == 2, drive = f(5) == 2, regen = f(5) == 1, charge = batteryCharging();
+        layer(c, "parts", 141f, 69f);
+        if (engine) {
+            layer(c, "engine_on", 141f, 98f);
+            layer(c, "tank_on", 625f, 122f);
+        } else if (f(4) == 1) layer(c, "engine_turning", 141f, 98f);
+        if (drive || regen) layer(c, drive ? "motor_drive" : "motor_charge", 166f, 215f);
+        if (charge || f(3) == 3) layer(c, charge ? "battery_charge" : "battery_drive", 385f, 107f);
+        Bitmap shell = carArt("shell");
+        if (shell != null) draw(c, Art.ink(shell, Palette.SUBTEXT), CAR_X + 41f, CAR_Y + 18f, shell.getWidth(), shell.getHeight());
+
+        if (engine) route(c, FUEL, ENGINE, true, 6f);
+        if (f(2) == 2) route(c, ENGINE_MOTOR, ENGINE, true, 8f);
+        if (f(3) >= 2) route(c, MOTOR_BATTERY, charge ? CHARGE : ELECTRIC, f(3) == 2, 8f);
+        if (s.charging()) route(c, PLUG_BATTERY, CHARGE, true, 9f);
+        // Front wheels: the motor's side and the engine's side; both take the one colour when only one of them works.
+        if (f(0) >= 2 || f(1) >= 2) {
+            int byMotor = f(1) == 2 ? CHARGE : ELECTRIC, byEngine = f(0) == 3 ? braking() : ENGINE;
+            int top = f(0) >= 2 ? byEngine : byMotor, bottom = f(1) >= 2 ? byMotor : byEngine;
+            boolean out = f(0) != 3 && f(1) != 2; // to the wheels, or from them (regeneration, engine braking)
+            route(c, f(0) >= 2 ? SHAFT_TOP : SHAFT_TOP_END, top, out, 7f); // the motor's power doesn't cross the engine
+            route(c, SHAFT_BOTTOM, bottom, out, 7f);
+            wheel(c, 50.9f, top);
+            wheel(c, 389.1f, bottom);
         }
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(X(4f));
-        p.setColor(wheels ? wc : Palette.alpha(dim(), 0x40));
-        c.drawLine(X(PX(WHEEL)), X(ay + 205f * as), X(PX(WHEEL)), X(ay + 403f * as), p);
-        p.setStyle(Paint.Style.FILL);
 
-        int engState = s.flow(4), motState = s.flow(5);
-        node(c, ENG, "Engine", engState == 2 ? ENGINE : engState == 1 ? normal() : 0);
-        node(c, MOT, "Motor", motState == 2 ? ELECTRIC : motState == 1 ? CHARGE : 0);
-        batteryNode(c, s.flow(6) == 1 || s.charging());
-        if (s.charging()) { // plugged in: show the charging link to the battery
-            float bx = PX(BAT), by = PY(BAT);
-            bolt(c, bx + 150f, by - 4f, 54f, ink(CHARGE));
+        txt(c, "Engine", CAR_X + 252f, CAR_Y + 162f, 25f, 122f, engine ? ink(ENGINE) : normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, "Motor", CAR_X + 252f, CAR_Y + 275f, 25f, 122f, drive ? ink(ELECTRIC) : regen ? ink(CHARGE) : normal(),
+                Fonts.SEMIBOLD, Paint.Align.LEFT);
+        if (s.soc >= 0) txt(c, s.soc + "%", CAR_X + 495f, CAR_Y + 240f, 56f, 0xFF04202C, Fonts.SEMIBOLD, Paint.Align.CENTER);
+        if (s.charging() || s.flow(4) == 2 || s.flow(5) >= 1 || s.flow(0) >= 2) {
+            removeCallbacks(flowTick);
+            postDelayed(flowTick, 40);
         }
-        if (anim) { removeCallbacks(flowTick); postDelayed(flowTick, 40); }
+    }
+
+    /** One layer of the car, where it was cut from the 930 x 440 art. */
+    private void layer(Canvas c, String name, float x, float y) {
+        Bitmap b = carArt(name);
+        if (b != null) draw(c, b, CAR_X + x, CAR_Y + y, b.getWidth(), b.getHeight());
+    }
+
+    private Bitmap carArt(String name) {
+        String key = "car/" + name;
+        Bitmap b = cache.get(key);
+        if (b != null) return b;
+        try {
+            InputStream in = getContext().getAssets().open("ccnc/phev/car/" + name + ".webp");
+            b = BitmapFactory.decodeStream(in);
+            in.close();
+        } catch (Throwable t) { b = null; }
+        if (b != null) cache.put(key, b);
+        return b;
     }
 
     /** The flow's next frame: one pending at a time (a delayed redraw per onDraw piled up to every frame). */
@@ -482,67 +527,43 @@ final class PhevView extends View {
     /** Engine braking (wheels -> engine): neutral grey, darker in light themes. */
     private static int braking() { return Palette.LIGHT ? 0xFF6E7B87 : 0xFFB8C2CC; }
 
-    /** One energy path between two nodes; returns true when it animates. */
-    private boolean path(Canvas c, float[] a, float[] b, int state, int fwdColor, int revColor, int revOverride) {
-        float x1 = PX(a), y1 = PY(a), x2 = PX(b), y2 = PY(b);
+    /** One energy path: a soft line with dots moving along it, forward (first point to last) or back. */
+    private void route(Canvas c, float[] pt, int color, boolean forward, float size) {
+        route.rewind();
+        route.moveTo(X(CAR_X + pt[0]), X(CAR_Y + pt[1]));
+        float len = 0f;
+        for (int i = 2; i < pt.length; i += 2) {
+            route.lineTo(X(CAR_X + pt[i]), X(CAR_Y + pt[i + 1]));
+            len += (float) Math.hypot(pt[i] - pt[i - 2], pt[i + 1] - pt[i - 1]);
+        }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeCap(Paint.Cap.ROUND);
-        p.setStrokeWidth(X(10f));
-        p.setColor(state == 1 ? Palette.alpha(dim(), 0x70) : track());
-        c.drawLine(X(x1), X(y1), X(x2), X(y2), p);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setStrokeWidth(X(size - 2f));
+        p.setColor(Palette.alpha(color, 0x52));
+        c.drawPath(route, p);
         p.setStyle(Paint.Style.FILL);
-        if (state < 2) return false;
-        boolean fwd = state == 2;
-        int color = fwd ? fwdColor : revOverride != 0 ? revOverride : revColor;
-        // Moving dots along the path, in the direction of the energy.
-        float len = (float) Math.hypot(x2 - x1, y2 - y1), step = 34f;
-        float phase = (SystemClock.uptimeMillis() % 900) / 900f * step;
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(X(10f));
-        p.setColor(Palette.alpha(color, 0x70));
-        c.drawLine(X(x1), X(y1), X(x2), X(y2), p);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(color);
-        for (float d = phase; d < len; d += step) {
-            float t = fwd ? d / len : 1f - d / len;
-            c.drawCircle(X(x1 + (x2 - x1) * t), X(y1 + (y2 - y1) * t), X(6.5f), p);
-        }
         p.setStrokeCap(Paint.Cap.BUTT);
-        return true;
-    }
-
-    /** Engine / motor node: a filled circle, ringed in the state colour when active. */
-    private void node(Canvas c, float[] pt, String label, int active) {
-        float cx = PX(pt), cy = PY(pt), rad = 54f;
-        p.setColor(Palette.LIGHT ? 0xFFF5F8FA : 0xFF17212C);
-        c.drawCircle(X(cx), X(cy), X(rad), p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(X(active != 0 ? 5f : 2.5f));
-        p.setColor(active != 0 ? active : Palette.alpha(dim(), 0x90));
-        c.drawCircle(X(cx), X(cy), X(rad), p);
-        p.setStyle(Paint.Style.FILL);
-        txt(c, label, cx, cy + 10f, 26f, 2f * rad - 12f, active != 0 && active != normal() ? ink(active) : normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
-    }
-
-    /** Battery node: 8 segments for CHARGE_STATE 0..8 (stock hev_flow_battery_*_00..08), green while charging. */
-    private void batteryNode(Canvas c, boolean charging) {
-        float cx = PX(BAT), cy = PY(BAT), w = 190f, h = 96f, x = cx - w / 2f, y = cy - h / 2f;
-        r.set(X(x), X(y), X(x + w), X(y + h));
-        p.setColor(Palette.LIGHT ? 0xFFF5F8FA : 0xFF17212C);
-        c.drawRoundRect(r, X(16f), X(16f), p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(X(charging ? 5f : 2.5f));
-        p.setColor(charging ? CHARGE : Palette.alpha(dim(), 0x90));
-        c.drawRoundRect(r, X(16f), X(16f), p);
-        p.setStyle(Paint.Style.FILL);
-        int bars = s.chargeBars < 0 ? 0 : s.chargeBars;
-        float sw = (w - 36f) / 8f;
-        for (int i = 0; i < 8; i++) {
-            r.set(X(x + 18f + i * sw + 2f), X(y + 18f), X(x + 18f + (i + 1) * sw - 2f), X(y + h - 40f));
-            p.setColor(i < bars ? (charging ? CHARGE : HIGHLIGHT) : track());
-            c.drawRoundRect(r, X(3f), X(3f), p);
+        p.setStrokeJoin(Paint.Join.MITER);
+        p.setColor(color);
+        final float step = 18f;
+        float phase = (SystemClock.uptimeMillis() % 800) / 800f * step;
+        if (!forward) phase = step - phase;
+        float start = 0f;                       // distance along the path where the current segment starts
+        for (int i = 2; i < pt.length; i += 2) {
+            float dx = pt[i] - pt[i - 2], dy = pt[i + 1] - pt[i - 1], seg = (float) Math.hypot(dx, dy);
+            for (float d = phase + (float) Math.ceil(Math.max(0f, start - phase) / step) * step; d < start + seg && d <= len; d += step) {
+                float t = (d - start) / seg;
+                c.drawCircle(X(CAR_X + pt[i - 2] + dx * t), X(CAR_Y + pt[i - 1] + dy * t), X(size / 2f), p);
+            }
+            start += seg;
         }
-        txt(c, "Battery" + (s.soc >= 0 ? "  " + s.soc + "%" : ""), cx, y + h - 12f, 22f, w - 16f, normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
+    }
+
+    /** A front wheel's outer edge, lit in the colour of what drives it. */
+    private void wheel(Canvas c, float y, int color) {
+        p.setColor(color);
+        c.drawRect(X(CAR_X + 135.3f), X(CAR_Y + y - 2f), X(CAR_X + 276.2f), X(CAR_Y + y + 2f), p);
     }
 
     // ---------------------------------------------------------------- Energy Information (stock energy_information_view)
@@ -746,41 +767,70 @@ final class PhevView extends View {
         button(c, "Delete History", x + w - 300f, 16f, 300f, T_DELETE); // beside the page switch
     }
 
-    // ---------------------------------------------------------------- tab bar (as EvView)
+    // ---------------------------------------------------------------- tab bar
 
+    /** Icon + name per screen, between the bottom row's pills; icons only where the names don't fit (the 8" unit). */
     private void tabs(Canvas c) {
-        float rowW = 4 * 126f + 3 * 74f, x0 = (1920f - rowW) / 2f, y = getHeight() / k - 96f + 15f;
+        final float ic = 30f, gap = 14f, pad = 30f, size = 27f;
+        int[] free = dev.ccnc.common.Chrome.bottomGap(getWidth());
+        float y = getHeight() / k - 96f, total = 0f;
+        float[] w = new float[4];
+        for (int i = 0; i < 4; i++) total += w[i] = pad + ic + gap + width(TABS[i], size, Fonts.SEMIBOLD) + pad;
+        boolean names = total <= (free[1] - free[0]) / k;
+        if (!names) for (int i = 0; i < 4; i++) w[i] = Math.min(200f, (free[1] - free[0]) / k / 4f);
+        float x = 960f;
+        for (int i = 0; i < 4; i++) x -= w[i] / 2f;
         for (int i = 0; i < 4; i++) {
-            float x = x0 + i * 200f;
             boolean sel = tab == i;
-            bp.setAlpha(sel || pressed == T_TAB + i ? 255 : 150);
-            if (TABS[i] != null) icon(c, "ev_ic_tabbar_" + TABS[i] + "_" + (sel ? "s" : pressed == T_TAB + i ? "p" : "n"), x + 3f, y, 120f, 66f);
-            else leaf(c, x + 63f, y + 33f, sel || pressed == T_TAB + i);
-            bp.setAlpha(255);
+            int col = sel || pressed == T_TAB + i ? normal() : dim();
+            if (names) {
+                tabIcon(c, i, x + pad, y + 33f, ic, col);
+                txt(c, TABS[i], x + pad + ic + gap, y + 57f, size, col, sel ? Fonts.SEMIBOLD : Fonts.REGULAR, Paint.Align.LEFT);
+            } else tabIcon(c, i, x + w[i] / 2f - 23f, y + 25f, 46f, col);
             if (sel) {
-                r.set(X(x + 63f - 24f), X(y + 66f + 4f), X(x + 63f + 24f), X(y + 66f + 9f));
+                float cx = x + w[i] / 2f;
+                r.set(X(cx - 24f), X(y + 80f), X(cx + 24f), X(y + 85f));
                 p.setColor(Palette.ACCENT);
                 c.drawRoundRect(r, X(2.5f), X(2.5f), p);
             }
-            target(x - 37f, y - 15f, 200f, 96f, T_TAB + i);
+            target(x, y, w[i], 96f, T_TAB + i);
+            x += w[i];
         }
     }
 
-    /** ECO Driving tab icon: an outlined leaf in the tab-icon stroke weight (no ccNC art for it). */
-    private void leaf(Canvas c, float cx, float cy, boolean on) {
-        int col = Palette.LIGHT ? Palette.TEXT : 0xFFFFFFFF;
-        p.setColor(on ? col : Palette.alpha(col, 150));
+    private final Path glyph = new Path();
+
+    /** Tab icons in one stroke weight, drawn on a 32 x 32 grid: house, bars, plug, leaf. */
+    private void tabIcon(Canvas c, int i, float x, float y, float size, int color) {
+        glyph.rewind();
+        if (i == HOME) {
+            glyph.moveTo(4f, 26f); glyph.lineTo(4f, 13.5f); glyph.lineTo(16f, 4f); glyph.lineTo(28f, 13.5f); glyph.lineTo(28f, 26f);
+            glyph.lineTo(20f, 26f); glyph.lineTo(20f, 18f); glyph.lineTo(12f, 18f); glyph.lineTo(12f, 26f); glyph.close();
+        } else if (i == ENERGY) {
+            float[] top = {18f, 11f, 15f, 5f};
+            for (int b = 0; b < 4; b++) { glyph.moveTo(5f + b * 7.33f, 27f); glyph.lineTo(5f + b * 7.33f, top[b]); }
+        } else if (i == CHARGE_MGMT) {
+            glyph.moveTo(11f, 4f); glyph.lineTo(11f, 11f);
+            glyph.moveTo(21f, 4f); glyph.lineTo(21f, 11f);
+            glyph.moveTo(7f, 11f); glyph.lineTo(25f, 11f); glyph.lineTo(25f, 15f);
+            glyph.cubicTo(25f, 27f, 7f, 27f, 7f, 15f); glyph.close();
+            glyph.moveTo(16f, 24f); glyph.lineTo(16f, 29f);
+        } else {
+            glyph.moveTo(6f, 26f); glyph.cubicTo(3f, 12f, 13f, 5f, 27f, 6f); glyph.cubicTo(28f, 19f, 19f, 28f, 6f, 26f);
+            glyph.lineTo(18f, 14f);
+        }
+        c.save();
+        c.translate(X(x), X(y));
+        c.scale(X(size) / 32f, X(size) / 32f);
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(X(2.6f));
+        p.setStrokeWidth(2.4f);
         p.setStrokeCap(Paint.Cap.ROUND);
-        Path l = new Path();
-        l.moveTo(X(cx - 15f), X(cy + 15f));
-        l.cubicTo(X(cx - 20f), X(cy - 8f), X(cx - 2f), X(cy - 20f), X(cx + 17f), X(cy - 18f));
-        l.cubicTo(X(cx + 19f), X(cy + 2f), X(cx + 6f), X(cy + 20f), X(cx - 15f), X(cy + 15f));
-        c.drawPath(l, p);
-        c.drawLine(X(cx - 15f), X(cy + 15f), X(cx + 8f), X(cy - 8f), p);
-        c.drawLine(X(cx - 15f), X(cy + 15f), X(cx - 21f), X(cy + 21f), p);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setColor(color);
+        c.drawPath(glyph, p);
         p.setStyle(Paint.Style.FILL);
         p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStrokeJoin(Paint.Join.MITER);
+        c.restore();
     }
 }

@@ -15,6 +15,7 @@ rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
 cp -R "$COMMON/fonts/." build/assets/fonts/
 cp -R "$COMMON/assets/." build/assets/
 cp -R src/main/assets/. build/assets/
+mkdir -p build/assets/ccnc/phev/car && cp art/car/*.webp build/assets/ccnc/phev/car/ # the car on Home (ccNC's own art)
 
 "$BT/aapt2" compile --dir src/main/res -o build/res/
 "$BT/aapt2" link -o build/unsigned.apk -I "$PLATFORM" \
