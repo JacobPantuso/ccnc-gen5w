@@ -110,7 +110,10 @@ final class PhevView extends View {
                 if (f >= 0 && f == h) {
                     dev.ccnc.common.Chrome.beep(getContext());
                     if (f < T_CARD) tab = f - T_TAB;
-                    else if (f < T_PAGE) tab = f - T_CARD;
+                    else if (f < T_PAGE) {
+                        tab = f - T_CARD;
+                        if (tab == ECO) ecoPage = 0; // the Average Economy card opens its graph, not the page seen last
+                    }
                     else if (f < T_RESET) ecoPage = f - T_PAGE;
                     else if (f == T_RESET) actions.askReset();
                     else if (f == T_DELETE) actions.askDeleteHistory();
@@ -375,7 +378,8 @@ final class PhevView extends View {
         txt(c, "Charging", l, y + 50f, 27f, tw, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         if (s.charging()) {
             String left = dur(s.remCharging);
-            txt(c, left, l, y + 116f, fit(left, 52f, tw), ink(CHARGE), Fonts.SEMIBOLD, Paint.Align.LEFT);
+            // at most 56 design px tall: the text floor would push it into the lines above and below on the 8" unit
+            txt(c, left, l, y + 116f, fit(left, Math.min(52f, 56f * k / tk), tw), ink(CHARGE), Fonts.SEMIBOLD, Paint.Align.LEFT);
             txt(c, "Until Fully Charged", l, y + 156f, 25f, tw, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         } else {
             String next = nextDeparture();
@@ -711,9 +715,10 @@ final class PhevView extends View {
     /** 26-bar history (stock GraphView): newest at the right ("Now"), 60 min span. */
     private void graph(Canvas c, float x, float y, float w, float h, String title, String unit, float[] bars, float max, int color) {
         card(c, x, y, w, h);
-        txt(c, title, x + 30f, y + 44f, 28f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
-        txt(c, unit, x + w - 30f, y + 44f, 24f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
-        float gx = x + 90f, gy = y + 64f, gw = w - 130f, gh = h - 110f;
+        float grow = tk / k - 1f; // how much the text floor enlarges text (0 at 1920): the plot starts lower to clear the title
+        txt(c, title, x + 30f, y + 44f - 14f * grow, 28f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, unit, x + w - 30f, y + 44f - 14f * grow, 24f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
+        float gx = x + 90f, gy = y + 64f + 44f * grow, gw = w - 130f, gh = h - 110f - 44f * grow;
         for (int i = 0; i <= 2; i++) {
             float ly = gy + gh - gh * i / 2f;
             p.setColor(Palette.DIVIDER);
