@@ -52,6 +52,9 @@ public final class Lang {
     /** True when the unit is set to Korean. */
     public static boolean korean() { return "ko".equals(Locale.getDefault().getLanguage()); }
 
+    /** A text used in one place only: {@code ko} when the unit is in Korean, else {@code en}. */
+    public static String t(String en, String ko) { return korean() ? ko : en; }
+
     /** {@code en} as the driver should read it: the Korean name when the unit is in Korean and there is one. */
     public static String t(String en) {
         if (en == null || !korean()) return en;

@@ -50,6 +50,7 @@ final class Place {
     }
 
     boolean matches(String q) {
+        if (dev.ccnc.common.Lang.korean()) return Hangul.matches(name, q) || Hangul.matches(address, q);
         String l = q.toLowerCase(Locale.getDefault());
         return name.toLowerCase(Locale.getDefault()).contains(l) || address.toLowerCase(Locale.getDefault()).contains(l);
     }

@@ -28,6 +28,7 @@ import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Drive;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Keyboard;
+import dev.ccnc.common.Lang;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Popup;
 
@@ -52,6 +53,7 @@ public final class SearchActivity extends Activity {
 
     private String query = "";
     private Keyboard.Keys keys;
+    private final Hangul hangul = new Hangul();
     private int tab = TAB_RECENT;
     private final List<Row> rows = new ArrayList<Row>();
     private Place here;
@@ -82,7 +84,7 @@ public final class SearchActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
-        content.addView(Chrome.topBar(this, "Search"));
+        content.addView(Chrome.topBar(this, Lang.t("Search", "검색")));
 
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
@@ -98,11 +100,12 @@ public final class SearchActivity extends Activity {
         LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(-1, 0, 1f);
         kp.topMargin = Board.px(this, 14);
         kb.setClipChildren(false);   // a pressed key's bubble rises over the field
-        keys = new Keyboard.Keys(this, "Search", true, new Keyboard.Keys.Listener() {
+        keys = new Keyboard.Keys(this, Lang.t("Search", "검색"), true, new Keyboard.Keys.Listener() {
             @Override public void onText(String s) { type(s); }
             @Override public void onDelete() { delete(); }
             @Override public void onAction() { submit(); }
         });
+        if (Lang.korean()) keys.hangul();
         keys.capital(query.isEmpty() || query.endsWith(" "));
         kb.addView(keys, kp);
 
@@ -159,15 +162,18 @@ public final class SearchActivity extends Activity {
     // ---- typing ----
 
     private void type(String s) {
-        if (query.length() >= 80) return;
+        boolean jamo = Hangul.jamo(s.charAt(0));
+        if (!jamo) hangul.reset();   // a space, Latin letter or symbol finishes the syllable
         if (s.equals(" ") && (query.isEmpty() || query.endsWith(" "))) return;
-        query += s;   // the keys give capitals at word starts and wherever shift is on
+        String next = jamo ? hangul.add(query, s.charAt(0)) : query + s;
+        if (next.length() > 80) return;
+        query = next;   // the keys give capitals at word starts and wherever shift is on
         rebuild();
     }
 
     private void delete() {
         if (query.isEmpty()) return;
-        query = query.substring(0, query.length() - 1);
+        query = hangul.delete(query);
         rebuild();
     }
 
@@ -184,6 +190,7 @@ public final class SearchActivity extends Activity {
 
     private void rebuild() {
         if (keys != null) keys.capital(query.isEmpty() || query.endsWith(" "));   // a capital at each word's start
+        if (query.isEmpty()) hangul.reset();
         rows.clear();
         String q = query.trim();
         Place home = Places.home(this), work = Places.work(this);
@@ -192,24 +199,24 @@ public final class SearchActivity extends Activity {
             if (tab == TAB_RECENT) {
                 List<Place> rec = Places.recents(this);
                 for (Place p : rec) rows.add(place(p, favs));
-                if (rec.isEmpty()) rows.add(empty("No recent destinations", null));
+                if (rec.isEmpty()) rows.add(empty(Lang.t("No recent destinations", "최근 목적지 없음"), null));
             } else {
                 for (Place p : favs) rows.add(place(p, favs));
-                if (favs.isEmpty()) rows.add(empty("No favorites", null));
+                if (favs.isEmpty()) rows.add(empty(Lang.t("No favorites", "즐겨찾기 없음"), null));
             }
         } else {
             Place c = Place.parseCoords(q);
             if (c != null) {
                 Row r = new Row();
                 r.type = COORDS; r.place = c; r.icon = "navi_poi";
-                r.title = "Go to These Coordinates"; r.sub = c.coords();
+                r.title = Lang.t("Go to These Coordinates", "이 좌표로 안내"); r.sub = c.coords();
                 rows.add(r);
             }
             List<Place> seen = new ArrayList<Place>();
             // Home and Work are found by their own name too ("ho" finds Home).
             String ql = q.toLowerCase(java.util.Locale.US);
-            if (home != null && (home.matches(q) || "home".startsWith(ql))) { rows.add(special(HOME, home)); seen.add(home); }
-            if (work != null && (work.matches(q) || "work".startsWith(ql))) { rows.add(special(WORK, work)); seen.add(work); }
+            if (home != null && (home.matches(q) || "home".startsWith(ql) || Lang.korean() && Hangul.matches("집", q))) { rows.add(special(HOME, home)); seen.add(home); }
+            if (work != null && (work.matches(q) || "work".startsWith(ql) || Lang.korean() && Hangul.matches("회사", q))) { rows.add(special(WORK, work)); seen.add(work); }
             List<Place> all = new ArrayList<Place>(favs);
             all.addAll(Places.recents(this));
             for (Place p : all) {
@@ -222,8 +229,8 @@ public final class SearchActivity extends Activity {
             }
             Row s = new Row();
             s.type = STOCK; s.icon = "navi_search";
-            s.title = "Search the map for “" + q + "”";
-            s.sub = "Opens Gen5W NAVI Search";
+            s.title = Lang.korean() ? "“" + q + "” 지도에서 검색" : "Search the map for “" + q + "”";
+            s.sub = Lang.t("Opens Gen5W NAVI Search", "순정 내비게이션 검색 화면이 열립니다");
             rows.add(s);
         }
         if (field != null) field.invalidate();
@@ -250,9 +257,9 @@ public final class SearchActivity extends Activity {
         Row r = new Row();
         r.type = type; r.place = p;
         r.icon = type == HOME ? "navi_home" : "navi_office";
-        String n = type == HOME ? "Home" : "Work";
+        String n = type == HOME ? Lang.t("Home", "집") : Lang.t("Work", "회사");
         r.title = n;
-        r.sub = p != null ? describe(p, n) : "Not set";
+        r.sub = p != null ? describe(p, n) : Lang.t("Not set", "지정 안 됨");
         return r;
     }
 
@@ -277,7 +284,9 @@ public final class SearchActivity extends Activity {
             case EMPTY: break;
             default:
                 if (r.place == null) {
-                    dev.ccnc.common.Notice.show(this, "Hold a place and choose Set as " + (r.type == HOME ? "Home" : "Work"));
+                    dev.ccnc.common.Notice.show(this, r.type == HOME
+                            ? Lang.t("Hold a place and choose Set as Home", "장소를 길게 눌러 집으로 지정하세요")
+                            : Lang.t("Hold a place and choose Set as Work", "장소를 길게 눌러 회사로 지정하세요"));
                     return;
                 }
                 route(r.place);
@@ -289,7 +298,7 @@ public final class SearchActivity extends Activity {
             query = "";
             finish(); // the map comes to the front; Back from it returns to the hub
         } else {
-            dev.ccnc.common.Notice.show(this, "This place has no position");
+            dev.ccnc.common.Notice.show(this, Lang.t("This place has no position", "위치 정보가 없는 장소입니다"));
         }
     }
 
@@ -298,22 +307,22 @@ public final class SearchActivity extends Activity {
         final Place p = r.place;
         final List<String> labels = new ArrayList<String>();
         final List<Runnable> acts = new ArrayList<Runnable>();
-        labels.add("Navigate"); acts.add(new Runnable() { @Override public void run() { route(p); } });
-        labels.add("Show on Map"); acts.add(new Runnable() { @Override public void run() { StockNavi.showOnMap(SearchActivity.this, p); } });
+        labels.add(Lang.t("Navigate", "길 안내")); acts.add(new Runnable() { @Override public void run() { route(p); } });
+        labels.add(Lang.t("Show on Map", "지도에서 보기")); acts.add(new Runnable() { @Override public void run() { StockNavi.showOnMap(SearchActivity.this, p); } });
         if (r.type == HOME || r.type == WORK) {
-            labels.add(r.type == HOME ? "Clear Home" : "Clear Work");
+            labels.add(r.type == HOME ? Lang.t("Clear Home", "집 지정 해제") : Lang.t("Clear Work", "회사 지정 해제"));
             acts.add(new Runnable() { @Override public void run() {
                 if (r.type == HOME) Places.setHome(SearchActivity.this, null); else Places.setWork(SearchActivity.this, null);
                 rebuild();
             } });
         } else {
             final boolean fav = Places.isFavorite(this, p);
-            labels.add(fav ? "Remove from Favorites" : "Add to Favorites");
+            labels.add(fav ? Lang.t("Remove from Favorites", "즐겨찾기에서 삭제") : Lang.t("Add to Favorites", "즐겨찾기에 추가"));
             acts.add(new Runnable() { @Override public void run() { Places.toggleFavorite(SearchActivity.this, p); rebuild(); } });
-            labels.add("Set as Home"); acts.add(new Runnable() { @Override public void run() { Places.setHome(SearchActivity.this, p); rebuild(); } });
-            labels.add("Set as Work"); acts.add(new Runnable() { @Override public void run() { Places.setWork(SearchActivity.this, p); rebuild(); } });
+            labels.add(Lang.t("Set as Home", "집으로 지정")); acts.add(new Runnable() { @Override public void run() { Places.setHome(SearchActivity.this, p); rebuild(); } });
+            labels.add(Lang.t("Set as Work", "회사로 지정")); acts.add(new Runnable() { @Override public void run() { Places.setWork(SearchActivity.this, p); rebuild(); } });
             if (query.isEmpty() && tab == TAB_RECENT) {
-                labels.add("Remove from Recent");
+                labels.add(Lang.t("Remove from Recent", "최근 목록에서 삭제"));
                 acts.add(new Runnable() { @Override public void run() { Places.removeRecent(SearchActivity.this, p); rebuild(); } });
             }
         }
@@ -337,7 +346,7 @@ public final class SearchActivity extends Activity {
             icon(c, "navi_search", 22, (h - 52) / 2f, 52);
             float tx = 92, maxW = w - tx - (query.isEmpty() ? 30 : 110);
             if (query.isEmpty()) {
-                txtMid(c, "Name, Address or Coordinates", tx, h / 2f, 30, Palette.HINT, Fonts.REGULAR, Paint.Align.LEFT, maxW);
+                txtMid(c, Lang.t("Name, Address or Coordinates", "장소, 주소 또는 좌표"), tx, h / 2f, 30, Palette.HINT, Fonts.REGULAR, Paint.Align.LEFT, maxW);
             } else {
                 // Show the end of a long query, with a caret after it.
                 text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
@@ -363,12 +372,12 @@ public final class SearchActivity extends Activity {
         @Override protected void paint(Canvas c) {
             float h = H(), x = 0;
             if (!query.trim().isEmpty()) {
-                txtMid(c, "Results", 6, h / 2f, 30, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.LEFT, 0);
+                txtMid(c, Lang.t("Results", "검색 결과"), 6, h / 2f, 30, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.LEFT, 0);
                 x = 200;
             }
-            x = chip(c, x, h, "Recent", query.trim().isEmpty() && tab == TAB_RECENT, new Runnable() { @Override public void run() { tab = TAB_RECENT; query = ""; rebuild(); } });
-            x = chip(c, x, h, "Favorites", query.trim().isEmpty() && tab == TAB_FAVORITES, new Runnable() { @Override public void run() { tab = TAB_FAVORITES; query = ""; rebuild(); } });
-            chip(c, x, h, "Categories", false, new Runnable() { @Override public void run() {
+            x = chip(c, x, h, Lang.t("Recent", "최근"), query.trim().isEmpty() && tab == TAB_RECENT, new Runnable() { @Override public void run() { tab = TAB_RECENT; query = ""; rebuild(); } });
+            x = chip(c, x, h, Lang.t("Favorites", "즐겨찾기"), query.trim().isEmpty() && tab == TAB_FAVORITES, new Runnable() { @Override public void run() { tab = TAB_FAVORITES; query = ""; rebuild(); } });
+            chip(c, x, h, Lang.t("Categories", "주변 시설"), false, new Runnable() { @Override public void run() {
                 startActivity(new Intent(SearchActivity.this, CategoriesActivity.class));
             } });
         }

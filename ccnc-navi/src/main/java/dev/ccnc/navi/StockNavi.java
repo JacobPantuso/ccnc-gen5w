@@ -66,7 +66,7 @@ final class StockNavi {
             c.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(APP).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (Throwable t) {
             Log.w(TAG, "map: NaviApp not startable (" + t + ")");
-            dev.ccnc.common.Notice.warn(c, "The navigation app isn't available");
+            dev.ccnc.common.Notice.warn(c, dev.ccnc.common.Lang.t("The navigation app isn't available", "순정 내비게이션을 열 수 없습니다"));
             return false;
         }
         if (shortcut != null) main.postDelayed(new Runnable() {

@@ -16,6 +16,7 @@ import android.widget.LinearLayout;
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Fonts;
+import dev.ccnc.common.Lang;
 import dev.ccnc.common.Palette;
 
 /**
@@ -26,19 +27,19 @@ import dev.ccnc.common.Palette;
 public final class CategoriesActivity extends Activity {
 
     private static final String[][] CATS = {
-            // label, keyword for the map's search, icon
-            {"Charging Stations", null, "navi_station"},
-            {"Gas Stations", "Gas Station", "navi_poi"},
-            {"Parking", "Parking", "navi_poi"},
-            {"Restaurants", "Restaurant", "navi_poi"},
-            {"Coffee", "Coffee", "navi_poi"},
-            {"Hotels", "Hotel", "navi_poi"},
-            {"Hospitals", "Hospital", "navi_poi"},
-            {"Pharmacies", "Pharmacy", "navi_poi"},
-            {"Grocery Stores", "Grocery", "navi_poi"},
-            {"Banks & ATMs", "ATM", "navi_poi"},
-            {"Car Wash", "Car Wash", "navi_poi"},
-            {"Dealers", null, "navi_poi"},
+            // label, keyword for the map's search, icon, the label in Korean (also the keyword there)
+            {"Charging Stations", null, "navi_station", "충전소"},
+            {"Gas Stations", "Gas Station", "navi_poi", "주유소"},
+            {"Parking", "Parking", "navi_poi", "주차장"},
+            {"Restaurants", "Restaurant", "navi_poi", "음식점"},
+            {"Coffee", "Coffee", "navi_poi", "카페"},
+            {"Hotels", "Hotel", "navi_poi", "호텔"},
+            {"Hospitals", "Hospital", "navi_poi", "병원"},
+            {"Pharmacies", "Pharmacy", "navi_poi", "약국"},
+            {"Grocery Stores", "Grocery", "navi_poi", "마트"},
+            {"Banks & ATMs", "ATM", "navi_poi", "은행"},
+            {"Car Wash", "Car Wash", "navi_poi", "세차장"},
+            {"Dealers", null, "navi_poi", "서비스센터"},
     };
 
     private final Handler handler = new Handler();
@@ -66,7 +67,7 @@ public final class CategoriesActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
-        content.addView(Chrome.topBar(this, "Categories"));
+        content.addView(Chrome.topBar(this, Lang.t("Categories", "주변 시설")));
         grid = new Grid(this);
         content.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
@@ -86,19 +87,19 @@ public final class CategoriesActivity extends Activity {
     private void tap(int i) {
         String[] cat = CATS[i];
         if (i == 0) { chargers(); return; }
-        String keyword = cat[1] != null ? cat[1] : Fonts.kia() ? "Kia" : "Hyundai";
+        String keyword = cat[1] != null ? Lang.t(cat[1], cat[3]) : Fonts.kia() ? Lang.t("Kia", "오토큐") : Lang.t("Hyundai", "블루핸즈");
         Log.i(StockNavi.TAG, "category " + cat[0] + ": no ccNC result source, using the map's search");
         StockNavi.stockSearch(this, keyword);
     }
 
     private void chargers() {
         if (charger != null && charger.valid()) { StockNavi.route(this, charger); return; }
-        charger = null; chargerDist = null; chargerNote = "Looking…";
+        charger = null; chargerDist = null; chargerNote = Lang.t("Looking…", "찾는 중…");
         StockNavi.requestCharger(this);
         grid.invalidate();
         handler.postDelayed(new Runnable() {
             @Override public void run() {
-                if (charger == null) { chargerNote = "No answer. Tap to try again."; grid.invalidate(); }
+                if (charger == null) { chargerNote = Lang.t("No answer. Tap to try again.", "응답 없음. 눌러서 다시 시도"); grid.invalidate(); }
             }
         }, 6000);
     }
@@ -113,10 +114,10 @@ public final class CategoriesActivity extends Activity {
             for (int i = 0; i < CATS.length; i++) {
                 final int idx = i;
                 float l = mx(side + (i % cols) * (w + gap), w), t = top + (i / cols) * (h + gap);
-                String title = CATS[i][0], sub = null;
+                String title = Lang.t(CATS[i][0], CATS[i][3]), sub = null;
                 if (i == 0) {
-                    if (charger != null) { title = charger.name.isEmpty() ? "Charging Station" : charger.name; sub = chargerDist != null ? chargerDist + " · Tap to Go" : "Tap to Go"; }
-                    else sub = chargerNote != null ? chargerNote : "Nearest One";
+                    if (charger != null) { title = charger.name.isEmpty() ? Lang.t("Charging Station", "충전소") : charger.name; sub = chargerDist != null ? chargerDist + " · " + Lang.t("Tap to Go", "눌러서 안내") : Lang.t("Tap to Go", "눌러서 안내"); }
+                    else sub = chargerNote != null ? chargerNote : Lang.t("Nearest One", "가장 가까운 곳");
                 }
                 int b = box(l, t, w, h, new Runnable() { @Override public void run() { tap(idx); } }, null);
                 card(c, l, t, w, h, 20, isDown(b), i == 0 && charger != null ? Palette.CARD_HIGHLIGHT : Palette.CARD);
