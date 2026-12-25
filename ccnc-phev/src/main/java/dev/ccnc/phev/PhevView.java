@@ -7,6 +7,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Region;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
@@ -442,6 +443,9 @@ final class PhevView extends View {
      * and each part again as it looks when it works. ccNC's own art (ccnc-phev/art/car), not from the unit.
      */
     private static final float CAR_X = 848f, CAR_Y = 58f;
+    /** The battery on the car art, and the opacity of its empty part. */
+    private static final float BATT_X = 385f, BATT_Y = 107f, BATT_W = 220f, BATT_H = 226f;
+    private static final int EMPTY = 0x50;
 
     // Energy paths on the car art (x, y pairs), each in the direction named.
     private static final float[]
@@ -469,13 +473,33 @@ final class PhevView extends View {
         txt(c, line, x + w, 48f, 27f, w - width(title, 36f, Fonts.SEMIBOLD) - 40f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
 
         boolean engine = f(4) == 2, drive = f(5) == 2, regen = f(5) == 1, charge = batteryCharging();
+        // The battery is filled up to its charge, from the left as the range card's bar; the empty rest is dimmed.
+        int full = Math.round(X(CAR_X + BATT_X + BATT_W * (s.soc < 0 ? 1f : Math.min(100, s.soc) / 100f)));
+        int bl = Math.round(X(CAR_X + BATT_X)), br = Math.round(X(CAR_X + BATT_X + BATT_W));
+        int bt = Math.round(X(CAR_Y + BATT_Y)), bb = Math.round(X(CAR_Y + BATT_Y + BATT_H));
+        c.save();
+        c.clipRect(full, bt, br, bb, Region.Op.DIFFERENCE);
         layer(c, "parts", 141f, 69f);
+        c.restore();
+        if (full < br) {
+            c.save();
+            c.clipRect(full, bt, br, bb);
+            bp.setAlpha(EMPTY);
+            layer(c, "parts", 141f, 69f);
+            bp.setAlpha(0xFF);
+            c.restore();
+        }
         if (engine) {
             layer(c, "engine_on", 141f, 98f);
             layer(c, "tank_on", 625f, 122f);
         } else if (f(4) == 1) layer(c, "engine_turning", 141f, 98f);
         if (drive || regen) layer(c, drive ? "motor_drive" : "motor_charge", 166f, 215f);
-        if (charge || f(3) == 3) layer(c, charge ? "battery_charge" : "battery_drive", 385f, 107f);
+        if (charge || f(3) == 3) {
+            c.save();
+            c.clipRect(bl, bt, full, bb);
+            layer(c, charge ? "battery_charge" : "battery_drive", BATT_X, BATT_Y);
+            c.restore();
+        }
         Bitmap shell = carArt("shell");
         if (shell != null) draw(c, Art.ink(shell, Palette.SUBTEXT), CAR_X + 41f, CAR_Y + 18f, shell.getWidth(), shell.getHeight());
 
@@ -497,7 +521,16 @@ final class PhevView extends View {
         txt(c, "Engine", CAR_X + 252f, CAR_Y + 162f, 25f, 122f, engine ? ink(ENGINE) : normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
         txt(c, "Motor", CAR_X + 252f, CAR_Y + 275f, 25f, 122f, drive ? ink(ELECTRIC) : regen ? ink(CHARGE) : normal(),
                 Fonts.SEMIBOLD, Paint.Align.LEFT);
-        if (s.soc >= 0) txt(c, s.soc + "%", CAR_X + 495f, CAR_Y + 240f, 56f, 0xFF04202C, Fonts.SEMIBOLD, Paint.Align.CENTER);
+        if (s.soc >= 0) { // dark on the filled part, the theme's text colour on the empty one: the edge can cross the number
+            c.save();
+            c.clipRect(bl, bt, full, bb);
+            txt(c, s.soc + "%", CAR_X + 495f, CAR_Y + 240f, 56f, 0xFF04202C, Fonts.SEMIBOLD, Paint.Align.CENTER);
+            c.restore();
+            c.save();
+            c.clipRect(full, bt, br, bb);
+            txt(c, s.soc + "%", CAR_X + 495f, CAR_Y + 240f, 56f, normal(), Fonts.SEMIBOLD, Paint.Align.CENTER);
+            c.restore();
+        }
         if (s.charging() || s.flow(4) == 2 || s.flow(5) >= 1 || s.flow(0) >= 2) {
             removeCallbacks(flowTick);
             postDelayed(flowTick, 40);
