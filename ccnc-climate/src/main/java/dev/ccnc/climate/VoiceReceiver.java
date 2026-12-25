@@ -34,8 +34,6 @@ public final class VoiceReceiver extends BroadcastReceiver {
     /** Seat levels in the emulator (no car): driver, passenger, rear left, rear right; heat > 0, vent < 0. */
     private static final int[] demo = new int[4];
     private static boolean demoWheel;
-    /** The wheel as ccNC last left it, for cars that don't report it (a fresh Usm per command would forget). */
-    private static Boolean wheelPressed;
 
     @Override public void onReceive(Context c, final Intent i) {
         if (!COMMAND.equals(i.getAction())) return;
@@ -486,10 +484,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
         boolean on = !i.hasExtra("on") || i.getBooleanExtra("on", true);
         if (u != null) {
             if (!u.wheelAvailable()) return new Reply(UNAVAILABLE, T("This car doesn't have a heated steering wheel.", "Cette voiture n'a pas de volant chauffant.", "Este auto no tiene volante con calefacción."));
-            boolean reported = u.swStep2 >= 0;
-            boolean now = reported ? u.wheelOn() : wheelPressed != null && wheelPressed;
-            if (now != on && !u.setWheel(on)) return failed();
-            wheelPressed = on;
+            if ((u.wheelByLevel() || u.wheelOn() != on) && !u.setWheel(on)) return failed();
         } else demoWheel = on;
         return new Reply(DONE, on ? T("I've turned on the heated steering wheel.", "J'ai allumé le volant chauffant.", "Encendí el volante con calefacción.")
                 : T("I've turned off the heated steering wheel.", "J'ai éteint le volant chauffant.", "Apagué el volante con calefacción."))

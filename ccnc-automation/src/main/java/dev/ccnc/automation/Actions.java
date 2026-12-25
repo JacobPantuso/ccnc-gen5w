@@ -82,6 +82,7 @@ final class Actions {
             }
             if (y.equals("wheel")) return command(c, "dev.ccnc.climate", "wheel.heat", on(s.a), null, Float.NaN, 0);
             if (y.equals("battery")) return command(c, "dev.ccnc.settings", s.a != 0 ? "ev.condition_on" : "ev.condition_off", null, null, Float.NaN, 0);
+            if (y.equals("set")) return set(c, s);
             if (y.equals("window")) return window(c, s);
             if (y.equals("source")) return source(c, s.a);
             if (y.equals("play")) return play(c, s.a != 0);
@@ -96,26 +97,38 @@ final class Actions {
         return new Result(false, "unknown step " + y).quiet();
     }
 
-    /** An "if" step: true / false, or null when it can't be told (no weather reading). */
+    /** An "if" step: true / false, or null when it can't be told (no temperature reading). */
     static Boolean test(Context c, Model.Step s) {
         boolean not = s.s.startsWith("!");
         String k = not ? s.s.substring(1) : s.s;
-        Boolean b = check(c, k, s.a);
+        Boolean b = check(c, k, s.a, s.t);
         return b == null ? null : b != not;
     }
 
-    private static Boolean check(Context c, String k, int a) {
+    private static Boolean check(Context c, String k, int a, String from) {
         if (k.equals("night") || k.equals("day")) return (Signals.night(c) == 1) == k.equals("night");
         if (k.equals("above") || k.equals("below")) {
-            Integer t = Runner.outsideNow(c);
+            Integer t = Runner.outsideNow(c, from);
             if (t == null) return null;
             return k.equals("below") ? t < a : t > a;
         }
         if (k.equals("soc_above") || k.equals("soc_below")) {
             int v = Signals.soc(c);
-            if (v < 0) return null;
+            if (v <= 0) return null;   // asleep, the car reports 0
             return k.equals("soc_below") ? v < a : v > a;
         }
+        if (k.startsWith("range")) {
+            int v = Signals.range(c);
+            if (v <= 0 || v > 1022) return null;   // 0 with the car off; above 1022 isn't a range (ccnc-common Charge)
+            return k.equals("range_below") ? v < a : v > a;
+        }
+        if (k.equals("time") || k.equals("days")) {
+            java.util.Calendar now = java.util.Calendar.getInstance();
+            if (k.equals("time")) return Model.within(a, now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE));
+            return (a & 0x7f) == 0 || (a & (1 << (now.get(java.util.Calendar.DAY_OF_WEEK) - 1))) != 0;
+        }
+        if (k.equals("navi")) return Runner.navigating;
+        if (k.equals("wifi")) { int v = Runner.wifiNow(c); return v < 0 ? null : v == 1; }
         int v = k.equals("parked") ? Signals.parked(c) : k.equals("charging") ? Signals.charging(c) : k.equals("call") ? Signals.call(c)
                 : k.equals("carplay") ? Signals.projection(c)[0] : k.equals("aa") ? Signals.projection(c)[1] : -1;
         return v < 0 ? null : v == 1;
@@ -167,6 +180,61 @@ final class Actions {
         Result r = new Result(code[0] == DONE, said[0]).quiet();   // said: the app's spoken reply, written for Voice
         r.extras = out[0];
         return r;
+    }
+
+    /**
+     * A command to ccNC Settings that can take seconds (auto.list, auto.set). Its receiver ends at once, so the unit's
+     * other broadcasts don't wait, and the answer comes to a ResultReceiver: extras, and ok when the code is DONE.
+     */
+    static Result ask(Context c, String cmd, Intent extra, int seconds) {
+        final CountDownLatch done = new CountDownLatch(1);
+        final int[] code = {NO_ANSWER};
+        final Bundle[] out = {null};
+        Intent i = new Intent(COMMAND).setPackage("dev.ccnc.settings").addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES | Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("cmd", cmd).putExtra("from", "automation")
+                .putExtra("answer", plain(new android.os.ResultReceiver(replies()) {
+                    @Override protected void onReceiveResult(int r, Bundle b) {
+                        if (b != null) b.setClassLoader(Bundle.class.getClassLoader());
+                        out[0] = b;
+                        code[0] = r;
+                        done.countDown();
+                    }
+                }));
+        if (extra != null && extra.getExtras() != null) i.putExtras(extra.getExtras());
+        c.getApplicationContext().sendBroadcast(i, PERMISSION);
+        try { done.await(seconds, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        Log.i(Store.TAG, "settings " + cmd + " -> " + code[0]);
+        if (code[0] == NO_ANSWER) return new Result(false, "Setup didn't answer.");
+        Result r = new Result(code[0] == DONE, null);
+        r.extras = out[0];
+        return r;
+    }
+
+    /** The same receiver as Android's own class: ours (a subclass) is unknown to the other app, which would crash on it. */
+    private static android.os.ResultReceiver plain(android.os.ResultReceiver r) {
+        android.os.Parcel p = android.os.Parcel.obtain();
+        try {
+            r.writeToParcel(p, 0);
+            p.setDataPosition(0);
+            return android.os.ResultReceiver.CREATOR.createFromParcel(p);
+        } finally { p.recycle(); }
+    }
+
+    private static final long SET_AGAIN_MS = 5000;
+
+    /** A car setting. Right after start-up the stock app that owns it may not be up yet: asked up to three times. */
+    private static Result set(Context c, Model.Step s) {
+        for (int tries = 1; ; tries++) {
+            if (s.s.equals("disp:off") && Runner.reversing) return new Result(false, "Not while the camera is showing.");
+            Result r = ask(c, "auto.set", new Intent().putExtra("id", s.s).putExtra("value", s.a), 15);
+            if (r.ok) return r;
+            String why = r.extras == null ? "silent" : String.valueOf(r.extras.getString("why"));
+            boolean early = why.equals("silent") || why.equals("car_off");
+            if (s.s.equals("disp:off")) early = false;   // not again: the owner may have turned it back on
+            if (early && tries < 3) { SystemClock.sleep(SET_AGAIN_MS); continue; }
+            return new Result(false, why.equals("missing") ? "This car doesn't have that setting." : why.equals("car_off") ? "The car must be on."
+                    : why.equals("silent") ? "The car didn't answer." : "The car didn't accept it.");
+        }
     }
 
     /** Front windows: sent as is; the car decides (it may not move them with the car off). */

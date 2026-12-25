@@ -45,6 +45,9 @@ public final class WeatherFeed {
         public boolean fahrenheit;
         /** tempC is the car's outside sensor, not the weather service's */
         public boolean fromCar;
+        /** the weather service's own temperature whatever tempC is (NaN if none), and when it came (elapsedRealtime, 0 if none) */
+        public double weatherC = Double.NaN;
+        public long weatherAt;
         public final List<Day> days = new ArrayList<Day>();
 
         public boolean hasTemp() { return !Double.isNaN(tempC); }
@@ -103,10 +106,10 @@ public final class WeatherFeed {
         if (!registered) {
             Intent sticky = ctx.registerReceiver(receiver, new IntentFilter(ACTION_UPDATE));
             registered = true;
-            car.start();
             if (sticky != null) handle(sticky);
             if (last == null) main.postDelayed(carOnly, CAR_ONLY_MS);
         }
+        car.start();   // every time: does nothing once registered, else tries again
         ctx.sendBroadcast(new Intent(ACTION_REQUEST));
     }
 
@@ -140,7 +143,8 @@ public final class WeatherFeed {
             if (present == null) return;
             Report r = new Report();
             r.fahrenheit = useFahrenheit();
-            r.tempC = valid(num(present, "getValue"));
+            r.tempC = r.weatherC = valid(num(present, "getValue"));
+            r.weatherAt = android.os.SystemClock.elapsedRealtime();
             r.code = (int) num(present, "getIcon");
             r.condition = conditionText(r.code);
             r.humidity = (int) num(present, "getHumidity");

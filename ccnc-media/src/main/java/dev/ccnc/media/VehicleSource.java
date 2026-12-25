@@ -60,6 +60,8 @@ final class VehicleSource implements Media.Source, RemoteController.OnClientUpda
             {"com.hkmc.audio.audiocd.widgetupdate", "CD"},
             {"com.hkmc.audio.mp3cd.widgetupdate", "CD"},
             {"com.hkmc.audio.ipod.widgetupdate", "iPod"},
+            {"com.hkmc.melon_music.widgetupdate", "Melon"},
+            {"com.hkmc.genie_music.widgetupdate", "Genie"},
             {"com.hkmc.default.widgetupdate", "Media"},
     };
 
@@ -94,12 +96,14 @@ final class VehicleSource implements Media.Source, RemoteController.OnClientUpda
             if (t != null && !t.equals(state.title)) state.art = null;
             state.title = t;
         }
+        // Melon / Genie: a message ("Connecting...") in the title's place, not a song by the last artist
+        if (dev.ccnc.common.CarMedia.isStreamingFeed(i.getAction()) && i.getIntExtra("playstate", -1) == 2) state.artist = null;
         if (i.hasExtra("artist_name")) { String ar = i.getStringExtra("artist_name"); int b = ar == null ? -1 : ar.indexOf('\u2022'); if (b >= 0) ar = ar.substring(0, b); state.artist = ar == null ? null : ar.trim(); }
         if (i.hasExtra("album_name")) state.album = i.getStringExtra("album_name");
         if (i.hasExtra("bluetooth_device_name")) state.album = i.getStringExtra("bluetooth_device_name");
         if (i.hasExtra("audio_total_time")) { long t = i.getLongExtra("audio_total_time", 0); secs = t > 0 && t < 20000; state.durationMs = secs ? t * 1000 : t; }
         if (i.hasExtra("audio_current_time")) { long t = i.getLongExtra("audio_current_time", 0); state.positionMs = secs ? t * 1000 : t; }
-        if (i.hasExtra("playstate")) state.playing = i.getIntExtra("playstate", 1) == 1;
+        if (i.getIntExtra("playstate", -1) != -1) state.playing = i.getIntExtra("playstate", 1) == 1;
         byte[] art = i.getByteArrayExtra("artwork_raw_image");
         if (art != null && art.length > 0) {
             try { state.art = android.graphics.BitmapFactory.decodeByteArray(art, 0, art.length); } catch (Throwable ignored) {}

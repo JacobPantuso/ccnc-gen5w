@@ -39,19 +39,9 @@ public final class ThemeSection extends Section {
     /** ccNC Home's own themes and accent colour (shared with every ccNC app through Home's ThemeProvider). */
     private static void ccncTabs(final Category c) {
         final Context ctx = c.context();
-        // Built-in themes, then installed theme packs made for this car's brand ("Name \u00b7 by Author").
-        java.util.List<String> idl = new java.util.ArrayList<String>(), nl = new java.util.ArrayList<String>();
-        idl.add("auto"); nl.add("Auto (Night with Headlights)");
-        for (dev.ccnc.common.Themes.T t : dev.ccnc.common.Themes.ALL) {
-            if (t == dev.ccnc.common.Themes.HYUNDAI && dev.ccnc.common.Fonts.kia()) continue; // brand theme
-            idl.add(t.id); nl.add(t.name);
-        }
-        for (dev.ccnc.common.ThemePacks.Pack p : dev.ccnc.common.ThemePacks.all(ctx)) {
-            if (!p.fits(ctx)) continue;
-            idl.add(p.theme.id);
-            nl.add(p.name + (p.author.length() > 0 ? " \u00b7 by " + p.author : ""));
-        }
-        final String[] ids = idl.toArray(new String[0]), names = nl.toArray(new String[0]);
+        java.util.List<String[]> all = themes(ctx);
+        final String[] ids = new String[all.size()], names = new String[ids.length];
+        for (int i = 0; i < ids.length; i++) { ids[i] = all.get(i)[0]; names[i] = all.get(i)[1]; }
         c.tab("ccNC Theme", new dev.ccnc.settings.api.Fn.Build() {
             @Override public void build(dev.ccnc.settings.api.Page p) {
                 p.radios(names, new dev.ccnc.settings.api.Fn.Int() {
@@ -119,7 +109,22 @@ public final class ThemeSection extends Section {
         });
     }
 
-    private static String homeString(Context c, String col, String def) {
+    /** {id, name} of every theme to choose: built-in ones, then installed packs for this brand ("Name \u00b7 by Author"). */
+    static java.util.List<String[]> themes(Context ctx) {
+        java.util.List<String[]> l = new java.util.ArrayList<String[]>();
+        l.add(new String[]{"auto", "Auto (Night with Headlights)"});
+        for (dev.ccnc.common.Themes.T t : dev.ccnc.common.Themes.ALL) {
+            if (t == dev.ccnc.common.Themes.HYUNDAI && dev.ccnc.common.Fonts.kia()) continue; // brand theme
+            l.add(new String[]{t.id, t.name});
+        }
+        for (dev.ccnc.common.ThemePacks.Pack p : dev.ccnc.common.ThemePacks.all(ctx)) {
+            if (!p.fits(ctx)) continue;
+            l.add(new String[]{p.theme.id, p.name + (p.author.length() > 0 ? " \u00b7 by " + p.author : "")});
+        }
+        return l;
+    }
+
+    static String homeString(Context c, String col, String def) {
         android.database.Cursor cur = null;
         try {
             cur = c.getContentResolver().query(HOME_THEME, null, null, null, null);
@@ -129,11 +134,11 @@ public final class ThemeSection extends Section {
         return def;
     }
 
-    private static int homeInt(Context c, String col) {
+    static int homeInt(Context c, String col) {
         try { return Integer.parseInt(homeString(c, col, "0")); } catch (Throwable t) { return 0; }
     }
 
-    private static void homePut(Context c, String col, String s, int i, boolean isInt) {
+    static void homePut(Context c, String col, String s, int i, boolean isInt) {
         try {
             android.content.ContentValues v = new android.content.ContentValues();
             if (isInt) v.put(col, i); else v.put(col, s);
@@ -145,11 +150,18 @@ public final class ThemeSection extends Section {
     }
 
     private static final int K_DAY = 12050, K_SAVER = 12052, K_CLUSTER = 12056, K_CLUSTER_LINK = 35010;
-    private static final int[] CLUSTER = {25011, 25012, 25013, 25014, 25015, 25016, 25017, 25018, 25019, 25020, 25021};
+    static final int[] CLUSTER = {25011, 25012, 25013, 25014, 25015, 25016, 25017, 25018, 25019, 25020, 25021};
     private static final String[] CLUSTER_NAMES = {"cluster_theme_a", "cluster_theme_b", "cluster_theme_c", "cluster_theme_d",
             "cluster_theme_e", "cluster_theme_f", "cluster_classic_a", "cluster_classic_b", "cluster_classic_c", "cluster_cube", "cluster_dynamic"};
     private static final String[] CLUSTER_FALLBACK = {"Theme a", "Theme B", "Theme C", "Theme D", "Theme E", "Theme F",
             "Classic a", "Classic B", "Classic C", "Cube", "Dynamic"};
+
+    /** The stock Theme app offers cluster themes on this car (a debug build off the car: yes). */
+    static boolean clusterOffered(Context x) {
+        if (dev.ccnc.settings.api.Demo.on()) return true;
+        ButtonSectionStock s = ButtonSectionStock.open(x, PKG, null, null);
+        return s != null && s.isCtx(PKG + ".util.ClusterUtils", "N") && s.is(I, "dc");
+    }
 
     @Override public boolean ready(Context x) { return dev.ccnc.settings.api.Scontrol.of(x, PKG, 15).anyAnswer(); }
     @Override public void prepare(Context x) {

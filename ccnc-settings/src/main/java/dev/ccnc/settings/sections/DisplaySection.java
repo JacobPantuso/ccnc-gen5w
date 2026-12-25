@@ -114,7 +114,7 @@ public final class DisplaySection extends Section {
                 }
             });
         }
-        if (sc != null && supportsBluelight()) {
+        if (sc != null && supportsBluelight(x)) {
             Object bl = make(x, "com.hkmc.bluelight.BluelightManager");
             if (bl != null) bluelight(c, bl);
         }
@@ -226,9 +226,9 @@ public final class DisplaySection extends Section {
     }
 
     /** Stock check: Utils.isSupportMinimumStep(6) (public, inherited by the stock Utils class a.d). */
-    private boolean supportsBluelight() {
+    static boolean supportsBluelight(Context x) {
         try {
-            Class<?> d = sc.getClassLoader().loadClass(PKG + ".a.d");
+            Class<?> d = dev.ccnc.settings.api.Car.pkg(x, PKG).getClassLoader().loadClass(PKG + ".a.d");
             boolean r = Boolean.TRUE.equals(d.getMethod("isSupportMinimumStep", int.class).invoke(null, 6));
             Log.i(TAG, "isSupportMinimumStep(6) = " + r);
             return r;
@@ -238,7 +238,7 @@ public final class DisplaySection extends Section {
         }
     }
 
-    private static int levelOf(String name, int def) {
+    static int levelOf(String name, int def) {
         try {
             Class<?> e = Class.forName("com.hkmc.bluelight.BluelightConstants$BluelightLevel");
             Object v = e.getField(name).get(null);

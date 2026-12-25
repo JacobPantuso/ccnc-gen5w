@@ -19,12 +19,17 @@ import java.util.List;
  * and every stock receiver sits at priority 0. This one is at 1000, so it runs first and stops the stock app opening.
  * It lives in Home because Home is never a "stopped" package (the broadcasts don't include stopped packages).
  * Removing ccNC, or setting ccnc_hardkeys = 0 (adb: settings put global ccnc_hardkeys 0), gives the stock keys back.
+ * Holding SETUP opens the stock settings' main menu (stock: its General page, one level down), the way to a stock setting
+ * ccNC Settings doesn't have.
  * The MAP key stays stock: ccNC Navigation's Map tile opens the same stock map.
  */
 public final class HardKeyReceiver extends BroadcastReceiver {
     static final String TAG = "ccncKeys";
     static final String NAVI = "com.hkmc.intent.action.NAVI_SHORTCUT";
     static final String SETUP = "com.hkmc.intent.action.SETUP_SHORTCUT";
+    /** SETUP held: the mode service's own action for it, answered by the stock General settings. */
+    static final String SETUP_LONG = "com.hkmc.intent.action.SETUP_SHORTCUT_LONG";
+    static final ComponentName STOCK_SETTINGS = new ComponentName("com.android.settings", "com.android.settings.Settings");
     static final String MEDIAGATE = "com.mobis.intent.action.MEDIAGATE_SHORTCUT";
     static final String X_REASON = "com.hkmc.mode.EXTRA_SHORTCUT_REASON";
     static final String HARD_KEY = "dev.ccnc.action.HARD_KEY";
@@ -61,6 +66,12 @@ public final class HardKeyReceiver extends BroadcastReceiver {
                 try { c.sendBroadcast(new Intent(i).setPackage(p)); } catch (Throwable ignored) { }
             }
             Log.i(TAG, "SETUP key -> ccNC Settings");
+        } else if (SETUP_LONG.equals(a)) {
+            try {
+                c.startActivity(new Intent(Intent.ACTION_MAIN).setComponent(STOCK_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable t) { Log.w(TAG, "stock settings: leaving the held key to stock", t); return; }
+            abortBroadcast();
+            Log.i(TAG, "SETUP held -> stock settings");
         } else if (MEDIAGATE.equals(a)) {
             if (MEDIA_PKG.equals(top(c))) {                         // the list is showing: close it, like stock
                 abortBroadcast();

@@ -85,7 +85,29 @@ public final class EditorActivity extends Activity {
             Notice.show(EditorActivity.this, "Running “" + r.title() + "”.");
         } });
         fill();
+        readSettings();
     }
+
+    /** This car's settings for the step page, read again in the background; {@code waiting}: Add Step was tapped before the first answer. */
+    private void readSettings() {
+        final Context c = getApplicationContext();
+        reading = true;
+        new Thread(new Runnable() { @Override public void run() {
+            CarSettings.refresh(c);
+            runOnUiThread(new Runnable() { @Override public void run() {
+                reading = false;
+                int at = waiting;
+                waiting = -1;
+                if (at >= 0 && !isFinishing()) addStep(Math.min(at, r.steps.size()));
+            } });
+        } }, "ccncAutoSettings").start();
+    }
+
+    private boolean reading;
+    private int waiting = -1;
+
+    /** Left before the settings came: the step page doesn't open by itself later. */
+    @Override protected void onPause() { waiting = -1; super.onPause(); }
 
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putLong("id", r.id); }
 
@@ -240,6 +262,11 @@ public final class EditorActivity extends Activity {
             } });
         } else if (t.type.equals("outside")) {
             row(when, null, "Temperature", Text.degrees(t.b * 10), new View.OnClickListener() { @Override public void onClick(View v) { pickOutside(); } });
+            row(when, null, "Temperature From", Text.TEMP_FROM[Text.tempFrom(t.label)], new View.OnClickListener() { @Override public void onClick(View v) {
+                Pick.options(EditorActivity.this, "Temperature From", Text.TEMP_FROM, Text.tempFrom(t.label), new Pick.Int() { @Override public void set(int i) {
+                    t.label = Text.TEMP_FROM_KEYS[i]; changed();
+                } });
+            } });
         } else if (t.type.equals("place")) {
             row(when, null, "Place", Text.place(t), new View.OnClickListener() { @Override public void onClick(View v) { pickPlace(); } });
         } else if (t.type.equals("soc")) {
@@ -333,9 +360,10 @@ public final class EditorActivity extends Activity {
         String type = (String) x[1];
         boolean same = t.type.equals(type) && Text.is(x, t);
         if (same) { if (hasValue(t)) pickValue(); return; }
+        String from = type.equals("outside") && t.type.equals(type) ? t.label : "";   // Above to Below: the same source
         t.type = type;
         t.a = (Integer) x[2];
-        t.b = 0; t.lat = t.lon = Double.NaN; t.label = "";
+        t.b = 0; t.lat = t.lon = Double.NaN; t.label = from;
         if (type.equals("time")) { t.a = 8 * 60; t.b = 0x3e; }
         else if (type.equals("outside")) t.b = t.a == 1 ? 25 : 5;
         else if (type.equals("soc")) t.b = t.a == 1 ? 80 : 20;
@@ -516,20 +544,33 @@ public final class EditorActivity extends Activity {
 
     /** Adds a step at {@code at} (the end: r.steps.size()), chosen on the step page. */
     private void addStep(final int at) {
+        List<CarSettings.Item> car = CarSettings.all(this);
+        if (car.isEmpty() && reading) {
+            waiting = at;
+            Notice.show(this, "Reading this car's settings…");
+            return;
+        }
         stepAt = at;
         shownSteps.clear();
         List<Integer> groupOf = new ArrayList<Integer>();
         List<String> labels = new ArrayList<String>(), icons = new ArrayList<String>();
-        boolean car = Signals.onCar(this), ev = !car || Signals.ready(this) != Signals.UNKNOWN;
+        boolean ev = !Signals.onCar(this) || Signals.ready(this) != Signals.UNKNOWN;
         for (int g = 0; g < Text.GROUPS.length; g++) {
-            if (Text.GROUPS[g].equals("Battery") && !ev) continue;   // battery conditioning: EVs only
+            if (g == Text.BATTERY && !ev) continue;   // battery conditioning: EVs only
             for (Object[] x : Text.STEPS[g]) {
                 String k = (String) x[2];
-                if (!ev && x[0].equals("if") && (k.equals("charging") || k.startsWith("soc"))) continue;
+                if (!ev && x[0].equals("if") && (k.equals("charging") || k.startsWith("soc") || k.startsWith("range"))) continue;
                 shownSteps.add(x);
                 groupOf.add(g);
                 labels.add((String) x[3]);
                 icons.add(Text.icon(new Model.Step((String) x[0], (Integer) x[1], k)));
+            }
+            for (CarSettings.Item x : car) {
+                if (!Text.GROUP_KEYS[g].equals(x.group)) continue;
+                shownSteps.add(new Object[]{"set", 0, x.id, x.label});
+                groupOf.add(g);
+                labels.add(x.label);
+                icons.add(Text.settingIcon(x.id, x.group));
             }
         }
         int[] go = new int[groupOf.size()];
@@ -593,6 +634,7 @@ public final class EditorActivity extends Activity {
             s.s = t; done.run();
         } });
         else if (y.equals("app")) pickApp(s, done);
+        else if (y.equals("set")) pickSetting(s, at, done);
         else if (y.equals("window")) {
             final int was = Windows.cmd(s.a);
             int sel = java.util.Arrays.asList(Text.WINDOW_SIDES).indexOf(s.s);
@@ -617,6 +659,19 @@ public final class EditorActivity extends Activity {
                     @Override public String text(int v) { return v + "%"; }
                 }, new Pick.Int() { @Override public void set(int v) { s.s = key; s.a = v; done.run(); } });
             } });
+            else if (k.startsWith("range")) Pick.options(this, "Range", new String[]{"Above", "Below"}, k.equals("range_below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
+                final String key = i == 0 ? "range_above" : "range_below";
+                Pick.number(EditorActivity.this, i == 0 ? "Range Above" : "Range Below", 10, 500, 10, Math.max(10, s.a), new Views.Stepper.Show() {
+                    @Override public String text(int v) { return v + " " + Text.rangeUnit(); }
+                }, new Pick.Int() { @Override public void set(int v) { s.s = key; s.a = v; done.run(); } });
+            } });
+            else if (k.equals("time")) Pick.time(this, "From", s.a / 1440, new Pick.Int() { @Override public void set(final int from) {
+                Pick.time(EditorActivity.this, "To", s.a % 1440, new Pick.Int() { @Override public void set(int to) {
+                    if (from == to) { Notice.show(EditorActivity.this, "Choose two different times."); return; }
+                    s.a = Model.between(from, to); done.run();
+                } });
+            } });
+            else if (k.equals("days")) Pick.days(this, s.a, set(s, done));
             else Pick.options(this, Text.conditionTitle(k), Text.conditionChoices(k), s.s.startsWith("!") ? 1 : 0,
                     new Pick.Int() { @Override public void set(int i) { s.s = i == 0 ? k : "!" + k; done.run(); } });
         }
@@ -627,9 +682,11 @@ public final class EditorActivity extends Activity {
                 } });
             else Pick.options(this, "Outside Temperature", new String[]{"Above", "Below"}, s.s.equals("below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
                 final String dir = i == 0 ? "above" : "below";
-                Pick.number(EditorActivity.this, i == 0 ? "Outside Above" : "Outside Below", -30, 45, 1, Math.round(s.a / 10f), new Views.Stepper.Show() {
-                    @Override public String text(int c) { return Text.degrees(c * 10); }
-                }, new Pick.Int() { @Override public void set(int c) { s.s = dir; s.a = c * 10; done.run(); } });
+                Pick.options(EditorActivity.this, "Temperature From", Text.TEMP_FROM, Text.tempFrom(s.t), new Pick.Int() { @Override public void set(final int f) {
+                    Pick.number(EditorActivity.this, dir.equals("above") ? "Outside Above" : "Outside Below", -30, 45, 1, Math.round(s.a / 10f), new Views.Stepper.Show() {
+                        @Override public String text(int c) { return Text.degrees(c * 10); }
+                    }, new Pick.Int() { @Override public void set(int c) { s.s = dir; s.a = c * 10; s.t = Text.TEMP_FROM_KEYS[f]; done.run(); } });
+                } });
             } });
         }
     }
@@ -643,6 +700,25 @@ public final class EditorActivity extends Activity {
     /** For a two-choice list: index 0 = {@code first}, 1 = {@code second}. */
     private static Pick.Int set(final Model.Step s, final Runnable done, final int first, final int second) {
         return new Pick.Int() { @Override public void set(int i) { s.a = i == 0 ? first : second; done.run(); } };
+    }
+
+    /** A car setting's value: a switch, a choice, a level, or nothing to ask. A new step starts at what the car has now. */
+    private void pickSetting(final Model.Step s, int at, final Runnable done) {
+        final CarSettings.Item x = CarSettings.find(this, s.s);
+        if (x == null) { Notice.warn(this, "This car doesn't have that setting."); return; }
+        int v = at >= 0 ? x.start() : s.a;
+        if (x.kind == CarSettings.ACTION) { CarSettings.fill(s, x, 0); done.run(); return; }
+        if (x.kind == CarSettings.LEVEL) {
+            Pick.number(this, x.label, x.min, x.max, x.step, v, new Views.Stepper.Show() {
+                @Override public String text(int n) { return x.value(n); }
+            }, new Pick.Int() { @Override public void set(int n) { CarSettings.fill(s, x, n); done.run(); } });
+            return;
+        }
+        final int[] values = x.kind == CarSettings.SWITCH ? new int[]{1, 0} : x.values;
+        String[] names = x.kind == CarSettings.SWITCH ? new String[]{"On", "Off"} : x.names;
+        int sel = -1;
+        for (int i = 0; i < values.length; i++) if (values[i] == v) sel = i;
+        Pick.options(this, x.label, names, sel, new Pick.Int() { @Override public void set(int i) { CarSettings.fill(s, x, values[i]); done.run(); } });
     }
 
     private void pickApp(final Model.Step s, final Runnable done) {

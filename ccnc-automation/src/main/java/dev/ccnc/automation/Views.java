@@ -72,6 +72,8 @@ final class Views {
      */
     static void drawIcon(Context c, Canvas cv, String name, RectF r, Paint bmp, int tint) {
         if (name == null) return;
+        if (name.equals("light")) { bulb(cv, r, tint != 0 ? tint : Look.fg()); return; }
+        if (tint == 0 && name.equals("set_cluster_hud")) tint = Look.fg();   // its own colour is Setup's purple
         Bitmap b = logo(c, name);
         if (b != null) { bmp.setColorFilter(null); cv.drawBitmap(b, null, r, bmp); return; }
         for (String[] l : LOGOS) if (l[0].equals(name)) name = l[3];
@@ -82,6 +84,22 @@ final class Views {
             cv.drawBitmap(b, null, r, bmp);
             bmp.setColorFilter(null);
         } else cv.drawBitmap(Art.ink(b), null, r, bmp);
+    }
+
+    /** A light bulb in the icons' line style (ccNC's artwork has none). */
+    private static void bulb(Canvas cv, RectF r, int color) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(r.width() * 0.032f);
+        p.setColor(color);
+        float u = r.width() / 100, x = r.centerX(), y = r.centerY() - 8 * u, k = 21 * u;
+        cv.drawArc(new RectF(x - k, y - k, x + k, y + k), 125, 290, false, p);
+        float dx = k * 0.574f, dy = k * 0.819f;   // the arc's ends
+        cv.drawLine(x - dx, y + dy, x - 9 * u, y + 25 * u, p);
+        cv.drawLine(x + dx, y + dy, x + 9 * u, y + 25 * u, p);
+        cv.drawLine(x - 9 * u, y + 25 * u, x + 9 * u, y + 25 * u, p);
+        cv.drawLine(x - 6 * u, y + 32 * u, x + 6 * u, y + 32 * u, p);
     }
 
     /** The theme's card: translucent fill, hairline border, rounded. */

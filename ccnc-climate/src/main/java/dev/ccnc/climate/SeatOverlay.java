@@ -120,7 +120,11 @@ final class SeatOverlay implements Climate.Source.Listener, Climate.Source.Refus
                 // (Android 8+, emulator tests only: TYPE_APPLICATION_OVERLAY, the same thing there.)
                 android.os.Build.VERSION.SDK_INT >= 26 ? 2038 : WindowManager.LayoutParams.TYPE_SYSTEM_ALERT,
                 // Not focusable: the app underneath keeps focus, and its back/keys are not taken away.
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        // Drawn by the GPU. A window added without an activity doesn't get this from the manifest on
+                        // Android 4.4: the processor redrew the whole 1920x720 popup on every touch (2026-12-23, on
+                        // the car: 264-362 ms to open, and taps lagged).
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         return lp;
@@ -246,6 +250,20 @@ final class SeatOverlay implements Climate.Source.Listener, Climate.Source.Refus
         if (vehicleState != null && source.isVehicle()) { state = vehicleState.copy(); hold.show(state); view.setState(state, true); }
     }
 
+    /** onChanged is sending the taps made before the car's first reading: from that reading, not from the screen. */
+    private boolean flush;
+
+    /**
+     * What a tap is counted from: the screen just before it (call before hold.tapped). Not the car's last reading: the
+     * car confirms a seat about 0.45 s after a tap, so a quick second tap back to the level the car last reported (off,
+     * high, off) looked like no change and was never sent.
+     */
+    private Climate.State tapBase() {
+        Climate.State b = flush ? null : hold.lastShown();
+        flush = false;
+        return b != null ? b : vehicleState;
+    }
+
     @Override public void onClimate(Climate.State s) {
         if (source.isVehicle()) {
             // Until the car's status, setpoints and seats are all in, the rest of a reading is defaults: nothing on
@@ -266,7 +284,9 @@ final class SeatOverlay implements Climate.Source.Listener, Climate.Source.Refus
             if (queued) {   // taps made while waiting for this reading: sent now, from it
                 queued = false;
                 beforeQueue = null;
+                flush = true;
                 onChanged();   // draws
+                flush = false;
                 return;
             }
             view.setState(state, true);
@@ -289,10 +309,11 @@ final class SeatOverlay implements Climate.Source.Listener, Climate.Source.Refus
                 ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
                 Log.i(TAG, "tap before the car's first reading: sent when it comes in");
             } else if (control && vehicleState != null) {
+                Climate.State base = tapBase();
                 hold.tapped(state);
                 ui.removeCallbacks(resync);
                 ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
-                datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
+                datc.sendChanges(base, state); // shown at once; the car's reading takes over once it matches
             } else {
                 if (vehicleState != null) state = vehicleState.copy();
                 dev.ccnc.common.Notice.warn(app, control ? "This car doesn't allow climate control from the head unit"

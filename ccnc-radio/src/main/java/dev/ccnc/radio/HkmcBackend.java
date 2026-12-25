@@ -79,23 +79,38 @@ final class HkmcBackend implements Radio.Backend {
         }
     };
 
+    private static final java.util.concurrent.ExecutorService IMAGES = java.util.concurrent.Executors.newSingleThreadExecutor();
+
     /** HD Radio images (the stock radio's station logos), see {@link StationArt}. Arrive on the main thread. */
     private final HDRadioListener hdListener = new HDRadioListener() {
-        @Override public void onHDRadioID3AlbumArtReceived(byte[] image, String logoFileName) {
+        @Override public void onHDRadioID3AlbumArtReceived(final byte[] image, final String logoFileName) {
             if (image == null || image.length == 0) return;
-            Bitmap b;
-            try { b = BitmapFactory.decodeByteArray(image, 0, image.length); } catch (Throwable t) { b = null; }
+            final int band = state.band, freq = state.frequency;   // the station it came with
+            IMAGES.execute(new Runnable() { @Override public void run() { hdImage(image, logoFileName, band, freq); } });
+        }
+
+        /** On the worker, one after the other: decoding and keeping the file would hold up the screen. */
+        private void hdImage(byte[] image, String logoFileName, int band, int freq) {
+            final Bitmap b;
+            Bitmap d;
+            try { d = BitmapFactory.decodeByteArray(image, 0, image.length); } catch (Throwable t) { d = null; }
+            b = d;
             Log.i(TAG, "hd image " + image.length + " bytes, logo=" + logoFileName + (b == null ? " (not decodable)" : ""));
             if (b == null) return;
-            int kind = Radio.isAm(state.band) ? Radio.KIND_AM : Radio.KIND_FM;
+            int kind = Radio.isAm(band) ? Radio.KIND_AM : Radio.KIND_FM;
             if (logoFileName != null && !logoFileName.isEmpty()) {
                 int[] kv = StationArt.parseHdName(logoFileName);
-                art.put(kv != null ? kv[0] : kind, kv != null ? kv[1] : Radio.units(state.band, state.frequency), b, image);
+                art.put(kv != null ? kv[0] : kind, kv != null ? kv[1] : Radio.units(band, freq), b, image);
+                emit();
             } else {
-                state.albumArt = b;
-                state.albumArtUnits = Radio.units(state.band, state.frequency);
+                final int units = Radio.units(band, freq);
+                ui.post(new Runnable() { @Override public void run() {
+                    if (units != Radio.units(state.band, state.frequency)) return;   // another station by now
+                    state.albumArt = b;
+                    state.albumArtUnits = units;
+                    emit();
+                } });
             }
-            emit();
         }
     };
 

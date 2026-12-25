@@ -32,6 +32,13 @@ public final class CallLogicTest {
         eq(what + ": next call", CallLogic.INCOMING, l.update(ring(), env(), 7600));
     }
 
+    /** Not before it's known / while it lasts, but it doesn't cost the call. */
+    static void waits(String what, CallLogic.Call c, CallLogic.Env e) {
+        CallLogic l = new CallLogic();
+        eq(what + ": waits", CallLogic.NONE, l.update(c, e, 0));
+        eq(what + ": then shown", CallLogic.INCOMING, l.update(ring(), env(), 600));
+    }
+
     public static void main(String[] a) {
         CallLogic l = new CallLogic();
         eq("no call", CallLogic.NONE, l.update(null, env(), 0));
@@ -62,23 +69,83 @@ public final class CallLogicTest {
 
         CallLogic.Env e;
         e = env(); e.enabled = false; latches("turned off", ring(), e);
-        e = env(); e.handsFree = false; latches("hands-free gone", ring(), e);
+        e = env(); e.handsFree = false; latches("hands-free gone", ring(), e); waits("hands-free gone", ring(), e);
         e = env(); e.projection = true; latches("CarPlay", ring(), e);
-        e = env(); e.projectionKnown = false; latches("projection unknown", ring(), e);
-        e = env(); e.camera = true; latches("camera", ring(), e);
-        e = env(); e.cameraKnown = false; latches("camera unknown", ring(), e);
+        e = env(); e.projectionKnown = false; latches("projection unknown", ring(), e); waits("projection unknown", ring(), e);
+        e = env(); e.camera = true; waits("camera", ring(), e);
+        l = new CallLogic(); l.update(ring(), env(), 0); l.update(ring(), env(), 600);
+        eq("reversing while it rings", CallLogic.NONE, l.update(ring(), e, 700));
+        eq("back after reversing", CallLogic.INCOMING, l.update(ring(), env(), 9000));
+        l.update(ring(), e, 9100);
+        eq("ends while reversing", CallLogic.NONE, l.update(null, null, 9200));
+        e = env(); e.cameraKnown = false; latches("camera unknown", ring(), e); waits("camera unknown", ring(), e);
         CallLogic.Call c = ring(); c.count = 2; latches("second call", c, env());
         c = ring(); c.tmu = 1; latches("SOS", c, env());
-        for (int s : new int[]{-1, 0, 1, 5, 6, 7, 99}) latches("state " + s, call(s, 1, NUM), env());
+        for (int s : new int[]{-1, 1, 5, 6, 7, 99}) latches("state " + s, call(s, 1, NUM), env());
         latches("911", call(3, 0, "911"), env());
         latches("112", call(2, 0, "112"), env());
         latches("outgoing without a number", call(3, 0, ""), env());
+        waits("outgoing, number not there yet", call(3, 0, ""), env());
+
+        // with the callpopup patch: at once
+        e = env(); e.popupUnder = true;
+        l = new CallLogic(); eq("patched: at once", CallLogic.INCOMING, l.update(ring(), e, 0));
+        // answered: stays up while the stock screen opens, then only over it
+        CallLogic.Env shut = env(); shut.popupUnder = true; shut.stockInCallFront = false;
+        l = new CallLogic(); l.update(ring(), shut, 0);
+        eq("answered, stock screen opening", CallLogic.ACTIVE, l.update(call(2, 1, NUM), shut, 1000));
+        eq("still opening", CallLogic.ACTIVE, l.update(call(2, 1, NUM), shut, 3900));
+        eq("open", CallLogic.ACTIVE, l.update(call(2, 1, NUM), e, 3950));
+        eq("left it", CallLogic.NONE, l.update(call(2, 1, NUM), shut, 4000));
+        eq("ended elsewhere: nothing", CallLogic.NONE, l.update(null, shut, 5000));
+        l = new CallLogic(); l.update(ring(), shut, 0); l.update(call(2, 1, NUM), shut, 1000);
+        eq("the stock screen never opened", CallLogic.NONE, l.update(call(2, 1, NUM), shut, 4000));
+        eq("opened later", CallLogic.ACTIVE, l.update(call(2, 1, NUM), e, 9000));
+        l = new CallLogic(); eq("dialled: at once", CallLogic.DIALING, l.update(call(3, 0, NUM), shut, 0));
+        eq("answered there", CallLogic.ACTIVE, l.update(call(2, 0, NUM), shut, 2000));
+        l = new CallLogic(); eq("phone came with a call, other screen", CallLogic.NONE, l.update(call(2, 1, NUM), shut, 0));
+        // the end
+        l = new CallLogic(); l.update(ring(), shut, 0);
+        eq("declined", CallLogic.ENDED, l.update(null, shut, 1000));
+        eq("stock popup closing", CallLogic.ENDED, l.update(null, shut, 2400));
+        eq("gone", CallLogic.NONE, l.update(null, shut, 2500));
+        eq("stays gone", false, l.showing());
+        l.update(ring(), shut, 3000);
+        eq("listed without a state: not the end yet", CallLogic.INCOMING, l.update(call(0, 1, NUM), shut, 3050));
+        eq("off the list: the end", CallLogic.ENDED, l.update(null, shut, 3100));
+        eq("rings again meanwhile", CallLogic.INCOMING, l.update(ring(), shut, 3200));
+        l.update(call(2, 1, NUM), e, 5000);
+        eq("hung up", CallLogic.ENDED, l.update(null, e, 6000));
+        eq("stock screen still there", CallLogic.ENDED, l.update(null, e, 9900));
+        eq("not for ever", CallLogic.NONE, l.update(null, e, 10000));
+        l.update(ring(), shut, 20000); l.handOver("closed by the driver"); l.update(ring(), shut, 20100);
+        eq("stock had it: no end screen", CallLogic.NONE, l.update(null, shut, 20200));
+        l.update(ring(), shut, 30000); l.update(null, shut, 30100); l.handOver("drawing");
+        eq("end screen failed", CallLogic.NONE, l.update(null, shut, 30200));
+        eq("next call is clean", CallLogic.INCOMING, l.update(ring(), shut, 40000));
 
         eq("same", true, CallLogic.sameNumber("+1 613-555-0100", "6135550100"));
         eq("other area code", false, CallLogic.sameNumber("4165550100", "6135550100"));
         eq("local form", true, CallLogic.sameNumber("555-0100", "6135550100"));
         eq("short", false, CallLogic.sameNumber("0100", "6135550100"));
         eq("empty", false, CallLogic.sameNumber("", ""));
+        l = new CallLogic(); l.update(ring(), env(), 0); l.update(ring(), env(), 600); l.update(call(2, 1, NUM), env(), 700);
+        eq("between two states", CallLogic.ACTIVE, l.update(call(0, 1, NUM), env(), 800));
+        eq("and on", CallLogic.ACTIVE, l.update(call(2, 1, NUM), env(), 900));
+        l.update(call(0, 0, ""), env(), 950);
+        eq("between, with nothing else filled in", CallLogic.ACTIVE, l.update(call(2, 1, NUM), env(), 980));
+        l.handOver("closed"); l.update(call(0, 1, NUM), env(), 1000);
+        eq("closed by the driver: stays closed", CallLogic.NONE, l.update(call(2, 1, NUM), env(), 1100));
+        CallLogic.Env sos = env(); sos.sos = true;
+        latches("SOS", ring(), sos);
+        l = new CallLogic(); l.update(ring(), env(), 0); l.update(ring(), env(), 600);
+        eq("no Call Ended over SOS", CallLogic.NONE, l.update(null, sos, 700));
+        eq("initials", "AE", CallLogic.initials("Alex van Example"));
+        eq("one name", "M", CallLogic.initials("mom"));
+        eq("Korean", "우", CallLogic.initials("우리집"));
+        eq("a number", "", CallLogic.initials("555-0100"));
+        eq("no name", "", CallLogic.initials(""));
+        eq("symbol first", "B", CallLogic.initials("* Bob"));
         eq("clock", "01:05", CallLogic.clock(65000));
         eq("clock h", "1:00:01", CallLogic.clock(3601000));
         System.out.println("call logic: " + (n - bad) + " passed, " + bad + " failed");

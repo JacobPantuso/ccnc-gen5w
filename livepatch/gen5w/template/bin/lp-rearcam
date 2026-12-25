@@ -10,7 +10,8 @@
 # of control images goes in only when the stock entries have the same kind, size and 9-patch layout.
 # Exit 0: written; 10: turned off, nothing fits this build, or the tool failed: left stock. This step is only looks,
 # so a failure here leaves the app stock instead of stopping ccNC's install (the record says "error").
-# Revision 2 (NEMESIS caches by this script's md5: raise it when rearcam.jar or the art changes).
+# Older camera apps (one dark image set) get the art drawn for them, the newer ones the day and night art.
+# Revision 4 (NEMESIS caches by this script's md5: raise it when rearcam.jar or the art changes).
 in="$1"; out="$2"; step=rearcam
 mark() {
     mkdir -p /data/ccnc/livepatch 2>/dev/null && chmod 755 /data/ccnc /data/ccnc/livepatch 2>/dev/null

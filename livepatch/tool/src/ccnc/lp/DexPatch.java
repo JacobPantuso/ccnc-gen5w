@@ -50,6 +50,8 @@
  *            site (EV_Service, "lunch Battery Warning Activity") becomes a broadcast with the same extras that ccNC Home
  *            answers with its own popup (see lowbattery() below), and its request that CarPlay give up the screen first
  *            becomes nops (ccNC's popup is an overlay over CarPlay).
+ *   callpopup the stock phone app's incoming-call popup (HKMC_BtPhoneContacts.odex, InCallAlert) one window type lower:
+ *            still above every app, but under ccNC's call screen. See callpopup() below.
  *   voicekey the stock voice app (HKMC_VoiceHandler.odex) no longer answers the steering wheel voice button
  *            (KEYCODE_SHORTCUT_PTT 264): ccNC Home opens ccNC Voice instead. See voicekey() below.
  *   camview  the stock camera app's surround-view screen (HKMC_RearCamera.odex, AvmMode) stays hidden in P, R and D
@@ -99,7 +101,7 @@ public final class DexPatch {
                 System.exit(d.run(a[1], false));
             }
             if (a.length != 3) {
-                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|voicekey|camview> <in> <out> | check <mode> <in>");
+                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|callpopup|voicekey|camview> <in> <out> | check <mode> <in>");
                 System.exit(2);
             }
             Apk[] apk = new Apk[1];
@@ -135,6 +137,7 @@ public final class DexPatch {
         if (mode.equals("avoff")) return avoff(write);
         if (mode.equals("usbfiles")) return usbfiles(write);
         if (mode.equals("lowbattery")) return lowbattery(write);
+        if (mode.equals("callpopup")) return callpopup(write);
         if (mode.equals("voicekey")) return voicekey(write);
         if (mode.equals("camview")) return camview(write);
         throw new Fail("unknown mode " + mode);
@@ -328,6 +331,47 @@ public final class DexPatch {
         if (!ok) throw new Fail("usbfiles: another code shape");
         if (write) for (int i = 0; i < neu.length; i++) p2(at + 2 * (site + i), neu[i]);
         say("usbfiles: popup/a.show @" + site + (write ? " -> no dialog, close step only" : " patchable"));
+        return PATCHABLE;
+    }
+
+    static final int POPUP_STOCK = 2008, POPUP_LOW = 2002;
+
+    /*
+     * The stock incoming-call popup (com.android.phone.utils InCallAlert). Its createWindow() has
+     *     const/16 vX, #2008 (TYPE_SYSTEM_DIALOG); invoke-virtual[-quick] {window, vX}, Window.setType(I)V
+     * On Gen5W's PhoneWindowManager that is layer 17, the same as ccNC's TYPE_SYSTEM_ALERT call screen, so whichever was
+     * added last is on top. The number becomes 2002 (TYPE_PHONE, layer 3): above every app, under ccNC's windows. The
+     * popup itself runs as before and is what the driver sees whenever ccNC's call screen isn't there. The app already
+     * holds SYSTEM_ALERT_WINDOW, which that type needs. The method is found by the class's log tag and that shape: the one
+     * method under com/android/phone that logs with the tag and sets that type.
+     */
+    int callpopup(boolean write) {
+        int tag = stringIdx("BluetoothInCallAlert");
+        if (tag < 0) throw new Fail("callpopup: not the stock phone app this step knows");
+        int site = -1, value = 0;
+        for (int c = 0; c < cdefN; c++) {
+            if (!typeName(u4(cdefOff + c * 32)).startsWith("Lcom/android/phone/")) continue;
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !refsString(m, tag)) continue;
+                int at = m[2] + 16, n = u4(m[2] + 12);
+                for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+                    int w = u2(at + 2 * pc);
+                    if ((w & 0xff) != 0x13 || pc + 5 > n) continue;
+                    int v = u2(at + 2 * pc + 2), x = w >> 8;
+                    if (v != POPUP_STOCK && v != POPUP_LOW) continue;
+                    int call = u2(at + 2 * pc + 4), args = u2(at + 2 * pc + 8);   // {window, vX}
+                    boolean two = (call >> 12) == 2 && x < 16 && (args >> 4 & 0xf) == x;
+                    boolean set = (call & 0xff) == 0xf8 || (call & 0xff) == 0x6e && methName(u2(at + 2 * pc + 6)).equals("setType");
+                    if (!two || !set) throw new Fail("callpopup: another code shape");
+                    if (site >= 0) throw new Fail("callpopup: the popup's type is set twice");
+                    site = at + 2 * pc + 2; value = v;
+                }
+            }
+        }
+        if (site < 0) throw new Fail("callpopup: the popup's window type isn't where it should be");
+        if (value == POPUP_LOW) return DONE;
+        if (write) p2(site, POPUP_LOW);
+        say("callpopup: InCallAlert window type " + POPUP_STOCK + (write ? " -> " + POPUP_LOW : " patchable"));
         return PATCHABLE;
     }
 

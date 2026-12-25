@@ -70,6 +70,7 @@ public final class DevMenu {
             {"climate", "Climate Buttons", "/system/app/HKMC_Climate.odex", "364fe54acec3998d06ad53c44e7056d7"},
             {"usbfiles", "USB Messages", "/system/app/HKMC_USBMusic.odex", ""},
             {"lowbattery", "Low Battery Popup", "/system/app/HKMC_TAppEV3.apk", ""},
+            {"callpopup", "Stock Call Popup", "/system/app/HKMC_BtPhoneContacts.odex", ""},
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
             {"rearcam", "Camera Screen Look", "/system/app/HKMC_RearCamera.apk", ""},
@@ -133,7 +134,7 @@ public final class DevMenu {
             panel.setOrientation(LinearLayout.VERTICAL);
             panel.setClickable(true); // taps inside don't close it
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Palette.LIGHT ? 0xF7F5F8FA : 0xF5121A23);
+            bg.setColor(Palette.or(Palette.ALERT, Palette.LIGHT ? 0xF7F5F8FA : 0xF5121A23));
             bg.setCornerRadius(24 * dp);
             bg.setStroke(Math.max(1, (int) dp), Palette.BORDER);
             panel.setBackgroundDrawable(bg);
@@ -473,7 +474,7 @@ public final class DevMenu {
             content.removeAllViews();
             heading("Exporting Logs…");
             note("Collecting the logs, removing personal information, then writing them to the USB stick. This can take "
-                    + "up to a minute.");
+                    + "up to three minutes.");
             final String[] r = new String[2];
             bg(3, new Runnable() { @Override public void run() {
                 r[1] = summary(a);
@@ -665,6 +666,14 @@ public final class DevMenu {
                     + "for f in " + LP_DIR + "/*; do [ -f \"$f\" ] && echo \"$f: $(cat \"$f\")\"; done >> \"$R/livepatch.txt\" 2>&1\n"
                     + "ls -lR " + DIR + " > \"$R/ccnc-files.txt\" 2>&1\n"
                     + "cat /data/data/dev.ccnc.home/files/startup.log > \"$R/startup-diary.txt\" 2>&1\n"
+                    // Dog Mode's own logs (dogmode.sh): they outlive a restart, the system log doesn't. The recording comes in
+                    // parts, the highest number oldest; the raw car messages make up most of it and are left out.
+                    + "cat " + DIR + "/dog/log " + DIR + "/dog/status > \"$R/dogmode.txt\" 2>/dev/null\n"
+                    + "cat " + DIR + "/dog/log.old > \"$R/dogmode-previous.txt\" 2>/dev/null\n"
+                    + "for f in .3 .2 .1 ''; do [ -f " + DIR + "/dog/logcat.txt$f ] && { grep -a -v /MicomD " + DIR + "/dog/logcat.txt$f || grep -v /MicomD " + DIR + "/dog/logcat.txt$f; }; done > \"$R/dogmode-recording.txt\" 2>/dev/null\n"
+                    // The charging screen's (chargescreen.sh), kept over restarts too.
+                    + "cat " + DIR + "/charge/log.old " + DIR + "/charge/log " + DIR + "/charge/status > \"$R/charging.txt\" 2>/dev/null\n"
+                    + "for f in charging dogmode dogmode-previous dogmode-recording; do [ -s \"$R/$f.txt\" ] || rm -f \"$R/$f.txt\"; done\n"
                     + "[ -f /data/anr/traces.txt ] && cp /data/anr/traces.txt \"$R/anr-traces.txt\"\n"
                     + "ls -l /data/tombstones > \"$R/tombstones.txt\" 2>&1\n"
                     + "chmod 777 \"$R\"; chmod 666 \"$R\"/*\n"

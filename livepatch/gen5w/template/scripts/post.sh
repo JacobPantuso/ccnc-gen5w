@@ -94,6 +94,8 @@ toast "ccNC installed. Restart the head unit to finish, then press Home and choo
 am broadcast -f 32 -n dev.ccnc.climate/.SeatKeyReceiver -a dev.ccnc.climate.WAKE >/dev/null 2>&1
 # The same for ccNC Camera: the camera button in P reaches it only as stock's REVERSE_ON broadcast (CamView ignores WAKE).
 am broadcast -f 32 -n dev.ccnc.camera/.CamView -a dev.ccnc.camera.WAKE >/dev/null 2>&1
+# And the charging screen: it starts from the switch-off broadcast and has no icon to open it with (after WAKE only the light is seen to).
+am broadcast -f 32 -n dev.ccnc.charge/.Wake -a dev.ccnc.charge.WAKE >/dev/null 2>&1
 # The restart: inside a NEMESIS job (1.17+: a queue job or a direct `nemesis install`) `nemesis reboot` only asks, and
 # once the job and the queue are done NEMESIS counts down (Restart Now / Later). Run by hand, outside NEMESIS, it would
 # restart at once, so then only Home asks. Home waits while the request is there (/data/nemesis/queue/reboot.req) and

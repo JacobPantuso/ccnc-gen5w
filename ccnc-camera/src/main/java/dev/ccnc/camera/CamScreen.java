@@ -831,6 +831,7 @@ final class CamScreen extends ContextWrapper {
     private void togglePanel() {
         boolean open = panel.getVisibility() == View.VISIBLE;
         panel.setVisibility(open ? View.GONE : View.VISIBLE);
+        if (!open) dev.ccnc.common.Themes.apply(this);   // the kept window was built with an older theme: the slider reads the Palette as it draws
         if (!open) { int v = brightness(); slider.set(v); sliderValue.setText(signed(v)); }
         menu.setVisibility(View.GONE);
         refresh();

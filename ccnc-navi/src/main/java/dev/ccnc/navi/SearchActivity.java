@@ -144,9 +144,11 @@ public final class SearchActivity extends Activity {
         super.onResume();
         try { registerReceiver(gps, new IntentFilter(StockNavi.GPS)); } catch (Throwable t) { Log.w(StockNavi.TAG, "gps: " + t); }
         rebuild(); // the DestinationReceiver may have added a recent meanwhile
+        CarPlaces.refresh(this, new Runnable() { @Override public void run() { rebuild(); } });
     }
 
     @Override protected void onPause() {
+        CarPlaces.quiet();
         try { unregisterReceiver(gps); } catch (IllegalArgumentException ignored) {}
         super.onPause();
     }

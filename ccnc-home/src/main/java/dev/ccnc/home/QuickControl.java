@@ -540,7 +540,7 @@ final class QuickControl {
             float k = k(), x = b.centerX(), y = b.centerY(), a = 9 * k;
             fill.setColor(Palette.ACCENT);
             c.drawOval(b, fill);
-            strokeIcon(0xFFFFFFFF, 2.5f * k);
+            strokeIcon(Palette.on(Palette.ACCENT), 2.5f * k);
             c.drawLine(x - a, y + a, x + a, y - a, icon);
             path.reset();   // arrow heads at both ends of the diagonal
             path.moveTo(x + a - 7 * k, y - a); path.lineTo(x + a, y - a); path.lineTo(x + a, y - a + 7 * k);
@@ -560,7 +560,7 @@ final class QuickControl {
             RectF p = panelR();
             shadow.setShader(new android.graphics.LinearGradient(0, p.bottom - 6 * k, 0, p.bottom + 26 * k, 0x66000000, 0x00000000, Shader.TileMode.CLAMP));
             c.drawRect(p.left + 20 * k, p.bottom - 6 * k, p.right - 20 * k, p.bottom + 26 * k, shadow);
-            fill.setColor(light() ? 0xFFEEF2F6 : 0xFF141B23);
+            fill.setColor(Palette.or(Palette.ALERT, light() ? 0xFFEEF2F6 : 0xFF141B23));
             c.drawRoundRect(p, 28 * k, 28 * k, fill);
             if (frameT0 != 0) { Log.i(TAG, "GPU drawing " + c.isHardwareAccelerated()); Log.i(TAG, "first frame " + (android.os.SystemClock.uptimeMillis() - frameT0) + " ms after the swipe began"); frameT0 = 0; }
             stroke.setStrokeWidth(Math.max(1, k));
@@ -588,7 +588,7 @@ final class QuickControl {
                 RectF d = done();
                 fill.setColor(Palette.ACCENT);
                 c.drawRoundRect(d, 25 * k, 25 * k, fill);
-                label(c, "Done", d.centerX(), d.centerY() + 10 * k, 26, 0xFFFFFFFF, Paint.Align.CENTER, d.width() - 16 * k);
+                label(c, "Done", d.centerX(), d.centerY() + 10 * k, 26, Palette.on(Palette.ACCENT), Paint.Align.CENTER, d.width() - 16 * k);
             } else {
                 pencilIcon(c, pencil().centerX(), pencil().centerY(), 13 * k);
                 gearIcon(c, gear().centerX(), gear().centerY(), 15 * k);
@@ -612,7 +612,7 @@ final class QuickControl {
                     stroke.setColor(Palette.alpha(Palette.ACCENT, 0xAA)); stroke.setStrokeWidth(2 * k);
                     c.drawRoundRect(t, 12 * k, 12 * k, stroke);
                     RectF b = badge(t);
-                    fill.setColor(light() ? 0xFFFFFFFF : 0xFF2A333D);
+                    fill.setColor(light() ? 0xFFFFFFFF : Palette.ALERT != 0 ? Palette.lift(Palette.ALERT) : 0xFF2A333D);
                     c.drawOval(b, fill);
                     strokeIcon(ink(), 3 * k);
                     c.drawLine(b.centerX() - 8 * k, b.centerY(), b.centerX() + 8 * k, b.centerY(), icon);
@@ -682,7 +682,7 @@ final class QuickControl {
                 RectF b = btn(t);
                 fill.setColor(auto ? Palette.ACCENT : ctlFill());
                 c.drawRoundRect(b, 10 * k, 10 * k, fill);
-                label(c, "Auto", b.centerX(), b.centerY() + 10 * k, 26, auto ? 0xFFFFFFFF : ink(), Paint.Align.CENTER, b.width() - 8 * k);
+                label(c, "Auto", b.centerX(), b.centerY() + 10 * k, 26, auto ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.CENTER, b.width() - 8 * k);
                 slider(c, bar(t), loaded ? (bright - brightMin) / (float) Math.max(1, 100 - brightMin) : 0.5f, 0);
             } else if (W_GUIDE.equals(w)) {
                 control(c, btn(t), navi == 0, 1);
@@ -774,7 +774,7 @@ final class QuickControl {
             boolean solid = st != QuickBattery.QUEUED;
             fill.setColor(solid ? Palette.ACCENT : ctlFill());
             c.drawRoundRect(chip, chip.height() / 2f, chip.height() / 2f, fill);
-            label(c, act, chip.centerX(), chip.centerY() + 9 * k, 24, solid ? 0xFFFFFFFF : ink(), Paint.Align.CENTER, chip.width() - 12 * k);
+            label(c, act, chip.centerX(), chip.centerY() + 9 * k, 24, solid ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.CENTER, chip.width() - 12 * k);
         }
 
         // ---- Ambient Light: Small (the colour; a tap steps to the next), Medium (a row of swatches), Large (swatches
@@ -811,7 +811,7 @@ final class QuickControl {
                 swatch(c, b.left + 10 * k + sr, b.centerY(), sr, o.swatch, false);
                 float tx = b.left + 22 * k + 2 * sr;
                 label(c, TextUtils.ellipsize(o.text, textPaint(22), b.right - 12 * k - tx, TextUtils.TruncateAt.END).toString(),
-                        tx, b.centerY() + 8 * k, 22, on ? 0xFFFFFFFF : ink(), Paint.Align.LEFT);
+                        tx, b.centerY() + 8 * k, 22, on ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.LEFT);
             }
         }
 
@@ -886,10 +886,10 @@ final class QuickControl {
                     x, ty + (r == 1 ? 26 : 34) * k, as, Palette.SUBTEXT, Paint.Align.LEFT);
             if (r == 4 && np != null && np.duration > 0 && np.position >= 0) {   // progress
                 RectF bar = new RectF(t.left + 18 * k, t.top + 284 * k, t.right - 18 * k, t.top + 290 * k);
-                fill.setColor(ctlFill());
+                fill.setColor(Palette.or(Palette.SLIDER_TRACK, ctlFill()));
                 c.drawRoundRect(bar, 3 * k, 3 * k, fill);
                 float f = Math.max(0f, Math.min(1f, np.position / (float) np.duration));
-                fill.setColor(Palette.ACCENT);
+                fill.setColor(Palette.or(Palette.SLIDER, Palette.ACCENT));
                 c.drawRoundRect(new RectF(bar.left, bar.top, bar.left + bar.width() * f, bar.bottom), 3 * k, 3 * k, fill);
             }
             for (int i = 0; i < 3; i++) {
@@ -1022,7 +1022,7 @@ final class QuickControl {
                 RectF b = new RectF(t.left + 22 * k + i * (cw + gap), cy, t.left + 22 * k + i * (cw + gap) + cw, cy + 62 * k);
                 fill.setColor(on[i] ? Palette.ACCENT : ctlFill());
                 c.drawRoundRect(b, 31 * k, 31 * k, fill);
-                label(c, chips[i], b.centerX(), b.centerY() + 9 * k, 24, on[i] ? 0xFFFFFFFF : ink(), Paint.Align.CENTER, b.width() - 16 * k);
+                label(c, chips[i], b.centerX(), b.centerY() + 9 * k, 24, on[i] ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.CENTER, b.width() - 16 * k);
             }
         }
 
@@ -1075,7 +1075,7 @@ final class QuickControl {
             float k = k();
             fill.setColor(muted ? Palette.ACCENT : ctlFill());
             c.drawRoundRect(b, 10 * k, 10 * k, fill);
-            int col = muted ? 0xFFFFFFFF : ink();
+            int col = muted ? Palette.on(Palette.ACCENT) : ink();
             if (kind == 1) voiceIcon(c, b.centerX(), b.centerY(), 13 * k, col); else bellIcon(c, b.centerX(), b.centerY(), 13 * k, col);
             if (muted) {
                 strokeIcon(col, 3 * k);
@@ -1086,12 +1086,13 @@ final class QuickControl {
         private void slider(Canvas c, RectF s, float f, int kind) {
             float k = k();
             f = f < 0 ? 0 : f > 1 ? 1 : f;
-            fill.setColor(ctlFill());
+            fill.setColor(Palette.or(Palette.SLIDER_TRACK, ctlFill()));
             c.drawRoundRect(s, 10 * k, 10 * k, fill);
             float fw = 70 * k + (s.width() - 70 * k) * f;
-            fill.setColor(light() ? Palette.alpha(Palette.ACCENT, 0xCC) : 0x40FFFFFF);
+            int own = Palette.SLIDER != 0 ? Palette.SLIDER : Palette.SLIDER_TRACK != 0 ? Palette.ACCENT : 0;   // ccNC's faint fill needs its own groove
+            fill.setColor(Palette.or(own, light() ? Palette.alpha(Palette.ACCENT, 0xCC) : 0x40FFFFFF));
             c.drawRoundRect(new RectF(s.left, s.top, s.left + fw, s.bottom), 10 * k, 10 * k, fill);
-            int col = light() ? 0xFFFFFFFF : ink();
+            int col = own != 0 ? Palette.on(own) : light() ? 0xFFFFFFFF : ink();
             if (kind == 0) sunIcon(c, s.left + 34 * k, s.centerY(), 11 * k, col);
             else speakerIcon(c, s.left + 34 * k, s.centerY(), 11 * k, col);
         }

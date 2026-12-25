@@ -4,6 +4,7 @@ import android.content.Context;
 import android.util.Log;
 
 
+import dev.ccnc.common.StarKey;
 import dev.ccnc.settings.api.Category;
 import dev.ccnc.settings.api.Fn;
 import dev.ccnc.settings.api.Page;
@@ -28,7 +29,10 @@ import dev.ccnc.settings.api.Section;
  *   else usedKeySwap()          VOL/TUNE Knob                            -> native
  *   isSupportClimateHaptic(ctx) Climate Touchscreen: Haptic Intensity    -> NOT PORTED (the stock check registers a DATC
  *                               listener whose callbacks would run in our process); no tab
- * The Custom Button function lists are the stock functions whose label exists in this firmware, minus the ones that
+ * Both Custom Button lists start with the ccNC apps (dev.ccnc.common.StarKey; ccNC Home opens the app on a press). The
+ * stock Custom Button page doesn't know those and sets the button back to None when it opens; ccNC Home keeps a held star
+ * button from opening it (StarKeyReceiver).
+ * The rest of the Custom Button function lists are the stock functions whose label exists in this firmware, minus the ones that
  * need hardware this page cannot check (DMB, HD/SXM data, N mode, Qibla ...): choosing one only tells the framework
  * which shortcut broadcast the button sends. The stock app also logs the change to VCRM and up-syncs it to the user
  * profile; that part is not done here. Writes: not tested on car.
@@ -57,9 +61,9 @@ public final class ButtonSection extends Section {
             String t;
             if (swrcKey) t = s.is(U, "usedMyData") ? c.word(5001, null) : c.word(5093, null);
             else t = s.str("custom_button_setting");
-            customTab(c, s, t, "persist.sys.key.custom", false);
+            customTab(c, s, t, StarKey.HEAD_PROP, false);
         }
-        if (swrcKey) customTab(c, s, c.word(5031, null), "persist.sys.key.swrccustom", true);
+        if (swrcKey) customTab(c, s, c.word(5031, null), StarKey.WHEEL_PROP, true);
         if (s.is(U, "usedModeButton")) modeButton(c, s);
         if (s.is(U, "usedSwrcUpDnBtn")) swrcUpDn(c, s);
         if (s.is(U, "checkedRRCMenu")) rearLock(c, x, s);
@@ -224,19 +228,21 @@ public final class ButtonSection extends Section {
      */
     private static void customTab(Category c, final ButtonSectionStock s, final String title, final String prop, final boolean swrc) {
         if (title == null) return;
+        if (swrc) wheelTab = title; else headTab = title;
         final Context x = c.context();
         final java.util.List<String> actions = new java.util.ArrayList<String>(), labels = new java.util.ArrayList<String>();
         boolean ev = dev.ccnc.settings.api.Car.pkg(x, "com.hkmc.daudio.app.ev3") != null;
+        for (String[] a : StarKey.list(x)) { actions.add(a[0]); labels.add(a[1]); }
         for (String[] e : ACTIONS) {
             if (SKIP.contains(e[1]) || !swrc && SWRC_ONLY.contains(e[1])) continue;
             if (e[1].equals("custom_button_setting_ev") && !ev) continue;
             if (e[1].equals("custom_button_setting_wifi") && !x.getPackageManager().hasSystemFeature("com.hkmc.software.wifihotspot")) continue;
             String l = s.str(e[1]);
             if (l == null || labels.contains(l)) continue;
-            actions.add(e[0]); labels.add(l);
+            actions.add(swrc && e[0].equals(StarKey.HEAD_NONE) ? StarKey.WHEEL_NONE : e[0]); labels.add(l);
         }
         // The function set now, if it is one this list leaves out: shown so the page never misreports the button.
-        String cur = ButtonSectionStock.prop(prop);
+        String cur = current(prop, swrc);
         if (cur.length() > 0 && !actions.contains(cur)) {
             for (String[] e : ACTIONS) if (e[0].equals(cur)) { String l = s.str(e[1]); if (l != null) { actions.add(0, cur); labels.add(0, l); } }
         }
@@ -245,12 +251,12 @@ public final class ButtonSection extends Section {
         c.tab(title, new Fn.Build() {
             @Override public void build(final Page p) {
                 p.radios(ls, new Fn.Int() {
-                    @Override public int get() { return actions.indexOf(ButtonSectionStock.prop(prop)); }
+                    @Override public int get() { return actions.indexOf(current(prop, swrc)); }
                 }, new Fn.SetInt() {
                     @Override public void set(int v) {
                         if (v < 0 || v >= actions.size()) return;
                         Object mm = modeManager(x);
-                        if (swrc) dev.ccnc.settings.api.Car.call(mm, "setKey", new Class<?>[] { int.class, String.class }, 5, actions.get(v));
+                        if (swrc) dev.ccnc.settings.api.Car.call(mm, "setKey", new Class<?>[] { int.class, String.class }, StarKey.WHEEL_KEY, actions.get(v));
                         else dev.ccnc.settings.api.Car.call(mm, "setCustomKey", new Class<?>[] { String.class }, actions.get(v));
                         // the service writes the property asynchronously: read it back shortly after
                         new android.os.Handler().postDelayed(new Runnable() { @Override public void run() { p.host().refresh(); } }, 500);
@@ -258,6 +264,18 @@ public final class ButtonSection extends Section {
                 });
             }
         });
+    }
+
+    private static volatile String headTab, wheelTab;
+
+    /** The title of a star button's tab as last built, or null. */
+    public static String starTab(boolean wheel) { return wheel ? wheelTab : headTab; }
+
+    /** The button's action. Never set is None; so is the head unit's None on the wheel's button, as ccNC Setup saved it before 2.1.2. */
+    private static String current(String prop, boolean swrc) {
+        String v = ButtonSectionStock.prop(prop);
+        if (v == null || v.isEmpty() || v.equals(StarKey.HEAD_NONE)) return swrc ? StarKey.WHEEL_NONE : StarKey.HEAD_NONE;
+        return v;
     }
 
     /** VOL/TUNE Knob: stock KeySwap 0 = normal, 1 = swapped ("Swap"); set() also asks ModeManager.reqKnobKeySwap. */

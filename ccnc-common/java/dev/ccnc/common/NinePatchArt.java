@@ -41,8 +41,28 @@ public final class NinePatchArt {
         }
     }
 
+    /** A parsed ".9": the picture without its border, the stretch data and the padding. */
+    private static final class Parsed {
+        final Bitmap inner; final byte[] chunk; final Rect pad;
+        Parsed(Bitmap b, byte[] k, Rect p) { inner = b; chunk = k; pad = p; }
+    }
+
+    /** Kept for good, like the plain pictures: these are ccNC's own files, the same in every theme. */
+    private static final Map<String, Parsed> parsed = new HashMap<String, Parsed>();
+
     /** A fresh drawable for "<name>.9" (a new instance each call: drawables hold state). Null if absent. */
     public static Drawable patch(Context c, String name) {
+        try {
+            Parsed p = parse(c, name);
+            return p == null ? null : new NinePatchDrawable(c.getResources(), p.inner, p.chunk, new Rect(p.pad), name);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static synchronized Parsed parse(Context c, String name) {
+        Parsed have = parsed.get(name);
+        if (have != null) return have;
         try {
             Bitmap raw = bitmap(c, name);
             if (raw == null) return null;
@@ -71,7 +91,10 @@ public final class NinePatchArt {
             for (int v : xd) bb.putInt(v);
             for (int v : yd) bb.putInt(v);
             for (int i = 0; i < colors; i++) bb.putInt(1); // NO_COLOR
-            return new NinePatchDrawable(c.getResources(), inner, bb.array(), new Rect(pad[0], pad[2], pad[1], pad[3]), name);
+            have = new Parsed(inner, bb.array(), new Rect(pad[0], pad[2], pad[1], pad[3]));
+            parsed.put(name, have);
+            bmp.remove(name);   // the copy with the border has done its work
+            return have;
         } catch (Throwable t) {
             return null;
         }

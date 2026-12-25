@@ -17,6 +17,8 @@
     <uses-permission android:name="com.hkmc.permission.READ_MODE" />
     <uses-permission android:name="com.hkmc.permission.WRITE_MODE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- AutoDst: the car's daylight saving setting. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- Commands to ccNC Climate, Setup and Navigation: only apps signed with ccNC's key can send them (declared in
          each ccNC app that uses it, so the install order doesn't matter). -->
     <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />

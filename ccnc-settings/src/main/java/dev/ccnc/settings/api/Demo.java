@@ -129,7 +129,6 @@ public final class Demo {
         // General (GeneralStock)
         DEFAULTS.put("gen.gps", Boolean.TRUE);
         DEFAULTS.put("gen.24h", Boolean.FALSE);
-        DEFAULTS.put("gen.dst", Boolean.FALSE);
         DEFAULTS.put("gen.media_noti", 1);
         DEFAULTS.put("unit.DistanceSpeedUnit", 0);   // as the car reports: 0 km
         DEFAULTS.put("unit.TemperatureUnit", 0);     // 0 C (demo gd 0)
@@ -264,7 +263,11 @@ public final class Demo {
                     if (m.equals("setFadeBalance")) { put(k("snd5"), a[0]); put(k("snd6"), a[1]); return null; }
                 }
                 if ("HEVManager".equals(simple)) {
-                    if (m.equals("getHEVStatus")) return Integer.valueOf(Demo.getInt(k("st" + ((Number) a[0]).intValue()), -1));
+                    if (m.equals("getHEVStatus")) {
+                        int f = ((Number) a[0]).intValue();
+                        return Integer.valueOf(Demo.getInt(k("st" + f), f == 0x50 ? 1 : -1));   // Utility Mode: on this car, off
+                    }
+                    if (m.equals("setUtilModeSet")) { put(k("st80"), a[0]); return null; }
                     if (m.equals("setTargetSOCext")) {   // (AC, DC, GPS, Winter) in 0.5 % units, 255 = unchanged
                         int ac = ((Number) a[0]).intValue(), dc = ((Number) a[1]).intValue();
                         if (ac != 255) put(k("st34"), ac);

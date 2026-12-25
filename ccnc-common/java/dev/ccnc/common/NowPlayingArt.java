@@ -29,7 +29,8 @@ public final class NowPlayingArt {
     public static final String[] ACTIONS = {"com.hkmc.audio.usb.widgetupdate", "com.hkmc.audio.btaudio.widgetupdate",
             "com.hkmc.radio.widgetupdate", "com.hkmc.radio.dab.widgetupdate", "com.hkmc.sxmradio.widgetupdate",
             "com.hkmc.dipoaudio.widgetupdate", "com.hkmc.gpmaudio.widgetupdate", "com.hkmc.audio.mymusic.widgetupdate",
-            "com.hkmc.audio.audiocd.widgetupdate", "com.hkmc.audio.mp3cd.widgetupdate", "com.hkmc.audio.ipod.widgetupdate"};
+            "com.hkmc.audio.audiocd.widgetupdate", "com.hkmc.audio.mp3cd.widgetupdate", "com.hkmc.audio.ipod.widgetupdate",
+            "com.hkmc.melon_music.widgetupdate", "com.hkmc.genie_music.widgetupdate"};
     /** A cover that came this shortly before a new title belongs to the new track (the order isn't fixed). */
     private static final long GRACE_MS = 3000;
 

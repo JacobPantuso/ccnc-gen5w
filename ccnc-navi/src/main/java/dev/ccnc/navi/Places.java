@@ -12,7 +12,8 @@ import java.util.List;
 
 /**
  * ccNC Navigation's own saved places: recents, favourites, home and work. The stock engine keeps its own lists in an
- * encrypted database no other app can open (see private/navi/STOCK-NAVI.md), so ccNC keeps these itself. Recents are
+ * encrypted database no other app can open (see private/navi/STOCK-NAVI.md), so ccNC keeps these itself. Its Home, Work
+ * and favourites are copied in through NEMESIS root ({@link CarPlaces}). Recents are
  * filled from every route ccNC starts and from the engine's DestinationInfo broadcast (voice, phone and stock-set
  * destinations too).
  */
@@ -78,6 +79,47 @@ final class Places {
         save(c, FAV, w);
         return true;
     }
+
+    /**
+     * The stock navigation's saved places. Each is taken once: Home and Work when ccNC has none, or still has the one it
+     * took before (so a new Home in the stock app follows); a favourite when it hasn't been taken yet. So what the
+     * driver cleared or replaced here doesn't come back. Returns true when something changed.
+     */
+    static synchronized boolean fromCar(Context c, List<CarRows.Row> rows) {
+        boolean any = false;
+        java.util.Set<String> taken = new java.util.HashSet<String>(prefs(c).getStringSet(CAR_FAVS, new java.util.HashSet<String>()));
+        List<Place> favs = list(c, FAV);
+        int before = taken.size(), had = favs.size();
+        boolean home = false, work = false;
+        for (CarRows.Row r : rows) {
+            Place p = new Place(r.name, r.address, r.lat, r.lon);
+            if (!p.valid()) continue;
+            if (r.type == CarRows.HOME) { if (!home) any |= follow(c, HOME, CAR_HOME, p); home = true; continue; }
+            if (r.type == CarRows.WORK) { if (!work) any |= follow(c, WORK, CAR_WORK, p); work = true; continue; }
+            if (favs.size() >= MAX_FAVORITES || !taken.add(spot(p))) continue;
+            boolean dup = false;
+            for (Place f : favs) if (f.near(p)) dup = true;
+            if (!dup) { p.when = System.currentTimeMillis(); favs.add(p); }
+        }
+        if (favs.size() != had) { save(c, FAV, favs); any = true; }
+        if (taken.size() != before) prefs(c).edit().putStringSet(CAR_FAVS, taken).apply();
+        return any;
+    }
+
+    private static final String CAR_FAVS = "car_favorites", CAR_HOME = "car_home", CAR_WORK = "car_work";
+
+    private static boolean follow(Context c, String key, String carKey, Place p) {
+        String was = prefs(c).getString(carKey, null), now = spot(p);
+        if (now.equals(was)) return false;
+        Place mine = one(c, key);
+        prefs(c).edit().putString(carKey, now).apply();
+        if (mine != null && !spot(mine).equals(was)) return false;   // the driver's own
+        putOne(c, key, p);
+        return true;
+    }
+
+    /** A position to about 10 m. */
+    private static String spot(Place p) { return String.format(java.util.Locale.US, "%.4f,%.4f", p.lat, p.lon); }
 
     private static List<Place> without(List<Place> l, Place p) {
         List<Place> out = new ArrayList<Place>();

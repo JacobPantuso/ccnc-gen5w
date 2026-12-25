@@ -11,13 +11,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.text.TextPaint;
 import android.text.TextUtils;
-import android.text.format.DateFormat;
 import android.view.MotionEvent;
 import android.view.View;
 
-import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.Date;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -145,10 +142,13 @@ final class WelcomePage extends View {
 
     /** The track the connected phone is playing, or title == null for none; {@code playing}: not paused. */
     void setNowPlaying(String title, String artist, Bitmap art, boolean playing) {
+        boolean on = title != null && playing;
+        // The feed repeats itself as the song plays (its position): redrawn only when what a card shows changed.
+        if (art == npArt && on == npPlaying && TextUtils.equals(title, npTitle) && TextUtils.equals(artist, npArtist)) return;
         if (art != npArt) { npArt = art; npShader = null; }
         npTitle = title;
         npArtist = artist;
-        npPlaying = title != null && playing;
+        npPlaying = on;
         changed();
     }
 
@@ -222,10 +222,13 @@ final class WelcomePage extends View {
 
     private static String nz(String s) { return s == null ? "" : s; }
 
+    private static final Pattern OWNER = Pattern.compile("^\\s*([\\p{L}][\\p{L}\\-]{0,20})['’]s\\b");
+    private final dev.ccnc.common.ClockText clockText = new dev.ccnc.common.ClockText();
+
     /** "Jacob's iPhone" → "Jacob"; null when the name doesn't say whose it is. */
     static String owner(String phone) {
         if (phone == null) return null;
-        Matcher m = Pattern.compile("^\\s*([\\p{L}][\\p{L}\\-]{0,20})['’]s\\b").matcher(phone);
+        Matcher m = OWNER.matcher(phone);
         return m.find() ? m.group(1) : null;
     }
 
@@ -288,8 +291,7 @@ final class WelcomePage extends View {
 
         // Left: greeting, clock, date.
         float leftW = boxes[0].left - side - 24f * dp;
-        Date now = new Date();
-        Locale loc = Locale.getDefault();
+        clockText.update(getContext());
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         String g = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
         String who = driver != null ? driver : owner(phoneName);
@@ -298,11 +300,10 @@ final class WelcomePage extends View {
         fit(greet, g, leftW);
         c.drawText(TextUtils.ellipsize(g, greet, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.22f, greet);
 
-        boolean h24 = DateFormat.is24HourFormat(getContext());
-        String tm = new SimpleDateFormat(h24 ? "H:mm" : "h:mm", loc).format(now);
+        String tm = clockText.time;
         clock.setTextSize(Math.min(132f * dp, h * 0.42f));
         float clockBase = h * 0.66f;
-        String ap = h24 ? null : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
+        String ap = clockText.ampm.isEmpty() ? null : clockText.ampm;
         if (ap != null) ampm.setTextSize(26f * dp);
         // The clock (and AM/PM) stays left of the cards: on the 8" screen the column is narrower than the
         // full-size clock, so the time is drawn smaller there. On the 10.25" screen it always fits as it is.
@@ -312,7 +313,7 @@ final class WelcomePage extends View {
         c.drawText(tm, side - 4f * dp, clockBase, clock);
         if (ap != null) c.drawText(ap, side + clock.measureText(tm) + 8f * dp, clockBase, ampm);
         date.setTextSize(24f * dp);
-        String d = new SimpleDateFormat("EEEE, MMMM d", loc).format(now);
+        String d = clockText.longDate();
         c.drawText(TextUtils.ellipsize(d, date, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.82f, date);
 
         for (int i = 0; i < 2; i++) drawCard(c, boxes[i], shown(i), i, pressed == i + 1);

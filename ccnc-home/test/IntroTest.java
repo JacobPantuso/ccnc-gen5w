@@ -22,6 +22,16 @@ public final class IntroTest {
         eq(Intro.NONE, Intro.decide(true, true, 0, false, true, "2.0.9", null), "install running / NEMESIS will ask: nothing");
         eq(Intro.NONE, Intro.decide(true, false, 0, false, false, "2.0.8", null), "mid-update, old version: no What's New");
 
+        // The feature cards
+        eq(6, Highlights.of("2.1.2", true).size(), "EV: six cards");
+        eq(6, Highlights.of("2.1.2.1", false).size(), "not an EV, a fix of the release: six cards");
+        eq("Dog Mode", Highlights.of("2.1.2", true).get(0).title, "EV: Dog Mode first");
+        boolean ev = false;
+        for (Highlights h : Highlights.of("2.1.2", false)) ev |= h.ev;
+        eq(false, ev, "not an EV: no EV features");
+        for (String v : new String[]{"2.1.3", "2.1.20", "2.1.1.4", "3.0", null}) eq(0, Highlights.of(v, true).size(), "no cards for " + v);
+        eq(true, dev.ccnc.common.Qr.encode(Intro.COFFEE) != null, "the coffee link fits a QR code");
+
         if (bad > 0) { System.out.println(bad + " failed"); System.exit(1); }
     }
 }

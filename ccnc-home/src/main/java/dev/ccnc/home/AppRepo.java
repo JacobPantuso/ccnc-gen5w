@@ -50,6 +50,9 @@ final class AppRepo {
             this.appIcon = appIcon;
         }
 
+        /** Shows the Experimental chip. */
+        boolean experimental() { return key().startsWith(DOG_PKG + "/"); }
+
         String key() { return component.flattenToShortString(); }
     }
 
@@ -109,9 +112,9 @@ final class AppRepo {
             // ccNC Plug-in Hybrid is installed on every car but only shown on a PHEV: one whose firmware has the
             // stock PHEV app (com.hkmc.daudio.app.phev2; EV and other firmwares don't carry it).
             if (PHEV_PKG.equals(pkg) && !installed(STOCK_PHEV_PKG)) continue;
-            // ccNC EV likewise only on an EV: one whose firmware has the stock EV app (EV3). A PHEV, hybrid or
+            // ccNC EV and Dog Mode likewise only on an EV: one whose firmware has the stock EV app (EV3). A PHEV, hybrid or
             // gasoline car doesn't, and showed both EV and Plug-in Hybrid, or an EV app with nothing to show.
-            if (EV_PKG.equals(pkg) && !installed(STOCK_EV_PKG)) continue;
+            if ((EV_PKG.equals(pkg) || DOG_PKG.equals(pkg)) && !installed(STOCK_EV_PKG)) continue;
             // Only the projection that's connected (both if the mode service can't be read).
             if (!proj.shows(pkg)) continue;
             if (!withHidden && hidden.contains(key)) continue;
@@ -386,7 +389,7 @@ final class AppRepo {
     }
 
     static final String PHEV_PKG = "dev.ccnc.phev", STOCK_PHEV_PKG = "com.hkmc.daudio.app.phev2";
-    static final String EV_PKG = "dev.ccnc.ev", STOCK_EV_PKG = "com.hkmc.daudio.app.ev3";
+    static final String EV_PKG = "dev.ccnc.ev", STOCK_EV_PKG = "com.hkmc.daudio.app.ev3", DOG_PKG = "dev.ccnc.dog";
 
     private boolean installed(String pkg) {
         try { ctx.getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Exception e) { return false; }

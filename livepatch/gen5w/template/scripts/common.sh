@@ -4,7 +4,7 @@ export PATH=/data/nemesis/bin:/sbin:/vendor/bin:/system/sbin:/system/bin:/system
 umask 022
 ID=ccnc.gen5w
 # file:package, Home last (it's the one people open first)
-APPS="settings:dev.ccnc.settings climate:dev.ccnc.climate media:dev.ccnc.media weather:dev.ccnc.weather phone:dev.ccnc.phone radio:dev.ccnc.radio voicememo:dev.ccnc.voicememo profile:dev.ccnc.profile ev:dev.ccnc.ev phev:dev.ccnc.phev navi:dev.ccnc.navi storage:dev.ccnc.storage camera:dev.ccnc.camera automation:dev.ccnc.automation home:dev.ccnc.home"
+APPS="settings:dev.ccnc.settings climate:dev.ccnc.climate media:dev.ccnc.media weather:dev.ccnc.weather phone:dev.ccnc.phone radio:dev.ccnc.radio voicememo:dev.ccnc.voicememo profile:dev.ccnc.profile ev:dev.ccnc.ev phev:dev.ccnc.phev navi:dev.ccnc.navi storage:dev.ccnc.storage camera:dev.ccnc.camera automation:dev.ccnc.automation dog:dev.ccnc.dog charge:dev.ccnc.charge home:dev.ccnc.home"
 LISTENER=dev.ccnc.home/dev.ccnc.home.MediaNotificationBlocker
 # Files LivePatch changes that HMG-API's hook map checks by md5: HMG-API takes /data/hmgapi/stock/<path> as the
 # stock file, so its hooks stay on. Our copies are recorded in $HS_MARKS (md5 per file) so uninstall removes only ours.
@@ -85,7 +85,7 @@ data_kb() {
 # file stock; kept over updates, removed with the rest of /data/ccnc on uninstall.
 LP_OFF=$CCNC_DIR/lp-off
 # step:target, for the developer menu's records
-STEPS="volume:/system/framework/automotive-service.odex sideosd:/system/app/RightScreenHome.odex climate:/system/app/HKMC_Climate.odex usbfiles:/system/app/HKMC_USBMusic.odex lowbattery:/system/app/HKMC_TAppEV3.apk consent:/system/priv-app/SystemUI.odex welcome:/system/app/WelcomeGoodbye.apk rearcam:/system/app/HKMC_RearCamera.apk valet:/system/app/HKMC_TAppVRM.apk"
+STEPS="volume:/system/framework/automotive-service.odex sideosd:/system/app/RightScreenHome.odex climate:/system/app/HKMC_Climate.odex usbfiles:/system/app/HKMC_USBMusic.odex lowbattery:/system/app/HKMC_TAppEV3.apk callpopup:/system/app/HKMC_BtPhoneContacts.odex consent:/system/priv-app/SystemUI.odex welcome:/system/app/WelcomeGoodbye.apk rearcam:/system/app/HKMC_RearCamera.apk valet:/system/app/HKMC_TAppVRM.apk"
 # The start-up screen step. HMG-API's maps don't list SystemUI.odex (hmgapi-src, CEEV.CAN 250818); should a map on
 # this unit list it, post.sh keeps a stock copy for it like for $HMG_FILES.
 CONSENT_FILE=/system/priv-app/SystemUI.odex

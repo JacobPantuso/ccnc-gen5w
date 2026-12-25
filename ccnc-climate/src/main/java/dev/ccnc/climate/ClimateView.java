@@ -158,6 +158,7 @@ final class ClimateView extends View {
                 Hit h = down;
                 down = null;
                 invalidate();
+                if (h != null && h.change && h.box.contains(x, y)) tapAt = e.getEventTime();
                 if (h != null && h.box.contains(x, y)) { h.run.run(); if (h.change) cb.onChanged(); else invalidate(); s.autoCycle = false; }
                 return true;
             case MotionEvent.ACTION_CANCEL:
@@ -333,7 +334,13 @@ final class ClimateView extends View {
         drawPress(c);
         Runnable r = afterDraw;
         if (r != null) { afterDraw = null; post(r); }
+        if (tapAt != 0) { final long t = tapAt; tapAt = 0; post(new Runnable() { @Override public void run() {
+            android.util.Log.i("ccncClimate", "tap on screen after " + (android.os.SystemClock.uptimeMillis() - t) + " ms, gpu=" + isHardwareAccelerated());
+        } }); }
     }
+
+    /** When the finger was lifted for the tap not drawn yet (0 = none): logged once its frame is drawn. */
+    private long tapAt;
 
     private Runnable afterDraw;
 
@@ -528,7 +535,7 @@ final class ClimateView extends View {
         hit(new RectF(0, 0, getWidth(), getHeight()), false, new Runnable() { @Override public void run() { closeSeats(); } });
 
         RectF panel = box(70f, 66f, 1780f, 548f);
-        fill.setColor(Palette.LIGHT ? 0xF7F2F5F8 : 0xF5121A23);
+        fill.setColor(Palette.or(Palette.ALERT, Palette.LIGHT ? 0xF7F2F5F8 : 0xF5121A23));
         c.drawRoundRect(panel, 32f * k, 32f * k, fill);
         line.setColor(Palette.BORDER);
         line.setStrokeWidth(Math.max(1f, 2f * k));
@@ -819,13 +826,14 @@ final class ClimateView extends View {
 
         float w = POPUP_MODES.length * 186f, l = 495f, t = 528f;
         RectF panel = box(l, t, w, 92f);
-        fill.setColor(Palette.LIGHT ? 0xFFF2F5F8 : 0xFF161F29);
+        int own = Palette.or(Palette.ALERT, Palette.LIGHT ? 0xFFF2F5F8 : 0xFF161F29);
+        fill.setColor(own);
         c.drawRoundRect(panel, 24f * k, 24f * k, fill);
         line.setColor(Palette.BORDER);
         line.setStrokeWidth(Math.max(1f, 2f * k));
         c.drawRoundRect(panel, 24f * k, 24f * k, line);
-        if (Palette.LIGHT) bmp.setColorFilter(new android.graphics.PorterDuffColorFilter(0xFFF2F5F8, android.graphics.PorterDuff.Mode.SRC_IN));
-        img(c, "clm_bg_set_polygon", flowCx - 26f, 618f, 19f, 255);   // x1221 in ccNC's own layout; light: in the panel colour
+        if (Palette.LIGHT || Palette.ALERT != 0) bmp.setColorFilter(new android.graphics.PorterDuffColorFilter(own, android.graphics.PorterDuff.Mode.SRC_IN));
+        img(c, "clm_bg_set_polygon", flowCx - 26f, 618f, 19f, 255);   // x1221 in ccNC's own layout; light or a theme's own: in the panel colour
         bmp.setColorFilter(null);
         for (int i = 0; i < POPUP_MODES.length; i++) {
             final int m = POPUP_MODES[i];

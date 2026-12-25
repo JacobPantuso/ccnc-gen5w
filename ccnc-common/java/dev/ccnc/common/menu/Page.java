@@ -270,13 +270,13 @@ public final class Page {
         @Override protected void onDraw(Canvas cv) {
             int w = getWidth(), h = getHeight(), th = 8, ty = (h - th) / 2, kx = knobX();
             p.setStyle(Paint.Style.FILL);
-            p.setColor(Palette.alpha(Look.fg(), 0x26));
+            p.setColor(Palette.or(Palette.SLIDER_TRACK, Palette.alpha(Look.fg(), 0x26)));
             r.set(0, ty, w, ty + th);
             cv.drawRoundRect(r, th / 2f, th / 2f, p);
-            p.setColor(Palette.ACCENT);
+            p.setColor(Palette.or(Palette.SLIDER, Palette.ACCENT));
             r.set(0, ty, kx + 30, ty + th);
             cv.drawRoundRect(r, th / 2f, th / 2f, p);
-            p.setColor(Palette.LIGHT ? 0xFFFFFFFF : 0xFFE6ECF2);
+            p.setColor(Palette.or(Palette.SLIDER_KNOB, Palette.LIGHT ? 0xFFFFFFFF : 0xFFE6ECF2));
             cv.drawCircle(kx + 30, h / 2f, 22, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(2);

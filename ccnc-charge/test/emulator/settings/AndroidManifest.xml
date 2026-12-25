@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.android.vehiclesettings">
+    <application android:label="Stand-in settings">
+        <provider android:name=".Table" android:authorities="com.android.vehiclesettings.provider.VehicleSettingsProvider" android:exported="true" />
+        <receiver android:name=".Light" android:exported="true"><intent-filter>
+            <action android:name="test.LIGHT" />
+            <action android:name="com.mobis.intent.action.SCONTROL_GET_REQ" />
+            <action android:name="com.mobis.intent.action.SCONTROL_SET_REQ" />
+        </intent-filter></receiver>
+    </application>
+</manifest>

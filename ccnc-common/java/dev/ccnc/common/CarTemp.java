@@ -40,6 +40,11 @@ public final class CarTemp {
 
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
+    /** at a cold boot the climate service may come up after the app: tried again this often, for 5 minutes */
+    private static final long RETRY_MS = 15000;
+    private static final int RETRIES = 20;
+    private int retries;
+    private final Runnable retry = new Runnable() { @Override public void run() { register(); } };
     private IBinder service;
     private boolean registered;
 
@@ -79,7 +84,14 @@ public final class CarTemp {
 
     /** Listens to the climate service; nothing happens off the car (no service). */
     public void start() {
+        main.removeCallbacks(retry);
+        retries = 0;
+        register();
+    }
+
+    private void register() {
         if (registered) return;
+        if (retries++ < RETRIES) main.postDelayed(retry, RETRY_MS);
         try {
             if (service == null) {
                 Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -88,12 +100,15 @@ public final class CarTemp {
             if (service == null) return;
             transact(T_REGISTER);
             registered = true;
+            main.removeCallbacks(retry);
         } catch (Throwable t) {
+            service = null;
             Log.w(TAG, "register failed", t);
         }
     }
 
     public void stop() {
+        main.removeCallbacks(retry);
         if (!registered) return;
         registered = false;
         try { transact(T_UNREGISTER); } catch (Throwable t) { Log.w(TAG, "unregister failed", t); }

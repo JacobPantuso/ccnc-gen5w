@@ -64,6 +64,7 @@ final class Curated {
             {"com.hkmc.daudio.app.phev2/.MainActivity", "Plug-in Hybrid (stock)", Icons.Kind.EV, "ev"},
             {"com.hkmc.app.nmode.ui/.NMode_MainActivity", "N Mode", Icons.Kind.APP, "nmode"},   // stock, no icon of its own
             {"dev.ccnc.automation/.MainActivity", "Automation", Icons.Kind.APP, null},   // its own icon (AppRepo)
+            {"dev.ccnc.dog/.MainActivity", "Dog Mode", Icons.Kind.APP, null},
             {"com.hkmc.telematics.apps.Vrm.main/.BluelinkUvoMenu", "Bluelink", Icons.Kind.APP, "bluelink"},
             {"dev.ccnc.profile/.MainActivity", "Profile", Icons.Kind.PROFILE, "userprofile"},
             {"com.hkmc.system.app.userprofile/.UserProfileMainActivity", "Profile (stock)", Icons.Kind.PROFILE, "userprofile"},
@@ -181,7 +182,9 @@ final class Curated {
             String label = (String) CARDS[i][1];
             // Kia's name for the connected-car service (the same stock app, com.hkmc.telematics.apps.Vrm.main).
             if (dev.ccnc.common.Fonts.kia() && label.startsWith("Bluelink")) label = "Kia Connect" + label.substring(8);
-            BY_KEY.put((String) CARDS[i][0], new Card(label, (Icons.Kind) CARDS[i][2], (String) CARDS[i][3], i));
+            String icon = (String) CARDS[i][3];
+            if ("bluelink".equals(icon) && dev.ccnc.common.Fonts.kia()) icon = "set_bluelink";   // the Kia set's Kia Connect logo
+            BY_KEY.put((String) CARDS[i][0], new Card(label, (Icons.Kind) CARDS[i][2], icon, i));
         }
     }
 

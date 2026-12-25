@@ -40,7 +40,9 @@ final class Pick {
     }
 
     /** A time of day: hours and minutes (5-minute steps). */
-    static void time(Activity a, int minute, final Int done) {
+    static void time(Activity a, int minute, Int done) { time(a, "Time", minute, done); }
+
+    static void time(Activity a, String title, int minute, final Int done) {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER);
         final Views.Stepper hours = new Views.Stepper(a, 0, 23, 1, minute / 60, new Views.Stepper.Show() {
@@ -51,7 +53,7 @@ final class Pick {
         });
         row.addView(hours);
         row.addView(mins);
-        new Popup(a, "Time", null).view(pad(a, row)).buttons(new String[]{"Cancel", "Done"}, new Popup.Pick() {
+        new Popup(a, title, null).view(pad(a, row)).buttons(new String[]{"Cancel", "Done"}, new Popup.Pick() {
             @Override public void onPick(int i) { if (i == 1) done.set(hours.value * 60 + mins.value); }
         }).show();
     }
@@ -87,9 +89,9 @@ final class Pick {
             boolean on = (mask & (1 << d)) != 0;
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(42);
-            g.setColor(on ? Palette.ACCENT : Popup.softFill());
+            g.setColor(on ? Popup.mainColor() : Popup.softFill());
             chips[d].setBackgroundDrawable(g);
-            chips[d].setTextColor(on && Palette.lum(Palette.ACCENT) > 0.55f ? 0xFF0B1117 : Palette.TEXT);
+            chips[d].setTextColor(on && Palette.lum(Popup.mainColor()) > 0.55f ? 0xFF0B1117 : Palette.TEXT);
         }
     }
 

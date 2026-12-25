@@ -53,7 +53,6 @@ final class PhevView extends View {
     }
 
     static final int HOME = 0, ENERGY = 1, CHARGE_MGMT = 2, ECO = 3;
-    private static final String[] TABS = {"Home", "Energy", "Charging", "ECO Driving"};
 
     private final Actions actions;
     private PhevData.Snapshot s = new PhevData.Snapshot();
@@ -807,32 +806,21 @@ final class PhevView extends View {
 
     // ---------------------------------------------------------------- tab bar
 
-    /** Icon + name per screen, between the bottom row's pills; icons only where the names don't fit (the 8" unit). */
+    /** One icon per screen (no names), each centred in a quarter of the space between the bottom row's pills. */
     private void tabs(Canvas c) {
-        final float ic = 30f, gap = 14f, pad = 30f, size = 27f;
+        final float ic = 46f;
         int[] free = dev.ccnc.common.Chrome.bottomGap(getWidth());
-        float y = getHeight() / k - 96f, total = 0f;
-        float[] w = new float[4];
-        for (int i = 0; i < 4; i++) total += w[i] = pad + ic + gap + width(TABS[i], size, Fonts.SEMIBOLD) + pad;
-        boolean names = total <= (free[1] - free[0]) / k;
-        if (!names) for (int i = 0; i < 4; i++) w[i] = Math.min(200f, (free[1] - free[0]) / k / 4f);
-        float x = 960f;
-        for (int i = 0; i < 4; i++) x -= w[i] / 2f;
-        for (int i = 0; i < 4; i++) {
+        float w = (free[1] - free[0]) / k / 4f, y = getHeight() / k - 96f, x = 960f - 2f * w;
+        for (int i = 0; i < 4; i++, x += w) {
             boolean sel = tab == i;
-            int col = sel || pressed == T_TAB + i ? normal() : dim();
-            if (names) {
-                tabIcon(c, i, x + pad, y + 33f, ic, col);
-                txt(c, TABS[i], x + pad + ic + gap, y + 57f, size, col, sel ? Fonts.SEMIBOLD : Fonts.REGULAR, Paint.Align.LEFT);
-            } else tabIcon(c, i, x + w[i] / 2f - 23f, y + 25f, 46f, col);
+            float cx = x + w / 2f;
+            tabIcon(c, i, cx - ic / 2f, y + 25f, ic, sel || pressed == T_TAB + i ? normal() : dim());
             if (sel) {
-                float cx = x + w[i] / 2f;
                 r.set(X(cx - 24f), X(y + 80f), X(cx + 24f), X(y + 85f));
                 p.setColor(Palette.ACCENT);
                 c.drawRoundRect(r, X(2.5f), X(2.5f), p);
             }
-            target(x, y, w[i], 96f, T_TAB + i);
-            x += w[i];
+            target(x, y, w, 96f, T_TAB + i);
         }
     }
 

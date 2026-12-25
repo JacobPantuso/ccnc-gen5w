@@ -70,8 +70,10 @@ public final class Runner extends Service {
 
     /** Last position from the stock navigation {lat, lon}, or null. */
     static volatile double[] position;
-    /** The car's weather now, tenths of C, or Integer.MIN_VALUE. */
-    static volatile int outsideTenths = Integer.MIN_VALUE;
+    /** The last outside temperature of each source ("", SENSOR, WEATHER) since this process started: {tenths of C, elapsedRealtime}. */
+    private static final java.util.Map<String, long[]> OUTSIDE = new java.util.concurrent.ConcurrentHashMap<String, long[]>();
+    /** The weather report last taken into account (WeatherFeed sends one again when the car's sensor changes). */
+    private long weatherReportAt;
 
     private static volatile long movedAt;
     private static volatile long lastPos = -1;
@@ -128,6 +130,8 @@ public final class Runner extends Service {
     private static final long PHONE_GRACE_MS = 120000;
     /** Between REVERSE_ON and REVERSE_OFF: no step changes the screen (the camera is up). */
     static volatile boolean reversing;
+    /** The stock navigation is guiding to a destination (its sticky broadcast; none since start-up: it isn't). */
+    static volatile boolean navigating;
     private static final long SETTLE_MS = 60000;
     private static final int[] SOURCES = {0x2, 0x4, 0xd, 0x36, 0x73, 0x74};
     private long carOnAt, weatherAt, placesAt, profileAt;
@@ -334,6 +338,7 @@ public final class Runner extends Service {
             if (s < 0) return;
             int was = route;
             route = s;
+            navigating = s == 1;
             if (sticky) { guiding = s == 1; return; }   // where guidance stands at registration, not a change
             if (was == s) return;
             if (s == 1 && !guiding) { guiding = true; fire("navi", 1); }   // not again after a waypoint or a reroute
@@ -421,10 +426,12 @@ public final class Runner extends Service {
         return true;
     }
 
+    private int wifiNow() { return wifiNow(this); }
+
     /** 1 the head unit is on Wi-Fi, 0 not, -1 unknown. */
-    private int wifiNow() {
+    static int wifiNow(Context c) {
         try {
-            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(CONNECTIVITY_SERVICE);
             android.net.NetworkInfo n = cm.getActiveNetworkInfo();
             return n != null && n.isConnected() && n.getType() == android.net.ConnectivityManager.TYPE_WIFI ? 1 : 0;
         } catch (Throwable t) { return -1; }
@@ -506,7 +513,13 @@ public final class Runner extends Service {
         Log.i(Store.TAG, "car off: " + why);
     }
 
+    /** The head unit starting isn't the car being switched on: it doesn't end what Dog Mode left behind. */
+    private static boolean unitOnly(String why) { return why.contains(Intent.ACTION_BOOT_COMPLETED) || why.contains(POWER_ON); }
+
     private void carOn(String why) {
+        if (unitOnly(why) && dogMode(this)) { Log.i(Store.TAG, "Dog Mode was on before: waiting for the car (" + why + ")"); return; }
+        String dog = DogMode.status();
+        if (DogMode.state(dog) == DogMode.LEFT) Store.misc(this).edit().putString("dog_left", dog).apply();   // the owner is back
         long now = SystemClock.elapsedRealtime();
         if (carOnAt == 0) carOnAt = since("car_on_at");   // the runner was restarted: the last start still counts
         if (carOnAt != 0 && now - carOnAt < CAR_ON_GAP_MS) return;
@@ -540,6 +553,7 @@ public final class Runner extends Service {
             lastMinute = minute;
             if (!first) time(minute, cal.get(Calendar.DAY_OF_WEEK) - 1);
         }
+        AutoDst.check(c);
         h.postDelayed(this, POLL_MS);
     } };
 
@@ -644,18 +658,32 @@ public final class Runner extends Service {
     private void weather(WeatherFeed.Report r) {
         if (r.fahrenheit != Text.fahrenheit) { Text.fahrenheit = r.fahrenheit; Store.misc(this).edit().putBoolean("fahrenheit", r.fahrenheit).apply(); }
         if (!r.hasTemp()) return;
-        outside((int) Math.round(r.tempC * 10));
+        if (r.fromCar) outside(Model.SENSOR, (int) Math.round(r.tempC * 10));
+        if (!Double.isNaN(r.weatherC) && r.weatherAt != weatherReportAt) {
+            weatherReportAt = r.weatherAt;
+            outside(Model.WEATHER, (int) Math.round(r.weatherC * 10));
+        }
+        outside("", (int) Math.round(r.tempC * 10));
     }
 
-    /** The outside temperature changed (the car's sensor, else the weather; WeatherFeed): "below" / "above" fire when it crosses, and on the first reading. */
-    private void outside(int tenths) {
-        int was = outsideTenths;
-        if (was == Integer.MIN_VALUE && since("outside_at") != 0) was = Store.misc(this).getInt("outside", was);   // restarted
-        outsideTenths = tenths;
-        Store.misc(this).edit().putInt("outside", tenths).putLong("outside_at", SystemClock.elapsedRealtime())
-                .putLong("outside_wall", System.currentTimeMillis()).apply();
+    /**
+     * A new outside temperature from {@code from} ("" automatic: the car's sensor, else the weather): the "below" /
+     * "above" routines set to that source fire when it crosses, and on the first reading.
+     */
+    private void outside(String from, int tenths) {
+        String key = outsideKey(from);
+        android.content.SharedPreferences m = Store.misc(this);
+        long[] kept = OUTSIDE.get(from);
+        String boot = bootId();
+        // none in memory: the runner restarted (this boot's last reading), or the car did (none: a first reading)
+        boolean thisBoot = boot == null ? since(key + "_at") != 0 : boot.equals(m.getString(key + "_boot", null));
+        int was = kept != null ? (int) kept[0] : thisBoot ? m.getInt(key, Integer.MIN_VALUE) : Integer.MIN_VALUE;
+        long at = SystemClock.elapsedRealtime();
+        OUTSIDE.put(from, new long[]{tenths, at});
+        m.edit().putInt(key, tenths).putLong(key + "_at", at).putLong(key + "_wall", System.currentTimeMillis())
+                .putString(key + "_boot", boot).apply();
         for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
-            if (!r.on || !r.when.type.equals("outside")) continue;
+            if (!r.on || !r.when.type.equals("outside") || !Text.TEMP_FROM_KEYS[Text.tempFrom(r.when.label)].equals(from)) continue;
             int limit = r.when.b * 10;
             boolean above = r.when.a == 1;
             boolean now = above ? tenths > limit : tenths < limit;
@@ -664,22 +692,45 @@ public final class Runner extends Service {
         }
     }
 
+    /** Where a source's last reading is kept: "outside" (automatic), "outside_car", "outside_weather"; + _at, _wall, _boot. */
+    private static String outsideKey(String from) { return from.isEmpty() ? "outside" : "outside_" + from; }
+
+    /** A reading this recent is used as it is by an "if" step; with an older one it waits FRESH_WAIT_MS for a new one. */
+    private static final long FRESH_MS = 30 * 60000L, FRESH_WAIT_MS = 15000, FIRST_WAIT_MS = 45000, KEPT_MS = 3 * 3600000L;
+
     /**
-     * The outside temperature (tenths C) for an "if" step: the last reading, one from the last 3 h, or a new one
-     * asked for (up to 45 s: at start-up the weather comes a little after the car); null if none. Off the runner thread.
+     * The outside temperature (tenths C) from {@code from} for an "if" step: a recent reading; else a new one asked for
+     * (at start-up the weather comes a little after the car), waiting 15 s before one from the last 3 h is used, or
+     * 45 s with none kept; null if none. Off the runner thread.
      */
-    static Integer outsideNow(Context c) {
-        long end = SystemClock.elapsedRealtime() + 45000;
+    static Integer outsideNow(Context c, String choice) {
+        String from = Text.TEMP_FROM_KEYS[Text.tempFrom(choice)], key = outsideKey(from);
+        long start = SystemClock.elapsedRealtime();
         boolean asked = false;
         while (true) {
-            // the reading kept with its time (outside() writes both), so an old one in memory isn't used either
-            android.content.SharedPreferences m = Store.misc(c);
-            long at = m.getLong("outside_wall", 0);
-            if (at > 0 && Math.abs(System.currentTimeMillis() - at) < 3 * 3600000L) return m.getInt("outside", 0);
-            if (!asked) { c.sendBroadcast(new Intent("com.hkmc.intent.action.request_weather_update")); asked = true; }
-            if (SystemClock.elapsedRealtime() > end) return null;
-            SystemClock.sleep(1000);
+            Integer t = freshOutside(c, from);
+            if (t != null) return t;
+            if (!asked && !from.equals(Model.SENSOR)) c.sendBroadcast(new Intent("com.hkmc.intent.action.request_weather_update"));
+            asked = true;
+            long waited = SystemClock.elapsedRealtime() - start;
+            if (waited >= FRESH_WAIT_MS) {
+                android.content.SharedPreferences m = Store.misc(c);
+                long at = m.getLong(key + "_wall", 0);
+                if (at > 0 && Math.abs(System.currentTimeMillis() - at) < KEPT_MS) return m.getInt(key, 0);
+            }
+            if (waited >= FIRST_WAIT_MS) return null;
+            SystemClock.sleep(500);
         }
+    }
+
+    private static Integer freshOutside(Context c, String from) {
+        if (!from.equals(Model.WEATHER)) {
+            double car = dev.ccnc.common.CarTemp.now();   // the runner's WeatherFeed listens to the sensor
+            if (!Double.isNaN(car)) return (int) Math.round(car * 10);
+            if (from.equals(Model.SENSOR) && Signals.onCar(c)) return null;   // kept ones are the demo's off the car
+        }
+        long[] kept = OUTSIDE.get(from.isEmpty() ? Model.WEATHER : from);
+        return kept != null && SystemClock.elapsedRealtime() - kept[1] < FRESH_MS ? Integer.valueOf((int) kept[0]) : null;
     }
 
     private boolean needsPlaces() {
@@ -739,12 +790,13 @@ public final class Runner extends Service {
         else if (type.equals("source")) Signals.demoSource = a;
         else if (type.equals("bt")) phone(a, "");
         else if (type.equals("car_off")) { if (Signals.demoReady == 1) Signals.demoReady = 0; else fire("car_off", 0); }   // READY off: the poll fires it
+        else if (type.equals("navi")) { navigating = a == 1; fire("navi", a); }
         else if (type.equals("carplay")) Signals.demoCarPlay = a;
         else if (type.equals("aa")) Signals.demoAa = a;
         else if (type.equals("daynight")) Signals.demoNight = a;
         else if (type.equals("car_on")) { carOnAt = 0; Store.misc(this).edit().remove("car_on_at").apply(); Signals.demoReady = 1; carOn("demo"); }
         else if (type.equals("profile")) { profileAt = 0; profileChosen(); }
-        else if (type.equals("outside")) outside(a * 10);
+        else if (type.equals("outside")) for (String from : Text.TEMP_FROM_KEYS) outside(from, a * 10);
         else if (type.equals("place")) {
             // a: 1 arrive, 0 leave, at each place routine's own spot
             for (Model.Routine r : new ArrayList<Model.Routine>(routines))
@@ -830,8 +882,29 @@ public final class Runner extends Service {
         Log.i(Store.TAG, "\"" + r.title() + "\" in " + r.when.delay + " min");
     }
 
+    /** car_on routines waiting for Dog Mode to notice that the car is on (once each). */
+    private final Set<Long> dogRetry = new HashSet<Long>();
+
+    /** Dog Mode has the car, or was left behind and the car hasn't been switched on since ("dog_left": that one is done). */
+    private static boolean dogMode(Context c) {
+        String s = DogMode.status();
+        int st = DogMode.state(s);
+        return st == DogMode.ON || st == DogMode.LEFT && Signals.ready(c) != 1 && !s.equals(Store.misc(c).getString("dog_left", null));
+    }
+
     /** Starts the steps on their own thread, unless this routine is running already or a condition says no. */
-    private void run(final Model.Routine r, boolean now) {
+    private void run(final Model.Routine r, final boolean now) {
+        if (dogMode(this)) {
+            Log.i(Store.TAG, "\"" + r.title() + "\": not while Dog Mode is on");
+            if (now) Notice.warn(this, "Routines don\u2019t run during Dog Mode.");
+            // The car was just switched on: Dog Mode takes a second or two to notice.
+            if (r.when.type.equals("car_on") && dogRetry.add(r.id)) h.postDelayed(new Runnable() { @Override public void run() {
+                Model.Routine cur = find(r.id);
+                if (cur != null && cur.on) Runner.this.run(cur, now);
+                dogRetry.remove(r.id);
+            } }, 5000);
+            return;
+        }
         if (running.contains(r.id)) { Log.i(Store.TAG, "\"" + r.title() + "\" is already running"); return; }
         if (!now) {
             if (r.onlyParked && Signals.parked(this) != 1) { Log.i(Store.TAG, "\"" + r.title() + "\": not in P"); return; }
@@ -867,6 +940,7 @@ public final class Runner extends Service {
                 if (s.type.equals("else")) { if (depth > 0) otherwise[depth - 1] = true; continue; }
                 if (s.type.equals("end")) { if (depth > 0) depth--; continue; }
                 if (!active) continue;
+                if (dogMode(c)) { Log.i(Store.TAG, "  stopped: Dog Mode is on"); break; }   // started during a wait
                 Actions.Result res = Actions.run(c, s);
                 Log.i(Store.TAG, "  " + Text.step(s) + ": " + res);
                 if (!res.ok) {

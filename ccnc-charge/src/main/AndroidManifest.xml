@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.ccnc.charge"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The car's battery and charging values (a normal HKMC permission, as the other ccNC apps ask). -->
+    <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_STATE" />
+
+    <application android:name="dev.ccnc.common.CcncApp"
+        android:label="Charging"
+        android:theme="@style/CcncTheme"
+        android:hardwareAccelerated="true"
+        android:allowBackup="false">
+
+        <!-- No launcher entry: only bin/chargescreen.sh opens it. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
+
+        <!-- The green ambient light while the car is on and charging. -->
+        <service android:name=".GlowService" android:exported="false" />
+
+        <!-- Starts bin/chargescreen.sh when the car is switched off, and when the head unit starts. -->
+        <receiver android:name=".Wake" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
