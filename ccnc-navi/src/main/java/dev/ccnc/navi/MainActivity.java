@@ -17,6 +17,7 @@ import java.util.List;
 
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Fonts;
+import dev.ccnc.common.Lang;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Popup;
 
@@ -64,7 +65,7 @@ public final class MainActivity extends Activity {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
-        content.addView(dev.ccnc.common.Chrome.topBar(this, "Navigation"));
+        content.addView(dev.ccnc.common.Chrome.topBar(this, Lang.t("Navigation")));
         hub = new Hub(this);
         content.addView(hub, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
@@ -94,21 +95,23 @@ public final class MainActivity extends Activity {
         startActivity(new Intent(this, SearchActivity.class).putExtra(SearchActivity.EXTRA_TAB, tab));
     }
 
-    private void goSaved(Place p, String label) {
+    private void goSaved(Place p, boolean home) {
         if (p != null) { StockNavi.route(this, p); return; }
-        dev.ccnc.common.Notice.warn(this, label + " isn't set: hold a place and choose Set as " + label);
+        dev.ccnc.common.Notice.warn(this, home
+                ? Lang.t("Home isn't set: hold a place and choose Set as Home", "집이 지정되지 않았습니다. 장소를 길게 눌러 지정하세요.")
+                : Lang.t("Work isn't set: hold a place and choose Set as Work", "회사가 지정되지 않았습니다. 장소를 길게 눌러 지정하세요."));
         search(SearchActivity.TAB_RECENT);
     }
 
     private void findCharger() {
         if (charger != null && charger.valid()) { StockNavi.route(this, charger); return; }
         charger = null; chargerDist = null;
-        chargerNote = "Looking…";
+        chargerNote = Lang.t("Looking…", "찾는 중…");
         StockNavi.requestCharger(this);
         hub.invalidate();
         handler.postDelayed(new Runnable() {
             @Override public void run() {
-                if (charger == null) { chargerNote = "No answer. Tap to try again."; hub.invalidate(); }
+                if (charger == null) { chargerNote = Lang.t("No answer. Tap to try again.", "응답 없음. 눌러서 다시 시도"); hub.invalidate(); }
             }
         }, 6000);
     }
@@ -118,11 +121,11 @@ public final class MainActivity extends Activity {
     private void mapMenu() {
         final List<String> labels = new ArrayList<String>();
         final List<Runnable> acts = new ArrayList<Runnable>();
-        if (guiding()) { labels.add("Cancel Route"); acts.add(new Runnable() { @Override public void run() { cancel(); } }); }
-        labels.add("Current Position"); acts.add(stock("ACTION_NAVI_CURRENTPOS"));
-        labels.add("Navigation Menu"); acts.add(stock("ACTION_NAVI_MENU"));
-        labels.add("Map Settings"); acts.add(stock("ACTION_NAVI_SETUP"));
-        new Popup(this, "Map", "These open the navigation app's own screens")
+        if (guiding()) { labels.add(Lang.t("Cancel Route", "경로 취소")); acts.add(new Runnable() { @Override public void run() { cancel(); } }); }
+        labels.add(Lang.t("Current Position", "현재 위치")); acts.add(stock("ACTION_NAVI_CURRENTPOS"));
+        labels.add(Lang.t("Navigation Menu", "내비게이션 메뉴")); acts.add(stock("ACTION_NAVI_MENU"));
+        labels.add(Lang.t("Map Settings", "지도 설정")); acts.add(stock("ACTION_NAVI_SETUP"));
+        new Popup(this, Lang.t("Map", "지도"), Lang.t("These open the navigation app's own screens", "순정 내비게이션 화면이 열립니다"))
                 .options(labels.toArray(new String[labels.size()]), -1, new Popup.Pick() {
                     @Override public void onPick(int i) { acts.get(i).run(); }
                 }).show();
@@ -134,7 +137,7 @@ public final class MainActivity extends Activity {
 
     private void cancel() {
         StockNavi.cancelRoute(this);
-        dev.ccnc.common.Notice.show(this, "Route Cancelled");
+        dev.ccnc.common.Notice.show(this, Lang.t("Route Cancelled", "경로를 취소했습니다"));
     }
 
     // ---- the page ----
@@ -161,34 +164,34 @@ public final class MainActivity extends Activity {
             final float top = 24f + oy, low = 259f + oy;
 
             String mapSub = null;
-            if (guiding() && destination != null) mapSub = "To " + destination.title();
-            else if (guiding()) mapSub = "Guidance on";
-            tile(c, 60f, top, 460f, 440f, "navi", "Map", mapSub,
+            if (guiding() && destination != null) mapSub = Lang.t("To ", "목적지: ") + destination.title();
+            else if (guiding()) mapSub = Lang.t("Guidance on", "안내 중");
+            tile(c, 60f, top, 460f, 440f, "navi", Lang.t("Map", "지도"), mapSub,
                     new Runnable() { @Override public void run() { StockNavi.openMap(MainActivity.this, "NAVI_SHORTCUT"); } },
                     new Runnable() { @Override public void run() { mapMenu(); } }, true);
             if (guiding()) { // a Cancel Route pill in the Map tile's top right
                 float pw = 190, ph = 56, pl = mx(60f + 460f - pw - 24f, pw), pt = top + 32f;
                 int i = box(pl, pt, pw, ph, new Runnable() { @Override public void run() { cancel(); } }, null);
                 card(c, pl, pt, pw, ph, ph / 2f, isDown(i), Palette.alpha(0xFFE5484D, 0x66));
-                txtMid(c, "Cancel Route", pl + pw / 2f, pt + ph / 2f, 22, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.CENTER, pw - 16);
+                txtMid(c, Lang.t("Cancel Route", "경로 취소"), pl + pw / 2f, pt + ph / 2f, 22, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.CENTER, pw - 16);
             }
 
-            tile(c, 550f, top, 400f, 205f, "navi_search", "Search", null,
+            tile(c, 550f, top, 400f, 205f, "navi_search", Lang.t("Search", "검색"), null,
                     new Runnable() { @Override public void run() { search(SearchActivity.TAB_RECENT); } }, null, false);
-            tile(c, 550f, low, 400f, 205f, "*star", "Saved Places", null,
+            tile(c, 550f, low, 400f, 205f, "*star", Lang.t("Saved Places", "즐겨찾기"), null,
                     new Runnable() { @Override public void run() { search(SearchActivity.TAB_FAVORITES); } }, null, false);
 
-            tile(c, 980f, top, 400f, 205f, "navi_home", "Home", home != null ? home.subtitle().isEmpty() ? home.title() : home.subtitle() : "Not Set",
-                    new Runnable() { @Override public void run() { goSaved(home, "Home"); } },
+            tile(c, 980f, top, 400f, 205f, "navi_home", Lang.t("Home", "집"), home != null ? home.subtitle().isEmpty() ? home.title() : home.subtitle() : Lang.t("Not Set", "지정 안 됨"),
+                    new Runnable() { @Override public void run() { goSaved(home, true); } },
                     new Runnable() { @Override public void run() { search(SearchActivity.TAB_RECENT); } }, false);
-            tile(c, 980f, low, 400f, 205f, "navi_office", "Work", work != null ? work.subtitle().isEmpty() ? work.title() : work.subtitle() : "Not Set",
-                    new Runnable() { @Override public void run() { goSaved(work, "Work"); } },
+            tile(c, 980f, low, 400f, 205f, "navi_office", Lang.t("Work", "회사"), work != null ? work.subtitle().isEmpty() ? work.title() : work.subtitle() : Lang.t("Not Set", "지정 안 됨"),
+                    new Runnable() { @Override public void run() { goSaved(work, false); } },
                     new Runnable() { @Override public void run() { search(SearchActivity.TAB_RECENT); } }, false);
 
-            tile(c, 1410f, top, 450f, 205f, "navi_poi", "Categories", null,
+            tile(c, 1410f, top, 450f, 205f, "navi_poi", Lang.t("Categories", "주변 시설"), null,
                     new Runnable() { @Override public void run() { startActivity(new Intent(MainActivity.this, CategoriesActivity.class)); } }, null, false);
-            String title = charger != null && !charger.name.isEmpty() ? charger.name : "Charging Station";
-            String sub = chargerNote != null ? chargerNote : chargerDist != null ? chargerDist + " · Tap to Go" : charger != null ? "Tap to Go" : "Find the Nearest";
+            String title = charger != null && !charger.name.isEmpty() ? charger.name : Lang.t("Charging Station", "충전소");
+            String sub = chargerNote != null ? chargerNote : chargerDist != null ? chargerDist + " · " + Lang.t("Tap to Go", "눌러서 안내") : charger != null ? Lang.t("Tap to Go", "눌러서 안내") : Lang.t("Find the Nearest", "가까운 곳 찾기");
             tile(c, 1410f, low, 450f, 205f, "navi_station", title, sub,
                     new Runnable() { @Override public void run() { findCharger(); } }, null, false);
         }
