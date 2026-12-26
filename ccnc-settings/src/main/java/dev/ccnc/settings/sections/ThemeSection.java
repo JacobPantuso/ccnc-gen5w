@@ -11,7 +11,7 @@ import dev.ccnc.settings.api.Section;
 /**
  * Theme / Screen Layout (stock classId com.android.ThemeSettings, app com.android.themesettings).
  *
- * ccNC's own tabs first (ccNC Theme, Theme Store, Accent Colour, Home Screen), then the stock menus in the stock
+ * ccNC's own tabs first (ccNC Theme, Theme Store, Accent Colour, Card Style, Home Screen), then the stock menus in the stock
  * MainActivity.createTab() order, each gated by the stock app's own static check (obfuscated
  * com.android.themesettings.util.i / ClusterUtils, called through the stock class loader):
  *   i.da()                          Digital Picture Frame     NOT PORTED (note): pictures come from the Bluelink phone app
@@ -101,6 +101,19 @@ public final class ThemeSection extends Section {
                 }, new dev.ccnc.settings.api.Fn.SetInt() {
                     @Override public void set(int v) { homePut(ctx, "accent", null, dev.ccnc.common.Themes.ACCENTS[v], true); }
                 });
+            }
+        });
+        // Home's and Setup's cards: Hyundai's rounded ones or Kia's (dev.ccnc.common.CardStyle).
+        c.tab("Card Style", new dev.ccnc.settings.api.Fn.Build() {
+            @Override public void build(dev.ccnc.settings.api.Page p) {
+                p.radios(dev.ccnc.common.CardStyle.NAMES, new dev.ccnc.settings.api.Fn.Int() {
+                    @Override public int get() {
+                        return dev.ccnc.common.CardStyle.KIA.equals(homeString(ctx, dev.ccnc.common.CardStyle.KEY, dev.ccnc.common.CardStyle.HYUNDAI)) ? 1 : 0;
+                    }
+                }, new dev.ccnc.settings.api.Fn.SetInt() {
+                    @Override public void set(int v) { homePut(ctx, dev.ccnc.common.CardStyle.KEY, dev.ccnc.common.CardStyle.IDS[v], 0, false); }
+                });
+                p.note("Themes with their own card pictures or colour keep them.");
             }
         });
         // Which home the Home key opens, and a way to choose again (an "Always" tapped by mistake used to stick).

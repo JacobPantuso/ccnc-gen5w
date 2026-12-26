@@ -17,7 +17,7 @@ Copy `template/` to a new folder and edit `theme.json`:
 | `colors.background` | 4 colours of the diagonal background gradient (drawn when there's no wallpaper, and behind it) |
 | `colors.glow1`, `glow2` | soft glows over the gradient (use `#00000000` for none) |
 | `colors.shade` | the darkening at the bottom of the screen, over the wallpaper |
-| `colors.card` | card fill (keep it translucent, e.g. `#5C2A343D`) |
+| `colors.card` | card fill (keep it translucent, e.g. `#5C2A343D`). When set, it also replaces the pastel art of the Kia card style |
 | `colors.subtext` | secondary text |
 | `colors.accent` | highlight colour (selections, progress, toggles). Owners can still override it |
 | `colors.popup` | optional: panel of the pop-ups for volume, the new track and short notices |
