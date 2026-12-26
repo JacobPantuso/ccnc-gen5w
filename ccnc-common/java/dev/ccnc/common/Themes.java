@@ -22,6 +22,8 @@ public final class Themes {
         public final String icons;
         /** Theme pack only: folder of card background pictures (card_01.png ...), or null. */
         public String cards;
+        /** Theme pack only: its theme.json sets the card colour. */
+        public boolean ownCard;
         final int glow1, glow2, shade, card, border, press, divider, text, subtext, hint, accent;
         public final String wallpaper;
         /**
@@ -151,7 +153,7 @@ public final class Themes {
         DayNight.init(c);
         String id = null;
         int accent = 0;
-        String font = null;
+        String font = null, cards = null;
         android.database.Cursor cur = null;
         try {
             cur = c.getContentResolver().query(android.net.Uri.parse("content://dev.ccnc.home.theme/theme"), null, null, null, null);
@@ -160,6 +162,8 @@ public final class Themes {
                 accent = cur.getInt(1);
                 int fc = cur.getColumnIndex("font");
                 font = fc >= 0 ? cur.getString(fc) : null;
+                int cc = cur.getColumnIndex(CardStyle.KEY);   // -1: a ccNC Home without card styles
+                cards = cc >= 0 ? cur.getString(cc) : null;
             }
         } catch (Throwable ignored) { // ccNC Home not installed: default theme
         } finally {
@@ -167,8 +171,9 @@ public final class Themes {
         }
         boolean fontChanged = Fonts.use(c, font == null || font.length() == 0 ? null : font);   // Setup's Font choice
         boolean changed = set(AUTO.equals(id) || id == null ? resolve(id) : find(c, id), accent);
-        if (fontChanged && !changed) Palette.VERSION++;   // screens are rebuilt for the new font too
-        return changed || fontChanged;
+        boolean cardsChanged = CardStyle.use(cards);
+        if ((fontChanged || cardsChanged) && !changed) Palette.VERSION++;   // screens are rebuilt for the new font / cards too
+        return changed || fontChanged || cardsChanged;
     }
 
     /** Points the Palette at a theme (with an accent override). */
@@ -178,7 +183,7 @@ public final class Themes {
         boolean same = Palette.WALLPAPER == null ? t.wallpaper == null : Palette.WALLPAPER.equals(t.wallpaper);
         same &= Palette.ACCENT == acc && Palette.BG == t.bg && Palette.TEXT == t.text && Palette.LIGHT == t.light
                 && (Palette.ICONS == null ? t.icons == null : Palette.ICONS.equals(t.icons))
-                && (Palette.CARDS == null ? t.cards == null : Palette.CARDS.equals(t.cards));
+                && (Palette.CARDS == null ? t.cards == null : Palette.CARDS.equals(t.cards)) && Palette.OWN_CARD == t.ownCard;
         same &= Palette.ALERT == t.alert && Palette.ALERT_BUTTON == button && Palette.SLIDER == slider
                 && Palette.SLIDER_TRACK == t.sliderTrack && Palette.SLIDER_KNOB == t.sliderKnob;
         if (same) return false;
@@ -193,6 +198,7 @@ public final class Themes {
         Palette.WALLPAPER = t.wallpaper;
         Palette.ICONS = t.icons;
         Palette.CARDS = t.cards;
+        Palette.OWN_CARD = t.ownCard;
         Palette.VERSION++;
         return true;
     }

@@ -88,6 +88,68 @@ final class CardView extends View {
 
     private float peekPx() { return 0f; }
 
+    // ---- card style (Setup > Theme / Screen Layout > Card Style, dev.ccnc.common.CardStyle) ----
+
+    /** Kia style: the art's share of the card's height; the name panel is below it. */
+    static final float KIA_ART = 0.62f;
+    private static final Path cutPath = new Path();
+
+    /** Kia style: how much of the two corners is cut off a card {@code w} wide. */
+    static float cut(float w, float dp) { return Math.min(w * 0.12f, 30f * dp); }
+
+    /** Kia style: the name panel's colours (top, bottom): the theme's, deeper; a theme pack's own as they are. */
+    static LinearGradient panel(Theme t, float top, float bottom) {
+        boolean own = dev.ccnc.common.Palette.OWN_CARD || !dev.ccnc.common.CardStyle.kia();
+        return new LinearGradient(0, top, 0, bottom, own ? t.cardTop : dev.ccnc.common.CardStyle.panel(t.cardTop, t.light),
+                own ? t.cardBottom : dev.ccnc.common.CardStyle.panel(t.cardBottom, t.light), Shader.TileMode.CLAMP);
+    }
+
+    /** The card's outline in the style in use: rounded by {@code r}, or Kia's cut corners. */
+    static void box(Canvas c, RectF b, float r, float dp, Paint p) {
+        if (dev.ccnc.common.CardStyle.kia()) {
+            dev.ccnc.common.CardStyle.shape(cutPath, b, cut(b.width(), dp));
+            c.drawPath(cutPath, p);
+        } else c.drawRoundRect(b, r, r, p);
+    }
+
+    /** The same outline as a path, to clip a picture to. */
+    static void box(Path p, RectF b, float r, float dp) {
+        if (dev.ccnc.common.CardStyle.kia()) dev.ccnc.common.CardStyle.shape(p, b, cut(b.width(), dp));
+        else { p.reset(); p.addRoundRect(b, r, r, Path.Direction.CW); }
+    }
+
+    /** Kia's art for an app: its own where the video of Kia's screens shows one, else the same one of the six every time. */
+    static int artFor(AppRepo.Entry e) {
+        int hint;
+        switch (e.kind) {
+            case PROJECTION: hint = 0; break;
+            case VOICE_MEMO: case MEDIA: hint = 1; break;
+            case WEATHER: case PROFILE: hint = 2; break;
+            case PHONE: case CLIMATE: hint = 3; break;
+            case NAVIGATION: case EV: hint = 4; break;
+            case SETTINGS: hint = 5; break;
+            default: hint = -1;
+        }
+        return dev.ccnc.common.CardStyle.pick(hint, e.key());
+    }
+
+    /** Kia's pastel art over a card's top (or a half card's left) part; nothing when the theme fills its cards itself. */
+    static void drawArt(Canvas c, AppRepo.Entry e, float x, float y, float w, float h, float cut, boolean light, Paint p) {
+        if (!dev.ccnc.common.CardStyle.pastel()) return;
+        android.graphics.Bitmap a = dev.ccnc.common.CardStyle.art(artFor(e), Math.round(w), Math.round(h), cut, light);
+        if (a != null) c.drawBitmap(a, x, y, p);
+    }
+
+    /** Kia's line icon for the card in {@code color}; false when there's none (the caller draws the normal icon). */
+    static boolean drawLineIcon(Canvas c, Context ctx, String name, RectF dst, int color, Paint p) {
+        android.graphics.Bitmap b = dev.ccnc.common.CardStyle.icon(ctx, name);
+        if (b == null) return false;
+        p.setColorFilter(new android.graphics.PorterDuffColorFilter(color | 0xFF000000, android.graphics.PorterDuff.Mode.SRC_IN));
+        c.drawBitmap(b, null, dst, p);
+        p.setColorFilter(null);
+        return true;
+    }
+
     private boolean hasGear() {
         return entry.kind == Icons.Kind.PROJECTION && !Curated.PROJECTION_SETTINGS.equals(entry.key());
     }
@@ -183,7 +245,7 @@ final class CardView extends View {
         bandPath.addRoundRect(new RectF(0, h * 0.60f, w, h), new float[]{0, 0, 0, 0, r, r, r, r}, Path.Direction.CW);
         if (drawnTheme != t) {
             drawnTheme = t;
-            body.setShader(new LinearGradient(0, 0, 0, h, t.cardTop, t.cardBottom, Shader.TileMode.CLAMP));
+            body.setShader(panel(t, 0, h));
             band.setColor(t.band);
             border.setColor(t.border);
             press.setColor(t.press);
@@ -198,18 +260,23 @@ final class CardView extends View {
             drawBadges(c, w, r, t);
             return;
         }
-        c.drawRoundRect(rect, r, r, body);
+        boolean kia = dev.ccnc.common.CardStyle.kia(), dim = editMode && !lifted;
+        box(c, rect, r, dp, body);
         // Theme pack card picture (dev.ccnc.common.Art.card): fills the card; the round icon isn't drawn over it.
         android.graphics.Bitmap pic = entry.hiddenApp ? null : dev.ccnc.common.Art.card(getContext(), entry.key());
         if (pic != null) drawPicture(c, pic, w, h, r);
-        c.drawPath(bandPath, band);
+        else if (kia) {
+            artPaint.setAlpha(dim ? 128 : 255);
+            artPaint.setColorFilter(null);
+            drawArt(c, entry, 0, 0, w, h * KIA_ART, cut(w, dp), t.light, artPaint);
+        }
+        if (!kia) c.drawPath(bandPath, band);
         RectF inset = new RectF(rect);
         inset.inset(border.getStrokeWidth() / 2, border.getStrokeWidth() / 2);
-        c.drawRoundRect(inset, r, r, border);
+        box(c, inset, r, dp, border);
 
         // ccNC edit mode: the card chrome dims to half strength and an edit
         // outline is drawn over it; the dragged card stays lit.
-        boolean dim = editMode && !lifted;
         int titleA = title.getAlpha(), subA = sub.getAlpha();
         if (dim) {
             // Dark ink fades faster on a light card than white does on a dark one: dim it less.
@@ -218,7 +285,7 @@ final class CardView extends View {
         }
 
         float iconSize = Math.min(w * 0.44f, h * 0.26f);
-        float iconCy = h * 0.30f;
+        float iconCy = h * (kia ? KIA_ART / 2f : 0.30f);
         if (entry.hiddenApp) {
             // A hidden app: the crossed-out eye takes the icon's place (drawHiddenVeil).
         } else if (pic != null) {
@@ -230,8 +297,10 @@ final class CardView extends View {
             artPaint.setAlpha(dim ? 128 : 255);
             // Built-in icons are light-on-dark: darken them on light themes. A theme pack's icons are made for its
             // own background, so they're drawn as they are.
-            if (t.light && dev.ccnc.common.Palette.ICONS == null) artPaint.setColorFilter(LIGHT_FILTER); else artPaint.setColorFilter(null);
-            c.drawBitmap(entry.art, null, artDst, artPaint);
+            if (!drawLineIcon(c, getContext(), entry.artName, artDst, t.title, artPaint)) {
+                if (t.light && dev.ccnc.common.Palette.ICONS == null) artPaint.setColorFilter(LIGHT_FILTER); else artPaint.setColorFilter(null);
+                c.drawBitmap(entry.art, null, artDst, artPaint);
+            }
         } else if (entry.appIcon != null) {
             // Projection logos are full app icons: draw them a bit larger than line icons.
             int s = (int) (iconSize * (entry.kind == Icons.Kind.PROJECTION ? 1.35f : 0.9f));
@@ -254,6 +323,8 @@ final class CardView extends View {
         sub.setTextSize(Math.min(15f * dp, w * 0.085f) * (hasGear() ? 0.92f : 1f));
         float titleY = h * 0.74f; // same line on every card; the subtitle and gear sit below it
         fit(title, entry.label, avail);
+        // Kia style: the name starts at the top of its panel, and a second line goes below the first.
+        if (kia && title.measureText(entry.label) > avail) titleY += title.getTextSize() * 0.75f;
         drawWrapped(c, entry.label, title, pad, titleY, avail, 2);
 
         if (!TextUtils.isEmpty(entry.subtitle)) {
@@ -274,7 +345,7 @@ final class CardView extends View {
             Icons.draw(c, Icons.Kind.SETTINGS, gx, gy, gr * 1.15f, t.title);
         }
 
-        if (isPressed()) c.drawRoundRect(rect, r, r, press);
+        if (isPressed()) box(c, rect, r, dp, press);
 
         if (dim) {
             title.setAlpha(titleA);
@@ -297,7 +368,7 @@ final class CardView extends View {
         outline.setColor(t.light ? 0x66000000 : 0x8CFFFFFF);
         RectF o = new RectF(rect);
         o.inset(dp, dp);
-        c.drawRoundRect(o, r - dp, r - dp, outline);
+        box(c, o, r - dp, dp, outline);
     }
 
     /** Hidden veil, or in edit mode the remove badge and the stack target. */
@@ -326,7 +397,7 @@ final class CardView extends View {
     private void drawHiddenVeil(Canvas c, float w, float h, float r, Theme t) {
         Paint veil = new Paint(Paint.ANTI_ALIAS_FLAG);
         veil.setColor(t.light ? 0x8CFFFFFF : 0x99000000);
-        c.drawRoundRect(new RectF(0, 0, w, h), r, r, veil);
+        box(c, new RectF(0, 0, w, h), r, dp, veil);
         float cx = w / 2f, cy = h * 0.42f, ew = Math.min(w * 0.30f, 58f * dp), eh = ew * 0.52f;
         Paint eye = new Paint(Paint.ANTI_ALIAS_FLAG);
         eye.setStyle(Paint.Style.STROKE);
@@ -366,8 +437,7 @@ final class CardView extends View {
         float cw = w / s, ch = h / s;
         picSrc.set(Math.round((pw - cw) / 2f), Math.round((ph - ch) / 2f), Math.round((pw + cw) / 2f), Math.round((ph + ch) / 2f));
         c.save();
-        picClip.reset();
-        picClip.addRoundRect(new RectF(0, 0, w, h), r, r, Path.Direction.CW);
+        box(picClip, new RectF(0, 0, w, h), r, dp);
         c.clipPath(picClip);
         c.drawBitmap(pic, picSrc, new RectF(0, 0, w, h), picPaint);
         picShade.setShader(new LinearGradient(0, h * 0.40f, 0, h, 0x00000000, 0xC0000000, Shader.TileMode.CLAMP));
@@ -381,7 +451,7 @@ final class CardView extends View {
 
     private void drawStack(Canvas c) {
         Theme t = Theme.current;
-        float w = getWidth(), gap = 12f * dp, hh = (getHeight() - gap) / 2f, r = 14f * dp;
+        float w = getWidth(), gap = (dev.ccnc.common.CardStyle.kia() ? 6f : 12f) * dp, hh = (getHeight() - gap) / 2f, r = 14f * dp;
         drawHalf(c, entry, 0, hh, w, r, t, isPressed() && stackDown == 0);
         drawHalf(c, entry.stackBack, hh + gap, hh, w, r, t, isPressed() && stackDown == 1);
         if (editMode) {
@@ -395,9 +465,9 @@ final class CardView extends View {
             veil.setColor(t.light ? 0x59FFFFFF : 0x59000000);
             for (float top : new float[]{0, hh + gap}) {
                 RectF o = new RectF(0, top, w, top + hh);
-                if (!lifted) c.drawRoundRect(o, r, r, veil);
+                if (!lifted) box(c, o, r, dp, veil);
                 o.inset(dp, dp);
-                c.drawRoundRect(o, r - dp, r - dp, outline);
+                box(c, o, r - dp, dp, outline);
             }
             float bx = badgeCx(), by = badgeCy(), br = badgeR();
             Paint ringP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -432,14 +502,14 @@ final class CardView extends View {
         ring.setColor(Theme.current.accent());
         RectF o = new RectF(0, 0, getWidth(), getHeight());
         o.inset(2f * dp, 2f * dp);
-        c.drawRoundRect(o, 14f * dp, 14f * dp, ring);
+        box(c, o, 14f * dp, dp, ring);
     }
 
     private void drawHalf(Canvas c, AppRepo.Entry e, float top, float hh, float w, float r, Theme t, boolean down) {
         RectF b = new RectF(0, top, w, top + hh);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setShader(new LinearGradient(0, top, 0, top + hh, t.cardTop, t.cardBottom, Shader.TileMode.CLAMP));
-        c.drawRoundRect(b, r, r, p);
+        p.setShader(panel(t, top, top + hh));
+        box(c, b, r, dp, p);
         Paint ln = new Paint(Paint.ANTI_ALIAS_FLAG);
         ln.setStyle(Paint.Style.STROKE);
         ln.setStrokeWidth(Math.max(1f, dp * 0.75f));
@@ -454,27 +524,36 @@ final class CardView extends View {
             drawPicture(c, pic, w, hh, r);
             picShade.setShader(null);
             picShade.setColor(0x59000000);
-            c.drawRoundRect(new RectF(0, 0, w, hh), r, r, picShade);
+            box(c, new RectF(0, 0, w, hh), r, dp, picShade);
             c.restore();
         }
-        c.drawRoundRect(in, r, r, ln);
+        // Icon on the left, title and subtitle on the right (Kia style: the icon in a strip of art).
+        boolean kia = dev.ccnc.common.CardStyle.kia();
+        float is = Math.min(46f * dp, hh * 0.46f), ix = 14f * dp;
+        if (kia && pic == null) {
+            artPaint.setAlpha(255);
+            artPaint.setColorFilter(null);
+            drawArt(c, e, 0, top, is + 2 * ix, hh, cut(w, dp), t.light, artPaint);
+        }
+        box(c, in, r, dp, ln);
 
-        // Icon on the left, title and subtitle on the right.
-        float is = Math.min(46f * dp, hh * 0.46f), ix = 14f * dp, iy = top + (hh - is) / 2f - (TextUtils.isEmpty(e.subtitle) && !e.experimental() ? 0 : 4f * dp);
+        float iy = top + (hh - is) / 2f - (kia || TextUtils.isEmpty(e.subtitle) && !e.experimental() ? 0 : 4f * dp);
         if (pic != null) {
             // the picture is the card's art
         } else if (e.art != null) {
             RectF d = new RectF(ix, iy, ix + is, iy + is);
             artPaint.setAlpha(255);
-            if (t.light && dev.ccnc.common.Palette.ICONS == null) artPaint.setColorFilter(LIGHT_FILTER); else artPaint.setColorFilter(null);
-            c.drawBitmap(e.art, null, d, artPaint);
+            if (!drawLineIcon(c, getContext(), e.artName, d, t.title, artPaint)) {
+                if (t.light && dev.ccnc.common.Palette.ICONS == null) artPaint.setColorFilter(LIGHT_FILTER); else artPaint.setColorFilter(null);
+                c.drawBitmap(e.art, null, d, artPaint);
+            }
         } else if (e.appIcon != null) {
             e.appIcon.setBounds((int) ix, (int) iy, (int) (ix + is), (int) (iy + is));
             e.appIcon.draw(c);
         } else {
             Icons.draw(c, e.kind, ix + is / 2f, iy + is / 2f, is * 0.9f, t.icon(e.kind));
         }
-        float tx = ix + is + 12f * dp, avail = w - tx - 12f * dp;
+        float tx = ix + is + (kia ? 26f : 12f) * dp, avail = w - tx - 12f * dp;
         title.setTextSize(Math.min(19f * dp, w * 0.105f));
         sub.setTextSize(Math.min(13f * dp, w * 0.075f));
         title.setColor(t.title);
@@ -495,7 +574,7 @@ final class CardView extends View {
         if (down) {
             Paint pr = new Paint(Paint.ANTI_ALIAS_FLAG);
             pr.setColor(t.press);
-            c.drawRoundRect(b, r, r, pr);
+            box(c, b, r, dp, pr);
         }
     }
 

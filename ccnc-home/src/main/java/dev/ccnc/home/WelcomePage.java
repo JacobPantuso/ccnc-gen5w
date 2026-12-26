@@ -3,7 +3,6 @@ package dev.ccnc.home;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -55,6 +54,7 @@ final class WelcomePage extends View {
     private boolean npPlaying;
     // App cards
     private final Bitmap[] appArt = new Bitmap[2];
+    private final AppRepo.Entry[] app = new AppRepo.Entry[2];
     private final Drawable[] appIcon = new Drawable[2];
     private final String[] appLabel = {"", ""};
 
@@ -74,6 +74,7 @@ final class WelcomePage extends View {
     private final RectF[] boxes = {new RectF(), new RectF()};
     private final RectF tmp = new RectF();
     private Theme shaded;
+    private boolean shadedKia;
     private String driver; // active user profile's name, if it has a real one
     private int pressed; // 0 none, 1 first card, 2 second card
     private boolean longFired;
@@ -209,9 +210,10 @@ final class WelcomePage extends View {
         return opens(shown(i));
     }
 
-    /** An app card's picture (ccNC art, else the app's own icon) and name. */
-    void setApp(int slot, Bitmap art, Drawable icon, String label) {
-        appArt[slot] = art; appIcon[slot] = icon; appLabel[slot] = nz(label); invalidate();
+    /** An app card's app (its picture: ccNC art, else the app's own icon; null: not installed) and name. */
+    void setApp(int slot, AppRepo.Entry e, String label) {
+        app[slot] = e; appArt[slot] = e == null ? null : e.art; appIcon[slot] = e == null ? null : e.appIcon;
+        appLabel[slot] = nz(label); invalidate();
     }
 
     /** The active profile's name; the greeting uses it ahead of the phone owner. */
@@ -270,14 +272,15 @@ final class WelcomePage extends View {
         float side = 56f * dp;
 
         // Right half: the two widgets, as tall as the app cards.
-        float gap = 18f * dp;
+        boolean kia = dev.ccnc.common.CardStyle.kia();
+        float gap = (kia ? 6f : 18f) * dp;
         float boxW = Math.min(330f * dp, (w * 0.56f - gap) / 2f);
         float right = w - 36f * dp;
         boxes[1].set(right - boxW, 0, right, h);
         boxes[0].set(right - 2 * boxW - gap, 0, right - boxW - gap, h);
-        if (shaded != t) {
-            shaded = t;
-            card.setShader(new LinearGradient(0, 0, 0, h, t.cardTop, t.cardBottom, Shader.TileMode.CLAMP));
+        if (shaded != t || shadedKia != kia) {
+            shaded = t; shadedKia = kia;
+            card.setShader(CardView.panel(t, 0, h));
             border.setColor(t.border);
             press.setColor(t.press);
         }
@@ -449,11 +452,20 @@ final class WelcomePage extends View {
     private void drawApp(Canvas c, RectF b, int i) {
         float pad = 26f * dp, avail = b.width() - 2 * pad, icon = Math.min(b.width() * 0.42f, 110f * dp);
         float cx = b.centerX(), cy = b.top + b.height() * 0.42f;
+        boolean kia = dev.ccnc.common.CardStyle.kia();
+        if (kia) cy = b.top + b.height() * CardView.KIA_ART / 2f;
+        if (kia && !boxPicture && app[i] != null)
+            CardView.drawArt(c, app[i], b.left, b.top, b.width(), b.height() * CardView.KIA_ART, CardView.cut(b.width(), dp), Theme.current.light, bmp);
+        if (kia) {   // the art covers the outline drawBox drew
+            tmp.set(b);
+            tmp.inset(border.getStrokeWidth() / 2, border.getStrokeWidth() / 2);
+            CardView.box(c, tmp, 14f * dp, dp, border);
+        }
         if (boxPicture) {
             // the theme's card picture is the widget's art
         } else if (appArt[i] != null) {
             tmp.set(cx - icon / 2f, cy - icon / 2f, cx + icon / 2f, cy + icon / 2f);
-            c.drawBitmap(appArt[i], null, tmp, bmp);
+            if (!CardView.drawLineIcon(c, getContext(), app[i].artName, tmp, Theme.current.title, bmp)) c.drawBitmap(appArt[i], null, tmp, bmp);
         } else if (appIcon[i] != null) {
             appIcon[i].setBounds((int) (cx - icon / 2f), (int) (cy - icon / 2f), (int) (cx + icon / 2f), (int) (cy + icon / 2f));
             appIcon[i].draw(c);
@@ -461,6 +473,10 @@ final class WelcomePage extends View {
         title.setTextSize(26f * dp);
         String l = appLabel[i].isEmpty() ? "App" : appLabel[i];
         fit(title, l, avail);
+        if (kia) {   // the name at the left, at the top of its panel, as on the app cards
+            c.drawText(TextUtils.ellipsize(l, title, avail, TextUtils.TruncateAt.END).toString(), b.left + pad, b.top + b.height() * 0.74f, title);
+            return;
+        }
         title.setTextAlign(Paint.Align.CENTER);
         c.drawText(TextUtils.ellipsize(l, title, avail, TextUtils.TruncateAt.END).toString(), cx, b.bottom - pad - 10f * dp, title);
         title.setTextAlign(Paint.Align.LEFT);
@@ -541,7 +557,7 @@ final class WelcomePage extends View {
 
     private void drawBox(Canvas c, RectF r, boolean down, String key) {
         float rad = 14f * dp;
-        c.drawRoundRect(r, rad, rad, card);
+        CardView.box(c, r, rad, dp, card);
         // Theme pack card picture (ccNC's widget card backgrounds): fills the widget, darkened for its text.
         android.graphics.Bitmap pic = dev.ccnc.common.Art.card(getContext(), key);
         boxPicture = pic != null;
@@ -551,8 +567,7 @@ final class WelcomePage extends View {
             android.graphics.Rect src = new android.graphics.Rect(Math.round((pw - cw) / 2f), Math.round((ph - ch) / 2f),
                     Math.round((pw + cw) / 2f), Math.round((ph + ch) / 2f));
             c.save();
-            picClip.reset();
-            picClip.addRoundRect(r, rad, rad, android.graphics.Path.Direction.CW);
+            CardView.box(picClip, r, rad, dp);
             c.clipPath(picClip);
             c.drawBitmap(pic, src, r, picPaint);
             picShade.setColor(0x73000000);
@@ -561,8 +576,8 @@ final class WelcomePage extends View {
         }
         tmp.set(r);
         tmp.inset(border.getStrokeWidth() / 2, border.getStrokeWidth() / 2);
-        c.drawRoundRect(tmp, rad, rad, border);
-        if (down) c.drawRoundRect(r, rad, rad, press);
+        CardView.box(c, tmp, rad, dp, border);
+        if (down) CardView.box(c, r, rad, dp, press);
     }
 
     private void line(Canvas c, String s, float x, float y, float avail) {

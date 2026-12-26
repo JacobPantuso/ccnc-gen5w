@@ -9,8 +9,8 @@ import android.net.Uri;
 
 /**
  * Tells the other ccNC apps which theme, accent and font the owner picked in ccNC Home
- * ({@code content://dev.ccnc.home.theme/theme}, columns "theme", "accent" and "font": a theme pack's id or empty for
- * ccNC's own); ccNC Settings can change them.
+ * ({@code content://dev.ccnc.home.theme/theme}, columns "theme", "accent", "font": a theme pack's id or empty for
+ * ccNC's own, and "card_style": CardStyle); ccNC Settings can change them.
  * Also serves installed theme packs (files/themes/<id>/, put there by theme-pack NEMESIS packages):
  * {@code .../packs} lists them (columns "id", "json": the pack's theme.json) and {@code .../file/<id>/<path>} opens
  * one of a pack's files read-only, so every ccNC app can use a pack without reading Home's storage itself.
@@ -197,10 +197,11 @@ public final class ThemeProvider extends ContentProvider {
         if (c != null && "userfont".equals(uri.getLastPathSegment())) return userFont(c);
         if (c != null && "store".equals(uri.getLastPathSegment())) return store(c);
         if (c != null && "store_info".equals(uri.getLastPathSegment())) return storeInfo(c);
-        MatrixCursor m = new MatrixCursor(new String[]{"theme", "accent", "font"});
+        MatrixCursor m = new MatrixCursor(new String[]{"theme", "accent", "font", dev.ccnc.common.CardStyle.KEY});
         if (c != null) {
             android.content.SharedPreferences p = HomePrefs.get(c);
-            m.addRow(new Object[]{p.getString("theme", "nebula"), p.getInt("accent", 0), p.getString("font", "")});
+            m.addRow(new Object[]{p.getString("theme", "nebula"), p.getInt("accent", 0), p.getString("font", ""),
+                    p.getString(dev.ccnc.common.CardStyle.KEY, dev.ccnc.common.CardStyle.HYUNDAI)});
         }
         return m;
     }
@@ -221,6 +222,10 @@ public final class ThemeProvider extends ContentProvider {
             ThemeStore.prefs(c).edit().putString("url", v.getAsString("store_url")).apply(); // test builds only
         }
         if (v.containsKey("accent")) e.putInt("accent", v.getAsInteger("accent"));
+        if (v.containsKey(dev.ccnc.common.CardStyle.KEY)) {
+            boolean kia = dev.ccnc.common.CardStyle.KIA.equals(v.getAsString(dev.ccnc.common.CardStyle.KEY));
+            e.putString(dev.ccnc.common.CardStyle.KEY, kia ? dev.ccnc.common.CardStyle.KIA : dev.ccnc.common.CardStyle.HYUNDAI);
+        }
         if (v.containsKey("font")) {   // a pack id (its theme.json "font"), or empty for ccNC's own
             String f = v.getAsString("font");
             if (f == null || f.length() == 0) e.remove("font"); else e.putString("font", f);

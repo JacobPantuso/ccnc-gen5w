@@ -611,8 +611,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             if (k.equals("ev") || k.equals("trip") || k.equals("week") || k.equals("dynamic")) ev = true;
             if (k.startsWith("app:")) {
                 AppRepo.Entry e = entryFor(k.substring(4));
-                if (e != null) welcome.setApp(i, e.art, e.appIcon, e.label);
-                else welcome.setApp(i, null, null, "Not Installed");
+                if (e != null) welcome.setApp(i, e, e.label);
+                else welcome.setApp(i, null, "Not Installed");
             }
         }
         for (AppRepo.Entry e : entries)
@@ -800,6 +800,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         int perPage = Math.round((w - 2f * side + gap) / (190f * dp + gap));
         perPage = Math.max(3, Math.min(7, perPage));
         cardsPerPage = perPage;
+        if (dev.ccnc.common.CardStyle.kia()) gap = px(6);   // Kia's cards nearly touch; as many on a page
         cardSide = side;
         cardW = (w - 2 * side - (perPage - 1) * gap) / perPage;
         cardStep = cardW + gap;
@@ -1773,19 +1774,22 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         Theme.loadAccent(this); // Settings may have changed it (ThemeProvider)
         Theme t = Theme.resolve(this, Theme.savedId(this));
         String iconsBefore = dev.ccnc.common.Palette.ICONS;
+        boolean kiaBefore = dev.ccnc.common.CardStyle.kia();
         applySharedPalette();
+        boolean restyled = kiaBefore != dev.ccnc.common.CardStyle.kia();   // Setup's Card Style
         String iconsNow = dev.ccnc.common.Palette.ICONS;
         updateWelcomeWeather(); // its art is inked for light or dark (and by the clock, day or night may have changed)
         if (!entries.isEmpty() && (iconsBefore == null ? iconsNow != null : !iconsBefore.equals(iconsNow))) {
             reload(); // the cards' icons come from the new theme pack (or back to the built-in set)
         }
-        if (t == Theme.current && root.getTag() == t && root.getTag(R_ACCENT) != null && (Integer) root.getTag(R_ACCENT) == Theme.accentOverride) return;
+        if (t == Theme.current && root.getTag() == t && root.getTag(R_ACCENT) != null && (Integer) root.getTag(R_ACCENT) == Theme.accentOverride && !restyled) return;
         root.setTag(R_ACCENT, Theme.accentOverride);
         Theme.current = t;
         root.setTag(t);
         if (getWindow().getDecorView().getBackground() != null)   // none once Background covers the window (Backdrop.Cover)
             getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(t.bg[0]));
         styleEditChrome();
+        if (restyled) buildPages();   // the cards' width and spacing differ
         invalidateAll(root);
     }
 
@@ -1794,6 +1798,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         String sid = Theme.savedId(this);
         dev.ccnc.common.Themes.set(Theme.AUTO.equals(sid) ? dev.ccnc.common.Themes.resolve(sid)
                 : dev.ccnc.common.Themes.find(this, sid), Theme.accentOverride);
+        dev.ccnc.common.CardStyle.use(HomePrefs.get(this).getString(dev.ccnc.common.CardStyle.KEY, null));
     }
 
     private static void invalidateAll(View v) {

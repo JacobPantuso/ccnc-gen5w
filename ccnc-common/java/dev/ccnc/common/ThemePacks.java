@@ -151,6 +151,7 @@ public final class ThemePacks {
                     wall == null || wall.length() == 0 ? null : SCHEME + id + "/" + wall,
                     icons == null || icons.length() == 0 ? null : SCHEME + id + "/" + icons);
             if (cards != null && cards.length() > 0 && !"null".equals(cards)) t.cards = SCHEME + id + "/" + cards;
+            t.ownCard = color(k.optString("card"), 0) == color(k.optString("card"), 1);   // set, and readable as a colour
             t.popup = solid(k, "popup");
             t.popupText = solid(k, "popup_text");
             if (t.popup == 0) t.popupText = 0;   // ccNC's own popup keeps its own text
