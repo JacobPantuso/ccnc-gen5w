@@ -29,10 +29,23 @@ public final class Look {
     // ---- geometry (ccNC Setup, screen px) -------------------------------------------------------------------------
     /** Left menu column: 512 wide, the tab buttons 472 inside it. */
     public static final int RAIL_W = 512, TAB_W = 472;
-    /** Right-hand list (ccNC HListView). */
-    public static final int LIST_W = 896;
+    /** Right-hand list (ccNC HListView): 896 on the 1920 unit, narrower on the 8" unit (see {@link #fit}). */
+    public static int LIST_W = 896;
     /** Guide picture area right of the list (452 x 508 picture inside it). */
     public static final int GUIDE_W = 512;
+    /** False on the 8" unit: the guide area doesn't fit next to a readable list there, so it isn't shown. */
+    public static boolean GUIDE = true;
+
+    /**
+     * Sizes the list to the screen; {@link MenuActivity} calls it before building anything. On the 1920 unit nothing
+     * changes (896 list, guide shown); on a narrower one the guide area is dropped and the list takes the rest of the
+     * width, less a 44 px margin on the right, up to its 896 design width.
+     */
+    public static void fit(Context c) {
+        boolean narrow = dev.ccnc.common.Screen.narrow(c);
+        GUIDE = !narrow;
+        LIST_W = narrow ? Math.min(896, dev.ccnc.common.Screen.width(c) - RAIL_W - 44) : 896;
+    }
     /** Minimum height of a list row and of a tab button. */
     public static final int ROW_H = 124, TAB_H = 96;
     /** Text sizes: tab 42, row title 32, sub text / heading / notes 28. */

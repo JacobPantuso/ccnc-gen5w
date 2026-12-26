@@ -20,6 +20,7 @@ import java.util.Map;
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
+import dev.ccnc.common.Screen;
 
 /**
  * ccNC SiriusXM screen, on RadioView's 1920 x 620 grid: the same 512 tab menu (SiriusXM selected), then Now Playing
@@ -55,6 +56,10 @@ final class SxmView extends View {
     private final Paint bmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Map<String, Bitmap> cache = new HashMap<String, Bitmap>();
     private float k;
+    /** Text scale: k raised to the text floor (Screen.textK); k itself at 1920. */
+    private float tk;
+    /** Design px the page sits lower than the top ({@link #lift}). */
+    private float oy;
 
     private static final class Hit {
         final RectF box; final Runnable run;
@@ -67,6 +72,37 @@ final class SxmView extends View {
     private static final float LIST_TOP = 124f, CAT_ROW = 72f, CH_ROW = 92f;
     /** Below this the launcher's dock covers the screen: content stays above it, lists scroll their last row up to it. */
     static final float BOTTOM = 500f;
+    /** Height in screen px of the bottom bars over the page (Chrome's BOTTOMBAR pills, 90 px on every screen). */
+    private static final int DOCK_PX = 90;
+
+    /**
+     * Design px the radio pages sit lower than the top. The 8" unit scales the 1920-wide page by width and has height
+     * over: the content (0 to BOTTOM) is centred between the top and the bottom bars instead of leaving a blank band
+     * above them. 0 on the 10.25" unit, so it stays as it was.
+     */
+    static float lift(Context c, int height, float k) {
+        if (!Screen.narrow(c)) return 0f;
+        return Math.max(0f, ((height - DOCK_PX) / k - BOTTOM) / 2f);
+    }
+
+    /**
+     * Pixel size for a design text size: the text floor (Screen.textK); the big display numbers (56 and up) stay on k,
+     * as they are already large.
+     */
+    static float ts(float size, float k, float tk) { return size >= 56f ? size * k : size * tk; }
+
+    /**
+     * Fits {@code t} into {@code maxPx} with {@code p} already at its floor size: text the floor pushes past it shrinks
+     * back toward its plain scaled size {@code basePx} to fit; text too long even at that is cut with an ellipsis at the
+     * floor size. At 1920 (floor = plain size) only the ellipsis applies, as before.
+     */
+    static String fit(Paint p, String t, float maxPx, float basePx) {
+        float w = p.measureText(t);
+        if (w <= maxPx) return t;
+        float size = p.getTextSize();
+        if (size > basePx && w * basePx / size <= maxPx) { p.setTextSize(size * maxPx / w); return t; }
+        return TextUtils.ellipsize(t, new TextPaint(p), maxPx, TextUtils.TruncateAt.END).toString();
+    }
     private int dragList;           // 0 none, 1 categories, 2 channels
     private boolean dragged;
     private float y0, scroll0;
@@ -106,10 +142,10 @@ final class SxmView extends View {
     private void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a, float maxW) {
         if (t == null) return;
         text.setTypeface(Fonts.get(getContext(), face));
-        text.setTextSize(X(size));
+        text.setTextSize(ts(size, k, tk));
         text.setColor(color);
         text.setTextAlign(a);
-        if (maxW > 0 && text.measureText(t) > X(maxW)) t = TextUtils.ellipsize(t, new TextPaint(text), X(maxW), TextUtils.TruncateAt.END).toString();
+        if (maxW > 0) t = fit(text, t, X(maxW), X(size));
         c.drawText(t, X(x), X(y), text);
     }
 
@@ -127,11 +163,12 @@ final class SxmView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        float x = e.getX() / k, y = e.getY() / k;
+        float ex = e.getX(), ey = e.getY() - X(oy);   // in the page's own (lifted) coordinates
+        float x = ex / k, y = ey / k;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 down = null;
-                for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).box.contains(e.getX(), e.getY())) { down = hits.get(i); break; }
+                for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).box.contains(ex, ey)) { down = hits.get(i); break; }
                 dragList = 0; dragged = false; y0 = y;
                 if (page == 1 && !keypad && y > LIST_TOP - 8f) {
                     if (x >= 540f && x < 900f) { dragList = 1; scroll0 = catScroll; }
@@ -152,7 +189,7 @@ final class SxmView extends View {
                 Hit h = dragged ? null : down;
                 down = null; dragList = 0;
                 invalidate();
-                if (h != null && h.box.contains(e.getX(), e.getY())) h.run.run();
+                if (h != null && h.box.contains(ex, ey)) h.run.run();
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 down = null; dragList = 0;
@@ -171,6 +208,15 @@ final class SxmView extends View {
     @Override protected void onDraw(Canvas c) {
         hits.clear();
         k = Math.min(getWidth() / DW, getHeight() / DH);
+        tk = Screen.textK(k);
+        oy = lift(getContext(), getHeight(), k);
+        c.save();
+        c.translate(0, X(oy));
+        page(c);
+        c.restore();
+    }
+
+    private void page(Canvas c) {
 
         // Left tab menu, as in RadioView, with SiriusXM selected.
         String[] tabs = {"FM", "AM", "Favorites", "SiriusXM"};
@@ -270,7 +316,7 @@ final class SxmView extends View {
             final int id = i < 0 ? -1 : s.categories.get(i).id;
             String name = i < 0 ? "All Channels" : s.categories.get(i).name;
             float t = LIST_TOP + (i + 1) * CAT_ROW - catScroll;
-            if (t + CAT_ROW < LIST_TOP - 8f || t > DH) continue;
+            if (t + CAT_ROW < LIST_TOP - 8f || t > (oy > 0f ? getHeight() / k - oy : DH)) continue;   // lifted: rows run on to the bars
             Hit h = hit(540f, t, 360f, CAT_ROW - 8f, new Runnable() { @Override public void run() {
                 category = id; chScroll = 0; invalidate();
             } });
@@ -289,7 +335,7 @@ final class SxmView extends View {
         for (int i = 0; i < list.size(); i++) {
             final Sxm.Channel ch = list.get(i);
             float t = LIST_TOP + i * CH_ROW - chScroll;
-            if (t + CH_ROW < LIST_TOP - 8f || t > DH) continue;
+            if (t + CH_ROW < LIST_TOP - 8f || t > (oy > 0f ? getHeight() / k - oy : DH)) continue;
             Hit h = hit(920f, t, 972f, CH_ROW - 8f, new Runnable() { @Override public void run() { actions.tuneSxm(ch.number); } });
             boolean on = ch.number == s.current;
             fill.setColor(on ? Palette.ACCENT_DIM : pressed(h) ? Palette.PRESS : 0x00000000);

@@ -16,13 +16,15 @@ public final class Bg extends View {
     private final Paint glow2 = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shade = new Paint();
     private int drawnW = -1, drawnH = -1, drawnVersion = -1;
-    private android.graphics.Bitmap wall;
+    private android.graphics.Bitmap wall, flat;
     private final android.graphics.RectF dst = new android.graphics.RectF();
     private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     public Bg(Context c) { super(c); }
 
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) { drawnW = -1; }
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) { drawnW = -1; cover.check(); }
+
+    private final Backdrop.Cover cover = new Backdrop.Cover(this);
 
     private void shaders(int w, int h) {
         base.setShader(new LinearGradient(0, 0, w, h, Palette.BG,
@@ -40,8 +42,10 @@ public final class Bg extends View {
         if (w != drawnW || h != drawnH || drawnVersion != Palette.VERSION) {
             shaders(w, h);
             drawnW = w; drawnH = h; drawnVersion = Palette.VERSION;
-            wall = Palette.WALLPAPER == null ? null : Art.wallpaper(getContext(), Palette.WALLPAPER);
+            flat = Backdrop.get(getContext(), Palette.WALLPAPER, Palette.SHADE, w, h);
+            wall = Palette.WALLPAPER == null || flat != null ? null : Art.wallpaper(getContext(), Palette.WALLPAPER);
         }
+        if (flat != null) { c.drawBitmap(flat, 0, 0, null); return; }   // wallpaper and shade in one picture
         if (wall != null) { // ccNC wallpaper, centre-cropped, then the bottom shade
             float k = Math.max(w / (float) wall.getWidth(), h / (float) wall.getHeight());
             float bw = wall.getWidth() * k, bh = wall.getHeight() * k;

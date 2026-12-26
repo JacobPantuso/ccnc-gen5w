@@ -10,12 +10,8 @@ import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
-import android.text.format.DateFormat;
 import android.view.View;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 /** Background, top bar and page indicator. */
 final class ChromeViews {
@@ -29,13 +25,15 @@ final class ChromeViews {
         private final Paint shade = new Paint();
 
         private Theme drawnTheme;
-        private android.graphics.Bitmap wall;
+        private android.graphics.Bitmap wall, flat;
         private final RectF dst = new RectF();
         private final Paint bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
 
         Background(Context c) { super(c); }
 
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { drawnTheme = null; }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { drawnTheme = null; cover.check(); }
+
+        private final dev.ccnc.common.Backdrop.Cover cover = new dev.ccnc.common.Backdrop.Cover(this);
 
         private void shaders(Theme t, int w, int h) {
             base.setShader(new LinearGradient(0, 0, w, h, t.bg,
@@ -52,8 +50,10 @@ final class ChromeViews {
             if (drawnTheme != Theme.current) {
                 drawnTheme = Theme.current;
                 shaders(drawnTheme, w, h);
-                wall = dev.ccnc.common.Art.wallpaper(getContext(), drawnTheme.wallpaper);
+                flat = dev.ccnc.common.Backdrop.get(getContext(), drawnTheme.wallpaper, drawnTheme.shade, w, h);
+                wall = flat != null ? null : dev.ccnc.common.Art.wallpaper(getContext(), drawnTheme.wallpaper);
             }
+            if (flat != null) { c.drawBitmap(flat, 0, 0, null); return; }   // wallpaper and shade in one picture
             if (wall != null) {
                 // Centre-crop the 1920x720 wallpaper to the view, then the theme's bottom shade.
                 float s = Math.max(w / (float) wall.getWidth(), h / (float) wall.getHeight());
@@ -91,6 +91,14 @@ final class ChromeViews {
             a = Math.max(0f, Math.min(1f, a));
             if (a != clockAlpha) { clockAlpha = a; invalidate(); }
         }
+        private final dev.ccnc.common.ClockText text = new dev.ccnc.common.ClockText();
+        private final Path btPath = new Path();
+        private boolean btOn;
+        private long btAt = -1;
+
+        /** The time, the clock's settings or Bluetooth changed (HomeActivity's receiver): all read again. */
+        void refresh() { btAt = -1; invalidate(); }
+
         private final Paint date = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint time = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint ampm = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -132,27 +140,29 @@ final class ChromeViews {
             int ca = Math.round(255 * clockAlpha);
             date.setAlpha(ca); time.setAlpha(ca); ampm.setAlpha(ca); bt.setAlpha(ca);
 
-            Date now = new Date();
-            Locale loc = Locale.getDefault();
-            String d = new SimpleDateFormat("EEE, MMM", loc).format(now) + ". " + new SimpleDateFormat("d", loc).format(now);
+            text.update(getContext());
             float base = 44f * dp;
-            c.drawText(d, w / 2, base, date);
+            c.drawText(text.date, w / 2, base, date);
 
-            boolean h24 = DateFormat.is24HourFormat(getContext());
-            String t = new SimpleDateFormat(h24 ? "H:mm" : "h:mm", loc).format(now);
-            String ap = h24 ? "" : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
+            String t = text.time, ap = text.ampm;
             float right = w - 40f * dp;
             float apW = ap.isEmpty() ? 0 : ampm.measureText(ap) + 3f * dp;
             float tW = time.measureText(t);
             c.drawText(ap, right - apW + 3f * dp, base, ampm);
             c.drawText(t, right - apW - tW, base, time);
 
-            BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
-            if (a != null && a.isEnabled()) drawBt(c, right - apW - tW - 22f * dp, base - 9f * dp, 9f * dp);
+            long up = android.os.SystemClock.uptimeMillis();
+            if (btAt < 0 || up - btAt > 1000) {   // a call into the Bluetooth service: not on every frame of a swipe
+                BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+                btOn = a != null && a.isEnabled();
+                btAt = up;
+            }
+            if (btOn) drawBt(c, right - apW - tW - 22f * dp, base - 9f * dp, 9f * dp);
         }
 
         private void drawBt(Canvas c, float cx, float cy, float s) {
-            Path p = new Path();
+            Path p = btPath;
+            p.rewind();
             p.moveTo(cx - s * 0.55f, cy - s * 0.45f);
             p.lineTo(cx + s * 0.5f, cy + s * 0.45f);
             p.lineTo(cx, cy + s);

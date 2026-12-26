@@ -144,9 +144,11 @@ public final class SearchActivity extends Activity {
         super.onResume();
         try { registerReceiver(gps, new IntentFilter(StockNavi.GPS)); } catch (Throwable t) { Log.w(StockNavi.TAG, "gps: " + t); }
         rebuild(); // the DestinationReceiver may have added a recent meanwhile
+        CarPlaces.refresh(this, new Runnable() { @Override public void run() { rebuild(); } });
     }
 
     @Override protected void onPause() {
+        CarPlaces.quiet();
         try { unregisterReceiver(gps); } catch (IllegalArgumentException ignored) {}
         super.onPause();
     }
@@ -341,7 +343,7 @@ public final class SearchActivity extends Activity {
             } else {
                 // Show the end of a long query, with a caret after it.
                 text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
-                text.setTextSize(X(32));
+                text.setTextSize(T(32));   // as txtMid draws it (the text floor on the 8" screen)
                 String t = query;
                 while (t.length() > 1 && text.measureText(t) > X(maxW - 12)) t = t.substring(1);
                 if (t.length() != query.length()) t = "…" + t.substring(Math.min(1, t.length()));
@@ -375,7 +377,7 @@ public final class SearchActivity extends Activity {
 
         private float chip(Canvas c, float x, float h, String label, boolean on, Runnable tap) {
             text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
-            text.setTextSize(X(26));
+            text.setTextSize(T(26));
             float w = text.measureText(label) / k + 56;
             int i = box(x, 6, w, h - 12, tap, null);
             card(c, x, 6, w, h - 12, (h - 12) / 2f, isDown(i), on ? Palette.alpha(Palette.ACCENT, 0x66) : Palette.CARD);

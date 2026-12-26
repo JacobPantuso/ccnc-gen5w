@@ -8,7 +8,8 @@ import java.lang.reflect.Method;
 /**
  * Battery and charging state from the unit's HEV service, read the way the stock EV app does:
  * {@code com.hkmc.hev.HEVManager.getHEVStatus(flag)} with the flag ids of HEVManager$HEVFlag
- * (framework, by reflection). Read-only: nothing here writes to the vehicle.
+ * (framework, by reflection). The only writes are the departure and off-peak schedules ({@link #writeDepart},
+ * {@link #writeOffPeak}), as the stock app sends them.
  * -1 (INVALID_VALUE) means the car hasn't reported that value.
  */
 final class EvData {
@@ -39,27 +40,31 @@ final class EvData {
         /** HEVManager.getLastDepartTimeNClimateSet() (28 ints) and getLastEconomicChargeTime() (12 ints), or null. */
         int[] depart, offPeak;
 
-        /** Departure i (0/1): set, with hour, minute (car sends 10-minute steps) and Sun..Sat bits; layout as the stock EV3 DepartureNClimateData. */
+        /** Departure i (0/1): set, with hour, minute (car sends 10-minute steps) and Mon..Sun bits (bit 0 = Monday, bit 6 = Sunday), as the stock EV3 DepartureNClimateData. */
         boolean departSet(int i) { return depart != null && depart.length == 28 && depart[i * 10 + 9] == 1; }
         int departHour(int i) { return depart[i * 10]; }
         int departMin(int i) { return depart[i * 10 + 1] * 10; }
         int departDays(int i) { int d = 0; for (int b = 0; b < 7; b++) if (depart[i * 10 + 2 + b] == 1) d |= 1 << b; return d; }
-        /** Scheduled climate for departure i: on, temperature (°C or °F as the car sends it), defrost. */
-        boolean climateOn(int i) { return depart != null && depart.length == 28 && depart[20 + i * 4] == 1; }
-        boolean climateF(int i) { return depart[20 + i * 4 + 2] == 1; }
-        float climateTemp(int i) {
-            int raw = depart[20 + i * 4 + 1];
+        /**
+         * Scheduled climate, one setting for both departures: on, temperature (°C or °F as the car sends it), defrost. The
+         * data has a second block (24-27) that the stock app never shows or changes; ccNC leaves it as it is.
+         */
+        boolean climateOn() { return depart != null && depart.length == 28 && depart[CLIMATE] == 1; }
+        boolean climateF() { return depart[CLIMATE + 2] == 1; }
+        float climateTemp() {
+            int raw = depart[CLIMATE + 1];
             if (raw < 2 || raw > 36) raw = 20;
-            return climateF(i) ? 56 + raw : 14f + raw * 0.5f;
+            return climateF() ? 56 + raw : 14f + raw * 0.5f;
         }
-        boolean climateDefrost(int i) { return depart[20 + i * 4 + 3] == 1; }
-        /** Off-peak hours: mode 0 = not used, 1 = prioritise, 2 = only during off-peak (stock EconomicData). */
+        boolean climateDefrost() { return depart[CLIMATE + 3] == 1; }
+        /** Off-peak hours: mode OFF_NONE, OFF_FIRST (prioritise) or OFF_ONLY (charge only then), as the stock EconomicData. */
         boolean offPeakKnown() { return offPeak != null && offPeak.length == 12; }
         int offStartH() { return offPeak[0]; }
         int offStartM() { return offPeak[1] * 10; }
         int offEndH() { return offPeak[2]; }
         int offEndM() { return offPeak[3] * 10; }
         int offMode() { return offPeak[8]; }
+        boolean offOnly() { return offPeakKnown() && offMode() == OFF_ONLY; }
 
         boolean charging() { return fast > 0 || std > 0; }
         boolean km() { return tripUnit != 2; } // car reported unit=1 with 351 range (km on a metric-market car: 351 mi at 76 % is impossible)
@@ -71,6 +76,13 @@ final class EvData {
      */
     // Whole percent as the cluster shows it: the half is dropped (157 = 78.5 % shows 78 there, not 79; checked on a car).
     static int half(int v) { return v >= 0 && v <= 200 ? v / 2 : -1; }
+
+    /** Off-peak modes (index 8 of the off-peak data, two bits), from the stock app's Off-peak page. */
+    static final int OFF_NONE = 0, OFF_FIRST = 2, OFF_ONLY = 3;
+    /** Where the scheduled climate starts in the departure data. */
+    static final int CLIMATE = 20;
+    /** VCU_RDY: 1 = the car takes schedule changes (the stock app ignores the car's answer until then). */
+    private static final int VCU_RDY = 0x2d;
 
     private Object mgr;
     private android.content.SharedPreferences prefs;
@@ -84,8 +96,7 @@ final class EvData {
             prefs = ctx.getSharedPreferences("ev", Context.MODE_PRIVATE);
             get = c.getMethod("getHEVStatus", int.class);
             // Ask the car for the schedule frames once (read requests, as the stock EV app does on start).
-            for (String m : new String[]{"getDepartTimeNClimateSet", "getEconomicChargeTime"})
-                try { c.getMethod(m).invoke(mgr); } catch (Throwable ignored) { }
+            requestSchedule();
         } catch (Throwable t) {
             Log.i(TAG, "no HEV service: " + t);
             error = "unavailable";
@@ -95,6 +106,47 @@ final class EvData {
 
     boolean available() { return mgr != null; }
 
+    /** Asks the car to send the schedules again; the answer shows up in the getLast... values a moment later. */
+    void requestSchedule() {
+        for (String m : new String[]{"getDepartTimeNClimateSet", "getEconomicChargeTime"})
+            try { mgr.getClass().getMethod(m).invoke(mgr); } catch (Throwable ignored) { }
+    }
+
+    /** When the schedules were asked for with the car ready (elapsedRealtime), 0 = not yet. */
+    private long askedAt;
+
+    /**
+     * A schedule the car has sent, or null. The HEV service starts with all zeros: showing (and sending back) those before
+     * the car's own data is in would wipe its schedules. Still all zeros 10 s after
+     * asking a car that is ready: that is what it has.
+     */
+    private int[] schedule(String getter) {
+        int[] v = arr(getter);
+        if (v == null) return null;
+        for (int x : v) if (x != 0) return v;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (askedAt == 0 && takesSchedule()) { askedAt = now; requestSchedule(); }
+        return askedAt != 0 && now - askedAt > 10000 ? v : null;
+    }
+
+    boolean takesSchedule() { return read(VCU_RDY) == 1; }
+
+    /** All 28 departure and climate values, in the layout they were read in. */
+    boolean writeDepart(int[] v) { return v.length == 28 && write("setDepartTimeNClimateSet", v); }
+
+    /** The first 9 of the 12 off-peak values (the service ignores any other length); 4-7 stay 0, as the stock app sends. */
+    boolean writeOffPeak(int[] v) {
+        return write("setEconomicChargeTime", new int[]{v[0], v[1], v[2], v[3], 0, 0, 0, 0, v[8]});
+    }
+
+    private boolean write(String method, int[] v) {
+        boolean ok = false;
+        try { mgr.getClass().getMethod(method, int[].class).invoke(mgr, new Object[]{v}); ok = true; }
+        catch (Throwable t) { Log.w(TAG, method + ": " + t); }
+        Log.i(TAG, method + " " + java.util.Arrays.toString(v) + (ok ? " sent" : " failed"));
+        return ok;
+    }
+
     /** Made-up values for the preview mode (no car): a typical evening at 76 %, charging optional. */
     static Snapshot demo(boolean charging, boolean dc) {
         Snapshot s = new Snapshot();
@@ -103,10 +155,10 @@ final class EvData {
         s.whDrive = 8400; s.whElec = 1300; s.whClimate = 2100; s.whBatt = 0; s.whRegen = 1700;
         s.kwDrive = -6f; s.kwClimate = 0.38f; s.kwElec = 0.62f; s.kwBatt = 0f;
         s.depart = new int[28];
-        int[] d1 = {7, 3, 0, 1, 1, 1, 1, 1, 0, 1}; // 7:30, weekdays, set
+        int[] d1 = {7, 3, 1, 1, 1, 1, 1, 0, 0, 1}; // 7:30, weekdays, set
         System.arraycopy(d1, 0, s.depart, 0, 10);
         s.depart[20] = 1; s.depart[21] = 12; s.depart[23] = 1; // climate 20.0 °C + defog
-        s.offPeak = new int[]{23, 0, 6, 0, 0, 0, 0, 0, 1, 0, 0, 0};
+        s.offPeak = new int[]{23, 0, 6, 0, 0, 0, 0, 0, OFF_FIRST, 0, 0, 0};
         if (charging && dc) { s.std = 0; s.fast = 1; s.remMin = 18; }
         if (charging) { s.chargeKw = dc ? 168.4f : 7.2f; s.addedWh = dc ? 31000 : 8900; s.addedDist = dc ? 196 : 58; }
         s.live = true;
@@ -290,8 +342,8 @@ final class EvData {
         s.dteSlow = dist(read(0x20));
         s.dteQuick = dist(read(0x21));
         energy(s);
-        s.depart = arr("getLastDepartTimeNClimateSet");
-        s.offPeak = arr("getLastEconomicChargeTime");
+        s.depart = schedule("getLastDepartTimeNClimateSet");
+        s.offPeak = schedule("getLastEconomicChargeTime");
         s.live = s.soc >= 0 || s.dte >= 0;
         // About once a minute while charging (each read is a call to the HEV service); logged when the values change.
         long now = android.os.SystemClock.elapsedRealtime();

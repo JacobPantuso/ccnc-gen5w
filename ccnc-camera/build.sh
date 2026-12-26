@@ -31,7 +31,7 @@ rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 
-# stubs/: compile-only stand-ins for the car's com.hkmc.pgs listener classes (framework automotive.jar, on the car's
+# stubs/: compile-only stand-ins for the car's com.hkmc.pgs and com.hkmc.micom listener classes (framework automotive.jar, on the car's
 # boot class path). Compiled on their own and never put in the APK: the car's classes are used at run time.
 mkdir -p build/stubs
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \

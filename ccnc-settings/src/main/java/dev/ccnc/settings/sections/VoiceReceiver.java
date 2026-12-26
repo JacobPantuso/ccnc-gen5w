@@ -21,6 +21,7 @@ import dev.ccnc.settings.ConditioningService;
  *    from here (left out until the stock EV app has answered for the switch).
  * ev.condition_on / _off also put "why" in the extras, for the widget's own short notices: started, stopped,
  * running, not_running, unsupported, mode_off, not_ready.
+ * ccNC Automation's auto.list / auto.set go to AutoSettings, which answers on its own.
  * Answers with the sentence to say (result data), a card (result extras) and a code: 1 done, 0 failed, 2 not now.
  * The sentences are ready-made in ccNC Voice's bank (ccnc-voice/tts/phrases.py): keep them in step.
  */
@@ -31,6 +32,9 @@ public final class VoiceReceiver extends BroadcastReceiver {
 
     @Override public void onReceive(Context c, final Intent i) {
         if (!COMMAND.equals(i.getAction())) return;
+        String auto = null;
+        try { auto = i.getStringExtra("cmd"); } catch (Throwable t) { Log.w(TAG, "command unreadable", t); return; }
+        if (AutoSettings.mine(String.valueOf(auto))) { AutoSettings.handle(c, i); return; }
         final PendingResult r = goAsync();
         final Context app = c.getApplicationContext();
         new Thread(new Runnable() { @Override public void run() {

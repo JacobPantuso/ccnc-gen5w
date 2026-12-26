@@ -18,7 +18,7 @@ if [ -z "${NO_VOICE:-}" ]; then
 fi
 NEMESIS_MIN=${NEMESIS_MIN:-1.17.1}
 H=$(cd "$(dirname "$0")" && pwd); R=$(cd "$H/../.." && pwd)
-APPS="settings climate media weather phone radio voicememo profile ev phev navi storage camera automation home"
+APPS="settings climate media weather phone radio voicememo profile ev phev navi storage camera automation dog charge home"
 KEYSTORE=${CCNC_KEYSTORE:-$R/keys/ccnc-apps.keystore}
 KEYSTORE_PASS=${CCNC_KEYSTORE_PASS:-android}
 KEYSTORE_ALIAS=${CCNC_KEYSTORE_ALIAS:-androiddebugkey}
@@ -69,6 +69,10 @@ for a in $APPS; do
     c=$("$BT/apksigner" verify --print-certs "$f" | grep -i 'SHA-256 digest' | head -1 | tr -d ' :' | tr 'A-F' 'a-f')
     case $c in *"$CERT_SHA256"*) ;; *) fail "$a isn't signed with the release key ($c)";; esac
 done
+
+# the call screen's artwork is git-ignored (ccnc-home/build-callart.sh): without it that screen is bare
+unzip -l "$R/ccnc-home/build/ccnc-home.apk" | grep 'assets/call/bt_ic_end_n.png' >/dev/null \
+    || fail "ccnc-home has no call artwork (src/main/assets/call: run build-callart.sh or link it, then rebuild home)"
 
 # 3. assemble
 W=$(mktemp -d); P=$W/ccnc.gen5w; trap 'rm -rf "$W"' EXIT

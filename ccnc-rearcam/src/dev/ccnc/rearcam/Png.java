@@ -149,7 +149,7 @@ final class Png {
         return new Vp8l.Img(w, h, px);
     }
 
-    /** 8-bit RGBA, filter "sub" on every row, deflated at the best level. */
+    /** 8-bit RGBA, filter "sub" on every row, deflated at the default level (the best one takes several times as long on the unit for a few % less). */
     static byte[] encode(int w, int h, int[] px) throws IOException {
         int stride = w * 4;
         byte[] raw = new byte[(stride + 1) * h];
@@ -168,7 +168,7 @@ final class Png {
                 pr = r; pg = g; pb = b; pa = a;
             }
         }
-        Deflater d = new Deflater(9);
+        Deflater d = new Deflater();
         d.setInput(raw);
         d.finish();
         ByteArrayOutputStream z = new ByteArrayOutputStream();

@@ -90,6 +90,7 @@ open ev         dev.ccnc.ev         dev.ccnc.ev/.MainActivity
 open navi       dev.ccnc.navi       dev.ccnc.navi/.MainActivity
 open storage    dev.ccnc.storage    dev.ccnc.storage/.MainActivity
 open automation dev.ccnc.automation dev.ccnc.automation/.MainActivity
+open dog        dev.ccnc.dog        dev.ccnc.dog/.MainActivity
 
 # Back to the ccNC home (or leave the screen as it is if it isn't installed).
 installed dev.ccnc.home && am start -n dev.ccnc.home/.HomeActivity >/dev/null 2>&1

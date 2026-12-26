@@ -53,7 +53,7 @@ public final class SoundSection extends Section {
     @Override public String icon() { return "set_ic_menu_sound"; }
 
     private static final int FADE = 5, BALANCE = 6, BASS = 8, MIDDLE = 9, TREBLE = 10;
-    private static final int NAVI_FIRST = 1, SAME_MIX_AV_NAVI = 3, BOSE_DSC = 0x2f;
+    static final int NAVI_FIRST = 1, SAME_MIX_AV_NAVI = 3, BOSE_DSC = 0x2f;
 
     private static final String PKG = "com.android.soundsettings";
 
@@ -344,7 +344,10 @@ public final class SoundSection extends Section {
         });
     }
 
-    private static String muteKey(Context x) {
+    /** This unit has the navigation guidance switches (mute, during calls, volume priority). */
+    static boolean guidanceSwitches() { return supportNavigation() && !isBus(); }
+
+    static String muteKey(Context x) {
         int t = 0;
         try {
             Class<?> k = Class.forName("com.hkmc.userprofile.UserProfileManager");

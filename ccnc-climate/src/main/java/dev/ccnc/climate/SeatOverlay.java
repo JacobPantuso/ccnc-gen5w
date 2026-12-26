@@ -16,7 +16,7 @@ import android.view.WindowManager;
  * targeting below API 23). If the window can't be added, {@link #toggle} returns false and the caller falls
  * back to the full climate screen.
  */
-final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback {
+final class SeatOverlay implements Climate.Source.Listener, Climate.Source.Refused, ClimateView.Callback {
 
     static final String TAG = "ccncSeats";
 
@@ -120,7 +120,11 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
                 // (Android 8+, emulator tests only: TYPE_APPLICATION_OVERLAY, the same thing there.)
                 android.os.Build.VERSION.SDK_INT >= 26 ? 2038 : WindowManager.LayoutParams.TYPE_SYSTEM_ALERT,
                 // Not focusable: the app underneath keeps focus, and its back/keys are not taken away.
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        // Drawn by the GPU. A window added without an activity doesn't get this from the manifest on
+                        // Android 4.4: the processor redrew the whole 1920x720 popup on every touch (2026-12-23, on
+                        // the car: 264-362 ms to open, and taps lagged).
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
         return lp;
@@ -144,6 +148,8 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         shown = this;
         source = datc;   // (an earlier open's demo was stopped when it closed)
         vehicleState = null;
+        queued = false;
+        beforeQueue = null;
         hold.clear();
         hold.show(state);   // what is on screen now: a tap is what differs from it
         started = false;
@@ -199,6 +205,7 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         ui.removeCallbacks(startSource);
         if (started) source.stop();
         started = false;
+        dropQueued();   // closed before the car answered: those taps aren't sent on the next open
         // The stock climate service told CarPlay "car popup opening" (setoempopupstatus.ACTIVE) when the seat button
         // was pressed, so CarPlay lent the screen to the car and went Home. On DISMISS CarPlay only gives the screen
         // back if the popup is still in front, if the app in front is the STOCK launcher (it checks the class name
@@ -212,12 +219,50 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
     /** As in MainActivity: when the hold runs out, the car's last reading goes back on screen without waiting. */
     private final Runnable resync = new Runnable() {
         @Override public void run() {
+            if (queued && vehicleState == null) { dropQueued(); view.setState(state, true); return; }   // the car never answered
             if (vehicleState != null && source.isVehicle()) {
                 state = hold.show(vehicleState.copy());
                 view.setState(state, true);
             }
         }
     };
+
+    /** As in MainActivity: taps before the car's first whole reading are shown now and sent when it comes in. */
+    private boolean queued;
+    private Climate.State beforeQueue;
+
+    private void dropQueued() {
+        if (!queued) return;
+        queued = false;
+        hold.clear();
+        if (beforeQueue != null) state = beforeQueue;
+        beforeQueue = null;
+        hold.show(state);
+    }
+
+    /** The car's service refused a change: its reading goes back on screen now, not when the hold runs out. */
+    @Override public void onRefused() {
+        if (!attached) return;
+        if (vehicleState == null || queued) return;   // from an earlier connection: nothing on screen came from it
+        Log.i(TAG, "the car refused a change: back to its reading");
+        ui.removeCallbacks(resync);
+        hold.clear();
+        if (vehicleState != null && source.isVehicle()) { state = vehicleState.copy(); hold.show(state); view.setState(state, true); }
+    }
+
+    /** onChanged is sending the taps made before the car's first reading: from that reading, not from the screen. */
+    private boolean flush;
+
+    /**
+     * What a tap is counted from: the screen just before it (call before hold.tapped). Not the car's last reading: the
+     * car confirms a seat about 0.45 s after a tap, so a quick second tap back to the level the car last reported (off,
+     * high, off) looked like no change and was never sent.
+     */
+    private Climate.State tapBase() {
+        Climate.State b = flush ? null : hold.lastShown();
+        flush = false;
+        return b != null ? b : vehicleState;
+    }
 
     @Override public void onClimate(Climate.State s) {
         if (source.isVehicle()) {
@@ -234,7 +279,16 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
             }
             vehicleState = s.copy();
             Climate.last = s.copy();
+            if (queued) hold.rebase(beforeQueue, s);   // taps made on a wrong value are let go
             state = hold.show(s);   // a tap the car hasn't applied yet stays on screen; the rest is the car's
+            if (queued) {   // taps made while waiting for this reading: sent now, from it
+                queued = false;
+                beforeQueue = null;
+                flush = true;
+                onChanged();   // draws
+                flush = false;
+                return;
+            }
             view.setState(state, true);
             return;
         }
@@ -248,16 +302,18 @@ final class SeatOverlay implements Climate.Source.Listener, ClimateView.Callback
         startSource();   // tapped before the car was asked: ask it now
         if (source.isVehicle()) {
             if (control && vehicleState == null) {
-                // Before the car's first whole reading (about 0.1 s after opening) what is on screen may not be the
-                // car's (an old reading, or nothing yet): a tap from it could send the wrong level, so it is let go.
-                Climate.State back = hold.lastShown();
-                if (back != null) state = back;
-                Log.i(TAG, "tap before the car's first reading: not sent");
-            } else if (control && vehicleState != null) {
+                // Before the car's first whole reading (about 0.1 s after opening): shown now, sent when it comes in.
+                if (!queued) { beforeQueue = hold.lastShown(); queued = true; }
                 hold.tapped(state);
                 ui.removeCallbacks(resync);
                 ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
-                datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
+                Log.i(TAG, "tap before the car's first reading: sent when it comes in");
+            } else if (control && vehicleState != null) {
+                Climate.State base = tapBase();
+                hold.tapped(state);
+                ui.removeCallbacks(resync);
+                ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
+                datc.sendChanges(base, state); // shown at once; the car's reading takes over once it matches
             } else {
                 if (vehicleState != null) state = vehicleState.copy();
                 dev.ccnc.common.Notice.warn(app, control ? "This car doesn't allow climate control from the head unit"

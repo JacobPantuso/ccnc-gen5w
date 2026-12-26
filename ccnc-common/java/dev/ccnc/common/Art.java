@@ -66,6 +66,11 @@ public final class Art {
         return load(c, "ccnc/wallpaper/" + name + ".jpg");
     }
 
+    /** The same, read afresh and not kept: for {@link Backdrop}, which draws into it. Null if absent. */
+    static Bitmap wallpaperOnce(Context c, String name) {
+        return decode(c, name.startsWith(ThemePacks.SCHEME) ? name : "ccnc/wallpaper/" + name + ".jpg", true);
+    }
+
     /**
      * Light themes: {@code b} with its white and light-grey pixels (the ccNC icon artwork is white line art for a
      * dark background) redrawn in {@code ink}, keeping each pixel's alpha and its shade (a 60% grey stays lighter
@@ -74,9 +79,9 @@ public final class Art {
      */
     public static Bitmap ink(Bitmap b, int ink) {
         if (b == null || !Palette.LIGHT) return b;
-        String key = System.identityHashCode(b) + "/" + Integer.toHexString(ink);
         synchronized (inked) {
-            Bitmap done = inked.get(key);
+            android.util.SparseArray<Bitmap> of = inked.get(b);
+            Bitmap done = of == null ? null : of.get(ink);
             if (done != null) return done;
         }
         int w = b.getWidth(), h = b.getHeight();
@@ -95,14 +100,24 @@ public final class Art {
         }
         Bitmap out = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
         out.setDensity(b.getDensity());
-        synchronized (inked) { inked.put(key, out); }
+        synchronized (inked) {
+            android.util.SparseArray<Bitmap> of = inked.get(b);
+            if (of == null) { of = new android.util.SparseArray<Bitmap>(2); inked.put(b, of); }
+            of.put(ink, out);
+        }
         return out;
     }
 
     /** {@link #ink(Bitmap, int)} in the theme's text colour. */
     public static Bitmap ink(Bitmap b) { return ink(b, Palette.TEXT); }
 
-    private static final java.util.HashMap<String, Bitmap> inked = new java.util.HashMap<String, Bitmap>();
+    /**
+     * Source picture -> its copy per ink. Weak: once nothing draws a picture any more, its copies go too, and another
+     * picture can't get them by landing on the same identity hash. (Bitmap compares by identity; the copies hold
+     * their own pixels, never the source.)
+     */
+    private static final java.util.WeakHashMap<Bitmap, android.util.SparseArray<Bitmap>> inked =
+            new java.util.WeakHashMap<Bitmap, android.util.SparseArray<Bitmap>>();
 
     private static int cardCount = -1;
     private static String cardDir;
@@ -129,6 +144,7 @@ public final class Art {
      */
     public static synchronized void flush() {
         cache.clear();
+        Backdrop.flush();
         synchronized (inked) { inked.clear(); }
         cardDir = null;
         cardCount = -1;
@@ -141,6 +157,7 @@ public final class Art {
     public static synchronized void flushExcept(String keep) {
         java.util.Iterator<String> it = cache.keySet().iterator();
         while (it.hasNext()) if (!it.next().startsWith(keep)) it.remove();
+        Backdrop.flush();
         synchronized (inked) { inked.clear(); }
         cardDir = null;
         cardCount = -1;
@@ -149,6 +166,12 @@ public final class Art {
     private static synchronized Bitmap load(Context c, String path) {
         Bitmap b = cache.get(path);
         if (b != null) return b == MISSING ? null : b;
+        b = decode(c, path, false);
+        cache.put(path, b == null ? MISSING : b);
+        return b;
+    }
+
+    private static Bitmap decode(Context c, String path, boolean mutable) {
         InputStream in = null;
         try {
             in = path.startsWith(ThemePacks.SCHEME) ? ThemePacks.open(c, path) : c.getAssets().open(path);
@@ -156,13 +179,12 @@ public final class Art {
             // ARGB_8888 even for the opaque wallpapers: RGB_565 bands their dark gradients.
             o.inPreferredConfig = Bitmap.Config.ARGB_8888;
             o.inScaled = false;
-            b = BitmapFactory.decodeStream(in, null, o);
+            o.inMutable = mutable;
+            return BitmapFactory.decodeStream(in, null, o);
         } catch (Throwable e) {
-            b = null;
+            return null;
         } finally {
             if (in != null) try { in.close(); } catch (IOException ignored) {}
         }
-        cache.put(path, b == null ? MISSING : b);
-        return b;
     }
 }

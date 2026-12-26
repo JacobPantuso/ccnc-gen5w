@@ -3,44 +3,48 @@
      Replaces the stock layout of the same name in HKMC_TAppVRM.apk (res/layout, layout-hdpi, layout-w1280dp). Only
      @id names the stock code looks up, no new ids; colours that flip day/night are stock @color resources, amber is
      literal. ValetModeServiceNew.eD() adds a 9 px shadow strip (co_bg_status_shadow) at 60 dp, where the stock title bar
-     ends: the title and the PIN boxes sit above it and everything else below, so it reads as a header line. -->
+     ends: the title and the PIN boxes sit above it and everything else below, so it reads as a header line.
+     Widths: the two columns (430 + 850) and the figure columns (200 + 174, the left column's 374 dp after its padding)
+     add up to the 10.25" screen's 1280 dp, so they show exactly at those sizes there. On a narrower screen (the 8" unit
+     at 853 dp) LinearLayout takes the shortfall from them by their weights: about 273 / 580 dp, room for the 346 dp
+     button beside its padding, and two figure columns of about 108 dp. -->
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android" android:background="@color/stroke" android:layout_width="match_parent" android:layout_height="match_parent">
     <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="match_parent">
         <!-- Left: title, amber rule, the five figures (value over its stock label). The values' parents are
              LinearLayouts: X() casts valet_driving_time / valet_driving_distance LayoutParams (modes 0 and 2). -->
-        <LinearLayout android:orientation="vertical" android:layout_width="430dp" android:layout_height="match_parent" android:paddingStart="56dp" android:paddingTop="4dp">
+        <LinearLayout android:orientation="vertical" android:layout_width="430dp" android:layout_weight="157" android:layout_height="match_parent" android:paddingStart="56dp" android:paddingTop="4dp">
             <TextView android:text="@string/valet_mode" android:textSize="36sp" android:textStyle="bold" android:textColor="@color/black" android:fontFamily="devicedefault" android:textDirection="locale" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
             <View android:background="#FFE8A33D" android:layout_width="43dp" android:layout_height="4dp" android:layout_marginTop="24dp" android:layout_marginBottom="20dp" />
             <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
-                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_height="wrap_content">
-                    <TextView android:id="@id/valet_mode_on" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_weight="92" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_mode_on" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
                     <TextView android:id="@id/valet_mode_on_txt" android:text="@string/valet_mode_on" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
                 </LinearLayout>
-                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_height="wrap_content">
-                    <TextView android:id="@id/valet_ign_off" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <LinearLayout android:orientation="vertical" android:layout_width="174dp" android:layout_weight="66" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_ign_off" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
                     <TextView android:id="@id/valet_ign_off_txt" android:text="@string/valet_ign_off" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
                 </LinearLayout>
             </LinearLayout>
             <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
-                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_height="wrap_content">
-                    <TextView android:id="@id/valet_driving_distance" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_weight="92" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_driving_distance" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
                     <TextView android:id="@id/valet_driving_distance_txt" android:text="@string/valet_driving_distance" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
                 </LinearLayout>
-                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_height="wrap_content">
-                    <TextView android:id="@id/valet_driving_time" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                <LinearLayout android:orientation="vertical" android:layout_width="174dp" android:layout_weight="66" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_driving_time" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
                     <TextView android:id="@id/valet_driving_time_txt" android:text="@string/valet_driving_time" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
                 </LinearLayout>
             </LinearLayout>
             <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
                 <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_height="wrap_content">
-                    <TextView android:id="@id/valet_top_speed" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    <TextView android:id="@id/valet_top_speed" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
                     <TextView android:id="@id/valet_top_speed_txt" android:text="@string/valet_top_speed" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
         <!-- Middle and right: the digital-key message and the stock Deactivate button. main_msg is kept (gone): the
              code never fills it in this mode. -->
-        <LinearLayout android:orientation="vertical" android:gravity="center_vertical" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:paddingStart="56dp" android:paddingEnd="72dp">
+        <LinearLayout android:orientation="vertical" android:gravity="center_vertical" android:layout_width="850dp" android:layout_weight="270" android:layout_height="match_parent" android:paddingStart="56dp" android:paddingEnd="72dp">
             <TextView android:id="@id/main_block_msg" android:text="@string/valet_mode_digital_key_lock_msg" android:textSize="24sp" android:textStyle="bold" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:lineSpacingMultiplier="1.1" android:layout_width="match_parent" android:layout_height="wrap_content" />
             <Button android:id="@id/btn_deactive" android:text="@string/deactivate_btn_text" android:textSize="22sp" android:textColor="@color/common_button_color" android:background="@drawable/co_btn_bg_bottom" android:fontFamily="devicedefault" android:layout_width="346dp" android:layout_height="50dp" android:layout_marginTop="28dp" />
             <TextView android:id="@id/main_msg" android:visibility="gone" android:layout_width="wrap_content" android:layout_height="wrap_content" />

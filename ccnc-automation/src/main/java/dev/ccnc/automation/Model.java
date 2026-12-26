@@ -21,7 +21,8 @@ import java.util.Locale;
  *   charge                       a = 1 charging started, 0 stopped
  *   valet                        a = 1 Valet Mode on, 0 off
  *   daynight                     a = 1 night begins, 0 day begins
- *   outside                      a = 1 above, 0 below; b = degrees C (the car's weather)
+ *   outside                      a = 1 above, 0 below; b = degrees C; label: where the reading comes from, "" the car's
+ *                                sensor or else the weather, SENSOR, WEATHER
  *   place                        a = 1 arrive, 0 leave; b = 0 home, 1 work, 2 a spot (lat, lon, label)
  *   time                         a = minute of day; b = weekdays (bit 0 Sunday .. bit 6 Saturday)
  * Every trigger can wait {@code delay} minutes before the steps start ("N minutes after").
@@ -32,13 +33,28 @@ import java.util.Locale;
  *   seat_heat / seat_vent (s = driver / passenger / both / rear, a = 0..3), battery (a = 1 start, 0 stop),
  *   source (a = car mode, or SCREEN_CARPLAY / SCREEN_AA / USB_APP), play (a = 1 play, 0 pause), volume (a = 0..45),
  *   app (s = package, t = its name), notice (s = text), wait (a = seconds),
- *   window (a = Windows.UP / QUARTER / HALF / DOWN, s = driver / passenger / both: the front windows).
+ *   set (a car setting through ccNC Settings: s = its id, a = the value, t = its name, a line break, the value's name),
+ *   window (a = Windows.UP / QUARTER / HALF / DOWN, s = driver / passenger / both: the front windows),
+ *   if (s = the condition, "!" in front for its opposite; above / below: a = tenths of C outside, t = as "outside"'s label;
+ *   time: a = between(from, to); days: a = weekdays as "time"'s b; range_above / _below: a in the car's unit).
  */
 final class Model {
     private Model() {}
 
     static final int SCREEN_CARPLAY = -1, SCREEN_AA = -2, USB_APP = -3;
+    /** Where an outside temperature comes from, when chosen ("" is automatic). */
+    static final String SENSOR = "car", WEATHER = "weather";
     static final int MAX_VOLUME = 45, MAX_WAIT = 600, MAX_DELAY = 120;
+
+    /** Two minutes of the day in one number, for the "time" condition. */
+    static int between(int from, int to) { return from * 1440 + to; }
+
+    /** Whether {@code minute} is in the span; one that ends before it starts runs past midnight. The end is not in it. */
+    static boolean within(int span, int minute) {
+        int from = span / 1440, to = span % 1440;
+        if (from == to) return true;   // the whole day
+        return from < to ? minute >= from && minute < to : minute >= from || minute < to;
+    }
 
     static final class Trigger {
         String type = "car_on";

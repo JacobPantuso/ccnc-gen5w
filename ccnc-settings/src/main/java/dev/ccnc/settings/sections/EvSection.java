@@ -3,10 +3,12 @@ package dev.ccnc.settings.sections;
 import android.content.Context;
 import android.util.Log;
 
+import dev.ccnc.common.ChargeLight;
 import dev.ccnc.settings.api.Category;
 import dev.ccnc.settings.api.Fn;
 import dev.ccnc.settings.api.Page;
 import dev.ccnc.settings.api.Section;
+import dev.ccnc.settings.api.Sys;
 
 /**
  * EV (stock classId com.android.settings.ev): the menus of the stock EV3 EvSettingActivity as it shows them on this
@@ -29,10 +31,10 @@ public final class EvSection extends Section {
 
     private static final String TAG = "ccncSetup";
     private static final String EV3 = "com.hkmc.daudio.app.ev3";
-    private static final int TARGET_SOC_SLOW = 0x22, TARGET_SOC_QUICK = 0x23;  // HEVManager$HEVFlag
+    static final int TARGET_SOC_SLOW = 0x22, TARGET_SOC_QUICK = 0x23;  // HEVManager$HEVFlag
 
     @Override public boolean ready(Context x) { return VehicleSectionUsm.ev(x).settled(); }
-    @Override public void prepare(Context x) { VehicleSectionUsm.ev(x).prepare(); }
+    @Override public void prepare(Context x) { VehicleSectionUsm.ev(x).prepare(); ChargeLight.find(x); }
 
     @Override public void build(Category c) {
         if (buildFromStockTable(c)) return;
@@ -80,8 +82,12 @@ public final class EvSection extends Section {
 
         // Every setting the car offers: the loose ones and the menus (Plug & Charge, Utility Mode...).
         java.util.List<VehicleSectionUsm.Node> items = new java.util.ArrayList<VehicleSectionUsm.Node>();
+        String utilTitle = null;
+        boolean ownUtility = false;   // a table that gives Utility Mode rows of its own: drawn like any other menu
         for (VehicleSectionUsm.Node m : menus) {
-            if (u.visible(m).isEmpty()) continue;
+            boolean empty = u.visible(m).isEmpty();
+            if (isUtility(m) || m.key == EvUtility.KEY && empty) { utilTitle = m.text; ownUtility |= !empty; }
+            if (empty) continue;
             if (m.key == 0) items.addAll(u.visible(m)); else items.add(m);
         }
         // Winter Mode is in the EV3 table but did nothing on an Ioniq 6 that has Battery Conditioning (the owner's finding):
@@ -107,6 +113,7 @@ public final class EvSection extends Section {
             if (kids != null && kids.size() == 1 && isConditioning(kids.get(0))) { cond = kids.get(0); groups.get(1).remove(n); break; }
         }
 
+        final String utility = ownUtility || !EvUtility.has(x) ? null : utilTitle == null || utilTitle.trim().isEmpty() ? "Utility Mode" : utilTitle.trim();
         String[] titles = {"Charging", "Battery", "Driving", "More"};
         int tabs = 0;
         for (int gi = 0; gi < 4; gi++) {
@@ -121,7 +128,7 @@ public final class EvSection extends Section {
                 } });
                 tabs++;
             }
-            if (g.isEmpty()) continue;
+            if (g.isEmpty() && !(gi == 2 && utility != null)) continue;
             final int which = gi;
             c.tab(titles[gi], new Fn.Build() { @Override public void build(Page p) {
                 u.attach(p.host());
@@ -134,12 +141,26 @@ public final class EvSection extends Section {
                     }
                     row(u, p, n);
                 }
+                if (which == 0) chargeLight(p);
+                if (which == 2 && utility != null)
+                    EvUtility.row(p, utility);
             } });
             tabs++;
         }
         Log.i(TAG, "ev: " + tabs + " tabs, " + items.size() + " settings from the EV3 table");
         return tabs > 0;
     }
+
+    /** ccNC's green ambient light while charging (ccnc-charge's GlowService); only on a car with a green to choose. */
+    private static void chargeLight(Page p) {
+        final Context x = p.context();
+        if (ChargeLight.green() == null && !dev.ccnc.settings.api.Demo.on()) return;
+        p.toggle("Adaptive Ambient Lighting", "Ambient lights in the vehicle react to charging conditions.",
+                new Fn.Bool() { @Override public boolean get() { return Sys.getInt(x, ChargeLight.SETTING, 1) != 0; } },
+                new Fn.SetBool() { @Override public void set(boolean on) { Sys.putInt(x, ChargeLight.SETTING, on ? 1 : 0); } });
+    }
+
+    private static boolean isUtility(VehicleSectionUsm.Node n) { return n.text != null && n.text.toLowerCase(java.util.Locale.US).contains("utility"); }
 
     /** The stock Battery Conditioning switch: key 30003, or a switch worded so (not Winter Mode). */
     static boolean isConditioning(VehicleSectionUsm.Node n) {
@@ -314,20 +335,21 @@ public final class EvSection extends Section {
     }
 
     /** Max. % Charge as EV3 writes it: setTargetSOCext(AC, DC, 255, 255) in 0.5 % units; then read back twice. */
-    static void writeLimit(final Context x, final VehicleSectionUsm u, final int key, final int flag, final int pct) {
+    static boolean writeLimit(final Context x, final VehicleSectionUsm u, final int key, final int flag, final int pct) {
         final int half = Math.round(pct / 0.5f);
         int ac = flag == TARGET_SOC_SLOW ? half : 255, dc = flag == TARGET_SOC_QUICK ? half : 255;
         boolean ok = dev.ccnc.settings.api.Car.invoke(dev.ccnc.settings.api.Car.manager(x, HEV), "setTargetSOCext",
                 new Class<?>[] { int.class, int.class, int.class, int.class }, ac, dc, 255, 255);
         String which = flag == TARGET_SOC_QUICK ? "DC" : "AC";
         Log.i(TAG, "ev: charge limit " + which + " -> " + pct + "%: setTargetSOCext(" + ac + ", " + dc + ", 255, 255) " + (ok ? "sent" : "failed"));
-        if (!ok) { dev.ccnc.common.Notice.warn(x, "Couldn't change the charge limit."); return; }
+        if (!ok) { dev.ccnc.common.Notice.warn(x, "Couldn't change the charge limit."); return false; }
         final int n = ++writes;
         wanted.put(flag, n);
         u.local(key, pct);
         android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
         h.postDelayed(check(x, u, key, flag, pct, n, which, false), 2500);
         h.postDelayed(check(x, u, key, flag, pct, n, which, true), 7000);
+        return true;
     }
 
     private static Runnable check(final Context x, final VehicleSectionUsm u, final int key, final int flag, final int pct,

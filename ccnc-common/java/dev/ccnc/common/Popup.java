@@ -205,8 +205,11 @@ public final class Popup extends Dialog {
     /** The subtitle's text now (e.g. a reading that changed while the popup is up). */
     public void subtitle(String s) { if (sub != null) sub.setText(s); }
 
-    /** Popup panel fill: near-black on dark themes, near-white on light ones (the text is Palette.TEXT). */
-    public static int panelColor() { return Palette.LIGHT ? 0xFAF5F8FA : 0xFA17212C; }
+    /** Popup panel fill: near-black on dark themes, near-white on light ones (the text is Palette.TEXT), or the theme's own. */
+    public static int panelColor() { return Palette.or(Palette.ALERT, Palette.LIGHT ? 0xFAF5F8FA : 0xFA17212C); }
+
+    /** The main button and what's selected: the accent, or the theme's own colour for it. */
+    public static int mainColor() { return Palette.or(Palette.ALERT_BUTTON, Palette.ACCENT); }
 
     /** Dim behind a popup: lighter on light themes so the screen doesn't go black. */
     public static int scrimColor() { return Palette.LIGHT ? 0x66101820 : 0x99000000; }
@@ -235,13 +238,17 @@ public final class Popup extends Dialog {
             t.setPadding(px(18), px(14), px(18), px(14));
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(16 * dp);
-            g.setColor(i == selected ? Palette.alpha(Palette.ACCENT, 0x40) : 0);
+            g.setColor(i == selected ? Palette.alpha(mainColor(), 0x40) : 0);
             t.setBackgroundDrawable(g);
             t.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Chrome.beep(a); dismiss(); pick.onPick(idx); } });
             list.addView(t, new LinearLayout.LayoutParams(-1, -2));
         }
-        ScrollView sc = new ScrollView(a);
+        final ScrollView sc = new ScrollView(a);
         sc.addView(list);
+        if (selected > 0 && selected < labels.length) {   // a long list opens at the current choice
+            final View cur = list.getChildAt(selected);
+            sc.post(new Runnable() { @Override public void run() { sc.scrollTo(0, cur.getBottom() - sc.getHeight() / 2); } });
+        }
         box.addView(sc, new LinearLayout.LayoutParams(-1, Math.min(px(420), px(62) * labels.length + px(14))));
         return this;
     }
@@ -303,15 +310,15 @@ public final class Popup extends Dialog {
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             boolean main = i == labels.length - 1;
-            // On the accent: dark text on light accents (mint, gold), white on the rest.
-            TextView b = text(labels[i], 18, !main ? Palette.TEXT : Palette.lum(Palette.ACCENT) > 0.55f ? 0xFF0B1117 : 0xFFFFFFFF, Fonts.SEMIBOLD);
+            // On the main colour: dark text on light accents (mint, gold), white on the rest.
+            TextView b = text(labels[i], 18, !main ? Palette.TEXT : Palette.on(mainColor()), Fonts.SEMIBOLD);
             b.setGravity(Gravity.CENTER);
             b.setMinWidth(px(150));
             b.setPadding(px(26), px(11), px(26), px(11));
             b.setSingleLine(true);
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(26 * dp);
-            g.setColor(main ? Palette.ACCENT : softFill());
+            g.setColor(main ? mainColor() : softFill());
             b.setBackgroundDrawable(g);
             b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { Chrome.beep(a); dismiss(); pick.onPick(idx); } });
             LinearLayout.LayoutParams lp = fill ? new LinearLayout.LayoutParams(0, -2, 1f) : new LinearLayout.LayoutParams(-2, -2);
@@ -338,7 +345,7 @@ public final class Popup extends Dialog {
             GradientDrawable g = new GradientDrawable();
             g.setShape(GradientDrawable.OVAL);
             g.setColor(0);
-            g.setStroke(px(3), i == selected ? Palette.ACCENT : 0);
+            g.setStroke(px(3), i == selected ? mainColor() : 0);
             v.setBackgroundDrawable(g);
             v.setSoundEffectsEnabled(false);
             v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { Chrome.beep(a); dismiss(); pick.onPick(idx); } });

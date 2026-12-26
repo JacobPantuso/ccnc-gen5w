@@ -13,7 +13,9 @@ Screen.
   bubble and centre mark, settings plus / minus). The stock text colours stay, so surfaces keep their stock
   lightness, except the popup title and value bubble: slate, day and night. The popup card and bottom buttons are
   shared with the parking-assist guide popup, which changes look with them (its text and pictures stay stock). Drawn
-  by `Art.java` at build time from the ccNC palette (no firmware art in the repository). A group goes in only when every stock entry in it has the same kind
+  by `Art.java` at build time from the ccNC palette (no firmware art in the repository). Older camera apps (Korean
+  V039, US V015, Kia V016) have one dark image set in other sizes and get art of their own (groups ending `@older`),
+  picked by whether the app has a night image folder. A group goes in only when every stock entry in it has the same kind
   (PNG / lossless WebP), size and 9-patch layout as ours; otherwise that group stays stock.
 - **Car colour**: the white car pictures (the parking-sensor top view and the camera-view pictures) are recoloured on
   the unit (`Paint.java`). Only white cars: a render whose car is dark or silver is left stock, and a car's day and

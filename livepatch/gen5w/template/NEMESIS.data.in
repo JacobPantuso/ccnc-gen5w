@@ -102,7 +102,15 @@ engine=exec
 tool=bin/lp-rearcam
 optional=1
 
-; (patch.10, the voice button, moved to ccNC Voice's own package in 2.1.1: livepatch/gen5w/voice.)
+; The stock phone app's incoming-call popup, one window type lower (2008 -> 2002): above every app but under ccNC Home's
+; call screen, which shared its layer. Nothing else in the app changes; it still shows when ccNC's screen doesn't.
+; (Until 2.1.1 patch.10 was the voice button, now in ccNC Voice's own package: livepatch/gen5w/voice.)
+[patch.10]
+target=/system/app/HKMC_BtPhoneContacts.odex
+engine=exec
+tool=bin/lp-ccnc
+args=callpopup
+optional=1
 
 ; (patch.11, camview, left out since 2.1.1.2: ccNC Camera is a window over the stock camera screen (CamWindow), and
 ; stock's camera app runs untouched. A car that had the patch gets the stock HKMC_RearCamera.odex back at the restart.)

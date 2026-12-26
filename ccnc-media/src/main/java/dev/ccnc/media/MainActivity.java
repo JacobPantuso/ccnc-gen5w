@@ -34,7 +34,9 @@ import dev.ccnc.common.Palette;
 /**
  * ccNC Media: media home (now-playing card + one thumbnail per source) and the now-playing
  * screen. Layout numbers come from the recovered mediahome QML (tiles 272x272, spacing 40,
- * title 30 SemiBold, sub text 28 at #80dfedfe, card title 50 / sub 32, art 472).
+ * title 30 SemiBold, sub text 28 at #80dfedfe, card title 50 / sub 32, art 472). Widths follow the real screen
+ * (1920 gives exactly those): on the 8" unit the card, tiles and gaps narrow so all four tiles fit, and the
+ * now-playing text, bar and buttons keep to the space left of the art.
  */
 public final class MainActivity extends Activity implements Media.Source.Listener {
 
@@ -346,7 +348,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         cv.restore();
         slice(cv, asset("me_bg_home_thumbnail_stroke.9.png"), x, y, sz, sz, cornerC, p);
         Bitmap ic = icon == null ? null : asset(icon);
-        if (ic != null) cv.drawBitmap(ic, null, new RectF(x + (sz - 148) / 2, y + (sz - 148) / 2, x + (sz + 148) / 2, y + (sz + 148) / 2), p);
+        if (ic != null) { float is = iconSize(sz); cv.drawBitmap(ic, null, new RectF(x + (sz - is) / 2, y + (sz - is) / 2, x + (sz + is) / 2, y + (sz + is) / 2), p); }
     }
 
     /** Light themes, no album art: a light tile with the source icon in the text ink instead of the dark default art. */
@@ -358,8 +360,11 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         f.setStyle(Paint.Style.STROKE); f.setStrokeWidth(1); f.setColor(0x14000000);
         cv.drawRoundRect(r, 20, 20, f);
         Bitmap ic = icon == null ? null : inkAsset(icon);
-        if (ic != null) cv.drawBitmap(ic, null, new RectF(x + (sz - 148) / 2, y + (sz - 148) / 2, x + (sz + 148) / 2, y + (sz + 148) / 2), p);
+        if (ic != null) { float is = iconSize(sz); cv.drawBitmap(ic, null, new RectF(x + (sz - is) / 2, y + (sz - is) / 2, x + (sz + is) / 2, y + (sz + is) / 2), p); }
     }
+
+    /** The source icon on a thumbnail: 148, smaller only on tiles narrower than the card's 192 one (the 8" unit's). */
+    private static float iconSize(float sz) { return Math.min(148f, sz - 44f); }
 
     /** Light-theme tile behind a source icon: a step darker than the card, so it still reads as a tile on it. */
     private static final int LIGHT_TILE = 0xFFE8E8E8;
@@ -381,8 +386,10 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         @Override protected void onDraw(Canvas cv) {
             // Centred between the top bar and ccNC's 90 px bottom bar (back/home, now playing).
             float ch = 440, top = Math.max(24f, (getHeight() - ch) / 2f); // the view already ends above the bottom bar
+            // Widths and gaps follow the screen's width, text keeps to the text floor; heights stay ccNC's.
+            float k = getWidth() / dev.ccnc.common.Screen.DESIGN_W, t = dev.ccnc.common.Screen.textK(k), g = 40 * k;
             // now-playing card (index 0)
-            float cx = 44, cw = 584;
+            float cx = 44, cw = 584 * k, pad = 50 * k, cw0 = cw - 2 * pad;
             hit[0] = new RectF(cx, top, cx + cw, top + ch);
             if (Palette.LIGHT) { // the art is a dark slate card: the theme's light card instead (same 20 px corners)
                 Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -396,34 +403,37 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             }
             String[] cs = cur();
             boolean valid = now.valid && has(now.title);
-            thumb(cv, cx + 50, top + 44, 192, valid ? now.art : null, cs == null ? null : cs[3], 30);
+            thumb(cv, cx + pad, top + 44, 192, valid ? now.art : null, cs == null ? null : cs[3], 30);
             String title = valid ? now.title : (cs == null ? null : cs[0]);
-            text(cv, title, cx + 50, top + 310, 484, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+            text(cv, title, cx + pad, top + 310, cw0, ts(50, t), Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
             if (valid) {
-                text(cv, now.artist, cx + 50, top + 360, 484, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
-                text(cv, now.album, cx + 50, top + 402, 484, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.SUBTEXT));
+                text(cv, now.artist, cx + pad, top + 360, cw0, ts(32, t), Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+                text(cv, now.album, cx + pad, top + 402, cw0, ts(32, t), Fonts.REGULAR, ink(0xFFFFFFFF, Palette.SUBTEXT));
             }
             if (down == 0) { Paint d = new Paint(); d.setColor(ink(0x26FFFFFF, 0x14000000)); cv.drawRoundRect(hit[0], 30, 30, d); }
             // one tile per source
-            float x = cx + cw + 40;
+            float x = cx + cw + g;
             int n = sources.length;
-            // 272 wide as on ccNC; narrower when a fifth source (SiriusXM) has to fit before the screen's edge
-            float tw = Math.min(272f, (1876f - x - (n - 1) * 40f) / n);
+            // 272 wide as on ccNC; narrower when they would run past 44 from the screen's edge (a fifth source, the 8" unit)
+            float tw = Math.min(272f, (getWidth() - 44f - x - (n - 1) * g) / n), in = 11 * k;
             for (int i = n + 1; i < hit.length; i++) hit[i] = null;
             for (int i = 0; i < n; i++) {
                 String[] s = sources[i];
-                Media.State k = known.get(s[0]);
+                Media.State st = known.get(s[0]);
                 hit[i + 1] = new RectF(x, top, x + tw, top + tw + 150);
-                thumb(cv, x, top, tw, k == null ? null : k.art, s[3], 30);
-                text(cv, s[0], x + 11, top + tw + 32 + 30, (tw - 22), 30, Fonts.SEMIBOLD, ink(0xFFFFFFFF, Palette.TEXT));
-                if (k != null && has(k.title)) {
-                    text(cv, k.title, x + 11, top + tw + 32 + 38 + 26, (tw - 22), 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
-                    text(cv, k.artist, x + 11, top + tw + 32 + 38 + 34 + 8 + 26, (tw - 22), 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
+                thumb(cv, x, top, tw, st == null ? null : st.art, s[3], 30);
+                text(cv, s[0], x + in, top + tw + 32 + 30, (tw - 2 * in), ts(30, t), Fonts.SEMIBOLD, ink(0xFFFFFFFF, Palette.TEXT));
+                if (st != null && has(st.title)) {
+                    text(cv, st.title, x + in, top + tw + 32 + 38 + 26, (tw - 2 * in), ts(28, t), Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
+                    text(cv, st.artist, x + in, top + tw + 32 + 38 + 34 + 8 + 26, (tw - 2 * in), ts(28, t), Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
                 }
                 if (down == i + 1) { Paint d = new Paint(); d.setColor(ink(0x26FFFFFF, 0x14000000)); cv.drawRoundRect(new RectF(x, top, x + tw, top + tw), 30, 30, d); }
-                x += tw + 40;
+                x += tw + g;
             }
         }
+
+        /** A 1920 text size at text scale t. */
+        private int ts(int px, float t) { return Math.round(px * t); }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             int idx = -1;
@@ -470,33 +480,34 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             Bitmap mk = asset("me_bg_nowplaying_mask.png");
             if (mk != null) cv.drawBitmap(mk, null, new RectF(ax, ay, ax + 472, ay + 472), out);
             cv.restore();
-            // song info
+            // song info, from x 104 to 85 short of the art (1180 wide at 1920)
+            float tw = ax - 104 - 85;
             String[] cs = cur();
             String t = valid ? now.title : (cs == null ? null : cs[0]);
-            text(cv, t, 104, 190, 1180, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+            text(cv, t, 104, 190, tw, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
             if (valid) {
-                text(cv, now.artist, 104, 250, 1180, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
-                text(cv, now.album, 104, 296, 360, 32, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));   // short of the buttons
+                text(cv, now.artist, 104, 250, tw, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+                text(cv, now.album, 104, 296, Math.min(360, tw), 32, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));   // short of the buttons
             }
-            // progress + times (shown only when a duration is known)
-            float py = H - 40 - 28 - 20;
+            // progress + times (shown only when a duration is known), from x 104 to 146 short of the art (1119 at 1920)
+            float py = H - 40 - 28 - 20, bw = ax - 104 - 146;
             if (valid && now.durationMs > 0) {
                 Paint b = new Paint(Paint.ANTI_ALIAS_FLAG);
-                b.setColor(ink(0x33FFFFFF, Palette.alpha(Palette.TEXT, 0x33)));
-                cv.drawRect(104, py, 104 + 1119, py + 4, b);
-                b.setColor(ink(0xFFFFFFFF, Palette.TEXT));
+                b.setColor(Palette.or(Palette.SLIDER_TRACK, ink(0x33FFFFFF, Palette.alpha(Palette.TEXT, 0x33))));
+                cv.drawRect(104, py, 104 + bw, py + 4, b);
+                b.setColor(Palette.or(Palette.SLIDER, ink(0xFFFFFFFF, Palette.TEXT)));
                 float f = Math.min(1f, (float) now.positionMs / now.durationMs);
-                cv.drawRect(104, py, 104 + 1119 * f, py + 4, b);
+                cv.drawRect(104, py, 104 + bw * f, py + 4, b);
                 text(cv, mmss(now.positionMs), 104, py + 48, 200, 28, Fonts.REGULAR, ink(0x80FFFFFF, Palette.SUBTEXT));
                 p.setTextSize(28);
                 String d = mmss(now.durationMs);
-                text(cv, d, 104 + 1119 - p.measureText(d), py + 48, 200, 28, Fonts.REGULAR, ink(0x80FFFFFF, Palette.SUBTEXT));
+                text(cv, d, 104 + bw - p.measureText(d), py + 48, 200, 28, Fonts.REGULAR, ink(0x80FFFFFF, Palette.SUBTEXT));
             }
             // transport: centred between the last line of text and the progress bar, so it sits the same on any
             // screen height and with or without an album line (a fixed 150 above the bar crowded the artist on the car)
             // (text y is the baseline). The album line, when there is one, sits beside the buttons: kept short of them.
             float textBottom = valid && has(now.artist) ? 250 + 8 : 190 + 10;
-            float cy = (textBottom + py) / 2f, cx0 = 104 + 1119 / 2f;
+            float cy = (textBottom + py) / 2f, cx0 = 104 + bw / 2f;   // centred over the bar, left of the art
             prev.set(cx0 - 220, cy - 50, cx0 - 120, cy + 50);
             play.set(cx0 - 50, cy - 50, cx0 + 50, cy + 50);
             next.set(cx0 + 120, cy - 50, cx0 + 220, cy + 50);

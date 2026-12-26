@@ -25,7 +25,23 @@ import dev.ccnc.common.Palette;
 public final class Skin {
     private Skin() {}
 
-    public static final int LIST_W = 896;                 // every setup list/delegate: width 896
+    /** Every setup list/delegate: width 896 on the 1920 unit. Narrower on the 8" unit (see {@link #fit}). */
+    public static int LIST_W = 896;
+    /** Left menu column of a category (512 wide on every unit) and the guide-image column after the list. */
+    public static final int RAIL_W = 512, GUIDE_W = 512;
+    /** False on the 8" unit: the guide column doesn't fit next to a readable list there, so it isn't shown. */
+    public static boolean GUIDE = true;
+
+    /**
+     * Sizes the list to the screen. Call before any list is built. On the 1920 unit nothing changes (896 list, guide
+     * shown); on a narrower one the guide column is dropped and the list takes the rest of the width, less a 44 px
+     * margin on the right, up to its 896 design width.
+     */
+    public static void fit(Context c) {
+        boolean narrow = dev.ccnc.common.Screen.narrow(c);
+        GUIDE = !narrow;
+        LIST_W = narrow ? Math.min(896, dev.ccnc.common.Screen.width(c) - RAIL_W - 44) : 896;
+    }
     // ccNC's own (dark-theme) colours. Light themes use the fg()/sub()/head() ink below instead; TEXT itself stays
     // for text on dark art (the gate cards, a selected segment) that is dark in every theme.
     public static final int TEXT = 0xFFD1D1D1;            // main text

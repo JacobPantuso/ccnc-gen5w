@@ -128,7 +128,9 @@ final class VehicleSectionUsm {
                 // EV3 answers 2 for a request a newer one replaced: keep the newer one's entry for its own answer
                 long[] at = superseded ? pending.get(key) : pending.remove(key);
                 Log.w(TAG, "set res " + key + " result " + r + (at == null ? " (not ours)" : ""));
-                if (at != null && !superseded && r != 0 && System.currentTimeMillis() - at[0] < 30000)
+                int[] w = writing.get(key);
+                if (w != null && !superseded) w[0] = r;
+                else if (at != null && !superseded && r != 0 && System.currentTimeMillis() - at[0] < 30000)
                     refusedWait.put(key, new long[] {System.currentTimeMillis(), at[1], r});
                 asked.remove(key); ask(key); return;
             }
@@ -143,6 +145,7 @@ final class VehicleSectionUsm {
                 if (v != rw[1]) refused(key, (int) rw[2]); else Log.w(TAG, "set " + key + " landed after result " + rw[2]);
             }
             lastAnswer = android.os.SystemClock.elapsedRealtime();
+            answeredAt.put(key, lastAnswer);
             Integer old = vals.put(key, v);
             if (old == null || old != v) { ui.removeCallbacks(refresh); ui.postDelayed(refresh, 150); }
         } catch (Throwable ignored) { }
@@ -244,6 +247,43 @@ final class VehicleSectionUsm {
                     .putExtra("keyID", key).putExtra("statusValue", status));
             vals.put(key, status);
         } catch (Throwable ignored) { }
+    }
+
+    // ---- for a routine (AutoSettings): waits for the stock app's own word ----
+
+    static final int NO_ANSWER = -2;
+    /** Keys write() waits for: {SET_RES result}, NO_ANSWER until it comes. A refusal is then the routine's to report. */
+    private final Map<Integer, int[]> writing = new java.util.concurrent.ConcurrentHashMap<Integer, int[]>();
+    /** When each key's value last came from the stock app (elapsedRealtime). */
+    private final Map<Integer, Long> answeredAt = new java.util.concurrent.ConcurrentHashMap<Integer, Long>();
+
+    /** The value the stock app gives now, waiting up to {@code ms}; NO_ANSWER if it doesn't. Not on the UI thread. */
+    int fresh(int key, long ms) {
+        if (dev.ccnc.settings.api.Demo.on()) return known(key);
+        long from = android.os.SystemClock.elapsedRealtime();
+        reread(key);
+        while (android.os.SystemClock.elapsedRealtime() - from < ms) {
+            Long at = answeredAt.get(key);
+            if (at != null && at >= from) return known(key);
+            android.os.SystemClock.sleep(50);
+        }
+        return NO_ANSWER;
+    }
+
+    /** Changes a setting and waits up to {@code ms} for the answer: 0 done, NO_ANSWER, else SET_RES's result. */
+    int write(int key, int status, long ms) {
+        if (dev.ccnc.settings.api.Demo.on()) { set(key, status); return known(key) == status ? 0 : 3; }
+        int[] w = {NO_ANSWER};
+        writing.put(key, w);
+        try {
+            long from = android.os.SystemClock.elapsedRealtime();
+            set(key, status);
+            while (w[0] == NO_ANSWER && android.os.SystemClock.elapsedRealtime() - from < ms) android.os.SystemClock.sleep(50);
+            if (w[0] == 0) return 0;
+            // a refused change can still land a second or two later: what the car has then decides
+            android.os.SystemClock.sleep(1000);
+            return fresh(key, 1000) == status ? 0 : w[0];
+        } finally { writing.remove(key); }
     }
 
     // ---- item tree (stock provider) ----
@@ -387,9 +427,23 @@ final class VehicleSectionUsm {
     private boolean has(Node k) {
         if (stockHides(k)) return false;
         if (k.key >= 20000 && k.key < 30000) return true; // radio option: shown with its group
-        if (k.key >= 10000) return leafOk(k);
+        if (k.key >= 10000) return leafOk(k) || rootMajor > 0 && !nested(k).isEmpty();
         for (Node c : k.kids) if (has(c)) return true;
         return k.kids.isEmpty() && false;
+    }
+
+    /**
+     * What the stock table lists under a radio group beside its options, as far as this car has it: e.g. Parking Safety's
+     * Surround View Monitor Auto On, Blind-Spot Safety's Safe Exit Warning. Stock shows them on the group's own page.
+     */
+    List<Node> nested(Node group) {
+        List<Node> l = new ArrayList<Node>();
+        if (group.key < 10000 || group.key >= 20000) return l;
+        for (Node k : group.kids) {
+            if (k.key >= 20000 && k.key < 30000 || k.key == CustomAmbient.CUSTOM || k.key == CustomAmbient.CUSTOM_HMC) continue;   // the custom colour has its own row
+            if (has(k)) l.add(k);
+        }
+        return l;
     }
 
     /** Ask the stock app for every leaf value (once per 10 s); pages redraw as answers arrive. */

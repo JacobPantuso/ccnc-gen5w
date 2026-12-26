@@ -33,7 +33,9 @@ import dev.ccnc.common.WeatherFeed;
  * ("ccncAuto"); each routine runs on its own thread, one run per routine at a time.
  *
  * Readings that are polled (every 2 s: gear P, READY, charging, CarPlay / Android Auto, day / night) count only once
- * two polls in a row agree, so a single failed read can't fire anything; the first value after start is the baseline.
+ * two polls in a row agree, so a single failed read can't fire anything; the first value after start is the baseline,
+ * except READY, CarPlay and Android Auto already on at the runner's first known reading, which count as a start /
+ * connect once per boot.
  * Broadcast triggers: Bluetooth (ACL), Valet Mode (VALET_ON / OFF), the car's position (stock navigation's
  * NAVI_GPS_CHANGED), the car's weather (weather_update). Times are checked once a minute.
  *
@@ -68,8 +70,10 @@ public final class Runner extends Service {
 
     /** Last position from the stock navigation {lat, lon}, or null. */
     static volatile double[] position;
-    /** The car's weather now, tenths of C, or Integer.MIN_VALUE. */
-    static volatile int outsideTenths = Integer.MIN_VALUE;
+    /** The last outside temperature of each source ("", SENSOR, WEATHER) since this process started: {tenths of C, elapsedRealtime}. */
+    private static final java.util.Map<String, long[]> OUTSIDE = new java.util.concurrent.ConcurrentHashMap<String, long[]>();
+    /** The weather report last taken into account (WeatherFeed sends one again when the car's sensor changes). */
+    private long weatherReportAt;
 
     private static volatile long movedAt;
     private static volatile long lastPos = -1;
@@ -126,6 +130,8 @@ public final class Runner extends Service {
     private static final long PHONE_GRACE_MS = 120000;
     /** Between REVERSE_ON and REVERSE_OFF: no step changes the screen (the camera is up). */
     static volatile boolean reversing;
+    /** The stock navigation is guiding to a destination (its sticky broadcast; none since start-up: it isn't). */
+    static volatile boolean navigating;
     private static final long SETTLE_MS = 60000;
     private static final int[] SOURCES = {0x2, 0x4, 0xd, 0x36, 0x73, 0x74};
     private long carOnAt, weatherAt, placesAt, profileAt;
@@ -241,6 +247,7 @@ public final class Runner extends Service {
         IntentFilter ev = new IntentFilter();
         // boot, power-on, ignition and Valet Mode come through Wake (the manifest's receiver) even while this runs
         for (String x : new String[]{BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED, CONSENT_DONE, MEDIA_MODES,
+                android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED, android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
                 REVERSE_ON, REVERSE_OFF, ROUTE, android.net.ConnectivityManager.CONNECTIVITY_ACTION})
             ev.addAction(x);
         register(new BroadcastReceiver() { @Override public void onReceive(Context c, final Intent i) {
@@ -284,7 +291,9 @@ public final class Runner extends Service {
     private void event(String a, Bundle x, boolean sticky) {
         if (a == null) return;
         long now = SystemClock.elapsedRealtime();
-        if (a.equals(Intent.ACTION_BOOT_COMPLETED) || a.equals(POWER_ON) || a.equals(ACC) && accOn(x)) carOn("broadcast " + a);
+        if (a.equals(ACC) && accOff(x)) carOffSeen("ACC " + accDesc(x));
+        if (a.equals(Intent.ACTION_BOOT_COMPLETED) || a.equals(POWER_ON) || a.equals(ACC) && accOn(x))
+            carOn("broadcast " + a + (a.equals(ACC) ? " " + accDesc(x) : ""));
         else if (a.equals(VALET_ON)) { if (x == null || !x.containsKey("VALET_IS_RESTART")) fire("valet", 1); }   // not again after a reboot
         else if (a.equals(VALET_OFF)) fire("valet", 0);
         else if (a.equals(CONSENT_DONE)) { if (activeProfile() != profile) reload(true); else profileChosen(); }
@@ -301,6 +310,18 @@ public final class Runner extends Service {
             if (last != null && now - last < BT_GAP_MS) return;
             btSeen.put(key, now);
             phone(on, name);
+        } else if (a.equals(android.bluetooth.BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+                || a.equals(android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)) {
+            // Handsfree / audio connected: the phone is on Bluetooth, even when its ACL broadcast came before the runner
+            // was listening (a cold boot with wireless CarPlay). Only names it: "bt" triggers stay with the ACL events.
+            try {
+                if (x == null || x.getInt(android.bluetooth.BluetoothProfile.EXTRA_STATE, -1) != android.bluetooth.BluetoothProfile.STATE_CONNECTED) return;
+                BluetoothDevice d = (BluetoothDevice) x.getParcelable(BluetoothDevice.EXTRA_DEVICE);
+                if (d == null) return;
+                String addr = String.valueOf(d.getAddress());
+                btAt.put(addr, Long.MAX_VALUE);
+                if (d.getName() != null && !d.getName().trim().isEmpty()) btName.put(addr, d.getName().trim());
+            } catch (Throwable t) { Log.w(Store.TAG, "bt profile", t); }
         } else if (a.equals(MEDIA_MODES)) {
             if (now - mediaPollAt < 1000) return;   // a burst would make "two polls agree" meaningless
             mediaPollAt = now;
@@ -317,6 +338,7 @@ public final class Runner extends Service {
             if (s < 0) return;
             int was = route;
             route = s;
+            navigating = s == 1;
             if (sticky) { guiding = s == 1; return; }   // where guidance stands at registration, not a change
             if (was == s) return;
             if (s == 1 && !guiding) { guiding = true; fire("navi", 1); }   // not again after a waypoint or a reroute
@@ -347,8 +369,16 @@ public final class Runner extends Service {
         } catch (Throwable t) { return ""; }
     }
 
-    /** The phones connected over Bluetooth at start-up (later ones come with their ACL broadcasts). */
+    private long askedAt;
+
+    /**
+     * Asks Bluetooth which phones are connected (handsfree or audio): at start-up, and when a CarPlay / Android Auto
+     * routine's phone isn't known (at most every 5 s). Later ones come with their ACL and profile broadcasts.
+     */
     private void connectedPhones() {
+        final long asked = SystemClock.elapsedRealtime();
+        if (askedAt != 0 && asked - askedAt < 5000) return;
+        askedAt = asked;
         try {
             final android.bluetooth.BluetoothAdapter ad = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
             if (ad == null) return;
@@ -359,7 +389,8 @@ public final class Runner extends Service {
                             for (BluetoothDevice d : proxy.getConnectedDevices()) {
                                 final String n = d.getName() == null ? "" : d.getName().trim(), a = String.valueOf(d.getAddress());
                                 h.post(new Runnable() { @Override public void run() {
-                                    if (!btAt.containsKey(a)) btAt.put(a, Long.MAX_VALUE);
+                                    Long was = btAt.get(a);   // connected now, unless it left after the question
+                                    if (was == null || was == Long.MAX_VALUE || was < asked) btAt.put(a, Long.MAX_VALUE);
                                     if (!n.isEmpty()) btName.put(a, n);
                                 } });
                             }
@@ -395,18 +426,50 @@ public final class Runner extends Service {
         return true;
     }
 
+    private int wifiNow() { return wifiNow(this); }
+
     /** 1 the head unit is on Wi-Fi, 0 not, -1 unknown. */
-    private int wifiNow() {
+    static int wifiNow(Context c) {
         try {
-            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(CONNECTIVITY_SERVICE);
             android.net.NetworkInfo n = cm.getActiveNetworkInfo();
             return n != null && n.isConnected() && n.getType() == android.net.ConnectivityManager.TYPE_WIFI ? 1 : 0;
         } catch (Throwable t) { return -1; }
     }
 
-    /** ACC on only when the broadcast says so plainly; anything else (switching off sends several) isn't a start. */
+    /**
+     * The head unit's power state, as the stock WifiService reads it (android.ibox.mode.EXTRA_ACC_STATUS and
+     * EXTRA_PREVIOUS_ACC_STATUS, ints): OFF 255, ACC on 0, LOGINCON 1, ADM 2, SYSTEMREADY 5, ACC_OFF_DELAY_MODE 6
+     * (the car is off but the head unit stays up for a while), PRESYSTEMOFF 7. -1 when the broadcast doesn't carry it.
+     * Switching off goes 0 -> 2 -> 6 -> 7 -> 255; a cold boot 5 -> 0; turning back on while the unit is up 6 (or 2, 7) -> 0.
+     */
+    static final String ACC_STATUS = "android.ibox.mode.EXTRA_ACC_STATUS", ACC_PREVIOUS = "android.ibox.mode.EXTRA_PREVIOUS_ACC_STATUS";
+    static final int ACC_OFF = 255, ACC_ON = 0, ACC_LOGIN = 1, ACC_ADM = 2, ACC_OFF_DELAY = 6, ACC_PRE_OFF = 7;
+
+    private static int accInt(Bundle x, String k) {
+        if (x == null) return -1;
+        Object v = x.get(k);
+        return v instanceof Integer ? (Integer) v : -1;
+    }
+
+    private static boolean accIsOff(int v) { return v == ACC_OFF || v == ACC_OFF_DELAY || v == ACC_ADM || v == ACC_PRE_OFF; }
+    private static boolean accIsOn(int v) { return v == ACC_ON || v == ACC_LOGIN; }
+
+    private static String accDesc(Bundle x) { return accInt(x, ACC_PREVIOUS) + "->" + accInt(x, ACC_STATUS); }
+
+    /** The car was switched off (the head unit may stay up, ACC_OFF_DELAY_MODE): the next start is a new one. */
+    private static boolean accOff(Bundle x) { return accIsOff(accInt(x, ACC_STATUS)); }
+
+    /**
+     * A start: the power state comes to on (0 or 1) from anything else (a boot phase, a switch-off step, or not known).
+     * Turning the car back on while the head unit was still up after switching off is 6 -> 0, which the old reading (any
+     * "acc" extra equal to 1) never took for a start. 0 <-> 1 isn't a new start; the 2-minute gap keeps a boot's
+     * BOOT_COMPLETED, power-on and ACC from firing twice. Without these extras, the old reading.
+     */
     private static boolean accOn(Bundle x) {
         if (x == null) return false;
+        int now = accInt(x, ACC_STATUS), prev = accInt(x, ACC_PREVIOUS);
+        if (now >= 0) return accIsOn(now) && !accIsOn(prev);
         for (String k : x.keySet()) {
             if (!k.toLowerCase(java.util.Locale.US).contains("acc")) continue;
             Object v = x.get(k);
@@ -416,13 +479,47 @@ public final class Runner extends Service {
         return false;
     }
 
+    private String bootId;
+    private boolean bootIdTried;
+
+    /** This boot's id from the kernel (a new one every boot), or null if it can't be read. */
+    private String bootId() {
+        if (bootId != null || bootIdTried) return bootId;
+        bootIdTried = true;
+        java.io.BufferedReader in = null;
+        try {
+            in = new java.io.BufferedReader(new java.io.FileReader("/proc/sys/kernel/random/boot_id"));
+            String s = in.readLine();
+            if (s != null && !s.trim().isEmpty()) bootId = s.trim();
+        } catch (Throwable t) { Log.w(Store.TAG, "boot id", t); }
+        finally { if (in != null) try { in.close(); } catch (Throwable ignored) { } }
+        return bootId;
+    }
+
     /** A time stored for this boot (elapsedRealtime), or 0: one from before a reboot is later than now. */
     private long since(String key) {
         long t = Store.misc(this).getLong(key, 0), now = SystemClock.elapsedRealtime();
         return t > 0 && t <= now ? t : 0;
     }
 
+    /**
+     * The car went off: the gap that keeps one start's several signals from firing twice no longer applies, so turning
+     * it back on a minute later is a start (it used to be ignored for 2 minutes).
+     */
+    private void carOffSeen(String why) {
+        if (carOnAt == 0 && since("car_on_at") == 0) return;
+        carOnAt = 0;
+        Store.misc(this).edit().remove("car_on_at").apply();
+        Log.i(Store.TAG, "car off: " + why);
+    }
+
+    /** The head unit starting isn't the car being switched on: it doesn't end what Dog Mode left behind. */
+    private static boolean unitOnly(String why) { return why.contains(Intent.ACTION_BOOT_COMPLETED) || why.contains(POWER_ON); }
+
     private void carOn(String why) {
+        if (unitOnly(why) && dogMode(this)) { Log.i(Store.TAG, "Dog Mode was on before: waiting for the car (" + why + ")"); return; }
+        String dog = DogMode.status();
+        if (DogMode.state(dog) == DogMode.LEFT) Store.misc(this).edit().putString("dog_left", dog).apply();   // the owner is back
         long now = SystemClock.elapsedRealtime();
         if (carOnAt == 0) carOnAt = since("car_on_at");   // the runner was restarted: the last start still counts
         if (carOnAt != 0 && now - carOnAt < CAR_ON_GAP_MS) return;
@@ -456,6 +553,7 @@ public final class Runner extends Service {
             lastMinute = minute;
             if (!first) time(minute, cal.get(Calendar.DAY_OF_WEEK) - 1);
         }
+        AutoDst.check(c);
         h.postDelayed(this, POLL_MS);
     } };
 
@@ -473,10 +571,20 @@ public final class Runner extends Service {
             if (v == 0) Store.misc(this).edit().remove("ready_at").apply();
             if (v == 1 && old == -2 && !seenOn) { carOn("READY at start"); return; }   // the runner started with the car
         }
+        if ((k == CARPLAY || k == AA) && v >= 0) {
+            // On a cold boot the car's media modes can't be read yet when the runner starts, and wired CarPlay is often
+            // up by the time they can: the first known reading is already "on". That is a connect, once per boot (kept
+            // with the boot's id), so a runner restarted mid-drive doesn't take a running session for a new one.
+            String key = k == CARPLAY ? "carplay_boot" : "aa_boot", boot = bootId();
+            boolean fresh = v == 1 && old < 0 && boot != null && !boot.equals(Store.misc(this).getString(key, null));
+            if (v == 1 && boot != null) Store.misc(this).edit().putString(key, boot).apply();
+            if (v == 0) Store.misc(this).edit().remove(key).apply();
+            if (fresh) { fire(k == CARPLAY ? "carplay" : "aa", 1); return; }
+        }
         if (v < 0 || old < 0) return;
         switch (k) {
             case GEAR: fire("gear", v); break;            // 1 into P, 0 out of P
-            case READY: if (v == 1) carOn("READY"); else fire("car_off", 0); break;
+            case READY: if (v == 1) carOn("READY"); else { carOffSeen("READY off"); fire("car_off", 0); } break;
             case CHARGE: charge(v); break;
             case SOC: crossed("soc", old, v); break;
             case RANGE: crossed("range", old, v); break;
@@ -550,18 +658,32 @@ public final class Runner extends Service {
     private void weather(WeatherFeed.Report r) {
         if (r.fahrenheit != Text.fahrenheit) { Text.fahrenheit = r.fahrenheit; Store.misc(this).edit().putBoolean("fahrenheit", r.fahrenheit).apply(); }
         if (!r.hasTemp()) return;
-        outside((int) Math.round(r.tempC * 10));
+        if (r.fromCar) outside(Model.SENSOR, (int) Math.round(r.tempC * 10));
+        if (!Double.isNaN(r.weatherC) && r.weatherAt != weatherReportAt) {
+            weatherReportAt = r.weatherAt;
+            outside(Model.WEATHER, (int) Math.round(r.weatherC * 10));
+        }
+        outside("", (int) Math.round(r.tempC * 10));
     }
 
-    /** The car's weather temperature changed: "below" / "above" fire when it crosses, and on the first reading. */
-    private void outside(int tenths) {
-        int was = outsideTenths;
-        if (was == Integer.MIN_VALUE && since("outside_at") != 0) was = Store.misc(this).getInt("outside", was);   // restarted
-        outsideTenths = tenths;
-        Store.misc(this).edit().putInt("outside", tenths).putLong("outside_at", SystemClock.elapsedRealtime())
-                .putLong("outside_wall", System.currentTimeMillis()).apply();
+    /**
+     * A new outside temperature from {@code from} ("" automatic: the car's sensor, else the weather): the "below" /
+     * "above" routines set to that source fire when it crosses, and on the first reading.
+     */
+    private void outside(String from, int tenths) {
+        String key = outsideKey(from);
+        android.content.SharedPreferences m = Store.misc(this);
+        long[] kept = OUTSIDE.get(from);
+        String boot = bootId();
+        // none in memory: the runner restarted (this boot's last reading), or the car did (none: a first reading)
+        boolean thisBoot = boot == null ? since(key + "_at") != 0 : boot.equals(m.getString(key + "_boot", null));
+        int was = kept != null ? (int) kept[0] : thisBoot ? m.getInt(key, Integer.MIN_VALUE) : Integer.MIN_VALUE;
+        long at = SystemClock.elapsedRealtime();
+        OUTSIDE.put(from, new long[]{tenths, at});
+        m.edit().putInt(key, tenths).putLong(key + "_at", at).putLong(key + "_wall", System.currentTimeMillis())
+                .putString(key + "_boot", boot).apply();
         for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
-            if (!r.on || !r.when.type.equals("outside")) continue;
+            if (!r.on || !r.when.type.equals("outside") || !Text.TEMP_FROM_KEYS[Text.tempFrom(r.when.label)].equals(from)) continue;
             int limit = r.when.b * 10;
             boolean above = r.when.a == 1;
             boolean now = above ? tenths > limit : tenths < limit;
@@ -570,22 +692,45 @@ public final class Runner extends Service {
         }
     }
 
+    /** Where a source's last reading is kept: "outside" (automatic), "outside_car", "outside_weather"; + _at, _wall, _boot. */
+    private static String outsideKey(String from) { return from.isEmpty() ? "outside" : "outside_" + from; }
+
+    /** A reading this recent is used as it is by an "if" step; with an older one it waits FRESH_WAIT_MS for a new one. */
+    private static final long FRESH_MS = 30 * 60000L, FRESH_WAIT_MS = 15000, FIRST_WAIT_MS = 45000, KEPT_MS = 3 * 3600000L;
+
     /**
-     * The weather temperature (tenths C) for an "if" step: the last reading, one from the last 3 h, or a new one
-     * asked for (up to 45 s: at start-up the weather comes a little after the car); null if none. Off the runner thread.
+     * The outside temperature (tenths C) from {@code from} for an "if" step: a recent reading; else a new one asked for
+     * (at start-up the weather comes a little after the car), waiting 15 s before one from the last 3 h is used, or
+     * 45 s with none kept; null if none. Off the runner thread.
      */
-    static Integer outsideNow(Context c) {
-        long end = SystemClock.elapsedRealtime() + 45000;
+    static Integer outsideNow(Context c, String choice) {
+        String from = Text.TEMP_FROM_KEYS[Text.tempFrom(choice)], key = outsideKey(from);
+        long start = SystemClock.elapsedRealtime();
         boolean asked = false;
         while (true) {
-            // the reading kept with its time (outside() writes both), so an old one in memory isn't used either
-            android.content.SharedPreferences m = Store.misc(c);
-            long at = m.getLong("outside_wall", 0);
-            if (at > 0 && Math.abs(System.currentTimeMillis() - at) < 3 * 3600000L) return m.getInt("outside", 0);
-            if (!asked) { c.sendBroadcast(new Intent("com.hkmc.intent.action.request_weather_update")); asked = true; }
-            if (SystemClock.elapsedRealtime() > end) return null;
-            SystemClock.sleep(1000);
+            Integer t = freshOutside(c, from);
+            if (t != null) return t;
+            if (!asked && !from.equals(Model.SENSOR)) c.sendBroadcast(new Intent("com.hkmc.intent.action.request_weather_update"));
+            asked = true;
+            long waited = SystemClock.elapsedRealtime() - start;
+            if (waited >= FRESH_WAIT_MS) {
+                android.content.SharedPreferences m = Store.misc(c);
+                long at = m.getLong(key + "_wall", 0);
+                if (at > 0 && Math.abs(System.currentTimeMillis() - at) < KEPT_MS) return m.getInt(key, 0);
+            }
+            if (waited >= FIRST_WAIT_MS) return null;
+            SystemClock.sleep(500);
         }
+    }
+
+    private static Integer freshOutside(Context c, String from) {
+        if (!from.equals(Model.WEATHER)) {
+            double car = dev.ccnc.common.CarTemp.now();   // the runner's WeatherFeed listens to the sensor
+            if (!Double.isNaN(car)) return (int) Math.round(car * 10);
+            if (from.equals(Model.SENSOR) && Signals.onCar(c)) return null;   // kept ones are the demo's off the car
+        }
+        long[] kept = OUTSIDE.get(from.isEmpty() ? Model.WEATHER : from);
+        return kept != null && SystemClock.elapsedRealtime() - kept[1] < FRESH_MS ? Integer.valueOf((int) kept[0]) : null;
     }
 
     private boolean needsPlaces() {
@@ -645,12 +790,13 @@ public final class Runner extends Service {
         else if (type.equals("source")) Signals.demoSource = a;
         else if (type.equals("bt")) phone(a, "");
         else if (type.equals("car_off")) { if (Signals.demoReady == 1) Signals.demoReady = 0; else fire("car_off", 0); }   // READY off: the poll fires it
+        else if (type.equals("navi")) { navigating = a == 1; fire("navi", a); }
         else if (type.equals("carplay")) Signals.demoCarPlay = a;
         else if (type.equals("aa")) Signals.demoAa = a;
         else if (type.equals("daynight")) Signals.demoNight = a;
         else if (type.equals("car_on")) { carOnAt = 0; Store.misc(this).edit().remove("car_on_at").apply(); Signals.demoReady = 1; carOn("demo"); }
         else if (type.equals("profile")) { profileAt = 0; profileChosen(); }
-        else if (type.equals("outside")) outside(a * 10);
+        else if (type.equals("outside")) for (String from : Text.TEMP_FROM_KEYS) outside(from, a * 10);
         else if (type.equals("place")) {
             // a: 1 arrive, 0 leave, at each place routine's own spot
             for (Model.Routine r : new ArrayList<Model.Routine>(routines))
@@ -677,9 +823,50 @@ public final class Runner extends Service {
             else { Set<String> was = startedWith.remove(type); if (was != null) phones.addAll(was); }
         }
         Log.i(Store.TAG, "trigger " + type + " " + a + (phones == null ? "" : " phones " + phones) + (type.equals("wifi") ? " " + ssid : ""));
-        for (Model.Routine r : new ArrayList<Model.Routine>(routines))
-            if (r.on && r.when.type.equals(type) && (r.when.a == a || type.equals("car_on") || type.equals("profile"))
-                    && matches(r.when, phones)) trigger(r);
+        boolean projection = a == 1 && (type.equals("carplay") || type.equals("aa")), asked = false;
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines)) {
+            if (!r.on || !r.when.type.equals(type) || !(r.when.a == a || type.equals("car_on") || type.equals("profile"))) continue;
+            if (matches(r.when, phones)) trigger(r);
+            else if (projection) {
+                // its phone isn't known: Bluetooth may have connected it before the runner was listening (a cold
+                // boot with wireless CarPlay), so ask Bluetooth which phones are connected now, then wait for it
+                if (!asked) { asked = true; connectedPhones(); }
+                waitForPhone(r, type);
+            }
+        }
+    }
+
+    private static final long PHONE_WAIT_MS = 120000;
+    /** Routines waiting for their phone (waitForPhone): one wait each. */
+    private final Set<Long> waitingPhone = new HashSet<Long>();
+
+    /**
+     * A routine for a named phone, when CarPlay or Android Auto came up and that phone wasn't known on Bluetooth (not
+     * yet connected, or connected before the runner was listening, which the Bluetooth query catches): it runs once the
+     * phone shows up, within two minutes and while the connection lasts, if the routine is still on and for this connect.
+     */
+    private void waitForPhone(final Model.Routine r, final String type) {
+        if (!waitingPhone.add(r.id)) return;
+        final int k = type.equals("carplay") ? CARPLAY : AA;
+        final long until = SystemClock.elapsedRealtime() + PHONE_WAIT_MS;
+        final int[] ticks = {0};
+        Log.i(Store.TAG, "\"" + r.title() + "\": waiting for " + r.when.label + " on Bluetooth");
+        h.postDelayed(new Runnable() { @Override public void run() {
+            if (value[k] != 1) { waitingPhone.remove(r.id); return; }   // disconnected meanwhile
+            Model.Routine cur = find(r.id);   // edited, switched off or removed meanwhile: the current version, or none
+            if (cur == null || !cur.on || !cur.when.type.equals(type) || cur.when.a != 1) { waitingPhone.remove(r.id); return; }
+            Set<String> now = phonesNow();
+            if (matches(cur.when, now)) {
+                waitingPhone.remove(r.id);
+                Set<String> with = startedWith.get(type);
+                if (with != null) with.addAll(now);   // so the matching "disconnected" finds this phone
+                trigger(cur);
+            } else if (SystemClock.elapsedRealtime() < until) {
+                if (++ticks[0] % 5 == 0) connectedPhones();   // ask Bluetooth again every 10 s
+                h.postDelayed(this, POLL_MS);
+            }
+            else { waitingPhone.remove(r.id); Log.i(Store.TAG, "\"" + r.title() + "\": " + r.when.label + " didn't show up on Bluetooth"); }
+        } }, POLL_MS);
     }
 
     private void trigger(final Model.Routine r) {
@@ -695,8 +882,29 @@ public final class Runner extends Service {
         Log.i(Store.TAG, "\"" + r.title() + "\" in " + r.when.delay + " min");
     }
 
+    /** car_on routines waiting for Dog Mode to notice that the car is on (once each). */
+    private final Set<Long> dogRetry = new HashSet<Long>();
+
+    /** Dog Mode has the car, or was left behind and the car hasn't been switched on since ("dog_left": that one is done). */
+    private static boolean dogMode(Context c) {
+        String s = DogMode.status();
+        int st = DogMode.state(s);
+        return st == DogMode.ON || st == DogMode.LEFT && Signals.ready(c) != 1 && !s.equals(Store.misc(c).getString("dog_left", null));
+    }
+
     /** Starts the steps on their own thread, unless this routine is running already or a condition says no. */
-    private void run(final Model.Routine r, boolean now) {
+    private void run(final Model.Routine r, final boolean now) {
+        if (dogMode(this)) {
+            Log.i(Store.TAG, "\"" + r.title() + "\": not while Dog Mode is on");
+            if (now) Notice.warn(this, "Routines don\u2019t run during Dog Mode.");
+            // The car was just switched on: Dog Mode takes a second or two to notice.
+            if (r.when.type.equals("car_on") && dogRetry.add(r.id)) h.postDelayed(new Runnable() { @Override public void run() {
+                Model.Routine cur = find(r.id);
+                if (cur != null && cur.on) Runner.this.run(cur, now);
+                dogRetry.remove(r.id);
+            } }, 5000);
+            return;
+        }
         if (running.contains(r.id)) { Log.i(Store.TAG, "\"" + r.title() + "\" is already running"); return; }
         if (!now) {
             if (r.onlyParked && Signals.parked(this) != 1) { Log.i(Store.TAG, "\"" + r.title() + "\": not in P"); return; }
@@ -732,6 +940,7 @@ public final class Runner extends Service {
                 if (s.type.equals("else")) { if (depth > 0) otherwise[depth - 1] = true; continue; }
                 if (s.type.equals("end")) { if (depth > 0) depth--; continue; }
                 if (!active) continue;
+                if (dogMode(c)) { Log.i(Store.TAG, "  stopped: Dog Mode is on"); break; }   // started during a wait
                 Actions.Result res = Actions.run(c, s);
                 Log.i(Store.TAG, "  " + Text.step(s) + ": " + res);
                 if (!res.ok) {

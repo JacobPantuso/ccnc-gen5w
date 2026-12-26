@@ -214,23 +214,74 @@ public final class Fonts {
 
     /**
      * KitKat's Typeface.createFromAsset leaves the asset stream open on some
-     * builds and fails on compressed assets, so extract to cache first.
+     * builds and fails on compressed assets, so extract to cache first: once per installed version of this app
+     * (the file name carries it), then used as it is on every later start.
      */
-    private static Typeface fromAsset(Context c, String path) {
-        InputStream in = null;
+    private static synchronized Typeface fromAsset(Context c, String path) {
+        String version = version(c);
+        File out = new File(c.getCacheDir(), "font_" + version + "_" + path.replace('/', '_'));
+        for (int i = 0; i < 2; i++) {
+            try {
+                if (!out.isFile() || out.length() == 0) extract(c, path, out);
+                Typeface t = Typeface.createFromFile(out);
+                tidy(c, version);
+                return t;
+            } catch (IOException e) {
+                return null;   // no such font in this app, or no space for it
+            } catch (RuntimeException e) {   // "native typeface cannot be made": a damaged copy, made again once
+                android.util.Log.w("ccnc", "font copy " + out.getName() + " not usable: " + e);
+                out.delete();
+            }
+        }
+        return null;
+    }
+
+    /** Written beside, on disk before it gets its name: a power cut leaves the old state, not half a font. */
+    private static void extract(Context c, String path, File out) throws IOException {
+        InputStream in = c.getAssets().open(path);
+        File tmp = new File(out.getPath() + "." + android.os.Process.myPid() + ".tmp");   // two processes of one app
+        boolean ok = false;
         try {
-            in = c.getAssets().open(path);
-            File out = new File(c.getCacheDir(), path.replace('/', '_'));
-            FileOutputStream fos = new FileOutputStream(out);
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
-            fos.close();
-            return Typeface.createFromFile(out);
-        } catch (IOException e) {
-            return null;
+            FileOutputStream fos = new FileOutputStream(tmp);
+            try {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                fos.getFD().sync();
+            } finally { fos.close(); }
+            ok = tmp.renameTo(out);
+            if (!ok) throw new IOException("can't write " + out);
         } finally {
-            if (in != null) try { in.close(); } catch (IOException ignored) {}
+            in.close();
+            if (!ok) tmp.delete();
+        }
+    }
+
+    /** This app's installed version: its version code, when it was installed, and its apk's own date and size. */
+    private static String version(Context c) {
+        long v = 0;
+        try {
+            android.content.pm.PackageInfo p = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+            v = p.versionCode * 31L + p.lastUpdateTime;
+        } catch (Throwable ignored) { }
+        File apk = new File(c.getPackageCodePath());
+        return Long.toHexString((v * 31 + apk.lastModified()) * 31 + apk.length());
+    }
+
+    private static boolean tidied;
+
+    /** Once per process: removes the copies earlier versions of this app left (and those of ccNC before 2.1.2). */
+    private static void tidy(Context c, String version) {
+        if (tidied) return;
+        tidied = true;
+        File[] all = c.getCacheDir().listFiles();
+        if (all == null) return;
+        long hourAgo = System.currentTimeMillis() - 3600000L;
+        for (File f : all) {
+            String n = f.getName();
+            boolean ours = n.startsWith("font_" + version + "_");
+            if (n.startsWith("fonts_") || n.startsWith("font_") && !ours
+                    || ours && n.endsWith(".tmp") && f.lastModified() < hourAgo) f.delete();
         }
     }
 }

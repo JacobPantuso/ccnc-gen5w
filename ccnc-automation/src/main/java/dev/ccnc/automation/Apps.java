@@ -66,7 +66,7 @@ final class Apps {
             String pkg = ri.activityInfo.packageName;
             if (!pkg.startsWith("dev.ccnc.") || CCNC_SKIP.contains(pkg) || pkgs.contains(pkg)) continue;
             // Like ccNC Home: EV only on an EV, Plug-in Hybrid only on a PHEV (the firmware carries the stock app).
-            if (pkg.equals("dev.ccnc.ev") && !installed(pm, "com.hkmc.daudio.app.ev3")) continue;
+            if ((pkg.equals("dev.ccnc.ev") || pkg.equals("dev.ccnc.dog")) && !installed(pm, "com.hkmc.daudio.app.ev3")) continue;
             if (pkg.equals("dev.ccnc.phev") && !installed(pm, "com.hkmc.daudio.app.phev2")) continue;
             CharSequence l = ri.loadLabel(pm);
             String label = pkg.equals("dev.ccnc.settings") ? "Setup"   // its manifest name is Settings; Home calls it Setup

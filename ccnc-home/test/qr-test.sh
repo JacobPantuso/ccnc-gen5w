@@ -9,6 +9,7 @@ long=$(printf 'https://github.com/JacobPantuso/ccnc-gen5w/releases/tag/v2.0.9?%0
 java -Djava.awt.headless=true -cp "$T" dev.ccnc.common.QrTest "$T" \
   "A" "https://github.com/JacobPantuso/ccnc-gen5w" \
   "https://github.com/JacobPantuso/ccnc-gen5w/releases" \
+  "https://github.com/JacobPantuso/ccnc-gen5w/releases/tag/v2.1.2" "https://buymeacoffee.com/jacobpantuso" \
   "https://github.com/JacobPantuso/ccnc-gen5w/releases/tag/v2.0.9" \
   "https://github.com/JacobPantuso/ccnc-gen5w/releases/tag/v2.0.10.12-beta" \
   "https://github.com/JacobPantuso/ccnc-gen5w/blob/main/BUILDING.md#building-ccnc-for-the-head-unit-x" \

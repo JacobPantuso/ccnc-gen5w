@@ -134,7 +134,7 @@ final class CardChooser extends Dialog {
                 cell.setBackgroundDrawable(ring(key.equals(selected)));
                 ImageView iv = new ImageView(a);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                if (e.art != null) iv.setImageBitmap(e.art); else if (e.appIcon != null) iv.setImageDrawable(e.appIcon);
+                if (e.art != null) iv.setImageBitmap(e.art); else if (e.appIcon != null) iv.setImageDrawable(copy(e.appIcon));
                 cell.addView(iv, new LinearLayout.LayoutParams(px(56), px(56)));
                 TextView n = text(e.label, 14, Palette.TEXT, Fonts.REGULAR);
                 n.setGravity(Gravity.CENTER);
@@ -163,8 +163,8 @@ final class CardChooser extends Dialog {
     private GradientDrawable ring(boolean on) {
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(20 * dp);
-        g.setColor(on ? Palette.alpha(Palette.ACCENT, 0x26) : 0);
-        if (on) g.setStroke(Math.max(2, Math.round(2 * dp)), Palette.ACCENT);
+        g.setColor(on ? Palette.alpha(Popup.mainColor(), 0x26) : 0);
+        if (on) g.setStroke(Math.max(2, Math.round(2 * dp)), Popup.mainColor());
         return g;
     }
 
@@ -178,5 +178,11 @@ final class CardChooser extends Dialog {
         t.setTypeface(Fonts.get(a, face));
         t.setSoundEffectsEnabled(false);
         return t;
+    }
+
+    /** Its own copy: the card behind shares the app's icon and moves its bounds while drawing. */
+    private static android.graphics.drawable.Drawable copy(android.graphics.drawable.Drawable d) {
+        android.graphics.drawable.Drawable.ConstantState cs = d.getConstantState();
+        return cs == null ? d : cs.newDrawable().mutate();
     }
 }

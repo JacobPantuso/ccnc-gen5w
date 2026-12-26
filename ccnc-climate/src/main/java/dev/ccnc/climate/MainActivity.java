@@ -18,7 +18,7 @@ import dev.ccnc.common.Palette;
  * reports and controls it (Vehicle control is on by default; long-press over the home button turns it off);
  * off the car it is an interactive demo.
  */
-public final class MainActivity extends Activity implements Climate.Source.Listener, ClimateView.Callback {
+public final class MainActivity extends Activity implements Climate.Source.Listener, Climate.Source.Refused, ClimateView.Callback {
 
     private Climate.Source source;
     private Climate.State state = new Climate.State();
@@ -104,6 +104,8 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         source.stop();
         sourceStopped = true;
         vehicleState = null;   // the car's reading is taken afresh when it comes back (a tap waits for it)
+        dropQueued();          // a tap still waiting for the car isn't sent after the screen comes back
+        render();
         super.onStop();
     }
 
@@ -139,14 +141,55 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
      */
     private final Runnable resync = new Runnable() {
         @Override public void run() {
+            if (queued && vehicleState == null) { dropQueued(); render(); return; }   // the car never answered
             if (vehicleState != null && source.isVehicle()) { state = hold.show(vehicleState.copy()); render(); }
         }
     };
+
+    /**
+     * Taps made before the car's first whole reading (just after the screen opens or comes back): shown at once and
+     * sent as soon as that reading comes in, instead of being let go (which felt like a button that didn't work).
+     * {@link #beforeQueue} is what the screen showed before them, put back if the car never answers.
+     */
+    private boolean queued;
+    private Climate.State beforeQueue;
+
+    private void dropQueued() {
+        if (!queued) return;
+        queued = false;
+        hold.clear();
+        if (beforeQueue != null) state = beforeQueue;
+        beforeQueue = null;
+        hold.show(state);
+    }
+
+    /** The car's service refused a change: the car's reading goes back on screen now, not when the hold runs out. */
+    @Override public void onRefused() {
+        if (vehicleState == null || queued) return;   // from an earlier connection: nothing on screen came from it
+        android.util.Log.i("ccncClimate", "the car refused a change: back to its reading");
+        ui.removeCallbacks(resync);
+        hold.clear();
+        if (vehicleState != null && source.isVehicle()) { state = vehicleState.copy(); hold.show(state); render(); }
+    }
 
     private void held(Climate.State s) {
         hold.tapped(s);
         ui.removeCallbacks(resync);
         ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
+    }
+
+    /** onChanged is sending the taps made before the car's first reading: from that reading, not from the screen. */
+    private boolean flush;
+
+    /**
+     * What a tap is counted from: the screen just before it (call before hold.tapped). Not the car's last reading: the
+     * car confirms a seat about 0.45 s after a tap, so a quick second tap back to the level the car last reported (off,
+     * high, off) looked like no change and was never sent.
+     */
+    private Climate.State tapBase() {
+        Climate.State b = flush ? null : hold.lastShown();
+        flush = false;
+        return b != null ? b : vehicleState;
     }
 
     @Override public void onClimate(Climate.State s) {
@@ -161,7 +204,16 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
             vehicleState = s.copy();
             Climate.last = s.copy();   // for the seat popup's first frame
             // A tap the car hasn't applied yet stays on screen; the rest (the AUTO level included) is the car's.
+            if (queued) hold.rebase(beforeQueue, s);   // taps made on a wrong value are let go
             state = hold.show(s);
+            if (queued) {   // taps made while waiting for this reading: sent now, from it
+                queued = false;
+                beforeQueue = null;
+                flush = true;
+                onChanged();   // renders
+                flush = false;
+                return;
+            }
             render();
             return;
         }
@@ -173,11 +225,10 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     @Override public void onChanged() {
         if (source.isVehicle()) {
             if (control && vehicleState == null) {
-                // Before the car's first whole reading (about 0.1 s after opening) what is on screen may not be the
-                // car's (an old reading, or nothing yet): a tap from it could send the wrong level, so it is let go.
-                Climate.State back = hold.lastShown();
-                if (back != null) state = back;
-                android.util.Log.i("ccncClimate", "tap before the car's first reading: not sent");
+                // Before the car's first whole reading (about 0.1 s after opening): shown now, sent when it comes in.
+                if (!queued) { beforeQueue = hold.lastShown(); queued = true; }
+                held(state);
+                android.util.Log.i("ccncClimate", "tap before the car's first reading: sent when it comes in");
             } else if (control && vehicleState != null && !datc.frontAllowed()) {
                 // Front climate set with the car's own buttons only (supportFrontClimateControl false, e.g. a 2020
                 // Grandeur IG): seats and the steering wheel still go through; the rest goes back to the car's reading.
@@ -188,13 +239,15 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 seats.rearRightHeat = state.rearRightHeat; seats.rearRightVent = state.rearRightVent;
                 seats.wheelHeat = state.wheelHeat;
                 boolean frontTapped = !state.sameControls(seats);
+                Climate.State base = tapBase();
                 held(seats);
-                datc.sendChanges(vehicleState, seats);
+                datc.sendChanges(base, seats);
                 state = seats;
-                if (frontTapped) dev.ccnc.common.Notice.show(this, "Climate is set with the car's buttons. Hold Home for Screen Control.");
+                if (frontTapped) offerScreenControl();
             } else if (control && vehicleState != null) {
+                Climate.State base = tapBase();
                 held(state);
-                datc.sendChanges(vehicleState, state); // shown at once; the car's reading takes over once it matches
+                datc.sendChanges(base, state); // shown at once; the car's reading takes over once it matches
             } else { // view only: put back what the car reports
                 if (vehicleState != null) state = vehicleState.copy();
                 dev.ccnc.common.Notice.warn(this, control ? "This car doesn't allow climate control from the head unit"
@@ -218,13 +271,10 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     private void toggleControl() {
         if (!datc.supportsControl()) { toggleScreenControl(); return; }
         if (control) { setControl(false); return; }
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_HOLO_DARK)
-                .setTitle("Control the car's climate?")
-                .setMessage("ccNC Climate will change the car's climate and seat settings when you tap them. "
-                        + "Turn it off again from this switch.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Turn on", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); }
+        new dev.ccnc.common.Popup(this, "Control the car's climate?", "ccNC Climate will change the car's climate and seat settings when you tap them. "
+                + "Turn it off again from this switch.")
+                .buttons(new String[]{"Cancel", "Turn On"}, new dev.ccnc.common.Popup.Pick() {
+                    @Override public void onPick(int i) { if (i == 1) setControl(true); }
                 }).show();
     }
 
@@ -239,22 +289,31 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
             dev.ccnc.common.Notice.show(this, "Screen Control off");
             return;
         }
-        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_HOLO_DARK)
-                .setTitle("Use Screen Control?")
-                .setMessage("This car's climate is normally set with its own buttons. ccNC Climate will send changes anyway.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Turn On", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); setScreenControl(true); }
-                });
-        // The third choice is the other state this car had before Screen Control: View Only, or Seats Only (seats and
+        // The middle choice is the other state this car had before Screen Control: View Only, or Seats Only (seats and
         // the steering wheel from the screen, the climate from the car's buttons).
-        if (control) b.setNeutralButton("View Only", new android.content.DialogInterface.OnClickListener() {
-            @Override public void onClick(android.content.DialogInterface d, int w) { setControl(false); setScreenControl(false); }
-        });
-        else b.setNeutralButton("Seats Only", new android.content.DialogInterface.OnClickListener() {
-            @Override public void onClick(android.content.DialogInterface d, int w) { setControl(true); setScreenControl(false); }
-        });
-        b.show();
+        final boolean was = control;
+        new dev.ccnc.common.Popup(this, "Use Screen Control?", "This car's climate is normally set with its own buttons. ccNC Climate will send changes anyway.")
+                .buttons(new String[]{"Cancel", was ? "View Only" : "Seats Only", "Turn On"}, new dev.ccnc.common.Popup.Pick() {
+                    @Override public void onPick(int i) {
+                        if (i == 0) return;
+                        setControl(i == 2 || !was);
+                        setScreenControl(i == 2);
+                    }
+                }).show();
+    }
+
+    /** A front climate tap on a car set with its own buttons: asked once, then only said. */
+    private void offerScreenControl() {
+        final android.content.SharedPreferences p = getSharedPreferences("climate", MODE_PRIVATE);
+        if (p.getBoolean("screen_control_asked", false)) {
+            dev.ccnc.common.Notice.show(this, "Climate is set with the car's buttons. Hold the home icon at the top left to change this.");
+            return;
+        }
+        p.edit().putBoolean("screen_control_asked", true).apply();
+        new dev.ccnc.common.Popup(this, "Use Screen Control?", "This car's climate is normally set with its own buttons. ccNC Climate will send changes anyway.")
+                .buttons(new String[]{"Not Now", "Turn On"}, new dev.ccnc.common.Popup.Pick() {
+                    @Override public void onPick(int i) { if (i == 1) setScreenControl(true); }
+                }).show();
     }
 
     private void setScreenControl(boolean on) {
@@ -274,15 +333,16 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
     }
 
     private FrameLayout.LayoutParams lpLongPress() {
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Palette.px(this, 200), Palette.px(this, 32), Gravity.TOP | Gravity.LEFT);
-        p.leftMargin = Palette.px(this, 60);
-        return p;
+        return new FrameLayout.LayoutParams(Palette.px(this, 56), Palette.px(this, 32), Gravity.TOP | Gravity.LEFT);
     }
 
-    /** Invisible long-press area over the home button: the only way to reach the vehicle-control switch. */
+    /** Invisible area over the home button: a tap goes Home as ever, holding it is the way to the vehicle-control switch. */
     private View sourceBar() {
         controlPill = Controls.label(this, "", 13f, Palette.SUBTEXT, Fonts.SEMIBOLD); // never attached; keeps state text
         View v = new View(this);
+        v.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { Chrome.goHome(MainActivity.this); }
+        });
         v.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View x) { if (source.isVehicle()) toggleControl(); return true; }
         });

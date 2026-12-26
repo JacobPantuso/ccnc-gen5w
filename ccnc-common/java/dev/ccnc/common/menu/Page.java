@@ -270,13 +270,13 @@ public final class Page {
         @Override protected void onDraw(Canvas cv) {
             int w = getWidth(), h = getHeight(), th = 8, ty = (h - th) / 2, kx = knobX();
             p.setStyle(Paint.Style.FILL);
-            p.setColor(Palette.alpha(Look.fg(), 0x26));
+            p.setColor(Palette.or(Palette.SLIDER_TRACK, Palette.alpha(Look.fg(), 0x26)));
             r.set(0, ty, w, ty + th);
             cv.drawRoundRect(r, th / 2f, th / 2f, p);
-            p.setColor(Palette.ACCENT);
+            p.setColor(Palette.or(Palette.SLIDER, Palette.ACCENT));
             r.set(0, ty, kx + 30, ty + th);
             cv.drawRoundRect(r, th / 2f, th / 2f, p);
-            p.setColor(Palette.LIGHT ? 0xFFFFFFFF : 0xFFE6ECF2);
+            p.setColor(Palette.or(Palette.SLIDER_KNOB, Palette.LIGHT ? 0xFFFFFFFF : 0xFFE6ECF2));
             cv.drawCircle(kx + 30, h / 2f, 22, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(2);
@@ -302,7 +302,10 @@ public final class Page {
 
     // ---- sliding switch (segmented) ---------------------------------------------------------------------------------
 
-    /** Sliding switch: title, then segments 278 x 78; the chosen one in the accent colour. A tap runs set(index). */
+    /**
+     * Sliding switch: title, then segments 278 x 78; the chosen one in the accent colour. A tap runs set(index). On
+     * the 8" unit's narrower list the segments shrink so they all stay inside it.
+     */
     public Row segmented(String t, String[] labels, final Fn.Int get, final Fn.SetInt set) {
         FrameLayout r = new FrameLayout(c);
         TextView tv = Look.text(c, t, Look.TITLE_PX, Look.fg(), true, 40, 1);
@@ -314,6 +317,7 @@ public final class Page {
         sbg.setStroke(2, Palette.alpha(Look.fg(), 0x26));
         sw.setBackground(sbg);
         int cur = safe(get);
+        int segW = Look.LIST_W < 896 ? Math.min(278, (Look.LIST_W - 2 * 37) / Math.max(1, labels.length)) : 278;
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             FrameLayout seg = new FrameLayout(c);
@@ -329,7 +333,7 @@ public final class Page {
             seg.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { try { set.set(idx); } catch (Throwable ignored) { } menu.refresh(); }
             });
-            sw.addView(seg, new LinearLayout.LayoutParams(278, 78));
+            sw.addView(seg, new LinearLayout.LayoutParams(segW, 78));
         }
         r.addView(sw, lp(-2, 78, 37, 93));
         r.setMinimumHeight(201);

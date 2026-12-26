@@ -14,6 +14,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 
+import com.hkmc.micom.SystemListener;
 import com.hkmc.pgs.AvmStatusListener;
 import com.hkmc.pgs.PgsStatusListener;
 
@@ -56,7 +57,21 @@ final class CamWindow implements CamScreen.Host {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Svm svm;
     private final boolean car;
-    private Object pgs, avm, pgsL, avmL;
+    private Object pgs, avm, pgsL, avmL, sys, sysL;
+
+    /**
+     * The car's own reverse gear (the micom system service's SystemListener.onReverseStatus, stock AvmMode's isGearR):
+     * 1 in R, 0 out of R, -1 not known (no listener, or no event yet and not seen in P). Not the parking service's
+     * "rear view on", which the camera button turns on in P and D too.
+     */
+    private static volatile int gearR = -1;
+
+    static int gearR() { return gearR; }
+
+    /** add/removeListener on the public ISystemService interface (the proxy class itself isn't public). */
+    private static java.lang.reflect.Method sysMethod(String name) throws Exception {
+        return Class.forName("com.hkmc.micom.ISystemService").getMethod(name, Class.forName("com.hkmc.micom.ISystemListener"));
+    }
     private CamScreen screen;
     private View root;
     private boolean shown;
@@ -147,6 +162,30 @@ final class CamWindow implements CamScreen.Host {
             } catch (Throwable t) {
                 Log.w(TAG, "window: AvmStatusListener not added: " + t);
             }
+            try {
+                // stock AvmMode's ec(): ISystemService.Stub.asInterface(ServiceManager.getService("com.hkmc.micom.system"))
+                Object b = Class.forName("android.os.ServiceManager").getMethod("getService", String.class)
+                        .invoke(null, "com.hkmc.micom.system");
+                if (b == null) throw new IllegalStateException("no com.hkmc.micom.system");
+                sys = Class.forName("com.hkmc.micom.ISystemService$Stub").getMethod("asInterface", android.os.IBinder.class)
+                        .invoke(null, b);
+                sysL = new SystemListener() {
+                    @Override public void onReverseStatus(boolean r) {
+                        gearR = r ? 1 : 0;
+                        Log.i(TAG, "window: reverse gear " + (r ? "on" : "off"));
+                    }
+                };
+                // the service restarting drops the listener: unknown again (the fallback) rather than a stale gear
+                ((android.os.IBinder) b).linkToDeath(new android.os.IBinder.DeathRecipient() {
+                    @Override public void binderDied() { gearR = -1; Log.w(TAG, "window: system service died, reverse gear unknown"); }
+                }, 0);
+                sysMethod("addListener").invoke(sys, sysL);
+                // only changes come from here: in P now means not in R until the next event
+                if (gearR < 0 && svm.gear() == Svm.PARKED) gearR = 0;
+            } catch (Throwable t) {
+                sysL = null;
+                Log.w(TAG, "window: SystemListener not added: " + t);
+            }
             // rear camera only: REVERSE_OFF is stock's own "camera released", one more off signal
             ctx.registerReceiver(reverseOff, new IntentFilter("com.hkmc.intent.action.REVERSE_OFF"));
         } else if ((ctx.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
@@ -160,7 +199,9 @@ final class CamWindow implements CamScreen.Host {
     private void unlisten() {
         try { if (pgsL != null) pgs.getClass().getMethod("unregisterPgsStatusListener", PgsStatusListener.class).invoke(pgs, pgsL); } catch (Throwable ignored) { }
         try { if (avmL != null) avm.getClass().getMethod("removeListener", AvmStatusListener.class).invoke(avm, avmL); } catch (Throwable ignored) { }
-        pgsL = avmL = null;
+        try { if (sysL != null) sysMethod("removeListener").invoke(sys, sysL); } catch (Throwable ignored) { }
+        pgsL = avmL = sysL = null;
+        gearR = -1;
         try { ctx.unregisterReceiver(reverseOff); } catch (IllegalArgumentException ignored) { }
         try { ctx.unregisterReceiver(test); } catch (IllegalArgumentException ignored) { }
         main.removeCallbacksAndMessages(null);

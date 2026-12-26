@@ -28,7 +28,7 @@ Status and Compatibility list these seven. Each one can be turned off, and back 
 | USB Messages | ccNC USB Messages | ccNC's popup for a USB stick without music or video, instead of the stock "No supported files" |
 | Low Battery Popup | ccNC Low Battery Popup | ccNC's low-battery popup instead of the EV app's own (and ccNC's notice instead of its short low-battery bar) |
 
-**NAV and MEDIA Keys Open ccNC Apps** is also in ccNC System Changes; it takes effect at once and isn't listed here.
+**NAV, MEDIA, SETUP Open ccNC Apps** is also in ccNC System Changes; it takes effect at once and isn't listed here.
 
 ### States
 

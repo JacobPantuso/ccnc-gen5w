@@ -54,7 +54,9 @@ final class Feed {
     private boolean registered;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { handle(i); }
+        @Override public void onReceive(Context c, Intent i) {
+            if (!isInitialStickyBroadcast()) handle(i);   // start() has the last report from registerReceiver already
+        }
     };
 
     Feed(Context ctx, Listener l) {
@@ -81,13 +83,27 @@ final class Feed {
         }
     }
 
-    private void handle(Intent i) {
+    /** One thread, so reports are read in the order they came: reading one is slow (reflection, a provider). */
+    private static final java.util.concurrent.ExecutorService IO = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+
+    /** UI thread: read on the worker, shown on the UI thread while the screen still listens. */
+    private void handle(final Intent i) {
+        IO.execute(new Runnable() { @Override public void run() {
+            final Data d = read(i);
+            if (d != null) ui.post(new Runnable() { @Override public void run() { if (registered) listener.onData(d); } });
+        } });
+    }
+
+    /** Off the UI thread; null when the report has nothing to show. */
+    private Data read(Intent i) {
+        boolean all = (ctx.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;   // every value to the log
         try {
             i.setExtrasClassLoader(ctx.getClassLoader());
             ArrayList<?> list = i.getParcelableArrayListExtra(EXTRA_LIST);
-            if (list == null || list.isEmpty()) return;
+            if (list == null || list.isEmpty()) return null;
             Object info = first(call(list.get(0), "getmReadAndSaveWeatherInfoList"));
-            if (info == null) return;
+            if (info == null) return null;
             Data d = new Data();
             d.fahrenheit = useFahrenheit();
             d.place = str(info, "getCurrentLocTitle").trim();
@@ -101,7 +117,7 @@ final class Feed {
                 s.rain = valid(num(p, "getRainfallProbability", Double.NaN));
                 s.time = str(p, "getWeatherTime");
                 d.today.add(s);
-                Log.i(TAG, "present " + dump(p));
+                if (all) Log.i(TAG, "present " + dump(p));
             }
             Object fl = call(info, "getmReadAndSaveForecastWeatherInfoList");
             if (fl instanceof List) for (Object f : (List<?>) fl) {
@@ -113,12 +129,13 @@ final class Feed {
                 s.rain = valid(num(f, "getRainfallproability", Double.NaN));
                 s.time = str(f, "getWeatherTime");
                 d.days.add(s);
-                Log.i(TAG, "forecast " + dump(f));
+                if (all) Log.i(TAG, "forecast " + dump(f));
             }
             Log.i(TAG, "info place=" + d.place + " updated=" + d.updated + " present=" + d.today.size() + " forecast=" + d.days.size());
-            listener.onData(d);
+            return d;
         } catch (Throwable t) {
             Log.w(TAG, "could not read weather update", t);
+            return null;
         }
     }
 

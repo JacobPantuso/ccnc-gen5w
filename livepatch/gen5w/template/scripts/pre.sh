@@ -39,9 +39,20 @@ need=0; big=0
 # Installing again before the restart that finishes an uninstall: Climate and Home are still there, but for the owner
 # this is a new install (the restart removes those two, as the uninstall said).
 again=; [ -f "$PENDING" ] && again=1
+# One call for all of them (each pm start takes about a second on the unit): "package:<apk>=<name>" per app. If the
+# list can't be read, each app is asked for on its own, so an update is never taken for a new install.
+pmlist=$(pm list packages -f 2>/dev/null)
+case $pmlist in package:*=*) ;; *) pmlist= ;; esac
+apk_of() {   # apk_of <package>: its apk in $o, empty when it isn't installed
+    o=
+    if [ -z "$pmlist" ]; then o=$(pm path "$1" 2>/dev/null); o=${o#package:}; return; fi
+    for l in $pmlist; do
+        case $l in package:*"=$1") o=${l#package:}; o=${o%"=$1"}; return ;; esac
+    done
+}
 for a in $APPS; do
     p=${a#*:}
-    o=$(pm path "$p" 2>/dev/null); o=${o#package:}
+    apk_of "$p"
     old=0
     if [ -n "$o" ]; then before="$before $p"; old=$(($(size_of "$o") / 1024)); fi
     k=$(($(size_of "files/apks/${a%%:*}.apk") / 1024))
@@ -101,6 +112,13 @@ fi
 # (Setup > Theme > Home Screen changes it).
 if [ -z "$before" ]; then
     r=$(home_choice clear); log "default home: $r"
+fi
+# ccNC Camera (its window over the stock camera screen) is opt-in since 2.1.1.3: a new install starts with it off, as
+# switched off in ccNC Setup (the stock camera app keeps ccNC's restyle). An update keeps the owner's choice.
+if [ -z "$before" ] || [ -n "$again" ]; then
+    mkdir -p "$LP_OFF" && chmod 755 "$LP_OFF" && echo off > "$LP_OFF/camview" && chmod 644 "$LP_OFF/camview" \
+        && log "ccNC Camera: off on a new install (opt-in in ccNC Setup)" \
+        || log "WARNING: couldn't switch ccNC Camera off on this new install; it starts on"
 fi
 
 # NEMESIS still has steps to do after this script (LivePatch's space check, its copy of the package, the patches). If

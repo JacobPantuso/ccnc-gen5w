@@ -87,7 +87,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     private final BroadcastReceiver clock = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
-            topBar.invalidate();
+            topBar.refresh();
             if (welcome != null) welcome.invalidate();
             refreshTheme(); // Auto: the clock decides where the car can't (DayNight)
         }
@@ -393,7 +393,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         f.addAction(Intent.ACTION_LOCALE_CHANGED);
         f.addAction("android.bluetooth.adapter.action.STATE_CHANGED");
         if (!clockOn) { registerReceiver(clock, f); clockOn = true; }
-        topBar.invalidate();
+        topBar.refresh();
         refreshTheme();
         handler.removeCallbacks(dayNightTick);
         handler.postDelayed(dayNightTick, DAY_NIGHT_MS);
@@ -478,6 +478,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         setWeatherSubtitle(weather.cached());
         updateWelcomeWeather();
         updatePhone();
+        if (nowPlaying != null) streamingCard(nowPlaying);
         builtW = -1;
         buildPages();
         refreshSlots();   // a battery or trip card on the app pages needs the car's data too
@@ -533,7 +534,24 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void applyNowPlaying(NowPlaying n) {
         boolean show = n.valid && n.title != null && n.fromPhone();
         welcome.setNowPlaying(show ? n.title : null, show ? n.artist : null, show ? n.art : null, n.playing());
+        streamingCard(n);
     }
+
+    /** The music streaming app's own card names the Melon or Genie song under its label. */
+    private void streamingCard(NowPlaying n) {
+        final String line = n == null || !n.valid || n.title == null || !n.fromStreaming() ? null
+                : n.artist == null ? n.title : n.title + "\n" + n.artist;
+        for (AppRepo.Entry e : entries)
+            if (STREAMING_PKG.equals(e.component.getPackageName())) {
+                if (android.text.TextUtils.equals(e.subtitle, line)) return;
+                e.subtitle = line;
+                forEachCard(new CardOp() {
+                    @Override public void apply(CardView c) { if (STREAMING_PKG.equals(c.entry.component.getPackageName())) c.invalidate(); }
+                });
+                return;
+            }
+    }
+    private static final String STREAMING_PKG = "com.daudio.app.musicstreaming";
 
     private void updatePhone() {
         if (cpNowPlaying == null) cpNowPlaying = new Iap2NowPlaying(this);
@@ -1683,15 +1701,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             names[i + 1] = all.get(i).name;
         }
         int checked = java.util.Arrays.asList(ids).indexOf(Theme.savedId(this));
-        new AlertDialog.Builder(this, Theme.current.light ? AlertDialog.THEME_HOLO_LIGHT : AlertDialog.THEME_HOLO_DARK)
-                .setTitle("Theme")
-                .setSingleChoiceItems(names, checked, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
+        new dev.ccnc.common.Popup(this, "Theme", null).options(names, checked, new dev.ccnc.common.Popup.Pick() {
+                    @Override public void onPick(int which) {
                         boolean other = !ids[which].equals(Theme.savedId(HomeActivity.this));
                         Theme.choose(HomeActivity.this, ids[which]);
                         if (other) { dev.ccnc.common.ThemeVideoPrompt.follow(HomeActivity.this, ids[which]); offerVideoRestart(); }
                         refreshTheme();
-                        d.dismiss();
                         openThemePage(ids[which]);
                     }
                 }).show();
@@ -1768,7 +1783,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         root.setTag(R_ACCENT, Theme.accentOverride);
         Theme.current = t;
         root.setTag(t);
-        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(t.bg[0]));
+        if (getWindow().getDecorView().getBackground() != null)   // none once Background covers the window (Backdrop.Cover)
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(t.bg[0]));
         styleEditChrome();
         invalidateAll(root);
     }
