@@ -5,6 +5,7 @@
 # @NEMESIS_MIN@+ and no 1.x ccNC packages.
 . ./scripts/common.sh
 wait_android || { log "FAIL: Android isn't up yet; install again once the home screen shows. Nothing was changed."; exit 1; }
+rm -f "$CCNC_DIR/backend"   # left by the HMG-API mod (ccnc-gen5w): this is the NEMESIS package now
 rm -f /data/local/tmp/ccnc-*.apk   # left by an install that ran out of space before this version
 
 # An install NEMESIS didn't finish (see the end of this script): first let a watcher still removing its apps finish,

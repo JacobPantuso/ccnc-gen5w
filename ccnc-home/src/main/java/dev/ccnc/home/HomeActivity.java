@@ -142,7 +142,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         try { registerReceiver(popupActive, new android.content.IntentFilter(POPUP_ACTIVE)); } catch (Throwable ignored) { }
         StartupProfile.run(this);     // default profile / auto-advance on the start-up profile screen
         QuickControl.install(this);   // swipe down from the top edge, over any app
-        CamLaunch.install(this);      // ccNC Camera at once when stock asks, even while broadcasts queue after start-up
+        if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) CamLaunch.install(this);      // ccNC Camera at once when stock asks, even while broadcasts queue after start-up
         ClimateWarm.install(this);    // ccNC Climate loaded ahead of the climate and seat buttons
         CarPlayFeed.get(this).start();   // route guidance, calls and phone status from CarPlay
         requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -321,10 +321,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         registerReceiver(packages, mf);
 
         reload();
-        valet = new Valet(this, new Valet.Listener() {
-            @Override public void onValet(Valet.Mode m) { showValet(m); }
-        });
-        valet.start();
+        if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) {
+            valet = new Valet(this, new Valet.Listener() {
+                @Override public void onValet(Valet.Mode m) { showValet(m); }
+            });
+            valet.start();
+        }
         dev.ccnc.common.StartupHold.run("phone", new Runnable() { @Override public void run() { phone.start(); } });
         handleExtras(getIntent());
     }
@@ -372,7 +374,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (splitHider == null) splitHider = new SplitScreenHider(this);
         splitHider.apply();
         // Held while the car's start-up screen (and ccNC's chooser) is up: see dev.ccnc.common.StartupHold.
-        dev.ccnc.common.StartupHold.run("volumeOsd", new Runnable() { @Override public void run() {
+        // Creta fork, HMG-API mod: at once (the stock strip is hidden only while this runs; StartupProfile starts it at boot).
+        if (dev.ccnc.common.Backend.hmgapi()) startService(new android.content.Intent(this, VolumeOsdService.class));
+        else dev.ccnc.common.StartupHold.run("volumeOsd", new Runnable() { @Override public void run() {
             startService(new android.content.Intent(HomeActivity.this, VolumeOsdService.class));
         } });
         // resumed first: StartupHold.run runs the work at once when nothing is held, and with resumed still false
@@ -667,6 +671,14 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 // Kept in tenths: Trip divides the difference, so a short trip isn't off by up to a whole unit.
                 int o = ((Number) g.invoke(m, 0x1f)).intValue();
                 odo = o > 0 && o != 0xffffff ? o : -1;
+                if (dev.ccnc.common.Creta.is()) {
+                    // Creta fork: ELECTRIC_DTE stays 0 here; the range is in ADDED_DIST_DATC_OFF (as ccNC EV, Creta.range).
+                    int packed = ((Number) g.invoke(m, dev.ccnc.common.Creta.ADDED_DIST_DATC_OFF)).intValue();
+                    int off = ((Number) g.invoke(m, dev.ccnc.common.Creta.DISPLAY_DTE_OFF)).intValue();
+                    range = dev.ccnc.common.Creta.range(packed, off, unit);
+                    String l = "ev card range=" + range + " (Creta 0x26=" + packed + " 0x27=" + off + " unit=" + unit + ")";
+                    if (!l.equals(lastEvLog)) { lastEvLog = l; android.util.Log.i("ccncHome", l); }
+                }
             } catch (Throwable ignored) { }
             int[] trip = Trip.now(getApplicationContext(), odo, soc);
             final int dist = trip[0], mins = trip[1], used = trip[2];
@@ -684,6 +696,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     } };
 
     private final Handler evHandler = new Handler();   // its own: drag-and-drop clears `handler`
+    private volatile String lastEvLog = "";
 
     @Override public void onSlotTapped(int slot, String kind) {
         if (kind.equals("weather")) onWeatherTapped();

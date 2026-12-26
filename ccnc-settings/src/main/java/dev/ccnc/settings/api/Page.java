@@ -144,20 +144,35 @@ public final class Page {
 
     public Row toggle(String t, Fn.Bool get, Fn.SetBool set) { return toggle(t, null, get, set); }
 
+    /** when a toggle reads its setting back after a tap (ms) */
+    static final int[] RECHECK_MS = { 400, 1200, 3000 };
+
     /**
      * ccNC CHECKDELEGATE: the small 42x42 check box (bco_check_btn on_s with check mark / off_n outline), title
-     * 32px SemiBold. Tap writes !get() and then shows what get() reads back. sub: ccNC subText only (or null).
+     * 32px SemiBold. Tap writes !get(), shows it at once, then what get() reads back (RECHECK_MS). sub: ccNC subText only (or null).
      */
-    public Row toggle(String t, String sub, final Fn.Bool get, final Fn.SetBool set) {
+    public Row toggle(final String t, String sub, final Fn.Bool get, final Fn.SetBool set) {
         final FrameLayout[] holder = new FrameLayout[1];
         final Row row = indicatorRow(t, sub, "bco_check_btn", holder);
         final FrameLayout r = holder[0];
         r.setSelected(safe(get));
         r.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                boolean want = !safe(get);
-                try { set.set(want); } catch (Throwable ignored) { }
-                r.setSelected(safe(get));
+                final boolean want = !safe(get);
+                try { set.set(want); } catch (Throwable e) { android.util.Log.w("ccncSettings", "\"" + t + "\": not set", e); }
+                // Shown as asked at once (the tap is seen), then what get() reads back: a car setting goes through the
+                // car's services and reads back changed only once the car has taken it, so read again a few times.
+                r.setSelected(want);
+                for (final int ms : RECHECK_MS) {
+                    r.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            boolean now = safe(get);
+                            r.setSelected(now);
+                            if (ms == RECHECK_MS[RECHECK_MS.length - 1] && now != want)
+                                android.util.Log.w("ccncSettings", "\"" + t + "\": still " + now + " " + ms + " ms after asking for " + want);
+                        }
+                    }, ms);
+                }
             }
         });
         return row;

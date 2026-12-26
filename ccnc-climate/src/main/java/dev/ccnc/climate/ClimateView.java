@@ -40,6 +40,7 @@ final class ClimateView extends View {
     private static final float DW = 1920f, DH = 720f;
     /** Popup choices, ccNC mode numbers: 1 vent, 2 vent+floor, 3 floor, 4 defog+floor, 10 defog. */
     private static final int[] POPUP_MODES = {1, 2, 3, 4, 10};
+    private final boolean relativePanel = dev.ccnc.common.Creta.is();
 
     private final Callback cb;
     private Climate.State s = new Climate.State();
@@ -705,16 +706,27 @@ final class ClimateView extends View {
 
         // OFF, air flow and A/C are on every car; AUTO, the seat popup and SYNC only where the car has them.
         boolean seatPop = eq.anySeatControl();
+        // Driver Only (2.0.5): on the Creta Electric too (Creta fork, checked): its stock HKMC_Climate shows the button
+        // (it leaves it out only for DriverOnly 3 or hrev/puev/cn7hev), reads DatcStatus field 22 the same way and sends
+        // setFrontClimateControl(0x18, 1 on / 0 off); the car logs HU_DATC_DrvOnlySet and DATC_DriverOnlyDisp 01/00.
         boolean drvOnly = eq.dual && s.driverOnlyAvail;
-        int n = 3 + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0) + (s.heatAvail ? 1 : 0), i = 0;
+        boolean offBtn = !relativePanel || s.frontReady;
+        boolean heatBtn = s.heatAvail && (!relativePanel || s.heatKnown);
+        boolean cleanBtn = relativePanel && s.airCleanSupported && s.airCleanKnown;
+        int n = 2 + (cleanBtn ? 1 : 0) + (offBtn ? 1 : 0) + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0) + (heatBtn ? 1 : 0), i = 0;
         final float bw = Math.min(220f, 1706f / n - 8f);
-        ccncSix = eq.auto && seatPop && eq.dual && !drvOnly && !s.heatAvail;   // eight buttons (an EV with Driver Only) don't fit at 220
+        ccncSix = !cleanBtn && offBtn && eq.auto && seatPop && eq.dual && !drvOnly && !heatBtn;   // eight buttons (an EV with Driver Only) don't fit at 220
 
         // AUTO: on cars with AUTO levels, three bars like the seat buttons show the level (low 1, medium 2, high 3),
         // and a tap while AUTO is on asks the car for its next level (the stock button's same request). The bars
         // follow what the car reports; nothing is guessed here.
         boolean autoOn = s.auto && s.power;
         Runnable autoTap = new Runnable() { @Override public void run() {
+            if (relativePanel) {
+                s.autoCycle = true;
+                s.auto = s.power = true;
+                return;
+            }
             if (s.auto && s.power && s.autoLevels) { s.autoCycle = true; return; }
             // AUTO alone: a fan level sent with it is a manual setting, and the car drops AUTO again at once.
             s.auto = !s.auto; s.power = true; } };
@@ -724,11 +736,12 @@ final class ClimateView extends View {
             else toggle(c, ax, 637f, bw, "AUTO", autoOn, autoTap);
         }
 
-        boolean off = !s.power || (s.blower == 0 && !s.auto);
+        if (offBtn) {
         float ofx = slot(i++, n, 554f, bw);
         RectF offBox = box(ofx, 637f, bw, 86f);
         label(c, "OFF", ofx + bw / 2f, 620f + 35f + 23.5f, 30f, bw, Palette.TEXT, Fonts.REGULAR);
         hit(offBox, true, new Runnable() { @Override public void run() { s.auto = false; s.blower = 0; s.power = false; } });
+        }
 
         // Seats: opens the seat popup (rear seats and wheel included).
         if (seatPop) {
@@ -754,8 +767,10 @@ final class ClimateView extends View {
         if (s.modeKnown) hit(pv, false, new Runnable() { @Override public void run() { popup = !popup; } });
 
         toggle(c, slot(i++, n, 1502f, bw), 637f, bw, "A/C", s.ac && s.power, new Runnable() { @Override public void run() { s.ac = !s.ac; } });
+        if (cleanBtn) toggle(c, slot(i++, n, 1768f, bw), 637f, bw, "AIR CLEAN", s.airClean,
+                new Runnable() { @Override public void run() { s.airClean = !s.airClean; } });
         // HEAT (EVs, the stock screen's rule): lit while the car reports heating, like the stock button.
-        if (s.heatAvail) toggle(c, slot(i++, n, 1768f, bw), 637f, bw, "HEAT", s.heat, new Runnable() { @Override public void run() {
+        if (heatBtn) toggle(c, slot(i++, n, 1768f, bw), 637f, bw, "HEAT", s.heat, new Runnable() { @Override public void run() {
             s.heat = !s.heat; } });
         if (eq.dual) toggle(c, slot(i++, n, 1768f, bw), 637f, bw, "SYNC", !s.dual, new Runnable() { @Override public void run() {
             s.dual = !s.dual; if (!s.dual) s.passengerTemp = s.driverTemp; } });
@@ -824,7 +839,8 @@ final class ClimateView extends View {
         c.drawRect(0, 0, getWidth(), getHeight(), fill);
         hit(new RectF(0, 0, getWidth(), getHeight()), false, new Runnable() { @Override public void run() { popup = false; } });
 
-        float w = POPUP_MODES.length * 186f, l = 495f, t = 528f;
+        int[] choices = relativePanel ? FrontPanel.modes(s.modeType) : POPUP_MODES;
+        float w = choices.length * 186f, l = (DW - w) / 2f, t = 528f;
         RectF panel = box(l, t, w, 92f);
         int own = Palette.or(Palette.ALERT, Palette.LIGHT ? 0xFFF2F5F8 : 0xFF161F29);
         fill.setColor(own);
@@ -835,8 +851,8 @@ final class ClimateView extends View {
         if (Palette.LIGHT || Palette.ALERT != 0) bmp.setColorFilter(new android.graphics.PorterDuffColorFilter(own, android.graphics.PorterDuff.Mode.SRC_IN));
         img(c, "clm_bg_set_polygon", flowCx - 26f, 618f, 19f, 255);   // x1221 in ccNC's own layout; light or a theme's own: in the panel colour
         bmp.setColorFilter(null);
-        for (int i = 0; i < POPUP_MODES.length; i++) {
-            final int m = POPUP_MODES[i];
+        for (int i = 0; i < choices.length; i++) {
+            final int m = choices[i];
             boolean on = m == mode;
             float x = l + i * 186f;
             img(c, on ? "clm_ic_seat_on" : "clm_ic_seat_off", x, t, 186f, 255);

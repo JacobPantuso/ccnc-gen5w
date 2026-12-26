@@ -1,5 +1,7 @@
 package dev.ccnc.climate;
 
+import static dev.ccnc.common.VoiceVehicle.HMG_API;
+
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
@@ -154,6 +156,7 @@ final class Usm {
     }
 
     private boolean set(int code, int v) {
+        if (HMG_API) return false;
         Parcel d = Parcel.obtain(), r = Parcel.obtain();
         try {
             d.writeInterfaceToken(IFACE);
@@ -255,13 +258,33 @@ final class Usm {
         } finally { d.recycle(); r.recycle(); }
     }
 
-    boolean setDriver(int state) { return connect() && set(code("setFrontSeatHeatDrvStep", S_DRV), state); }
-    boolean setPassenger(int state) { return connect() && set(code("setFrontSeatHeatAstStep", S_AST), state); }
-    boolean setRearLeft(int state) { return connect() && set(code("setRearSeatHeatLeftStep", S_RL), state); }
-    boolean setRearRight(int state) { return connect() && set(code("setRearSeatHeatRightStep", S_RR), state); }
+    private boolean apiSeat(String seat, int state, int option) {
+        lastWrite = System.currentTimeMillis();
+        boolean ok = dev.ccnc.common.VoiceVehicle.seat(seat, state, option);
+        if (!ok) Log.w(TAG, "HMG-API seat command unavailable or refused");
+        return ok;
+    }
+
+    boolean setDriver(int state) {
+        if (HMG_API) return apiSeat("driver", state, drvOpt);
+        return connect() && set(code("setFrontSeatHeatDrvStep", S_DRV), state);
+    }
+    boolean setPassenger(int state) {
+        if (HMG_API) return apiSeat("passenger", state, astOpt);
+        return connect() && set(code("setFrontSeatHeatAstStep", S_AST), state);
+    }
+    boolean setRearLeft(int state) {
+        if (HMG_API) return apiSeat("rear_left", state, rlOpt);
+        return connect() && set(code("setRearSeatHeatLeftStep", S_RL), state);
+    }
+    boolean setRearRight(int state) {
+        if (HMG_API) return apiSeat("rear_right", state, rrOpt);
+        return connect() && set(code("setRearSeatHeatRightStep", S_RR), state);
+    }
 
     /** Press (1) and release (0), like the stock wheel button. */
     boolean pressWheel() {
+        if (HMG_API) return false;
         if (!connect()) return false;
         int sw = code("setSWRC_SteeringwheelWarmerSet", S_SW);
         boolean target = !WheelFollow.on();   // before the press: the car can report the new state during it
@@ -281,6 +304,13 @@ final class Usm {
      * (cp-climate, 2026-11-18); the Ioniq 6 answers the USM wheel getters, so it never takes this path.
      */
     boolean setWheel(boolean on) {
+        if (HMG_API) {
+            if (!wheelAvailable()) return false;
+            lastWrite = System.currentTimeMillis();
+            boolean ok = dev.ccnc.common.VoiceVehicle.wheel(on);
+            if (!ok) Log.w(TAG, "HMG-API wheel command unavailable or refused");
+            return ok;
+        }
         if (vrWheel()) {
             if (vrWheelSet(on ? 1 : 0)) { WheelFollow.pressed(on, android.os.SystemClock.uptimeMillis()); return true; }
             if (WheelFollow.on() == on) return false;   // the press below toggles: it would do the opposite
@@ -308,6 +338,7 @@ final class Usm {
     }
 
     private boolean vrWheelSet(int v) {
+        if (HMG_API) return false;
         try {
             String name = "com.hkmc.micom.vr";
             try {
@@ -342,7 +373,7 @@ final class Usm {
     boolean wheelAvailable() {
         if (swOpt == 1 && swInf == 1) return true;
         // A BCM that says "no heated wheel" (0) hides it, except on the Sportage, whose wheel works by voice (#30).
-        return swOpt == -1 && swInf == -1 && frontFromBcm && (bcmWheelOpt != 0 || sportage());
+        return !HMG_API && swOpt == -1 && swInf == -1 && frontFromBcm && (bcmWheelOpt != 0 || sportage());
     }
 
     /** On when IndStep2 == 1 (stock mU()); where USM doesn't report it, as the BCM or ccNC's last press left it. */

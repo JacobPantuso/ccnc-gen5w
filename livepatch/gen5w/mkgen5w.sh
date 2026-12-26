@@ -10,6 +10,7 @@
 # Checks every APK (car build: targetSdk 19, not debuggable, signed with that key), the descriptor and the scripts
 # before zipping, and runs the patch tool's offline tests when the stock files are available.
 set -euo pipefail
+unset CCNC_HMG_BUILD  # standalone builds always use the NEMESIS source sets
 V=${V:?set the package version, e.g. V=2.0.3 ./mkgen5w.sh}
 case $V in *[!0-9.]*|.*|*.) echo "V must be dotted numbers, got '$V'"; exit 1;; esac
 if [ -z "${NO_VOICE:-}" ]; then

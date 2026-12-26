@@ -37,6 +37,7 @@ public final class EvSection extends Section {
     @Override public void prepare(Context x) { VehicleSectionUsm.ev(x).prepare(); ChargeLight.find(x); }
 
     @Override public void build(Category c) {
+        if (dev.ccnc.common.Creta.is() && !dev.ccnc.settings.api.Demo.on() && CretaEv.build(c)) return;
         if (buildFromStockTable(c)) return;
         // The EV3 settings table did not answer (EV3 not running yet / not an EV): the charge limits read only, from
         // HEVManager. No stock screen is opened; the full menus appear once the table is readable.
@@ -51,7 +52,9 @@ public final class EvSection extends Section {
             @Override public void build(Page p) {
                 p.info(dc, pct(x, TARGET_SOC_QUICK));
                 p.info(ac, pct(x, TARGET_SOC_SLOW));
-                p.note("Couldn't load EV settings. Try again.");
+                // Creta fork: here the EV3 table does answer, but none of its items is a SmartControl item, so this
+                // read-only page is used for a standalone build without the HMG-API bridge.
+                if (!dev.ccnc.common.Creta.is()) p.note("Couldn't load EV settings. Try again.");
             }
         });
     }

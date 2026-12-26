@@ -49,6 +49,7 @@ final class VehicleSectionUsm {
 
     static final class Node {
         int key, parent, type, major, minor, spc;
+        boolean supported;
         long id;
         String text, name;
         final List<Node> kids = new ArrayList<Node>();
@@ -112,6 +113,14 @@ final class VehicleSectionUsm {
                 @Override public void onReceive(Context c, Intent i) { onResult(i); }
             }, f, null, bg());
         } catch (Throwable ignored) { }
+    }
+
+    private final Map<Integer, Integer> cretaPending = new HashMap<Integer, Integer>(); // main thread only
+
+    boolean direct(int key) {
+        Integer t = types.get(key);
+        int current = known(key);
+        return SmartControl.writable(pkg, key) && t != null && t == 678 && (current == 0 || current == 1);
     }
 
     private void onResult(Intent i) {
@@ -231,22 +240,40 @@ final class VehicleSectionUsm {
     }
 
     /** Not tested on car. */
-    void set(int key, int status) {
+    void set(final int key, final int status) {
         if (dev.ccnc.settings.api.Demo.on()) {
             // emulator demo: Smart Regeneration is refused when turned on, as a car that can't hold it answers
             if (rootMajor < 0 && key == 30006 && status == 1) { refused(key, 3); local(key, 0); return; }
             vals.put(key, status);
             return;
         }
+        if (!SmartControl.writable(pkg, key)) { Log.w(TAG, "not sent: " + pkg + " key " + key + " (not a SmartControl item)"); return; }
         try {
-            pending.put(key, new long[] {System.currentTimeMillis(), status});
-            refusedWait.remove(key);
-            Log.w(TAG, "set " + key + "=" + status + " (" + pkg + ")");
             Integer type = types.get(key);
+            boolean creta = dev.ccnc.common.Creta.is();
+            if (creta && (!direct(key) || (status != 0 && status != 1) || cretaPending.containsKey(key) || known(key) == status)) return;
+            // Creta keeps a two-second lock through SET_RES and confirms by readback.
+            if (!creta) {
+                pending.put(key, new long[] {System.currentTimeMillis(), status});
+                refusedWait.remove(key);
+            }
+            Log.w(TAG, "set " + key + "=" + status + " (" + pkg + ")");
             app.sendBroadcast(new Intent(SET_REQ).setPackage(pkg).putExtra("type", type == null ? 0 : type)
                     .putExtra("keyID", key).putExtra("statusValue", status));
-            vals.put(key, status);
-        } catch (Throwable ignored) { }
+            if (!creta) { vals.put(key, status); return; }
+            // Never seed the cache with a requested value. Poll the stock receiver even without SET_RES.
+            cretaPending.put(key, status);
+            for (int delay : new int[]{250, 1000}) ui.postDelayed(new Runnable() {
+                @Override public void run() { asked.remove(key); ask(key); }
+            }, delay);
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    cretaPending.remove(key);
+                    if (known(key) != status) dev.ccnc.common.Notice.warn(app, "Change not confirmed. Check Vehicle Settings.");
+                    refresh.run();
+                }
+            }, 2000);
+        } catch (Throwable e) { Log.w(TAG, "Unable to change vehicle setting " + key, e); }
     }
 
     // ---- for a routine (AutoSettings): waits for the stock app's own word ----
@@ -325,6 +352,7 @@ final class VehicleSectionUsm {
                     Node n = new Node();
                     n.id = c.getPosition(); n.key = c.getInt(ck); n.parent = c.getInt(cp); n.type = c.getInt(ct);
                     n.major = c.getInt(cma); n.minor = c.getInt(cmi); n.spc = cs < 0 ? 0 : c.getInt(cs);
+                    n.supported = cs >= 0 && !c.isNull(cs) && n.spc == 0;
                     n.text = txt >= 0 ? c.getString(txt) : null;
                     if ((n.text == null || n.text.length() == 0) && en >= 0) n.text = c.getString(en);
                     n.name = cl >= 0 ? c.getString(cl) : null;
@@ -540,6 +568,8 @@ final class VehicleSectionUsm {
      * the one table whose names all fit this car's stock app; null = skip the checks (no table, or more than one, fits).
      */
     synchronized CheckNames names() {
+        // SU2IEV 260902 ui.aw.bs has the same twelve method names as CVEV V016.
+        if (dev.ccnc.common.Creta.is()) return KIA_V016;
         if (namesChosen) return names;
         String fw = dev.ccnc.settings.api.Car.prop("ro.build.product2");
         CheckNames byFw = null;

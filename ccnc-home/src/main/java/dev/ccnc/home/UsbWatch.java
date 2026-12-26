@@ -28,7 +28,7 @@ final class UsbWatch {
         app.registerReceiver(new BroadcastReceiver() {
             @Override public void onReceive(Context x, Intent i) {
                 final String p = i.getData() == null ? null : i.getData().getPath();
-                if (p == null || !p.startsWith("/storage/usb") || !"applied".equals(SystemChanges.record("usbfiles"))) return;
+                if (p == null || !p.startsWith("/storage/usb") || !SystemChanges.active(app, "usbfiles")) return;
                 new Thread(new Runnable() { @Override public void run() { look(app, new File(p)); } }, "ccncUsb").start();
             }
         }, f);

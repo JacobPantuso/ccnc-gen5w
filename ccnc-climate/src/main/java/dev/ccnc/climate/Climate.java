@@ -139,7 +139,7 @@ final class Climate {
                     && driverSeatVent == o.driverSeatVent && passengerSeatVent == o.passengerSeatVent
                     && rearLeftHeat == o.rearLeftHeat && rearLeftVent == o.rearLeftVent
                     && rearRightHeat == o.rearRightHeat && rearRightVent == o.rearRightVent && wheelHeat == o.wheelHeat
-                    && driverOnly == o.driverOnly && heat == o.heat;   // (the AUTO level isn't held: ccNC never guesses the car's next one)
+                    && airClean == o.airClean && driverOnly == o.driverOnly && heat == o.heat;   // (the AUTO level isn't held: ccNC never guesses the car's next one)
         }
 
         State copy() {
@@ -166,6 +166,8 @@ final class Climate {
         boolean driverOnly, driverOnlyAvail;
         /** HEAT (DatcStatus HeatOnOff), and whether this car shows the button (the stock screen's rule, DatcSource). */
         boolean heat, heatAvail;
+        boolean frontReady, autoKnown, heatKnown;
+        boolean airCleanSupported, airCleanKnown, airClean;
         int blower = 3; // 1..8 (0 = off when not AUTO)
         static final int MODE_FACE = 0, MODE_FACE_FEET = 1, MODE_FEET = 2, MODE_FEET_DEFOG = 3, MODE_DEFOG = 4;
         int mode = MODE_FACE;

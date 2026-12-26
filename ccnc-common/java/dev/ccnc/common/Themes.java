@@ -148,6 +148,18 @@ public final class Themes {
     /** Reads the owner's choice from ccNC Home's theme provider and points the Palette at it. Returns true if the palette changed. */
     public static boolean apply(Context c) {
         CrashLog.install(c); // every ccNC app calls this first: from here a crash is shown on screen and saved
+        return load(c);
+    }
+
+    /** The owner's choice as {@link #load} last read it (theme id, accent override, font), for a copy elsewhere. */
+    public static volatile String lastId, lastFont;
+    public static volatile int lastAccent;
+
+    /**
+     * {@link #apply} without the crash handler: for ccNC code running inside another app's process (the HMG-API mod's
+     * start-up chooser in SystemUI), whose crashes are that app's business. A binder call to Home: not on a UI thread.
+     */
+    public static boolean load(Context c) {
         DayNight.init(c);
         String id = null;
         int accent = 0;
@@ -165,6 +177,12 @@ public final class Themes {
         } finally {
             if (cur != null) cur.close();
         }
+        lastId = id; lastAccent = accent; lastFont = font;
+        return use(c, id, accent, font);
+    }
+
+    /** Points the Palette and fonts at a choice (as {@link #load} read it); no binder call. */
+    public static boolean use(Context c, String id, int accent, String font) {
         boolean fontChanged = Fonts.use(c, font == null || font.length() == 0 ? null : font);   // Setup's Font choice
         boolean changed = set(AUTO.equals(id) || id == null ? resolve(id) : find(c, id), accent);
         if (fontChanged && !changed) Palette.VERSION++;   // screens are rebuilt for the new font too

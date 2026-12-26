@@ -68,6 +68,9 @@ final class Actions {
     static Result run(Context c, Model.Step s) {
         String y = s.type;
         try {
+            // Recheck each step, including saved routines and steps following a wait.
+            if (!AutomationPolicy.supports(y)) return new Result(false, "Unsupported action");
+            if (!AutomationPolicy.canRun(c)) return new Result(false, "Vehicle unavailable for automation");
             if (y.equals("climate")) return command(c, "dev.ccnc.climate", "climate.power", on(s.a), null, Float.NaN, 0);
             if (y.equals("temp")) return command(c, "dev.ccnc.climate", "climate.temp_set", null, side(s.s, false), s.a / 10f, 0);
             if (y.equals("fan")) return command(c, "dev.ccnc.climate", "climate.fan_up", null, null, Math.max(1, Math.min(8, s.a)), 0);

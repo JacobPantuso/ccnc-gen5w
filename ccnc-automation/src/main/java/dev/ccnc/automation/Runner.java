@@ -149,16 +149,51 @@ public final class Runner extends Service {
         thread = new HandlerThread("ccncAuto");
         thread.start();
         h = new Handler(thread.getLooper());
-        h.post(new Runnable() { @Override public void run() { reload(false); } });
-        listen();
-        h.postDelayed(poll, POLL_MS);
-        Log.i(Store.TAG, "runner started");
     }
 
-    @Override public int onStartCommand(final Intent i, int flags, int id) {
+    private boolean listening; // main thread
+    private boolean monitoring; // runner thread
+    private int latestStart;
+
+    @Override public int onStartCommand(final Intent i, int flags, final int id) {
         final String a = i == null ? null : i.getAction();
-        h.post(new Runnable() { @Override public void run() { command(a, i); } });
-        return START_STICKY;
+        final boolean enabled = Store.anyEnabled(this);
+        if (enabled && !listening) {
+            listening = true;
+            listen();
+        }
+        h.post(new Runnable() { @Override public void run() { startRequest(id, enabled, a, i); } });
+        return enabled ? START_STICKY : START_NOT_STICKY;
+    }
+
+    private void startRequest(int id, boolean enabled, String a, Intent i) {
+        latestStart = id;
+        if (!enabled) {
+            monitoring = false;
+            h.removeCallbacks(poll);
+            for (Runnable later : pending.values()) h.removeCallbacks(later);
+            pending.clear();
+            routines.clear();
+            // An explicit Run Now still works for a disabled routine, without starting the poll.
+            if (RUN.equals(a)) {
+                reload(false);
+                command(a, i);
+            }
+            stopIfIdle();
+            return;
+        }
+        if (!monitoring) {
+            monitoring = true;
+            reload(false);
+            h.postDelayed(poll, POLL_MS);
+            if (RELOAD.equals(a)) return;
+        }
+        command(a, i);
+    }
+
+    private void stopIfIdle() {
+        // A newer start delivered while the worker was busy must not be stopped.
+        if (!monitoring && running.isEmpty()) stopSelf(latestStart);
     }
 
     @Override public void onDestroy() {
@@ -531,6 +566,7 @@ public final class Runner extends Service {
 
     private final Runnable poll = new Runnable() { @Override public void run() {
         h.removeCallbacks(this);
+        if (!monitoring) return;
         Context c = Runner.this;
         int[] p = Signals.projection(c);
         int ready = Signals.ready(c), charging = Signals.charging(c);
@@ -894,6 +930,7 @@ public final class Runner extends Service {
 
     /** Starts the steps on their own thread, unless this routine is running already or a condition says no. */
     private void run(final Model.Routine r, final boolean now) {
+        if (!now && !monitoring) return;
         if (dogMode(this)) {
             Log.i(Store.TAG, "\"" + r.title() + "\": not while Dog Mode is on");
             if (now) Notice.warn(this, "Routines don\u2019t run during Dog Mode.");
@@ -913,6 +950,15 @@ public final class Runner extends Service {
         running.add(r.id);
         final Context c = getApplicationContext();
         new Thread(new Runnable() { @Override public void run() {
+            try {
+                execute();
+            } finally {
+                h.post(new Runnable() { @Override public void run() { running.remove(r.id); stopIfIdle(); } });
+            }
+            main.post(new Runnable() { @Override public void run() { MainActivity.refreshAll(); } });
+        }
+
+        private void execute() {
             int failed = 0;
             String what = null, why = "";   // the first failed step and its reason, shown in the warning
             Log.i(Store.TAG, "running \"" + r.title() + "\"");
@@ -921,6 +967,7 @@ public final class Runner extends Service {
             boolean[] otherwise = new boolean[cond.length];
             int depth = 0;
             for (Model.Step s : r.steps) {
+                if (!AutomationPolicy.canRun(c)) return;
                 boolean active = true;
                 for (int k = 0; k < depth; k++) if (cond[k] < 0 || (cond[k] == 1) == otherwise[k]) { active = false; break; }
                 if (s.type.equals("if")) {
@@ -940,6 +987,8 @@ public final class Runner extends Service {
                 if (s.type.equals("else")) { if (depth > 0) otherwise[depth - 1] = true; continue; }
                 if (s.type.equals("end")) { if (depth > 0) depth--; continue; }
                 if (!active) continue;
+                // Honour the user's optional Park condition again after waits and on Run Now.
+                if (r.onlyParked && Signals.parked(c) != 1) { failed++; break; }
                 if (dogMode(c)) { Log.i(Store.TAG, "  stopped: Dog Mode is on"); break; }   // started during a wait
                 Actions.Result res = Actions.run(c, s);
                 Log.i(Store.TAG, "  " + Text.step(s) + ": " + res);
@@ -957,10 +1006,8 @@ public final class Runner extends Service {
             }
             Store.misc(c).edit().putLong("ran_" + r.id, System.currentTimeMillis()).putInt("failed_" + r.id, failed).apply();
             // "Leave Home: Open Apple CarPlay didn't work. Apps open only in P." / "Leave Home: 2 steps didn't work. ..."
-            if (failed == 1) Notice.warn(c, r.title() + ": " + what + why);
-            else if (failed > 1) Notice.warn(c, r.title() + ": " + failed + " steps didn't work." + why);
-            h.post(new Runnable() { @Override public void run() { running.remove(r.id); } });
-            main.post(new Runnable() { @Override public void run() { MainActivity.refreshAll(); } });
+            if (failed == 1 && AutomationPolicy.canRun(c)) Notice.warn(c, r.title() + ": " + what + why);
+            else if (failed > 1 && AutomationPolicy.canRun(c)) Notice.warn(c, r.title() + ": " + failed + " steps didn't work." + why);
         } }, "ccncAutoRun").start();
     }
 
@@ -970,7 +1017,7 @@ public final class Runner extends Service {
      */
     public static final class Wake extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
-            if (i == null || i.getAction() == null) return;
+            if (i == null || i.getAction() == null || !Store.anyEnabled(c)) return;
             send(c, new Intent(c, Runner.class).setAction(EVENT).putExtra("event", i.getAction())
                     .putExtra("extras", i.getExtras() == null ? new Bundle() : i.getExtras()));
         }

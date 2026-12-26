@@ -193,7 +193,7 @@ public final class ThemeSection extends Section {
                 }
             });
         }
-        if (s.isCtx(PKG + ".util.ClusterUtils", "N") && s.is(I, "dc")) {
+        if (sc.allowed(K_CLUSTER) && s.isCtx(PKG + ".util.ClusterUtils", "N") && s.is(I, "dc")) {
             String t = c.word(4034, s.str("cluster_theme"));
             if (t != null) c.tab(t, new Fn.Build() {
                 @Override public void build(Page p) {

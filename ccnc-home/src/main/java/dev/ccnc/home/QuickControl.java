@@ -761,6 +761,10 @@ final class QuickControl {
             fill.setColor(ctlFill());
             c.drawRoundRect(s, 10 * k, 10 * k, fill);
             if (st == QuickBattery.WAITING) return;
+            if (st == QuickBattery.STOPPING) {
+                label(c, "Stopping", s.centerX(), s.centerY() + 9 * k, 26, Palette.SUBTEXT, Paint.Align.CENTER);
+                return;
+            }
             if (st < 0) {
                 label(c, "Unavailable", s.centerX(), s.centerY() + 9 * k, 26, Palette.SUBTEXT, Paint.Align.CENTER, s.width() - 24 * k);
                 return;
