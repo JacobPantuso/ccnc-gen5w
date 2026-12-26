@@ -183,6 +183,7 @@ final class Usm {
                 get("getSWRC_SteeringwheelHeatIndStep1", G_SW_STEP1), get("getSWRC_SteeringwheelHeatIndStep2", G_SW_STEP2)};
         int[] o = {drvOpt, astOpt, rlOpt, rrOpt, drv, ast, rl, rr, swOpt, swInf, swStep1, swStep2};
         frontFromBcm = false;
+        bcmWheelOpt = -1;
         if (!validOpt(n[0]) && !validOpt(n[1])) {
             // Some cars (a Kia EV6 on firmware 260507) answer the front seats with -1 here; the body controller
             // (BCM) has its own front-seat readings, which are tried before deciding the seats aren't there.
@@ -192,6 +193,7 @@ final class Usm {
                 if (n[4] < 2) n[4] = b[2];
                 if (n[5] < 2) n[5] = b[3];
                 frontFromBcm = true;
+                bcmWheelOpt = b[4];
             }
         }
         // Compared after the BCM values are in: before, a car on the BCM fallback logged STATE on every poll.
@@ -199,6 +201,7 @@ final class Usm {
         for (int i = 0; i < n.length; i++) if (n[i] != o[i]) ch = true;
         drvOpt = n[0]; astOpt = n[1]; rlOpt = n[2]; rrOpt = n[3]; drv = n[4]; ast = n[5]; rl = n[6]; rr = n[7];
         swOpt = n[8]; swInf = n[9]; swStep1 = n[10]; swStep2 = n[11];
+        if (swStep2 < 0 && vrWheel()) WheelFollow.start(bcm);   // the wheel's own button (a Kia EV6)
         if (ch) Log.i(TAG, "STATE drvOpt=" + drvOpt + " astOpt=" + astOpt + " rlOpt=" + rlOpt + " rrOpt=" + rrOpt
                 + " drv=" + drv + " ast=" + ast + " rl=" + rl + " rr=" + rr + " swOpt=" + swOpt + " swInf=" + swInf
                 + " swStep1=" + swStep1 + " swStep2=" + swStep2);
@@ -227,9 +230,11 @@ final class Usm {
             Log.i(TAG, "bcm service = " + (bcm != null));
         }
         if (bcm == null) return null;
+        // getStrgWhlHeatingOpt has no known fixed number: asked only when this firmware names it (-1 otherwise).
         int[] r = {bcmGet("getDrvSeatHeatOption", 0x14), bcmGet("getAstSeatHeatOption", 0x16),
-                bcmGet("getDrvSeatHeatState", 0x15), bcmGet("getAstSeatHeatState", 0x17)};
-        String s = "BCM front drvOpt=" + r[0] + " astOpt=" + r[1] + " drv=" + r[2] + " ast=" + r[3];
+                bcmGet("getDrvSeatHeatState", 0x15), bcmGet("getAstSeatHeatState", 0x17),
+                bcmGet("getStrgWhlHeatingOpt", -1)};
+        String s = "BCM front drvOpt=" + r[0] + " astOpt=" + r[1] + " drv=" + r[2] + " ast=" + r[3] + " wheelOpt=" + r[4];
         if (!s.equals(lastBcm)) { lastBcm = s; Log.i(TAG, s); }
         return r;
     }
@@ -241,6 +246,7 @@ final class Usm {
             f.setAccessible(true);
             code = f.getInt(null);
         } catch (Throwable ignored) { }
+        if (code < 0) return -1;
         Parcel d = Parcel.obtain(), r = Parcel.obtain();
         try {
             d.writeInterfaceToken("com.hkmc.bcm.IBCMService");
@@ -281,19 +287,21 @@ final class Usm {
         if (HMG_API) return false;
         if (!connect()) return false;
         int sw = code("setSWRC_SteeringwheelWarmerSet", S_SW);
+        boolean target = !WheelFollow.on();   // before the press: the car can report the new state during it
         boolean a = set(sw, 1);
         try { Thread.sleep(150); } catch (InterruptedException ignored) { }
         boolean ok = set(sw, 0) && a;
-        if (ok && swStep2 < 0) wheelPressedOn = !wheelPressedOn;   // no state from the car: follow our own presses
+        if (ok && swStep2 < 0) WheelFollow.pressed(target, android.os.SystemClock.uptimeMillis());   // no state from the car: follow our own presses
         return ok;
     }
 
     /**
      * Turns the wheel heater on or off. Normally the stock button's press and release ({@link #pressWheel}, a toggle).
-     * On a Kia Sportage (NQ5) whose USM doesn't answer the wheel getters, the voice command's call instead
-     * (IVRService.set_StrgWhlHeated_Cmd_AVN, 1 on / 0 off): the owner of one reports it switches the wheel there
-     * (#30). On the Ioniq 6 that call left the heater's signal latched and the car switched it off after ~9 s
-     * (cp-climate, 2026-11-18), so no other car uses it.
+     * On a car whose USM doesn't answer the wheel getters and whose seats come from the BCM (a Kia Sportage NQ5, #30;
+     * a Kia EV6, whose USM ignores the press), the voice command's call instead: IVRService.set_StrgWhlHeated_Cmd_AVN,
+     * 1 on / 0 off, exactly as the stock voice app sends it (HKMC_VoiceHandler V016: "on" sends 1, "off" sends 0,
+     * no release). On the Ioniq 6 that call left the heater's signal latched and the car switched it off after ~9 s
+     * (cp-climate, 2026-11-18); the Ioniq 6 answers the USM wheel getters, so it never takes this path.
      */
     boolean setWheel(boolean on) {
         if (HMG_API) {
@@ -303,17 +311,30 @@ final class Usm {
             if (!ok) Log.w(TAG, "HMG-API wheel command unavailable or refused");
             return ok;
         }
-        if (vrWheel() && vrWheelSet(on ? 1 : 0)) { wheelPressedOn = on; return true; }
+        if (vrWheel()) {
+            if (vrWheelSet(on ? 1 : 0)) { WheelFollow.pressed(on, android.os.SystemClock.uptimeMillis()); return true; }
+            if (WheelFollow.on() == on) return false;   // the press below toggles: it would do the opposite
+        }
         return pressWheel();
     }
 
-    /** A Sportage (onebindir nq5..., e.g. nq5hev_us) with no wheel answer from USM. */
+    /**
+     * No wheel answer from USM, seats from the BCM, and either a Sportage (onebindir nq5..., e.g. nq5hev_us) or a BCM
+     * that reports a heated wheel (getStrgWhlHeatingOpt == 1, the stock voice app's own check, e.g. the Kia EV6).
+     */
     private boolean vrWheel() {
         if (swOpt != -1 || swInf != -1 || !frontFromBcm) return false;
+        return bcmWheelOpt == 1 || sportage();
+    }
+
+    private static Boolean sportage;
+
+    private static boolean sportage() {
+        if (sportage != null) return sportage;
         String dir = null;
         try { dir = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "ro.mobis.onebindir"); }
         catch (Throwable ignored) { }
-        return dir != null && dir.trim().toLowerCase(java.util.Locale.US).startsWith("nq5");
+        return sportage = dir != null && dir.trim().toLowerCase(java.util.Locale.US).startsWith("nq5");
     }
 
     private boolean vrWheelSet(int v) {
@@ -339,22 +360,27 @@ final class Usm {
 
     /** The front seats came from the BCM this read, because USM answered neither front seat option. */
     private boolean frontFromBcm;
-    /** Wheel on/off as ccNC's own presses left it, for a car whose USM doesn't report the indicator. */
-    private boolean wheelPressedOn;
+    /** BCM getStrgWhlHeatingOpt when the seats came from the BCM: 1 heated wheel, 0 none, -1 not read. */
+    private int bcmWheelOpt = -1;
 
     /**
      * Wheel heat is available when HeatingOpt == 1 and SWInf == 1 (stock mV()). On units whose USM answers none of
      * the front seat or wheel getters (-1, e.g. a Kia Sportage Hybrid on 260507: the seats come from the BCM), -1 is
      * the service not answering, not "no wheel", so the button is shown, as the seats are when nothing is read (#30).
-     * A car that answers with 0 still has no wheel button.
+     * A car that answers with 0 still has no wheel button, and neither does such a -1 car whose BCM
+     * getStrgWhlHeatingOpt answers 0 (not the Sportage, whose wheel works by voice).
      */
     boolean wheelAvailable() {
         if (swOpt == 1 && swInf == 1) return true;
-        return !HMG_API && swOpt == -1 && swInf == -1 && frontFromBcm;
+        // A BCM that says "no heated wheel" (0) hides it, except on the Sportage, whose wheel works by voice (#30).
+        return !HMG_API && swOpt == -1 && swInf == -1 && frontFromBcm && (bcmWheelOpt != 0 || sportage());
     }
 
-    /** On when IndStep2 == 1 (stock mU()); where the car doesn't report it, as ccNC's last press left it. */
-    boolean wheelOn() { return swStep2 >= 0 ? swStep2 == 1 : wheelPressedOn; }
+    /** On when IndStep2 == 1 (stock mU()); where USM doesn't report it, as the BCM or ccNC's last press left it. */
+    boolean wheelOn() { return swStep2 >= 0 ? swStep2 == 1 : WheelFollow.on(); }
+
+    /** The wheel is told "on" or "off" rather than pressed, so asking for what it already is changes nothing. */
+    boolean wheelByLevel() { return vrWheel(); }
 
     /** SEAT_STATES value to (heat level, vent level): 6..8 heat 1..3, 3..5 vent 1..3. */
     static int heatLevel(int st) { return st >= 6 && st <= 8 ? st - 5 : 0; }

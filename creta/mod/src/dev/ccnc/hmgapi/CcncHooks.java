@@ -71,6 +71,7 @@ public final class CcncHooks extends ModEntry {
             } else if ("com.mobis.welcome".equals(p)) Welcome.install(app.classLoader);
             else if ("com.mobis.splitscreen.right".equals(p)) SidePopups.install(app.classLoader, app.context);
             else if ("com.daudio.av.app.usbmusic".equals(p)) UsbPopup.install(app.classLoader, app.context);
+            else if (Logic.BT.equals(p) && p.equals(app.processName)) Calls.install(m);
             else if (ValetStyle.PACKAGE.equals(p) && p.equals(app.processName)) ValetStyle.install(m);
             else if (EvPopupStyle.PACKAGE.equals(p) && app.context instanceof android.app.Application)
                 ((android.app.Application) app.context).registerActivityLifecycleCallbacks(new EvPopupStyle());
@@ -569,6 +570,37 @@ public final class CcncHooks extends ModEntry {
                 if (f != null) f.delete();
                 if (mod != null) mod.error("start-up chooser: stock screen", t);
             }
+        }
+    }
+
+    // Keep stock's incoming call window above activities but below the ccNC
+    // overlay. Never consume addView, alter focus, or dismiss a stock alert.
+    private static final class Calls {
+        private static boolean has(View root, String name) {
+            int id = root.getResources().getIdentifier(name, "id", Logic.BT);
+            return id != 0 && root.findViewById(id) != null;
+        }
+
+        static void install(ModContext m) {
+            m.hook(null, "framework.WindowManagerImpl.addView", new MethodHook() {
+                @Override protected void beforeHookedMethod(Param p) {
+                    try {
+                        if (!(p.args[1] instanceof WindowManager.LayoutParams) || !(p.args[0] instanceof View)) return;
+                        WindowManager.LayoutParams w = (WindowManager.LayoutParams)p.args[1];
+                        if (w.type != WindowManager.LayoutParams.TYPE_SYSTEM_DIALOG) return;
+                        View root = (View)p.args[0];
+                        Context c = root.getContext();
+                        if (!Logic.BT.equals(c.getPackageName()) || !has(root, "in_call_alert_call_hold")) return;
+                        if (Logic.callLayer(c.getPackageName(), w.type, true, has(root, "answerButton"),
+                                has(root, "receive_after_call_continue"), has(root, "rejectButton2"),
+                                on(c, "callpopup"), ours(c, "dev.ccnc.home"),
+                                c.checkCallingOrSelfPermission("android.permission.SYSTEM_ALERT_WINDOW")
+                                    == android.content.pm.PackageManager.PERMISSION_GRANTED)) {
+                            w.type = WindowManager.LayoutParams.TYPE_PHONE;
+                        }
+                    } catch (Throwable ignored) { /* Stock window on unknown firmware. */ }
+                }
+            });
         }
     }
 }

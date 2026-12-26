@@ -13,6 +13,19 @@ final class App {
             app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
             Text.fahrenheit = Store.misc(app).getBoolean("fahrenheit", false);
         }
+        unit();
+    }
+
+    /**
+     * Temperatures in the unit the car is set to (Setup's Temperature Unit), read again as each screen opens. Kept,
+     * for off the car and for a read that fails; routines store Celsius either way.
+     */
+    static void unit() {
+        if (app == null) return;
+        Boolean f = dev.ccnc.common.TempUnit.fahrenheit(app);
+        if (f == null || f == Text.fahrenheit) return;
+        Text.fahrenheit = f;
+        Store.misc(app).edit().putBoolean("fahrenheit", f).apply();
     }
 
     static Context ctx() { return app; }

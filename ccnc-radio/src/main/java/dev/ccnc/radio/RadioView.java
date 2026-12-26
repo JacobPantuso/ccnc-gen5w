@@ -7,8 +7,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.text.TextPaint;
-import android.text.TextUtils;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -22,6 +20,7 @@ import java.util.Map;
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
+import dev.ccnc.common.Screen;
 
 /**
  * ccNC NA radio scene (naradiohmi QML) on a 1920 x 620 grid: 512 tab menu | 896 tuner (dial bar,
@@ -75,6 +74,10 @@ final class RadioView extends View {
     private final Paint bmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Map<String, Bitmap> cache = new HashMap<String, Bitmap>();
     private float k;
+    /** Text scale: k raised to the text floor (Screen.textK); k itself at 1920. */
+    private float tk;
+    /** Design px the page sits lower than the top (SxmView.lift: centred above the bottom bars on the 8" unit). */
+    private float oy;
 
     private static final class Hit {
         final RectF box; final Runnable run;
@@ -137,13 +140,14 @@ final class RadioView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        float x = e.getX() / k, y = e.getY() / k;
+        float ex = e.getX(), ey = e.getY() - X(oy);   // in the page's own (lifted) coordinates
+        float x = ex / k, y = ey / k;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 down = null;
                 dialDown = false;
-                for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).box.contains(e.getX(), e.getY())) { down = hits.get(i); break; }
-                if (down == null && !favorites && s.live && dial.contains(e.getX(), e.getY())) { dialDown = true; dragged = false; dialX0 = x; dialDx = 0; }
+                for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).box.contains(ex, ey)) { down = hits.get(i); break; }
+                if (down == null && !favorites && s.live && dial.contains(ex, ey)) { dialDown = true; dragged = false; dialX0 = x; dialDx = 0; }
                 listDown = favorites && x > 512f;
                 listDragged = false; listY0 = y; listScroll0 = favScroll;
                 invalidate();
@@ -173,7 +177,7 @@ final class RadioView extends View {
                     actions.tune(rawFromUnits(u));
                 }
                 invalidate();
-                if (h != null && h.box.contains(e.getX(), e.getY())) h.run.run();
+                if (h != null && h.box.contains(ex, ey)) h.run.run();
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 down = null; dialDown = false; listDown = false;
@@ -186,10 +190,10 @@ final class RadioView extends View {
 
     private void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a, float maxW) {
         text.setTypeface(Fonts.get(getContext(), face));
-        text.setTextSize(X(size));
+        text.setTextSize(SxmView.ts(size, k, tk));
         text.setColor(color);
         text.setTextAlign(a);
-        if (maxW > 0 && text.measureText(t) > X(maxW)) t = TextUtils.ellipsize(t, new TextPaint(text), X(maxW), TextUtils.TruncateAt.END).toString();
+        if (maxW > 0) t = SxmView.fit(text, t, X(maxW), X(size));
         c.drawText(t, X(x), X(y), text);
     }
 
@@ -224,6 +228,15 @@ final class RadioView extends View {
     @Override protected void onDraw(Canvas c) {
         hits.clear();
         k = Math.min(getWidth() / DW, getHeight() / DH);
+        tk = Screen.textK(k);
+        oy = SxmView.lift(getContext(), getHeight(), k);
+        c.save();
+        c.translate(0, X(oy));
+        page(c);
+        c.restore();
+    }
+
+    private void page(Canvas c) {
 
         // Left tab menu (512 wide): FM, AM, Favorites, and SiriusXM where the car has it.
         String[] tabs = {"FM", "AM", "Favorites", "SiriusXM"};
@@ -280,10 +293,10 @@ final class RadioView extends View {
         // next station (backend seek). The whole group (number and unit together) is centred in the tuner column.
         String unit = isAm() ? "kHz" : "MHz";
         text.setTypeface(Fonts.get(getContext(), Fonts.NUMERIC));
-        text.setTextSize(X(96f));
+        text.setTextSize(SxmView.ts(96f, k, tk));
         float fw = Math.min(420f, text.measureText(f) / k);
         text.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
-        text.setTextSize(X(40f));
+        text.setTextSize(SxmView.ts(40f, k, tk));
         float uw = text.measureText(unit) / k;
         float mid = fw + 14f + uw;                         // number, gap, unit
         float group = 2 * (100f + 4f + 100f + 20f) + mid;  // seek, tune, gap on each side
@@ -358,12 +371,12 @@ final class RadioView extends View {
     private void drawFavorites(Canvas c) {
         favScroll = clampScroll(favScroll);
         c.save();
-        c.clipRect(X(512f), 0, getWidth(), getHeight());
+        c.clipRect(X(512f), -X(oy), getWidth(), getHeight());   // the list may scroll up into the lift
         int kindNow = isAm() ? Radio.KIND_AM : Radio.KIND_FM, uNow = units(s.frequency);
         for (int i = 0; i < favs.size(); i++) {
             final Radio.Preset p = favs.get(i);
             float t = LIST_TOP + i * ROW - favScroll;
-            if (t + ROW < 0 || t > DH) continue;
+            if (t + ROW < -oy || t > (oy > 0f ? getHeight() / k - oy : DH)) continue;   // lifted: rows fill the room above and below too
             boolean cur = p.isSxm() ? sxmPlaying == p.value : sxmPlaying == 0 && p.kind == kindNow && p.value == uNow;
             Hit h = hit(540f, t, 1352f, 88f, new Runnable() { @Override public void run() { actions.preset(p); } });
             fill.setColor(cur ? Palette.ACCENT_DIM : pressed(h) ? Palette.PRESS : 0x00000000);

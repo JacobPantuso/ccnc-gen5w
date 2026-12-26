@@ -10,4 +10,6 @@ public abstract class PgsStatusListener {
     public void onDoorStatus(int status) { }
     public void onRspaInfoChanged(int info, int value) { }
     public void onVehicleWarningStatus(int type, int status) { }
+    public void onRearViewStatusChanged(boolean on) { }
+    public void onRVMViewStatusChanged(int mode) { }
 }

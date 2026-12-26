@@ -6,8 +6,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
-import android.database.Cursor;
-import android.net.Uri;
 import android.util.Log;
 
 import java.lang.reflect.Field;
@@ -21,8 +19,12 @@ import java.util.Locale;
  * how it was recovered from the stock home:
  * request broadcast {@code com.hkmc.intent.action.request_weather_update}, reply
  * {@code com.hkmc.intent.action.weather_update} with {@code ReadAndSaveWeatherParcelable}
- * (bootclasspath classes, read by reflection), unit from VehicleSettingProvider/tmu_info,
+ * (bootclasspath classes, read by reflection), unit from VehicleSettingProvider/tmu_info ({@link TempUnit}),
  * condition names from the stock launcher's own strings.
+ * <p>
+ * The current temperature is the car's own outside sensor ({@link CarTemp}) whenever it has a reading, so it is
+ * there with no data connection: it replaces the weather service's value, and with no weather report after
+ * {@link #CAR_ONLY_MS} a report with only the temperature is sent. A change of the sensor sends the report again.
  */
 public final class WeatherFeed {
 
@@ -41,6 +43,11 @@ public final class WeatherFeed {
         public String condition = "";
         public double tempC = Double.NaN, windSpeed = Double.NaN, rain = Double.NaN;
         public boolean fahrenheit;
+        /** tempC is the car's outside sensor, not the weather service's */
+        public boolean fromCar;
+        /** the weather service's own temperature whatever tempC is (NaN if none), and when it came (elapsedRealtime, 0 if none) */
+        public double weatherC = Double.NaN;
+        public long weatherAt;
         public final List<Day> days = new ArrayList<Day>();
 
         public boolean hasTemp() { return !Double.isNaN(tempC); }
@@ -56,14 +63,35 @@ public final class WeatherFeed {
     private static final String ACTION_UPDATE = "com.hkmc.intent.action.weather_update";
     private static final String ACTION_REQUEST = "com.hkmc.intent.action.request_weather_update";
     private static final String EXTRA_LIST = "ReadAndSaveWeatherParcelable";
-    private static final Uri TMU_INFO = Uri.parse("content://com.hkmc.telematics.service.util.db.VehicleSettingProvider/tmu_info");
     private static final String STOCK_LAUNCHER = "com.android.launcher3";
     private static final int STRINGS_CLASSIC = 0x7f0a00f5, STRINGS_NEW_GUI = 0x7f0a011d, CODES = 40;
     private static final double NONE = 9999.0;
 
+    /** with no weather report this long after start(), the car's temperature alone is sent */
+    private static final long CAR_ONLY_MS = 3000;
+
     private final Context ctx;
     private final Listener listener;
     private boolean registered;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    /** the last report sent (weather, or the car's temperature alone), sent again when the car's reading changes */
+    private Report last;
+    private final CarTemp car = new CarTemp(new CarTemp.Listener() {
+        @Override public void onCarTemp(double c) {
+            if (!registered) return;
+            if (last != null) withCar(last);
+            else if (waited) carOnly.run();   // the first reading came after the wait, still with no weather
+        }
+    });
+    /** CAR_ONLY_MS has passed since start() */
+    private boolean waited;
+    private final Runnable carOnly = new Runnable() { @Override public void run() {
+        waited = true;
+        if (!registered || last != null || Double.isNaN(CarTemp.now())) return;
+        Report r = new Report();
+        r.fahrenheit = useFahrenheit();
+        withCar(r);
+    } };
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { handle(i); }
@@ -79,14 +107,29 @@ public final class WeatherFeed {
             Intent sticky = ctx.registerReceiver(receiver, new IntentFilter(ACTION_UPDATE));
             registered = true;
             if (sticky != null) handle(sticky);
+            if (last == null) main.postDelayed(carOnly, CAR_ONLY_MS);
         }
+        car.start();   // every time: does nothing once registered, else tries again
         ctx.sendBroadcast(new Intent(ACTION_REQUEST));
+    }
+
+    /** Sends r with the car's temperature in place of the weather's, when the car has a recent reading. */
+    private void withCar(Report r) {
+        double c = CarTemp.now();
+        if (!Double.isNaN(c)) { r.tempC = c; r.fromCar = true; }
+        if (!r.hasTemp()) return;
+        last = r;
+        listener.onReport(r);
     }
 
     public void stop() {
         if (registered) {
             try { ctx.unregisterReceiver(receiver); } catch (IllegalArgumentException ignored) {}
             registered = false;
+            car.stop();
+            main.removeCallbacks(carOnly);
+            last = null;
+            waited = false;
         }
     }
 
@@ -100,7 +143,8 @@ public final class WeatherFeed {
             if (present == null) return;
             Report r = new Report();
             r.fahrenheit = useFahrenheit();
-            r.tempC = valid(num(present, "getValue"));
+            r.tempC = r.weatherC = valid(num(present, "getValue"));
+            r.weatherAt = android.os.SystemClock.elapsedRealtime();
             r.code = (int) num(present, "getIcon");
             r.condition = conditionText(r.code);
             r.humidity = (int) num(present, "getHumidity");
@@ -123,6 +167,9 @@ public final class WeatherFeed {
             }
             Log.i(TAG, "report: " + r.place + " " + r.condition + " " + r.tempC + "C hum=" + r.humidity
                     + " wind=" + r.windSpeed + " rain=" + r.rain + " days=" + r.days.size());
+            main.removeCallbacks(carOnly);
+            if (!Double.isNaN(CarTemp.now())) { withCar(r); return; }
+            last = r;
             listener.onReport(r);
         } catch (Throwable t) {
             Log.w(TAG, "could not read weather update", t);
@@ -140,19 +187,8 @@ public final class WeatherFeed {
     }
 
     private boolean useFahrenheit() {
-        Cursor cur = null;
-        try {
-            cur = ctx.getContentResolver().query(TMU_INFO, null, null, null, null);
-            if (cur != null && cur.moveToLast()) {
-                int col = cur.getColumnIndex("TempUnit");
-                if (col >= 0) return cur.getInt(col) == 2;
-            }
-        } catch (Throwable t) {
-            Log.w(TAG, "TempUnit not readable, using locale", t);
-        } finally {
-            if (cur != null) cur.close();
-        }
-        return Locale.US.getCountry().equals(Locale.getDefault().getCountry());
+        Boolean f = TempUnit.fahrenheit(ctx);
+        return f != null ? f : Locale.US.getCountry().equals(Locale.getDefault().getCountry());
     }
 
     private String conditionText(int code) {

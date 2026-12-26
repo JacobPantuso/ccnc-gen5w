@@ -40,6 +40,13 @@ for s in $STEPS; do
     chmod 644 "$CCNC_DIR/livepatch/$n"
 done
 
+# ccNC Camera (since 2.1.1.2): no camview patch; the camera screen is ccNC Camera's own window over the stock one,
+# on unless switched off in ccNC Setup (lp-off/camview, read by ccNC Camera at once, no rebuild; a new install
+# starts with it off since 2.1.1.3, see pre.sh). Always rewritten: an older install's "applied" or "off" record would
+# bring back the activity path or keep the window off for good.
+echo window > "$CCNC_DIR/livepatch/camview"
+chmod 644 "$CCNC_DIR/livepatch/camview"
+
 # The start-up screen step's md5 record (livepatch/consent.md5): ccNC only shows its start-up chooser while the mounted
 # SystemUI.odex has that md5. bin/lp-ccnc writes it, but not when NEMESIS reused a cached result: then run the tool
 # again on the stock file (same input, same output) just for the record. No record = the car's own screen, as stock.
@@ -87,6 +94,8 @@ toast "ccNC installed. Restart the head unit to finish, then press Home and choo
 am broadcast -f 32 -n dev.ccnc.climate/.SeatKeyReceiver -a dev.ccnc.climate.WAKE >/dev/null 2>&1
 # The same for ccNC Camera: the camera button in P reaches it only as stock's REVERSE_ON broadcast (CamView ignores WAKE).
 am broadcast -f 32 -n dev.ccnc.camera/.CamView -a dev.ccnc.camera.WAKE >/dev/null 2>&1
+# And the charging screen: it starts from the switch-off broadcast and has no icon to open it with (after WAKE only the light is seen to).
+am broadcast -f 32 -n dev.ccnc.charge/.Wake -a dev.ccnc.charge.WAKE >/dev/null 2>&1
 # The restart: inside a NEMESIS job (1.17+: a queue job or a direct `nemesis install`) `nemesis reboot` only asks, and
 # once the job and the queue are done NEMESIS counts down (Restart Now / Later). Run by hand, outside NEMESIS, it would
 # restart at once, so then only Home asks. Home waits while the request is there (/data/nemesis/queue/reboot.req) and

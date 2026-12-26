@@ -40,7 +40,7 @@ public class CamView extends BroadcastReceiver {
         // the serial background queue, past the 2 s guard, and reopen ccNC Camera after the owner left it.
         if (!live && KeepWarm.live) return;
         long now = SystemClock.uptimeMillis();
-        if (CameraActivity.showing || (lastStart != 0 && now - lastStart < 2000)) return;
+        if (CamScreen.showing || (lastStart != 0 && now - lastStart < 2000)) return;
         final Svm svm = new Svm(c);
         final String gear = svm.gear() == Svm.PARKED ? "P" : "not P";
         if ("com.hkmc.intent.action.REVERSE_ON".equals(a) && svm.viewMode() == MODULE_OFF) {
@@ -60,6 +60,10 @@ public class CamView extends BroadcastReceiver {
             }, STEP_MS);
             return;
         }
+        if (svm.rearOnly() && Pdw.cantDraw(c)) {
+            Log.i(Svm.TAG, a + ": rear camera only, parking-sensor view not drawable here: stock's screen stays");
+            return;
+        }
         open(c, a + " (" + gear + ")");
     }
 
@@ -68,7 +72,7 @@ public class CamView extends BroadcastReceiver {
 
     private static void open(Context c, String why) {
         long now = SystemClock.uptimeMillis();
-        if (CameraActivity.showing || (lastStart != 0 && now - lastStart < 2000)) return;
+        if (CamScreen.showing || (lastStart != 0 && now - lastStart < 2000)) return;
         lastStart = now;
         Log.i(Svm.TAG, why + ": opening ccNC Camera");
         c.startActivity(new Intent(c, com.hkmc.intent.action.CAMERA_APP_START.class).putExtra("draw_only", true)

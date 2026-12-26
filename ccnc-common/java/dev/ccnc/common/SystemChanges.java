@@ -14,7 +14,7 @@ import java.io.File;
  *                     then passes the file through stock and records "off" in /data/ccnc/livepatch/<step>. A change
  *                     takes effect when NEMESIS rebuilds the package's files ({@link #apply}: nemesis livepatch repair,
  *                     which never takes a cached result) and the head unit restarts.
- *   NAV / MEDIA keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
+ *   NAV / MEDIA / SETUP keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
  *   ccNC Voice        its own NEMESIS package (ccnc.voice, which depends on ccNC), with the voice button's LivePatch
  *                     step (voicekey: the stock voice app stops answering the button; ccNC Home's VoiceKey opens ccNC
@@ -61,9 +61,9 @@ public final class SystemChanges {
             new Step("climate", LIVEPATCH, "Climate Buttons Open ccNC Climate",
                     "Turning this off will use the stock Gen5W climate screens.",
                     "Turn this on to open ccNC Climate with the car's climate buttons."),
-            new Step("hardkeys", RUNTIME, "NAV and MEDIA Keys Open ccNC Apps",
+            new Step("hardkeys", RUNTIME, "NAV, MEDIA, SETUP Open ccNC Apps",
                     "Turning this off will open the stock Gen5W apps.",
-                    "Turn this on to open ccNC Navigation and ccNC Media."),
+                    "Turn this on to open ccNC Navigation, ccNC Media and ccNC Settings."),
             new Step("voice", PACKAGE, "ccNC Voice",
                     "Turning this off will uninstall ccNC Voice.",
                     "Install ccNC Voice from the NEMESIS Store."),
@@ -76,6 +76,9 @@ public final class SystemChanges {
             new Step("sideosd", LIVEPATCH, "Hide Side Popups",
                     "Turning this off will show the stock Gen5W popups on the right-hand screen.",
                     "Turn this on to hide the popups on the right-hand screen."),
+            new Step("callpopup", LIVEPATCH, "ccNC Incoming Calls",
+                    "Use the original window priority for incoming calls.",
+                    "Keep the phone popup behind ccNC during incoming calls."),
             new Step("usbfiles", LIVEPATCH, "ccNC USB Messages",
                     "Turning this off will use the stock \"No supported files\" popup.",
                     "Turn this on to use ccNC's popup for USB sticks."),
@@ -92,7 +95,7 @@ public final class SystemChanges {
                     "Turning this off will use the stock camera buttons and car pictures.",
                     "Turn this on to use ccNC's camera buttons and your car colour."),
             new Step("camview", LIVEPATCH, "ccNC Camera",
-                    "Turning this off will show the stock camera screen after a restart.",
+                    "Turning this off will show the stock camera screen.",
                     "Turn this on to use ccNC Camera in P, R and D."),
             new Step("valet", LIVEPATCH, "ccNC Valet Screen",
                     Backend.hmgapi() ? "Use factory colours next time Valet Mode opens." : "Turning this off will use the stock Valet Mode screen and keypads.",
@@ -143,7 +146,7 @@ public final class SystemChanges {
         if (!Backend.hmgapi()) return true;
         if (s.kind != LIVEPATCH) return s.kind == RUNTIME;
         return "valet".equals(s.id) || "volume".equals(s.id) || "sideosd".equals(s.id)
-                || "usbfiles".equals(s.id) || "lowbattery".equals(s.id) || "consent".equals(s.id) || "welcome".equals(s.id);
+                || "callpopup".equals(s.id) || "usbfiles".equals(s.id) || "lowbattery".equals(s.id) || "consent".equals(s.id) || "welcome".equals(s.id);
     }
 
     /** The HMG-API mod's switch for a LivePatch step's hook (Settings.Global; "0" = off). Read by the mod's hooks.jar. */
@@ -160,6 +163,12 @@ public final class SystemChanges {
     /** ccNC Home: the steering wheel voice button opens ccNC Voice: ccNC Voice's voicekey step's patch went in (the
      *  stock voice app no longer answers the button). Its record is written when the files are built (and removed by
      *  Voice's uninstall), so after a change it is ahead of the running car until the restart. */
+    public static boolean live(String id) {
+        if (Backend.hmgapi()) return false;
+        long boot = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+        return "applied".equals(record(id)) && new File(REC_DIR, id).lastModified() < boot;
+    }
+
     public static boolean voiceKeyOn() { return !Backend.hmgapi() && "applied".equals(record("voicekey")); }
 
     /** Setup lists this change (ccNC Voice only where it's installed or can be; ccNC Camera's only with it). */
@@ -178,7 +187,7 @@ public final class SystemChanges {
         catch (Throwable t) { return false; }
     }
 
-    /** What the owner asked for (on unless turned off). */
+    /** What the owner asked for (on unless turned off; ccNC Camera starts off on a new install, pre.sh). */
     public static boolean wanted(Context c, Step s) {
         if (s.kind == RUNTIME || hooks(s)) {
             try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), hooks(s) ? hookKey(s.id) : runtimeKey(s.id))); }
@@ -221,10 +230,22 @@ public final class SystemChanges {
     public static boolean voiceInstalled() { return new File(VOICE_DIR).isDirectory(); }
 
 
+    /**
+     * ccNC Camera draws in its own window over the stock camera screen (since 2.1.1.2): the package has no camview
+     * patch and records "window" for it (scripts/post.sh). Off as soon as the owner switches ccNC Camera off.
+     */
+    public static boolean cameraWindow() {
+        return cameraWindowInstalled() && !new File(OFF_DIR + "/camview").exists();
+    }
+
+    /** The package installed ccNC Camera as a window (switched on or off): its service runs and reads the switch. */
+    public static boolean cameraWindowInstalled() { return "window".equals(record("camview")); }
+
     /** A LivePatch step whose files don't match what the owner asked for yet: {@link #apply} rebuilds them. */
     public static boolean needsApply(Context c, Step s) {
         if (s.kind != LIVEPATCH || hooks(s)) return false;
         String r = record(s.id);
+        if (s.id.equals("camview") && r.equals("window")) return false;   // a window, not files: the switch acts at once
         boolean want = wanted(c, s);
         if (want && s.id.equals("rearcam") && (r.equals("applied") || r.equals("unsupported"))
                 && paintWanted() != paintBuilt()) return true;   // another car colour picked
@@ -271,6 +292,7 @@ public final class SystemChanges {
         if (s.kind == PACKAGE && !want && restartPending(s.id)) return later;   // uninstalled: the patch goes at the restart
         if (s.kind == RUNTIME || hooks(s) || s.kind == PACKAGE) return want ? s.whenOn : s.whenOff;
         String r = record(s.id);
+        if (s.id.equals("camview") && r.equals("window")) return want ? s.whenOn : s.whenOff;   // acts at once
         if (needsApply(c, s)) return later;
         if (s.kind == LIVEPATCH && restartPending(s.id) && (r.equals("off") || r.equals("applied"))) return later;
         if (r.equals("off")) return s.whenOff;
@@ -282,7 +304,7 @@ public final class SystemChanges {
     }
 
     /**
-     * Turns one change on or off. A LivePatch step only writes its switch here (apply() rebuilds); the NAV / MEDIA
+     * Turns one change on or off. A LivePatch step only writes its switch here (apply() rebuilds); the NAV / MEDIA / SETUP
      * keys apply at once. Returns null when done, else why not.
      */
     public static String set(Step s, boolean on) {

@@ -56,19 +56,38 @@ final class StationArt {
         return b;
     }
 
-    /** A logo arrived (HD Radio, or the demo): kept in memory and, with bytes, on disk. */
-    synchronized void put(int kind, int units, Bitmap b, byte[] bytes) {
+    /**
+     * A logo arrived (HD Radio, or the demo): kept in memory and, with its bytes, on disk (then call it off the UI
+     * thread). The file is the picture as the station sent it, whatever its format: the name ends in .png for the
+     * readers' sake (LogoProvider), and everything that reads it goes by the content.
+     */
+    void put(int kind, int units, Bitmap b, byte[] bytes) {
         if (units <= 0 || b == null) return;
         String k = key(kind, units);
-        mem.put(k, b);
-        missing.remove(k);
+        synchronized (this) {
+            mem.put(k, b);
+            missing.remove(k);
+        }
         if (bytes == null) return;
-        FileOutputStream o = null;
+        File f = new File(dir, k + ".png"), tmp = new File(dir, k + ".tmp");
+        if (same(f, bytes)) return;   // stations send their logo again and again
         try {
-            o = new FileOutputStream(new File(dir, k + ".png"));
-            b.compress(Bitmap.CompressFormat.PNG, 100, o);
-        } catch (Throwable t) { Log.w(HkmcBackend.TAG, "logo not kept", t); }
-        finally { if (o != null) try { o.close(); } catch (Throwable ignored) { } }
+            FileOutputStream o = new FileOutputStream(tmp);
+            try { o.write(bytes); } finally { o.close(); }
+            if (!tmp.renameTo(f)) throw new java.io.IOException("can't write " + f);
+        } catch (Throwable t) { Log.w(HkmcBackend.TAG, "logo not kept", t); tmp.delete(); }
+    }
+
+    private static boolean same(File f, byte[] bytes) {
+        if (f.length() != bytes.length) return false;
+        try {
+            java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f));
+            try {
+                byte[] have = new byte[bytes.length];
+                in.readFully(have);
+                return java.util.Arrays.equals(have, bytes);
+            } finally { in.close(); }
+        } catch (Throwable t) { return false; }
     }
 
     /** The HD Radio service's logo folder, when the unit lets other apps read it. Off the UI thread. */

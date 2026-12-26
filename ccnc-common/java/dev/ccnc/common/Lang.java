@@ -45,6 +45,10 @@ public final class Lang {
                 {"Max. % Charge", "최대 충전량"}, {"Charging Current", "충전 전류"},
                 {"Battery Conditioning Mode", "배터리 컨디셔닝 모드"}, {"Utility Mode", "유틸리티 모드"},
                 {"Smart Regeneration System", "스마트 회생 시스템"},
+                {"Daylight Saving Time", "서머타임"}, {"Automatic Daylight Saving Time", "서머타임 자동 설정"},
+                {"On", "켜짐"}, {"Off", "꺼짐"},
+                {"It can't be set automatically yet. Set it yourself.", "아직 자동으로 설정할 수 없습니다. 직접 설정하세요."},
+                {"Set this yourself, or choose the time zone you're in.", "직접 설정하거나 현재 위치의 시간대를 선택하세요."},
         };
         for (String[] p : w) KO.put(p[0], p[1]);
     }

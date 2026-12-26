@@ -7,6 +7,14 @@ package dev.ccnc.hmgapi;
 public final class Logic {
     private Logic() {}
 
+    public static final String BT = "com.hkmc.bluetooth";
+
+    public static boolean callLayer(String owner, int type, boolean alert, boolean incoming,
+            boolean hold, boolean reject, boolean enabled, boolean signedHome, boolean permitted) {
+        return BT.equals(owner) && type == 2008 && alert && incoming && hold && reject
+                && enabled && signedHome && permitted;
+    }
+
     /** The ccNC welcome video file for a stock raw video's resource name, or null (goodbye and other videos stay stock). */
     public static String welcomeVideo(String entry) {
         if (entry == null) return null;

@@ -73,7 +73,7 @@ final class Text {
         String base = triggerName(t);
         String y = t.type;
         if (y.equals("time")) return clock(t.a) + " " + days(t.b);
-        if (y.equals("outside")) return base + " " + degrees(t.b * 10);
+        if (y.equals("outside")) return outside(t.label) + (t.a == 1 ? " Above " : " Below ") + degrees(t.b * 10);
         if (y.equals("place")) return (t.a == 1 ? "Arrive at " : "Leave ") + place(t);
         if (y.equals("soc")) return base + " " + t.b + "%";
         if (y.equals("range")) return base + " " + t.b + " " + rangeUnit();
@@ -155,8 +155,11 @@ final class Text {
 
     // ---- steps ----
 
-    static final String[] GROUPS = {"Climate", "Seats and Windows", "Media", "Battery", "Other", "Conditions"};
-    static final String[] GROUP_ICONS = {"climate", "customization_frs", "media", "ev", "setup", "general"};
+    static final String[] GROUPS = {"Climate", "Seats and Windows", "Media and Sound", "Display", "Head-Up Display", "Lights", "Vehicle", "Battery", "Other", "Conditions"};
+    static final String[] GROUP_ICONS = {"climate", "customization_frs", "media", "display", "set_cluster_hud", "light", "vehicle", "ev", "setup", "general"};
+    /** Per group: the page ccNC Settings files a car setting under (AutoSettings), "" for none. */
+    static final String[] GROUP_KEYS = {"climate", "seats", "sound", "display", "hud", "lights", "vehicle", "ev", "", ""};
+    static final int BATTERY = 7;
 
     /** Per group: type, a, s, label (a and s are the defaults the step starts with). */
     static final Object[][][] STEPS = {
@@ -183,6 +186,7 @@ final class Text {
                     {"play", 1, "", "Play or Pause"},
                     {"volume", 12, "", "Volume"},
             },
+            {}, {}, {}, {},   // Display, Head-Up Display, Lights, Vehicle: this car's own settings (CarSettings)
             {
                     {"battery", 1, "", "Battery Conditioning"},
             },
@@ -201,6 +205,11 @@ final class Text {
                     {"if", 0, "carplay", "CarPlay"},
                     {"if", 0, "aa", "Android Auto"},
                     {"if", 0, "call", "Phone Call"},
+                    {"if", Model.between(22 * 60, 7 * 60), "time", "Time of Day"},
+                    {"if", 0x3e, "days", "Day of the Week"},
+                    {"if", 100, "range_below", "Range"},
+                    {"if", 0, "navi", "Navigation"},
+                    {"if", 0, "wifi", "Wi-Fi"},
             },
     };
 
@@ -251,6 +260,10 @@ final class Text {
         if (y.equals("seat_heat") || y.equals("seat_vent"))
             return (y.equals("seat_heat") ? "Seat Heat" : "Seat Ventilation") + " · " + sideName(x.s) + " · " + LEVELS[Math.max(0, Math.min(3, x.a))];
         if (y.equals("wheel")) return "Steering Wheel Heat " + onOff(x.a);
+        if (y.equals("set")) {
+            String v = CarSettings.value(x);
+            return CarSettings.label(x) + (v.isEmpty() ? "" : " · " + v);
+        }
         if (y.equals("battery")) return x.a != 0 ? "Start Battery Conditioning" : "Stop Battery Conditioning";
         if (y.equals("source")) return "Source · " + sourceName(x.a);
         if (y.equals("play")) return x.a != 0 ? "Play" : "Pause";
@@ -281,6 +294,10 @@ final class Text {
             if (c == Windows.DOWN) return "Open " + which;
             return "Open " + (c == Windows.QUARTER ? "a Little" : "Halfway") + " · " + which;
         }
+        if (y.equals("set")) {
+            String l = CarSettings.label(x), v = CarSettings.value(x);
+            return v.isEmpty() ? l : l.length() + v.length() < 22 ? l + " " + v : v + " · " + l;
+        }
         if (y.equals("battery")) return "Battery Conditioning " + onOff(x.a);
         if (y.equals("if")) {
             boolean not = x.s.startsWith("!");
@@ -291,15 +308,31 @@ final class Text {
         return step(x);
     }
 
+    /** Where an outside temperature comes from: the choices, and what is kept for each. */
+    static final String[] TEMP_FROM = {"Automatic", "Car Sensor", "Weather"};
+    static final String[] TEMP_FROM_KEYS = {"", Model.SENSOR, Model.WEATHER};
+
+    /** The index of a kept choice in TEMP_FROM; anything unknown is Automatic. */
+    static int tempFrom(String key) { return Math.max(0, java.util.Arrays.asList(TEMP_FROM_KEYS).indexOf(key)); }
+
+    /** What a line calls the temperature: "Outside", or its chosen source first so a card doesn't cut it off. */
+    private static String outside(String key) { int i = tempFrom(key); return i == 0 ? "Outside" : TEMP_FROM[i]; }
+
     /** An If step's line. A condition key with "!" in front is its opposite. */
     static String condition(Model.Step x) {
         boolean not = x.s.startsWith("!");
         String k = not ? x.s.substring(1) : x.s;
         if (k.equals("night")) return "If It's Night";
         if (k.equals("day")) return "If It's Day";
-        if (k.equals("above") || k.equals("below")) return "If Outside " + (k.equals("below") ? "Below " : "Above ") + degrees(x.a);
+        if (k.equals("above") || k.equals("below")) return "If " + outside(x.t) + (k.equals("below") ? " Below " : " Above ") + degrees(x.a);
         if (k.equals("soc_above")) return "If Battery Above " + x.a + "%";
         if (k.equals("soc_below")) return "If Battery Below " + x.a + "%";
+        if (k.equals("range_above")) return "If Range Above " + x.a + " " + rangeUnit();
+        if (k.equals("range_below")) return "If Range Below " + x.a + " " + rangeUnit();
+        if (k.equals("time")) return "If " + clock(x.a / 1440) + " to " + clock(x.a % 1440);
+        if (k.equals("days")) return "If " + days(x.a);
+        if (k.equals("navi")) return not ? "If Not Navigating" : "If Navigating";
+        if (k.equals("wifi")) return not ? "If Not on Wi-Fi" : "If on Wi-Fi";
         if (k.equals("parked")) return not ? "If Not in P" : "If in P";
         if (k.equals("charging")) return not ? "If Not Charging" : "If Charging";
         if (k.equals("carplay")) return not ? "If CarPlay Isn't Connected" : "If CarPlay Is Connected";
@@ -322,6 +355,19 @@ final class Text {
         return "If";
     }
 
+    /** A car setting's icon, from its id and its page (null: looked up). */
+    static String settingIcon(String id, String group) {
+        if (id.startsWith("ev:")) return "ev";
+        if (id.startsWith("hud:")) return "set_cluster_hud";
+        if (id.startsWith("snd:") || id.startsWith("sound:")) return "sound";
+        if (id.equals("theme:ccnc") || id.equals("theme:accent")) return "themelayout";
+        if (id.startsWith("theme:")) return "set_cluster_hud";
+        if (id.startsWith("disp:")) return "display";
+        if (group == null) { CarSettings.Item x = CarSettings.find(App.ctx(), id); group = x == null ? "vehicle" : x.group; }
+        for (int g = 0; g < GROUP_KEYS.length; g++) if (GROUP_KEYS[g].equals(group)) return g == 2 ? "sound" : GROUP_ICONS[g];
+        return "vehicle";
+    }
+
     static String duration(int s) {
         if (s < 60) return s + " s";
         return s % 60 == 0 ? s / 60 + " min" : s / 60 + " min " + s % 60 + " s";
@@ -331,6 +377,7 @@ final class Text {
         String y = x.type;
         if (y.equals("seat_heat") || y.equals("seat_vent") || y.equals("wheel")) return "climate";
         if (y.equals("battery")) return "ev";
+        if (y.equals("set")) return settingIcon(x.s, null);
         if (y.equals("window")) return "vehicle";
         if (y.equals("source") && x.a == Model.SCREEN_CARPLAY) return "carplay";
         if (y.equals("source") && x.a == Model.SCREEN_AA) return "aa";
@@ -344,6 +391,10 @@ final class Text {
             if (k.equals("night") || k.equals("day")) return "display";
             if (k.equals("parked")) return "drive";
             if (k.equals("charging") || k.startsWith("soc")) return "ev";
+            if (k.startsWith("range")) return "eco";
+            if (k.equals("time") || k.equals("days")) return "calendar";
+            if (k.equals("navi")) return "navi";
+            if (k.equals("wifi")) return "set_wifi";
             if (k.equals("carplay")) return "carplay";
             if (k.equals("aa")) return "aa";
             if (k.equals("call")) return "phone";

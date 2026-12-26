@@ -28,7 +28,7 @@ final class HudPosition {
     private static int raw(Context c, String getter) { return Car.getInt(usm(c), getter, -1); }
 
     /** Height / Brightness: raw 0..19 -> 1..20; 0 = not reported. */
-    private static int level(Context c, String getter) { int r = raw(c, getter); return r >= 0 && r <= 19 ? r + 1 : 0; }
+    static int level(Context c, String getter) { int r = raw(c, getter); return r >= 0 && r <= 19 ? r + 1 : 0; }
 
     /** Rotation: raw -> -5..5 (negative = counter-clockwise); Integer.MIN_VALUE = not reported. */
     static int rotation(Context c) {
@@ -88,10 +88,15 @@ final class HudPosition {
                     new Fn.SetInt() { @Override public void set(int v) { write(x, "setHUD_Brightness", v - 1); } });
     }
 
-    private static void write(Context c, String setter, int raw) {
+    /** Sends a raw value; false when it couldn't be sent. */
+    static boolean send(Context c, String setter, int raw) {
         boolean ok = Car.invoke(usm(c), setter, new Class<?>[] { int.class }, raw);
         Log.w(TAG, "hud: " + setter + "(" + raw + ") " + (ok ? "sent" : "failed"));
-        if (!ok) dev.ccnc.common.Notice.warn(c, "Couldn't change the head-up display.");
+        return ok;
+    }
+
+    private static void write(Context c, String setter, int raw) {
+        if (!send(c, setter, raw)) dev.ccnc.common.Notice.warn(c, "Couldn't change the head-up display.");
     }
 
     private static String word(ButtonSectionStock s, String name, String def) {

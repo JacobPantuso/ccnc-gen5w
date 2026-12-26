@@ -20,12 +20,22 @@ Copy `template/` to a new folder and edit `theme.json`:
 | `colors.card` | card fill (keep it translucent, e.g. `#5C2A343D`) |
 | `colors.subtext` | secondary text |
 | `colors.accent` | highlight colour (selections, progress, toggles). Owners can still override it |
+| `colors.popup` | optional: panel of the pop-ups for volume, the new track and short notices |
+| `colors.popup_text` | optional: text and icons on it. Left out, ccNC picks white or near-black |
+| `colors.alert` | optional: panel of ccNC's dialogs, lists, low-battery warning, keyboard, incoming call, Quick Control, and the seat and air-flow pop-ups. Text on it is the theme's own, so keep it dark on a dark theme and light on a light one |
+| `colors.alert_button` | optional: main button and selected item there. Left out, the accent |
+| `colors.slider` | optional: filled part of sliders, the volume bar and song progress |
+| `colors.slider_track`, `slider_knob` | optional: the rest of the slider, and its knob |
 | `wallpaper` | `wallpaper.jpg`: **1920 x 720 JPEG**, at most 2 MB |
 | `icons` | folder of **90 x 90 PNG** icons replacing ccNC's; names must be from `icon-names.txt`. Leave any out to keep ccNC's |
 | `cards` | optional folder of Home card pictures, `card_01.png`, `card_02.png` ... (PNG, 150 to 1024 px a side, at most 1 MB each). Each app's card gets one (always the same one), filling the card behind its name |
 | `boot_video`, `shutdown_video` | optional `.mp4` (max 30 MB). Make `boot_video` like ccNC's own welcome videos: 1920x720, 60 fps, H.264 High, exactly 5.0 s, no audio (the car plays it at start-up and again at switch-off). |
 
 Colours are `#rrggbb` or `#aarrggbb` (alpha first).
+
+The optional colours need ccNC 2.1.2; older versions ignore them, and any you leave out stay as ccNC draws them. They are
+always solid (alpha is ignored). An accent the owner picks replaces `slider` and `alert_button` too. Pop-ups from
+the car's own system, and Apple CarPlay and Android Auto, don't follow the theme.
 
 ## 2. Build
 

@@ -115,6 +115,8 @@ final class DatcSource implements Climate.Source {
     private int[] lastStatus = new int[0];
     /** The car has sent its status / setpoints since start (a voice command waits for both before it acts). */
     private volatile boolean statusSeen, tempsSeen;
+    /** The seats and equipment have been read since start (readState; the poll's first run is at once). */
+    private volatile boolean seatsSeen;
 
     /** The car's climate status and setpoints have arrived since start, and the equipment (its temperature range) is read. */
     boolean heard() { return statusSeen && tempsSeen && state.equipRead; }
@@ -155,6 +157,7 @@ final class DatcSource implements Climate.Source {
         state.seatProp = prop("persist.sys.showSWRCFrontSeat");
         if (equipPolls++ % 10 == 0) readEquipment(); // at once, then every 15 s: the DATC variant can arrive after boot
         state.equipRead = true;
+        seatsSeen = true;
         emit();
     }
 
@@ -326,6 +329,7 @@ final class DatcSource implements Climate.Source {
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "setFrontClimateControl refused", t);
+            sendFailed = true;
             return false;
         } finally {
             d.recycle();
@@ -350,18 +354,42 @@ final class DatcSource implements Climate.Source {
             w.post(new Runnable() { @Override public void run() {
                 if (worker == w && connected && listenerCb != null) send(from, to);
             } });
-        } else if (dev.ccnc.common.Creta.is()) {
-            final FrontPanel.Request request = FrontPanel.change(fromState, toState);
-            if (request == null || !frontControl) return;
-            // Relative requests must run in touch order, including a quick reversal.
-            w.post(new Runnable() { @Override public void run() {
-                if (worker == w && connected && frontControl && listenerCb != null)
-                    press(request.control, request.value);
-            } });
-        } else {
-            final Climate.State from = fromState.copy(), to = toState.copy();
-            w.postAtFrontOfQueue(new Runnable() { @Override public void run() { send(from, to); } });
+            return;
         }
+        final Climate.State from = fromState.copy(), to = toState.copy();
+        // Ahead of any queued reads, so a tap reaches the car straight away.
+
+        // Each post sends the oldest waiting tap, not its own: posted at the front, a second tap made while the worker
+        // was busy went out before the first and the car ended on the wrong level.
+        final java.util.concurrent.ConcurrentLinkedQueue<Climate.State[]> q = taps;
+        if (w != null) {
+            q.add(new Climate.State[] {from, to});
+            w.postAtFrontOfQueue(new Runnable() { @Override public void run() {
+                Climate.State[] t = q.poll();
+                if (t != null) sendChecked(t[0], t[1]);
+            } });
+        }
+        else refused();   // not connected to the car: nothing can be sent, so the screen goes back now
+    }
+
+    /** A write in the send running now failed (worker thread only). */
+    private boolean sendFailed;
+
+    /** Taps waiting for the worker, oldest first. A new one per worker (start), so nothing is left over from an earlier one. */
+    private java.util.concurrent.ConcurrentLinkedQueue<Climate.State[]> taps = new java.util.concurrent.ConcurrentLinkedQueue<Climate.State[]>();
+
+    /** Sends, and when the car's service refused any of it, tells the screen at once instead of after Climate.Hold. */
+    private void sendChecked(Climate.State from, Climate.State to) {
+        sendFailed = false;
+        send(from, to);
+        if (sendFailed) refused();
+    }
+
+    private void refused() {
+        main.post(new Runnable() { @Override public void run() {
+            Listener l = listenerCb;
+            if (l instanceof Climate.Source.Refused) ((Climate.Source.Refused) l).onRefused();
+        } });
     }
 
     private static boolean seatsChanged(Climate.State a, Climate.State b) {
@@ -391,15 +419,15 @@ final class DatcSource implements Climate.Source {
 
     private void send(Climate.State from, Climate.State to) {
         if (from.driverSeatHeat != to.driverSeatHeat || from.driverSeatVent != to.driverSeatVent)
-            usm.setDriver(to.driverSeatHeat > 0 ? Usm.stateOf(true, to.driverSeatHeat) : Usm.stateOf(false, to.driverSeatVent));
+            if (!usm.setDriver(to.driverSeatHeat > 0 ? Usm.stateOf(true, to.driverSeatHeat) : Usm.stateOf(false, to.driverSeatVent))) sendFailed = true;
         if (from.passengerSeatHeat != to.passengerSeatHeat || from.passengerSeatVent != to.passengerSeatVent)
-            usm.setPassenger(to.passengerSeatHeat > 0 ? Usm.stateOf(true, to.passengerSeatHeat) : Usm.stateOf(false, to.passengerSeatVent));
+            if (!usm.setPassenger(to.passengerSeatHeat > 0 ? Usm.stateOf(true, to.passengerSeatHeat) : Usm.stateOf(false, to.passengerSeatVent))) sendFailed = true;
         if (from.rearLeftHeat != to.rearLeftHeat || from.rearLeftVent != to.rearLeftVent)
-            usm.setRearLeft(to.rearLeftHeat > 0 ? Usm.stateOf(true, to.rearLeftHeat) : Usm.stateOf(false, to.rearLeftVent));
+            if (!usm.setRearLeft(to.rearLeftHeat > 0 ? Usm.stateOf(true, to.rearLeftHeat) : Usm.stateOf(false, to.rearLeftVent))) sendFailed = true;
         if (from.rearRightHeat != to.rearRightHeat || from.rearRightVent != to.rearRightVent)
-            usm.setRearRight(to.rearRightHeat > 0 ? Usm.stateOf(true, to.rearRightHeat) : Usm.stateOf(false, to.rearRightVent));
+            if (!usm.setRearRight(to.rearRightHeat > 0 ? Usm.stateOf(true, to.rearRightHeat) : Usm.stateOf(false, to.rearRightVent))) sendFailed = true;
         if (from.wheelHeat != to.wheelHeat) {
-            usm.setWheel(to.wheelHeat); // on the worker thread, like every write
+            if (!usm.setWheel(to.wheelHeat)) sendFailed = true; // on the worker thread, like every write
         }
         if (seatsChanged(from, to)) rereadSeats();
         if (!frontAllowed()) return;
@@ -479,11 +507,13 @@ final class DatcSource implements Climate.Source {
 
     @Override public void start(Listener l) {
         this.listenerCb = l;
-        statusSeen = false; tempsSeen = false; lastTemps = null;
+        statusSeen = false; tempsSeen = false; seatsSeen = false; lastTemps = null;
+        startedAt = android.os.SystemClock.uptimeMillis();
         if (workerThread == null) {
             workerThread = new android.os.HandlerThread("ccncDatc");
             workerThread.start();
             worker = new android.os.Handler(workerThread.getLooper());
+            taps = new java.util.concurrent.ConcurrentLinkedQueue<Climate.State[]>();
         }
         try {
             Class<?> sm = Class.forName("android.os.ServiceManager");
@@ -695,10 +725,17 @@ final class DatcSource implements Climate.Source {
                 + " autoStep=" + (s.length > 72 ? s[72] : -1) + " autoStepPs=" + (s.length > 73 ? s[73] : -1));
     }
 
+    /** When start() last ran: a car that never sends its setpoints still gets whole readings a little later. */
+    private volatile long startedAt;
+
     /** Hands a copy of the state to the screen, on the main thread. */
     private void emit() {
         if (listenerCb == null) return;
         final Climate.State c = state.copy();
+        // Whole once the status, setpoints and seats have come in since start() (a reading left from an earlier start
+        // is not); or, with the seats read, 1.5 s after start (a car that never sends one of them).
+        c.seatsFresh = seatsSeen;
+        c.complete = seatsSeen && (statusSeen && tempsSeen || android.os.SystemClock.uptimeMillis() - startedAt > 1500);
         main.post(new Runnable() { @Override public void run() { Listener l = listenerCb; if (l != null) l.onClimate(c); } });
     }
 }

@@ -42,10 +42,13 @@ public final class StartupScreen {
             + " a serious accident. Make selections only while stopped. Some map data may be incorrect. Please read the safety"
             + " instructions in the Navigation Manual.";
 
+    private static volatile java.lang.reflect.Method propGet;
+
     public static String prop(String key) {
         try {
-            Class<?> sp = Class.forName("android.os.SystemProperties");
-            return (String) sp.getMethod("get", String.class, String.class).invoke(null, key, "");
+            java.lang.reflect.Method m = propGet;   // looked up once: the start-up chooser asks many times a second
+            if (m == null) propGet = m = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
+            return (String) m.invoke(null, key, "");
         } catch (Throwable t) { return ""; }
     }
 

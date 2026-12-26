@@ -33,6 +33,7 @@ import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Popup;
 import dev.ccnc.common.Profiles;
+import dev.ccnc.common.Screen;
 
 /**
  * ccNC Profile: the profile chooser. Guest, Driver 1 and Driver 2 centred on the screen, no bottom bar.
@@ -418,13 +419,18 @@ public final class MainActivity extends Activity implements Profiles.Listener {
                     float start = (SystemClock.uptimeMillis() % 1200) / 1200f * 360f;
                     c.drawArc(r, start, pending >= 0 ? 270 : 360, false, spin);
                 }
+                // Names and the Password caption keep to the text floor (Screen.textK) on the 8" unit; a name that would
+                // then run into its neighbour's shrinks back toward its plain size (a slot is 240 apart).
+                float tk = Screen.textK(k);
                 text.setTypeface(Fonts.get(getContext(), on ? Fonts.SEMIBOLD : Fonts.REGULAR));
-                text.setTextSize((on ? 38f : 30f) * k);
+                text.setTextSize((on ? 38f : 30f) * tk);
+                float nw = text.measureText(names[i]), room = 228f * k;
+                if (tk > k && nw > room) text.setTextSize(Math.max((on ? 38f : 30f) * k, text.getTextSize() * room / nw));
                 text.setColor(on ? Palette.TEXT : Palette.SUBTEXT);
                 text.setTextAlign(Paint.Align.CENTER);
                 c.drawText(names[i], x, my + 170f * k, text);
                 if (locked[i]) {
-                    text.setTextSize(22f * k);
+                    text.setTextSize(22f * tk);
                     text.setColor(Palette.SUBTEXT);
                     c.drawText("Password", x, my + 206f * k, text);
                 }

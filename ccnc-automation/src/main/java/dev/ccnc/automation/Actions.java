@@ -30,7 +30,7 @@ import dev.ccnc.common.Notice;
  *  - media: dev.ccnc.common.CarMedia (the mode manager's launch, CarPlay's and Bluetooth's own play / pause), as
  *    ccNC Media and Voice. Volume: MicomAudioManager.setVolume on the source's channel (getCurrentStreamType), as
  *    ccNC Home's volume popup reads it and Voice sets its own.
- *  - an app: only in P (other apps may not be usable while driving).
+ *  - an app: only in P (other apps may not be usable while driving), except CarPlay and Android Auto.
  * Never anything about keys, secure storage or the TEE. Runs on the routine's own thread; each step returns whether
  * it worked and a short reason when not.
  */
@@ -58,7 +58,10 @@ final class Actions {
         final String why;
         /** The answering app's result extras, if any. */
         Bundle extras;
+        /** True when {@code why} isn't one of this app's own sentences (a spoken reply, an exception): log it only. */
+        boolean quiet;
         Result(boolean ok, String why) { this.ok = ok; this.why = why == null ? "" : why; }
+        Result quiet() { quiet = true; return this; }
         @Override public String toString() { return (ok ? "done" : "failed") + (why.isEmpty() ? "" : ": " + why); }
     }
 
@@ -82,6 +85,7 @@ final class Actions {
             }
             if (y.equals("wheel")) return command(c, "dev.ccnc.climate", "wheel.heat", on(s.a), null, Float.NaN, 0);
             if (y.equals("battery")) return command(c, "dev.ccnc.settings", s.a != 0 ? "ev.condition_on" : "ev.condition_off", null, null, Float.NaN, 0);
+            if (y.equals("set")) return set(c, s);
             if (y.equals("window")) return window(c, s);
             if (y.equals("source")) return source(c, s.a);
             if (y.equals("play")) return play(c, s.a != 0);
@@ -91,31 +95,43 @@ final class Actions {
             if (y.equals("wait")) { SystemClock.sleep(Math.max(1, Math.min(Model.MAX_WAIT, s.a)) * 1000L); return new Result(true, null); }
         } catch (Throwable t) {
             Log.w(Store.TAG, "step " + y, t);
-            return new Result(false, t.toString());
+            return new Result(false, t.toString()).quiet();
         }
-        return new Result(false, "unknown step " + y);
+        return new Result(false, "unknown step " + y).quiet();
     }
 
-    /** An "if" step: true / false, or null when it can't be told (no weather reading). */
+    /** An "if" step: true / false, or null when it can't be told (no temperature reading). */
     static Boolean test(Context c, Model.Step s) {
         boolean not = s.s.startsWith("!");
         String k = not ? s.s.substring(1) : s.s;
-        Boolean b = check(c, k, s.a);
+        Boolean b = check(c, k, s.a, s.t);
         return b == null ? null : b != not;
     }
 
-    private static Boolean check(Context c, String k, int a) {
+    private static Boolean check(Context c, String k, int a, String from) {
         if (k.equals("night") || k.equals("day")) return (Signals.night(c) == 1) == k.equals("night");
         if (k.equals("above") || k.equals("below")) {
-            Integer t = Runner.outsideNow(c);
+            Integer t = Runner.outsideNow(c, from);
             if (t == null) return null;
             return k.equals("below") ? t < a : t > a;
         }
         if (k.equals("soc_above") || k.equals("soc_below")) {
             int v = Signals.soc(c);
-            if (v < 0) return null;
+            if (v <= 0) return null;   // asleep, the car reports 0
             return k.equals("soc_below") ? v < a : v > a;
         }
+        if (k.startsWith("range")) {
+            int v = Signals.range(c);
+            if (v <= 0 || v > 1022) return null;   // 0 with the car off; above 1022 isn't a range (ccnc-common Charge)
+            return k.equals("range_below") ? v < a : v > a;
+        }
+        if (k.equals("time") || k.equals("days")) {
+            java.util.Calendar now = java.util.Calendar.getInstance();
+            if (k.equals("time")) return Model.within(a, now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE));
+            return (a & 0x7f) == 0 || (a & (1 << (now.get(java.util.Calendar.DAY_OF_WEEK) - 1))) != 0;
+        }
+        if (k.equals("navi")) return Runner.navigating;
+        if (k.equals("wifi")) { int v = Runner.wifiNow(c); return v < 0 ? null : v == 1; }
         int v = k.equals("parked") ? Signals.parked(c) : k.equals("charging") ? Signals.charging(c) : k.equals("call") ? Signals.call(c)
                 : k.equals("carplay") ? Signals.projection(c)[0] : k.equals("aa") ? Signals.projection(c)[1] : -1;
         return v < 0 ? null : v == 1;
@@ -164,9 +180,64 @@ final class Actions {
         try { done.await(12, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         Log.i(Store.TAG, pkg + " " + cmd + " -> " + code[0] + " " + said[0]);
         if (code[0] == NO_ANSWER) return new Result(false, pkg.equals("dev.ccnc.settings") ? "Setup didn't answer." : pkg.equals("dev.ccnc.navi") ? "Navigation didn't answer." : "Climate didn't answer.");
-        Result r = new Result(code[0] == DONE, said[0]);
+        Result r = new Result(code[0] == DONE, said[0]).quiet();   // said: the app's spoken reply, written for Voice
         r.extras = out[0];
         return r;
+    }
+
+    /**
+     * A command to ccNC Settings that can take seconds (auto.list, auto.set). Its receiver ends at once, so the unit's
+     * other broadcasts don't wait, and the answer comes to a ResultReceiver: extras, and ok when the code is DONE.
+     */
+    static Result ask(Context c, String cmd, Intent extra, int seconds) {
+        final CountDownLatch done = new CountDownLatch(1);
+        final int[] code = {NO_ANSWER};
+        final Bundle[] out = {null};
+        Intent i = new Intent(COMMAND).setPackage("dev.ccnc.settings").addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES | Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("cmd", cmd).putExtra("from", "automation")
+                .putExtra("answer", plain(new android.os.ResultReceiver(replies()) {
+                    @Override protected void onReceiveResult(int r, Bundle b) {
+                        if (b != null) b.setClassLoader(Bundle.class.getClassLoader());
+                        out[0] = b;
+                        code[0] = r;
+                        done.countDown();
+                    }
+                }));
+        if (extra != null && extra.getExtras() != null) i.putExtras(extra.getExtras());
+        c.getApplicationContext().sendBroadcast(i, PERMISSION);
+        try { done.await(seconds, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        Log.i(Store.TAG, "settings " + cmd + " -> " + code[0]);
+        if (code[0] == NO_ANSWER) return new Result(false, "Setup didn't answer.");
+        Result r = new Result(code[0] == DONE, null);
+        r.extras = out[0];
+        return r;
+    }
+
+    /** The same receiver as Android's own class: ours (a subclass) is unknown to the other app, which would crash on it. */
+    private static android.os.ResultReceiver plain(android.os.ResultReceiver r) {
+        android.os.Parcel p = android.os.Parcel.obtain();
+        try {
+            r.writeToParcel(p, 0);
+            p.setDataPosition(0);
+            return android.os.ResultReceiver.CREATOR.createFromParcel(p);
+        } finally { p.recycle(); }
+    }
+
+    private static final long SET_AGAIN_MS = 5000;
+
+    /** A car setting. Right after start-up the stock app that owns it may not be up yet: asked up to three times. */
+    private static Result set(Context c, Model.Step s) {
+        for (int tries = 1; ; tries++) {
+            if (s.s.equals("disp:off") && Runner.reversing) return new Result(false, "Not while the camera is showing.");
+            Result r = ask(c, "auto.set", new Intent().putExtra("id", s.s).putExtra("value", s.a), 15);
+            if (r.ok) return r;
+            String why = r.extras == null ? "silent" : String.valueOf(r.extras.getString("why"));
+            boolean early = why.equals("silent") || why.equals("car_off");
+            if (s.s.equals("disp:off")) early = false;   // not again: the owner may have turned it back on
+            if (early && tries < 3) { SystemClock.sleep(SET_AGAIN_MS); continue; }
+            return new Result(false, why.equals("missing") ? "This car doesn't have that setting." : why.equals("car_off") ? "The car must be on."
+                    : why.equals("silent") ? "The car didn't answer." : "The car didn't accept it.");
+        }
     }
 
     /** Front windows: sent as is; the car decides (it may not move them with the car off). */
@@ -180,7 +251,7 @@ final class Actions {
 
     private static Result source(Context c, int mode) {
         if (mode == Model.SCREEN_CARPLAY) return start(c, new ComponentName("com.daudio.app.dipo", "com.daudio.app.dipo.ui.DipoActivity"));
-        if (mode == Model.SCREEN_AA) return start(c, new ComponentName("com.google.android.projection.sink", "com.google.android.projection.sink.ui.MainActivity"));
+        if (mode == Model.SCREEN_AA) return androidAuto(c);
         if (mode == Model.USB_APP) return start(c, new ComponentName("com.daudio.av.app.usbmusic", "com.daudio.av.app.usbmusic.ui.MusicActivity"));
         if (!Signals.onCar(c)) return new Result(true, "demo");
         int r = CarMedia.selectMode(c, mode);
@@ -236,13 +307,93 @@ final class Actions {
         }
     }
 
+    /**
+     * Android Auto's screen, as ccNC Home opens it (Projection.openAndroidAuto): its MainActivity isn't exported. While
+     * a phone is connected, its GPM_CUSTOM_SHORTCUT broadcast shows the screen and leaves the audio alone; if the
+     * connection can't be read, the mode manager's launch (which also makes Android Auto the audio source).
+     */
+    private static Result androidAuto(Context c) {
+        if (Runner.reversing) return new Result(false, "Not while the camera is showing.");
+        if (!Signals.onCar(c)) return new Result(true, "demo");
+        int aa = Signals.projection(c)[1];
+        if (aa == 0) return new Result(false, "Android Auto isn't connected.");
+        if (aa == 1) {
+            try {
+                c.sendBroadcast(new Intent("com.hkmc.intent.action.GPM_CUSTOM_SHORTCUT").setPackage(Apps.AA_PKG));
+                return new Result(true, "shortcut");
+            } catch (Throwable t) { Log.w(Store.TAG, "GPM_CUSTOM_SHORTCUT", t); }
+        }
+        int r = CarMedia.launchMode(c, 0x74);
+        if (r == CarMedia.LAUNCHED) return new Result(true, null);
+        return new Result(false, r == CarMedia.NOT_AVAILABLE ? "Android Auto isn't connected." : "Android Auto didn't open.");
+    }
+
     private static Result app(Context c, String pkg) {
         if (pkg == null || pkg.isEmpty()) return new Result(false, "No app chosen.");
-        if (Signals.parked(c) != 1) return new Result(false, "Apps open only in P.");   // unknown gear counts as driving
+        // CarPlay and Android Auto are made for driving: they open in any gear. Other apps only in P (unknown counts as driving).
+        if (!Apps.projection(pkg) && Signals.parked(c) != 1) return new Result(false, "Apps open only in P.");
         if (Runner.reversing) return new Result(false, "Not while the camera is showing.");
+        if (Apps.androidAuto(pkg)) return androidAuto(c);
         Intent i = Apps.launch(c, pkg);
         if (i == null) return new Result(false, "That app isn't installed.");
-        try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return new Result(true, null); }
-        catch (Throwable t) { return new Result(false, "That app didn't open."); }
+        try {
+            c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            if (pkg.startsWith(DIPO)) keepCarPlay(c.getApplicationContext(), i);
+            return new Result(true, null);
+        } catch (Throwable t) { return new Result(false, "That app didn't open."); }
+    }
+
+    private static final String DIPO = "com.daudio.app.dipo";
+    private static final long KEEP_MS = 8000, KEEP_MAX_MS = 12000, KEEP_TICK_MS = 500;
+
+    /**
+     * CarPlay opened by a routine: when CarPlay has just connected, the stock CarPlay service opens it itself and then
+     * sends the head unit Home (on the car, 1.6 to 3.5 s after the routine opened it), which covered the routine's
+     * CarPlay; at start-up CarPlay may also not reach the top at first. So for 8 s (longer while CarPlay keeps coming up,
+     * at most 12 s), whenever the home screen is on top and CarPlay is connected, CarPlay is opened again: up to 3 times
+     * since CarPlay was last on top, 1 s apart, 6 in all. Each change of the top screen meanwhile is logged.
+     */
+    private static void keepCarPlay(final Context c, final Intent i) {
+        final Handler h = new Handler(android.os.Looper.getMainLooper());
+        final long start = SystemClock.elapsedRealtime();
+        h.postDelayed(new Runnable() {
+            private String last;
+            private int again, total;
+            private long againAt, until = start + KEEP_MS;
+            @Override public void run() {
+                String top = topPackage(c);
+                long now = SystemClock.elapsedRealtime();
+                if (top != null && !top.equals(last)) { last = top; Log.i(Store.TAG, "  on top: " + top); }
+                if (DIPO.equals(top)) { again = 0; until = Math.min(Math.max(until, now + 4000), start + KEEP_MAX_MS); }
+                else if (top != null && isHome(c, top) && !Runner.reversing && again < 3 && total < 6 && now - againAt >= 1000
+                        && Signals.projection(c)[0] != 0) {   // unknown counts as connected: early in a boot it can't be read
+                    again++;
+                    total++;
+                    againAt = now;
+                    Log.i(Store.TAG, "  CarPlay was covered by the home screen: opened again");
+                    try { c.startActivity(i); } catch (Throwable t) { Log.w(Store.TAG, "CarPlay again", t); }
+                }
+                if (now < until) h.postDelayed(this, KEEP_TICK_MS);
+            }
+        }, KEEP_TICK_MS);
+    }
+
+    /** The package on top of the screen, or null. */
+    private static String topPackage(Context c) {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            java.util.List<android.app.ActivityManager.RunningTaskInfo> t = am.getRunningTasks(1);
+            return t == null || t.isEmpty() || t.get(0).topActivity == null ? null : t.get(0).topActivity.getPackageName();
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Whether the package is a home screen (ccNC Home or the stock one). */
+    private static boolean isHome(Context c, String pkg) {
+        try {
+            for (android.content.pm.ResolveInfo r : c.getPackageManager().queryIntentActivities(
+                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0))
+                if (r.activityInfo != null && pkg.equals(r.activityInfo.packageName)) return true;
+        } catch (Throwable ignored) { }
+        return false;
     }
 }

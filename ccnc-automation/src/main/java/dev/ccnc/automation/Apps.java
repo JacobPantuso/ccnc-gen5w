@@ -66,7 +66,7 @@ final class Apps {
             String pkg = ri.activityInfo.packageName;
             if (!pkg.startsWith("dev.ccnc.") || CCNC_SKIP.contains(pkg) || pkgs.contains(pkg)) continue;
             // Like ccNC Home: EV only on an EV, Plug-in Hybrid only on a PHEV (the firmware carries the stock app).
-            if (pkg.equals("dev.ccnc.ev") && !installed(pm, "com.hkmc.daudio.app.ev3")) continue;
+            if ((pkg.equals("dev.ccnc.ev") || pkg.equals("dev.ccnc.dog")) && !installed(pm, "com.hkmc.daudio.app.ev3")) continue;
             if (pkg.equals("dev.ccnc.phev") && !installed(pm, "com.hkmc.daudio.app.phev2")) continue;
             CharSequence l = ri.loadLabel(pm);
             String label = pkg.equals("dev.ccnc.settings") ? "Setup"   // its manifest name is Settings; Home calls it Setup
@@ -77,13 +77,29 @@ final class Apps {
         for (String[] s : STOCK) {
             if (s[2] != null && pkgs.contains(s[2])) continue;
             ComponentName cn = ComponentName.unflattenFromString(s[0]);
-            if (!exists(pm, cn)) continue;
+            // Android Auto's screen isn't exported: Actions opens it through its own shortcut, so installed is enough.
+            if (androidAuto(s[0]) ? !installed(pm, cn.getPackageName()) : !exists(pm, cn)) continue;
             String label = s[1].equals("Bluelink") && dev.ccnc.common.Fonts.kia() ? "Kia Connect" : s[1];
             out.add(new App(s[0], dev.ccnc.common.Lang.t(label)));
         }
         Collections.sort(out, new Comparator<App>() { @Override public int compare(App x, App y) { return x.label.compareToIgnoreCase(y.label); } });
         return out;
     }
+
+    /** CarPlay or Android Auto: a stored key ("package/.Activity" or a bare package) of a phone projection app. */
+    static boolean projection(String key) {
+        if (key == null) return false;
+        int i = key.indexOf('/');
+        String pkg = i < 0 ? key : key.substring(0, i);
+        return pkg.equals("com.daudio.app.dipo") || pkg.equals("com.google.android.projection.sink");
+    }
+
+    /** Android Auto: a stored key ("package/.Activity" or a bare package) of its app. */
+    static boolean androidAuto(String key) {
+        return key != null && (key.equals(AA_PKG) || key.startsWith(AA_PKG + "/"));
+    }
+
+    static final String AA_PKG = "com.google.android.projection.sink";
 
     /** The intent that opens a stored app: "package/.Activity", or a bare package from before. Null if it's gone. */
     static Intent launch(Context c, String key) {

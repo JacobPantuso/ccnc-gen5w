@@ -28,6 +28,14 @@ public final class HooksTest {
     }
 
     public static void main(String[] a) throws Exception {
+        for (int mask = 0; mask < 512; mask++) {
+            boolean match = Logic.callLayer((mask & 1) != 0 ? Logic.BT : "com.android.phone",
+                    (mask & 2) != 0 ? 2008 : 2002, (mask & 4) != 0, (mask & 8) != 0,
+                    (mask & 16) != 0, (mask & 32) != 0, (mask & 64) != 0,
+                    (mask & 128) != 0, (mask & 256) != 0);
+            if (match != (mask == 511)) throw new AssertionError("call layer " + mask);
+        }
+        check("call window fingerprint and fallback combinations", true, true);
         check("startup timed media-off banner", true, Logic.startupBanner(new Object[0], 15000));
         check("never intercept panel enable", false, Logic.startupBanner(new Object[]{true}, 15000));
         check("last boot interval", true, Logic.startupBanner(new Object[0], 59999));

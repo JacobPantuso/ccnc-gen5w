@@ -9,6 +9,8 @@ import android.util.Log;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
+import dev.ccnc.common.Dst;
+
 /**
  * Reaches the stock Gen5W General settings app (com.android.generalsettings) through its own class loader, so the
  * General category uses the stock feature checks and the stock Date &amp; Time write path:
@@ -76,7 +78,7 @@ final class GeneralStock {
             String[][] ck = { {AG, GPS_CHECK}, {AG, DST_CHECK}, {UTILS, LANG_CHECK}, {UTILS, SYSINFO_CHECK},
                     {UTILS, MEDIA_CHECK}, {UTILS, RESET_CHECK}, {UNITS, "fU"}, {UNITS, "fz"}, {UNITS, "fy"} };
             for (String[] k : ck) b.append(' ').append(k[1]).append('=').append(inst.boolOr(k[0], k[1], false));
-            b.append(" model=").append(modelName()).append(" mediaNoti=").append(inst.mediaNoti()).append('=').append(inst.intCall(inst.mediaNoti(), "H"));
+            b.append(" gd=").append(inst.unitsGd()).append(" model=").append(modelName()).append(" mediaNoti=").append(inst.mediaNoti()).append('=').append(inst.intCall(inst.mediaNoti(), "H"));
             Log.i(TAG, b.toString());
         }
         return inst;
@@ -172,13 +174,32 @@ final class GeneralStock {
 
     // ---- Daylight Saving Time (summer_time) ----
     boolean dst(Context c) {
-        if (dev.ccnc.settings.api.Demo.on()) return dev.ccnc.settings.api.Demo.getBool("gen.dst", false);
+        if (dev.ccnc.settings.api.Demo.on()) return dev.ccnc.settings.api.Demo.getBool("gen.dst", summerTime(c));
         try { if (cl != null) return clockRead("n"); } catch (Throwable t) { Log.w(TAG, "dst read", t); }
+        return summerTime(c);
+    }
+
+    private static boolean summerTime(Context c) {
         try { return Settings.System.getInt(c.getContentResolver(), "summer_time") > 0; } catch (Throwable t) { return false; }
     }
 
+    /** ccNC's Automatic Daylight Saving Time, and what Automation says about the place (Dst.NO_PLACE ...). */
+    boolean dstAuto(Context c) { return Settings.System.getInt(c.getContentResolver(), Dst.AUTO, 0) == 1; }
+    int dstState(Context c) { return Settings.System.getInt(c.getContentResolver(), Dst.STATE, Dst.NO_PLACE); }
+
+    void setDstAuto(Context c, boolean on) {
+        try {
+            Settings.System.putInt(c.getContentResolver(), Dst.STATE, Dst.NO_PLACE);
+            Settings.System.putInt(c.getContentResolver(), Dst.AUTO, on ? 1 : 0);
+        } catch (Throwable t) { Log.w(TAG, "automatic dst", t); }
+    }
+
     void setDst(Context c, boolean on) {
-        if (dev.ccnc.settings.api.Demo.on()) { dev.ccnc.settings.api.Demo.put("gen.dst", on); return; }
+        if (dev.ccnc.settings.api.Demo.on()) {
+            try { Settings.System.putInt(c.getContentResolver(), "summer_time", on ? 1 : 0); }
+            catch (Throwable t) { dev.ccnc.settings.api.Demo.put("gen.dst", on); }   // newer Android keeps its settings to itself
+            return;
+        }
         if (cl == null) return;
         int v = on ? 1 : 0;
         try {
@@ -227,6 +248,14 @@ final class GeneralStock {
         if (cl == null) return -1;
         try { return (Integer) call(cls, name, new Class<?>[0]); }
         catch (Throwable t) { Log.w(TAG, "stock read " + cls + "." + name + ": " + t); return -1; }
+    }
+
+    /** Stock util.i.gd() (temperature read base: > 0 reads 0 C / 1 F); demo: 0. */
+    int unitsGd() {
+        if (dev.ccnc.settings.api.Demo.on()) return 0;
+        if (cl == null) return -1;
+        try { return (Integer) call(UNITS, "gd", new Class<?>[0]); }
+        catch (Throwable t) { Log.w(TAG, "stock read " + UNITS + ".gd: " + t); return -1; }
     }
 
     /** Static (int) setter of a stock helper (util.i.set*Unit(int): USMManager write + the stock backup). */

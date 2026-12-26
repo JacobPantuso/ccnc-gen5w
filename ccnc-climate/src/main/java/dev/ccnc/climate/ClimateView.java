@@ -16,6 +16,7 @@ import java.util.List;
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
+import dev.ccnc.common.Screen;
 
 /**
  * The ccNC climate screen, laid out from ccNC's own climate app (climatehmi, QML recovered from the
@@ -34,7 +35,7 @@ import dev.ccnc.common.Palette;
  */
 final class ClimateView extends View {
 
-    interface Callback { void onChanged(Climate.State before); void onBack(); }
+    interface Callback { void onChanged(); void onBack(); }
 
     private static final float DW = 1920f, DH = 720f;
     /** Popup choices, ccNC mode numbers: 1 vent, 2 vent+floor, 3 floor, 4 defog+floor, 10 defog. */
@@ -48,7 +49,7 @@ final class ClimateView extends View {
     private boolean popup, seatPopup;
 
     /** Opens the ccNC seat heat/vent popup (also what the car's seat buttons open). */
-    void showSeats() { seatPopup = true; popup = false; invalidate(); }
+    void showSeats() { seatPopup = true; popup = false; down = null; invalidate(); }   // (a touch cut off by a close is gone)
 
     void hideSeats() { seatPopup = false; popup = false; invalidate(); }
 
@@ -68,6 +69,8 @@ final class ClimateView extends View {
     private final List<Hit> hits = new ArrayList<Hit>();
     private Hit down;
     private float k, ox, oy; // design px -> view px, and the letterbox offset
+    /** Text scale: k raised to the text floor (Screen.textK), so labels stay readable on the 8" unit. Same as k at 1920. */
+    private float tk;
 
     /**
      * Overlay mode: only the seat popup, drawn over a transparent window that sits above whatever app is on
@@ -87,8 +90,11 @@ final class ClimateView extends View {
         warmSeatArt(c.getApplicationContext());
     }
 
-    /** Theme the seat art was last warmed for (null = not yet). */
-    private static Boolean warmed;
+    /** Loads the climate screen's and seat popup's pictures and fonts ahead of time (KeepWarm), in the background. */
+    static void warm(Context c) { warmSeatArt(c.getApplicationContext()); }
+
+    /** Palette.VERSION the art was last warmed for (null = not yet). */
+    private static Integer warmed;
 
     /**
      * Decodes the seat popup's art on a background thread as soon as a climate screen is made. Each seat level has its
@@ -97,11 +103,15 @@ final class ClimateView extends View {
      * to answer. Art.load and Art.ink are synchronized, and so is {@link #lightSeat}.
      */
     private static void warmSeatArt(final Context app) {
-        final boolean light = Palette.LIGHT;
-        if (warmed != null && warmed == light) return;
-        warmed = light;
+        final int version = Palette.VERSION;
+        if (warmed != null && warmed == version) return;
+        final boolean again = warmed != null;
+        warmed = version;
         new Thread(new Runnable() { @Override public void run() {
             long t0 = android.os.SystemClock.uptimeMillis();
+            // The theme changed: this process now stays running (KeepWarm), so the old theme's pictures (its wallpaper,
+            // the recoloured copies) are let go instead of piling up. The climate pictures themselves stay loaded.
+            if (again) { Art.flushExcept("ccnc/climate/"); synchronized (lightSeats) { lightSeats.clear(); } }
             String[] who = {"driver", "passenger"};
             for (String w : who) {
                 artFor(app, "set_bg_" + w + "_seat");
@@ -111,8 +121,21 @@ final class ClimateView extends View {
                     "clm_ic_seat_heat_l", "clm_ic_seat_heat_r", "clm_ic_seat_vent_l", "clm_ic_seat_vent_r",
                     "clm_ic_toggle_01", "clm_ic_toggle_01_s", "clm_ic_toggle_02", "clm_ic_toggle_02_s",
                     "clm_ic_toggle_03", "clm_ic_toggle_03_s", "clm_ic_toggle_02_r", "clm_ic_toggle_02_r_s",
-                    "clm_ic_toggle_03_r", "clm_ic_toggle_03_r_s", "cli_bg_seat"}) artFor(app, n);
-            android.util.Log.i("ccncSeats", "seat art ready in " + (android.os.SystemClock.uptimeMillis() - t0) + " ms");
+                    "clm_ic_toggle_03_r", "clm_ic_toggle_03_r_s", "cli_bg_seat", "clm_ic_close",
+                    // the climate screen's own
+                    "clm_bg_wind_top", "clm_bg_wind_mid", "clm_bg_wind_bot", "clm_ic_divider_h", "clm_ic_divider_w",
+                    "clm_bg_pop_fan", "clm_ic_pop_fan_02_off", "clm_ic_pop_fan_02_down", "clm_ic_pop_fan_02_up",
+                    "clm_ic_up_red", "clm_ic_down_blue", "clm_bg_set_polygon", "clm_ic_seat_on", "clm_ic_seat_off",
+                    "clm_ic_defog_on", "clm_ic_defog_off", "clm_ic_air_mid_on", "clm_ic_air_mid_off",
+                    "clm_ic_air_bot_on", "clm_ic_air_bot_off"}) artFor(app, n);
+            for (String n : new String[] {"clm_btn_toggle_", "clm_btn_toggle01_", "clm_btn_toggle02_"}) {
+                indicatorArt(app, n + "on");
+                indicatorArt(app, n + "off");
+            }
+            Art.ink(Art.chrome(app, "back"));
+            Fonts.get(app, Fonts.REGULAR);
+            Fonts.get(app, Fonts.SEMIBOLD);
+            android.util.Log.i("ccncSeats", "climate art ready in " + (android.os.SystemClock.uptimeMillis() - t0) + " ms");
         } }, "ccncSeatArt").start();
     }
 
@@ -136,12 +159,8 @@ final class ClimateView extends View {
                 Hit h = down;
                 down = null;
                 invalidate();
-                if (h != null && h.box.contains(x, y)) {
-                    Climate.State before = h.change && relativePanel ? s.copy() : null;
-                    h.run.run();
-                    if (h.change) cb.onChanged(before); else invalidate();
-                    s.autoCycle = false;
-                }
+                if (h != null && h.change && h.box.contains(x, y)) tapAt = e.getEventTime();
+                if (h != null && h.box.contains(x, y)) { h.run.run(); if (h.change) cb.onChanged(); else invalidate(); s.autoCycle = false; }
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 down = null;
@@ -238,9 +257,17 @@ final class ClimateView extends View {
         c.drawRoundRect(t, 22f * k, 22f * k, line);
     }
 
-    private void label(Canvas c, String t, float cx, float cy, float size, int color, int face) {
+    /**
+     * Text centred on (cx, cy) at the text floor. {@code maxW} (design px, 0 = no limit): text the floor would push past
+     * it shrinks back to fit, never below its plain scaled size (so at 1920, where tk is k, nothing changes).
+     */
+    private void label(Canvas c, String t, float cx, float cy, float size, float maxW, int color, int face) {
         text.setTypeface(Fonts.get(getContext(), face));
-        text.setTextSize(size * k);
+        text.setTextSize(size * tk);
+        if (maxW > 0f && tk > k) {
+            float w = text.measureText(t);
+            if (w > maxW * k) text.setTextSize(Math.max(size * k, size * tk * maxW * k / w));
+        }
         text.setColor(color);
         text.setTextAlign(Paint.Align.CENTER);
         Paint.FontMetrics fm = text.getFontMetrics();
@@ -249,7 +276,27 @@ final class ClimateView extends View {
 
     private void hit(RectF b, boolean change, Runnable run) { hits.add(new Hit(b, run, change)); }
 
-    private boolean pressed(RectF b) { return down != null && down.box.equals(b); }
+    private boolean pressed(RectF b) {
+        boolean p = down != null && down.box.equals(b);
+        if (p) pressDrawn = true;
+        return p;
+    }
+
+    /** This frame's control drew its own pressed look (pressed()); else {@link #drawPress} draws one over it. */
+    private boolean pressDrawn;
+
+    /**
+     * Pressed feedback for every control, the moment the finger is down. Only a few had a pressed look of their own
+     * (back, seats, close, air flow, the seat popup's tiles); the rest (fan, temperatures, A/C, AUTO, OFF, SYNC...)
+     * showed nothing until the finger was lifted, so a tap felt late. The dim layer and the popup panel (taps that do
+     * nothing or close) get none.
+     */
+    private void drawPress(Canvas c) {
+        Hit h = down;
+        if (h == null || pressDrawn || h.box.width() > getWidth() * 0.5f) return;
+        fill.setColor(Palette.PRESS);
+        c.drawRoundRect(h.box, 20f * k, 20f * k, fill);
+    }
 
     // ---- ccNC air-flow mode numbers <-> our mode ----
 
@@ -283,15 +330,46 @@ final class ClimateView extends View {
     // ---- the screen ----
 
     @Override protected void onDraw(Canvas c) {
+        pressDrawn = false;
+        drawScreen(c);
+        drawPress(c);
+        Runnable r = afterDraw;
+        if (r != null) { afterDraw = null; post(r); }
+        if (tapAt != 0) { final long t = tapAt; tapAt = 0; post(new Runnable() { @Override public void run() {
+            android.util.Log.i("ccncClimate", "tap on screen after " + (android.os.SystemClock.uptimeMillis() - t) + " ms, gpu=" + isHardwareAccelerated());
+        } }); }
+    }
+
+    /** When the finger was lifted for the tap not drawn yet (0 = none): logged once its frame is drawn. */
+    private long tapAt;
+
+    private Runnable afterDraw;
+
+    /**
+     * Runs {@code r} once this view has really been drawn (posted from its next onDraw). A frame callback is too early on
+     * Android 4.4: a new window's first layout pass draws nothing, the drawing comes a pass later.
+     */
+    void afterNextDraw(Runnable r) { afterDraw = r; invalidate(); }
+
+    private void drawScreen(Canvas c) {
         hits.clear();
         k = Math.min(getWidth() / DW, getHeight() / DH);
+        tk = Screen.textK(k);
         ox = (getWidth() - DW * k) / 2f;
-        oy = (getHeight() - DH * k) / 2f;
+        float centred = (getHeight() - DH * k) / 2f;
+        oy = centred;
 
         if (overlay) { // the seat popup alone, over whatever is on screen
             if (seatPopup) seatPopup(c);
             return;
         }
+
+        // A screen narrower than 1920 x 720 (the 8" unit) leaves height over: the bottom bar keeps to the real bottom
+        // edge and the rest is centred in what is above it, instead of the whole page floating in the middle with empty
+        // bands above and below. On the 10.25" unit (no height over) both are the letterbox offset as before.
+        float barOy = getHeight() - DH * k;
+        float topOy = barOy / 2f;   // the design's 0..620 (all above the bar's divider), centred in the room above the bar
+        oy = topOy;
 
         boolean flowing = s.power && (s.blower > 0 || s.auto) && s.modeKnown;
         int mode = ccMode();
@@ -314,9 +392,11 @@ final class ClimateView extends View {
         temp(c, true);
         if (eq.dual) temp(c, false);
         seatButtons(c);
+        oy = barOy;
         bottomBar(c, mode);
 
-        if (popup) popup(c, mode);
+        if (popup) popup(c, mode);   // points at the air-flow preview: in the bar's frame
+        oy = centred;   // the seat popup: centred on the screen, as in overlay mode
         if (seatPopup) seatPopup(c);
     }
 
@@ -329,10 +409,10 @@ final class ClimateView extends View {
         img(c, "clm_ic_pop_fan_02_up", l + 357f, t, 89f, 255);
         String level = off ? "OFF" : String.valueOf(Math.max(1, s.blower));
         if (s.auto && !off) {
-            label(c, "AUTO", l + 89f + 134f, t + 17f, 20f, Palette.TEXT, Fonts.REGULAR);
-            label(c, level, l + 89f + 134f, t + 30f + 29f, 48f, Palette.TEXT, Fonts.REGULAR);
+            label(c, "AUTO", l + 89f + 134f, t + 17f, 20f, 240f, Palette.TEXT, Fonts.REGULAR);
+            label(c, level, l + 89f + 134f, t + 30f + 29f, 48f, 240f, Palette.TEXT, Fonts.REGULAR);
         } else {
-            label(c, level, l + 89f + 134f, t + 44f, off ? 40f : 60f, Palette.TEXT, Fonts.REGULAR);
+            label(c, level, l + 89f + 134f, t + 44f, off ? 40f : 60f, 240f, Palette.TEXT, Fonts.REGULAR);
         }
         hit(grow(box(l, t, 89f, 89f), 22f), true, new Runnable() { @Override public void run() {
             s.auto = false; s.blower = Math.max(0, s.blower - 1); s.power = s.blower > 0; } });   // down from 1 = climate off
@@ -354,7 +434,7 @@ final class ClimateView extends View {
         String txt;
         if (!driver && s.driverOnly && s.power) txt = "OFF";   // Driver Only: the passenger side is off
         else txt = s.range.text(v, s.celsius);   // LO / HI past the setpoints this car accepts (TempRange)
-        label(c, txt, l + 60f, t + 171f + 39f, 48f, enabled ? Palette.TEXT : Palette.HINT, Fonts.REGULAR);
+        label(c, txt, l + 60f, t + 171f + 39f, 48f, 200f, enabled ? Palette.TEXT : Palette.HINT, Fonts.REGULAR);   // the column between divider and cabin
         // One step of the car's own scale (0.5 C, or 1 F on a Fahrenheit car), never past LO or HI.
         hit(grow(box(l + 28f, t, 64f, 64f), 16f), true, new Runnable() { @Override public void run() { step(driver, 1); } });
         hit(grow(box(l + 28f, t + 356f, 64f, 64f), 17f), true, new Runnable() { @Override public void run() { step(driver, -1); } });
@@ -456,7 +536,7 @@ final class ClimateView extends View {
         hit(new RectF(0, 0, getWidth(), getHeight()), false, new Runnable() { @Override public void run() { closeSeats(); } });
 
         RectF panel = box(70f, 66f, 1780f, 548f);
-        fill.setColor(Palette.LIGHT ? 0xF7F2F5F8 : 0xF5121A23);
+        fill.setColor(Palette.or(Palette.ALERT, Palette.LIGHT ? 0xF7F2F5F8 : 0xF5121A23));
         c.drawRoundRect(panel, 32f * k, 32f * k, fill);
         line.setColor(Palette.BORDER);
         line.setStrokeWidth(Math.max(1f, 2f * k));
@@ -477,7 +557,7 @@ final class ClimateView extends View {
         boolean leftSeat = rhd ? eq.passengerSeat() : eq.driverSeat(), rightSeat = rhd ? eq.driverSeat() : eq.passengerSeat();
 
         if (!leftSeat && !rightSeat && !middle) {
-            label(c, "This car has no seat heating or ventilation", 960f, 340f, 34f, Palette.SUBTEXT, Fonts.REGULAR);
+            label(c, "This car has no seat heating or ventilation", 960f, 340f, 34f, 1700f, Palette.SUBTEXT, Fonts.REGULAR);
             return;
         }
 
@@ -494,7 +574,7 @@ final class ClimateView extends View {
             boolean tight = rowHeat && rowVent && eq.wheel;
             float tw = tight ? 180f : 220f, th = tw * 146f / 280f;
             if (rl || rr) {
-                label(c, "Rear Seats", cx, 140f, 32f, Palette.TEXT, Fonts.SEMIBOLD);
+                label(c, "Rear Seats", cx, 140f, 32f, 480f, Palette.TEXT, Fonts.SEMIBOLD);
                 float lx = rr ? 955f - tw : 960f - tw / 2f, rx = rl ? 965f : 960f - tw / 2f;
                 float y = tight ? 180f : 200f;
                 if (rowHeat) {
@@ -507,12 +587,12 @@ final class ClimateView extends View {
                     if (eq.rrVent) seatTile(c, rx, y, tw, 150f, 3, false, null);
                     y += th + 10f;
                 }
-                if (rl) label(c, "Left", lx + tw / 2f, y + 16f, 26f, Palette.SUBTEXT, Fonts.REGULAR);
-                if (rr) label(c, "Right", rx + tw / 2f, y + 16f, 26f, Palette.SUBTEXT, Fonts.REGULAR);
+                if (rl) label(c, "Left", lx + tw / 2f, y + 16f, 26f, tw, Palette.SUBTEXT, Fonts.REGULAR);
+                if (rr) label(c, "Right", rx + tw / 2f, y + 16f, 26f, tw, Palette.SUBTEXT, Fonts.REGULAR);
             }
             if (eq.wheel) {
                 float wy = !(rl || rr) ? 200f : tight ? 486f : 440f;
-                label(c, "Steering Wheel", cx, wy - 42f, 32f, Palette.TEXT, Fonts.SEMIBOLD);
+                label(c, "Steering Wheel", cx, wy - 42f, 32f, 480f, Palette.TEXT, Fonts.SEMIBOLD);
                 wheelTile(c, cx - tw / 2f, wy, tw, 150f);
             }
         }
@@ -528,7 +608,7 @@ final class ClimateView extends View {
         float ax = left ? artX : btnX;   // right half: art right of its buttons
         float bx = left ? btnX : artX;
         img(c, art, ax, 190f, 300f, 255);
-        label(c, driver ? "Driver" : "Passenger", ax + 150f, 140f, 32f, Palette.TEXT, Fonts.SEMIBOLD);
+        label(c, driver ? "Driver" : "Passenger", ax + 150f, 140f, 32f, 300f, Palette.TEXT, Fonts.SEMIBOLD);
         if (heat && vent) {
             seatTile(c, bx, 200f, 240f, 150f, seat, true, null);
             seatTile(c, bx, 360f, 240f, 150f, seat, false, null);
@@ -555,7 +635,7 @@ final class ClimateView extends View {
         img(c, icon, x + (w - is) / 2f, y + bh * 0.16f, is, lv > 0 || seat < 2 ? 255 : 200);
         final int steps = eq.steps(seat);
         gauges(c, x + w / 2f, y + bh * 0.78f, lit(lv, steps), heat ? HEAT : VENT, steps);
-        if (caption != null) label(c, caption, x + w / 2f, y + bh + 26f, 26f, Palette.SUBTEXT, Fonts.REGULAR);
+        if (caption != null) label(c, caption, x + w / 2f, y + bh + 26f, 26f, w, Palette.SUBTEXT, Fonts.REGULAR);
         hit(b, true, new Runnable() { @Override public void run() {
             int hh = level(seat, true), vv = level(seat, false);
             int nx = Usm.nextState(hh > 0 ? Usm.stateOf(true, hh) : Usm.stateOf(false, vv), heat, steps);
@@ -659,7 +739,7 @@ final class ClimateView extends View {
         if (offBtn) {
         float ofx = slot(i++, n, 554f, bw);
         RectF offBox = box(ofx, 637f, bw, 86f);
-        label(c, "OFF", ofx + bw / 2f, 620f + 35f + 23.5f, 30f, Palette.TEXT, Fonts.REGULAR);
+        label(c, "OFF", ofx + bw / 2f, 620f + 35f + 23.5f, 30f, bw, Palette.TEXT, Fonts.REGULAR);
         hit(offBox, true, new Runnable() { @Override public void run() { s.auto = false; s.blower = 0; s.power = false; } });
         }
 
@@ -698,23 +778,35 @@ final class ClimateView extends View {
             s.driverOnly = !s.driverOnly; } });
     }
 
-    private final java.util.HashMap<String, Bitmap> ind = new java.util.HashMap<String, Bitmap>();
+    /** The indicator bars, decoded once per process (they were decoded again inside onDraw by every new screen). */
+    private static final java.util.HashMap<String, Bitmap> ind = new java.util.HashMap<String, Bitmap>();
+
+    private static Bitmap indicatorArt(Context c, String n) {
+        synchronized (ind) {
+            Bitmap b = ind.get(n);
+            if (b != null) return b;
+            java.io.InputStream in = null;
+            try {
+                in = c.getAssets().open("ccnc/climate/" + n + ".9.png");
+                Bitmap raw = android.graphics.BitmapFactory.decodeStream(in);
+                b = Bitmap.createBitmap(raw, 1, 1, raw.getWidth() - 2, raw.getHeight() - 2);
+            } catch (Exception e) {
+                return null;
+            } finally {
+                if (in != null) try { in.close(); } catch (java.io.IOException ignored) { }
+            }
+            ind.put(n, b);
+            return b;
+        }
+    }
 
     /** ccNC's toggle indicator art (9-patch, 1px guide border cropped), drawn w x 5. */
     private void indicator(Canvas c, float l, float t, float w, boolean on, boolean seat) { indicator(c, l, t, w, on, seat, false); }
 
     private void indicator(Canvas c, float l, float t, float w, boolean on, boolean seat, boolean cool) {
         String n = (seat ? (cool ? "clm_btn_toggle02_" : "clm_btn_toggle01_") : "clm_btn_toggle_") + (on ? "on" : "off");
-        Bitmap b = ind.get(n);
-        if (b == null) {
-            try {
-                java.io.InputStream in = getContext().getAssets().open("ccnc/climate/" + n + ".9.png");
-                Bitmap raw = android.graphics.BitmapFactory.decodeStream(in);
-                in.close();
-                b = Bitmap.createBitmap(raw, 1, 1, raw.getWidth() - 2, raw.getHeight() - 2);
-            } catch (Exception e) { return; }
-            ind.put(n, b);
-        }
+        Bitmap b = indicatorArt(getContext(), n);
+        if (b == null) return;
         r.set(ox + l * k, oy + t * k, ox + (l + w) * k, oy + (t + 5f) * k);
         if (Palette.LIGHT && !on) { // the off art is a dark grey bar: reads as "on" against a light background
             fill.setColor(gaugeOff());
@@ -728,7 +820,7 @@ final class ClimateView extends View {
     private void levelToggle(Canvas c, float l, float t, float w, String caption, int lit, Runnable run) {
         RectF b = box(l, t, w, 71f);
         for (int j = 0; j < 3; j++) indicator(c, l + w / 2f - 44f + j * 32f, t + 12f, 24f, j < lit, false);
-        label(c, caption, l + w / 2f, t + 18f + 23.5f, 32f, Palette.TEXT, Fonts.REGULAR);
+        label(c, caption, l + w / 2f, t + 18f + 23.5f, 32f, w, Palette.TEXT, Fonts.REGULAR);
         hit(b, true, run);
     }
 
@@ -736,7 +828,7 @@ final class ClimateView extends View {
     private void toggle(Canvas c, float l, float t, float w, String caption, boolean on, Runnable run) {
         RectF b = box(l, t, w, 71f);
         indicator(c, l + w / 2f - 19f, t + 12f, 38f, on, false);
-        label(c, caption, l + w / 2f, t + 18f + 23.5f, 32f, Palette.TEXT, Fonts.REGULAR);
+        label(c, caption, l + w / 2f, t + 18f + 23.5f, 32f, w, Palette.TEXT, Fonts.REGULAR);   // DRIVER ONLY in an eight-button bar
         hit(b, true, run);
     }
 
@@ -750,13 +842,14 @@ final class ClimateView extends View {
         int[] choices = relativePanel ? FrontPanel.modes(s.modeType) : POPUP_MODES;
         float w = choices.length * 186f, l = (DW - w) / 2f, t = 528f;
         RectF panel = box(l, t, w, 92f);
-        fill.setColor(Palette.LIGHT ? 0xFFF2F5F8 : 0xFF161F29);
+        int own = Palette.or(Palette.ALERT, Palette.LIGHT ? 0xFFF2F5F8 : 0xFF161F29);
+        fill.setColor(own);
         c.drawRoundRect(panel, 24f * k, 24f * k, fill);
         line.setColor(Palette.BORDER);
         line.setStrokeWidth(Math.max(1f, 2f * k));
         c.drawRoundRect(panel, 24f * k, 24f * k, line);
-        if (Palette.LIGHT) bmp.setColorFilter(new android.graphics.PorterDuffColorFilter(0xFFF2F5F8, android.graphics.PorterDuff.Mode.SRC_IN));
-        img(c, "clm_bg_set_polygon", flowCx - 26f, 618f, 19f, 255);   // x1221 in ccNC's own layout; light: in the panel colour
+        if (Palette.LIGHT || Palette.ALERT != 0) bmp.setColorFilter(new android.graphics.PorterDuffColorFilter(own, android.graphics.PorterDuff.Mode.SRC_IN));
+        img(c, "clm_bg_set_polygon", flowCx - 26f, 618f, 19f, 255);   // x1221 in ccNC's own layout; light or a theme's own: in the panel colour
         bmp.setColorFilter(null);
         for (int i = 0; i < choices.length; i++) {
             final int m = choices[i];

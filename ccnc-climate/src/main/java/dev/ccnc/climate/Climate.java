@@ -15,23 +15,116 @@ final class Climate {
     /**
      * Keeps what the driver just tapped on screen until the car reports it. The car confirms a seat or climate change
      * 0.4-0.8 s later, and a reading taken in between still carries the old value: shown as it is, the control would
-     * jump back and then forward again, which feels slow. A reading is held back while it differs from the tap, for
-     * at most HOLD_MS (then the car's value wins, e.g. when it refused the change).
+     * jump back and then forward again, which feels slow. Each tapped control is held on its own, for at most HOLD_MS
+     * (then the car's value wins, e.g. when it refused the change); everything else on screen keeps following the car.
+     * (It used to hold the whole reading back until it matched every tap, so after one tap the rest of the screen,
+     * the fan in AUTO say, stood still for up to 2.5 s.) Main thread only.
      */
     static final class Hold {
         static final long HOLD_MS = 2500;
-        private State target;
-        private long until;
+        /** Held controls: 0 driver temp, 1 passenger temp, 2 SYNC, 3 power, 4 AUTO, 5 fan, 6 air flow, 7 A/C,
+         *  8 intake, 9 front defrost, 10 rear defrost, 11-14 seats (driver, passenger, rear left, rear right),
+         *  15 wheel, 16 Driver Only, 17 HEAT. */
+        private static final int N = 18;
+        private final long[] until = new long[N];
+        /** What the driver chose last, and what was on screen last (a tap is what differs from it). */
+        private State target, shown;
 
-        void tapped(State s) { target = s.copy(); until = android.os.SystemClock.uptimeMillis() + HOLD_MS; }
+        void clear() { java.util.Arrays.fill(until, 0L); target = null; shown = null; }
 
-        /** True when this car reading should replace the screen now. */
-        boolean accept(State reading) {
-            if (target == null) return true;
-            if (reading.sameControls(target) || android.os.SystemClock.uptimeMillis() >= until) { target = null; return true; }
-            return false;
+        /** A copy of what was on screen last (show / tapped), or null. */
+        State lastShown() { return shown == null ? null : shown.copy(); }
+
+        /** The screen now shows {@code s} after a tap: the controls that changed are held until the car reports them. */
+        void tapped(State s) {
+            long now = android.os.SystemClock.uptimeMillis();
+            for (int f = 0; f < N; f++) if (shown == null || !same(f, shown, s)) until[f] = now + HOLD_MS;
+            target = s.copy();
+            shown = s.copy();
+        }
+
+        /**
+         * Taps made before the car's first reading were made on {@code before}, what the screen showed then (an older
+         * reading, or defaults). A control the car turns out to have somewhere else was tapped from a wrong value, so
+         * it is let go rather than sent (a seat stepped from a stale level, a temperature counted from an old one).
+         */
+        void rebase(State before, State reading) {
+            for (int f = 0; f < N; f++) if (before == null || !same(f, before, reading)) until[f] = 0L;
+        }
+
+        /** What to show for this car reading: the reading, with the controls still waiting for the car as tapped. */
+        State show(State reading) {
+            State out = reading;
+            if (target != null && target.celsius != reading.celsius) clear();   // unit changed: the car's values as they are
+            if (target != null) {
+                long now = android.os.SystemClock.uptimeMillis();
+                boolean any = false;
+                for (int f = 0; f < N; f++) {
+                    if (until[f] <= now) continue;
+                    if (same(f, reading, target)) { until[f] = 0L; continue; }   // the car has it: follow the car again
+                    if (out == reading) out = reading.copy();
+                    put(f, target, out);
+                    any = true;
+                }
+                if (!any) target = null;
+            }
+            shown = out.copy();
+            return out;
+        }
+
+        private static boolean same(int f, State a, State b) {
+            switch (f) {
+                case 0: return a.celsius == b.celsius && a.range.same(a.driverTemp, b.driverTemp, a.celsius);
+                case 1: return a.celsius == b.celsius && a.range.same(a.passengerTemp, b.passengerTemp, a.celsius);
+                case 2: return a.dual == b.dual;
+                case 3: return a.power == b.power;
+                case 4: return a.auto == b.auto;
+                case 5: return a.blower == b.blower;
+                case 6: return a.mode == b.mode;
+                case 7: return a.ac == b.ac;
+                case 8: return a.recirculated == b.recirculated;
+                case 9: return a.frontDefrost == b.frontDefrost;
+                case 10: return a.rearDefrost == b.rearDefrost;
+                case 11: return a.driverSeatHeat == b.driverSeatHeat && a.driverSeatVent == b.driverSeatVent;
+                case 12: return a.passengerSeatHeat == b.passengerSeatHeat && a.passengerSeatVent == b.passengerSeatVent;
+                case 13: return a.rearLeftHeat == b.rearLeftHeat && a.rearLeftVent == b.rearLeftVent;
+                case 14: return a.rearRightHeat == b.rearRightHeat && a.rearRightVent == b.rearRightVent;
+                case 15: return a.wheelHeat == b.wheelHeat;
+                case 16: return a.driverOnly == b.driverOnly;
+                default: return a.heat == b.heat;
+            }
+        }
+
+        private static void put(int f, State from, State to) {
+            switch (f) {
+                case 0: to.driverTemp = from.driverTemp; break;
+                case 1: to.passengerTemp = from.passengerTemp; break;
+                case 2: to.dual = from.dual; break;
+                case 3: to.power = from.power; break;
+                case 4: to.auto = from.auto; break;
+                case 5: to.blower = from.blower; break;
+                case 6: to.mode = from.mode; to.ccMode = from.ccMode; break;
+                case 7: to.ac = from.ac; break;
+                case 8: to.recirculated = from.recirculated; break;
+                case 9: to.frontDefrost = from.frontDefrost; break;
+                case 10: to.rearDefrost = from.rearDefrost; break;
+                case 11: to.driverSeatHeat = from.driverSeatHeat; to.driverSeatVent = from.driverSeatVent; break;
+                case 12: to.passengerSeatHeat = from.passengerSeatHeat; to.passengerSeatVent = from.passengerSeatVent; break;
+                case 13: to.rearLeftHeat = from.rearLeftHeat; to.rearLeftVent = from.rearLeftVent; break;
+                case 14: to.rearRightHeat = from.rearRightHeat; to.rearRightVent = from.rearRightVent; break;
+                case 15: to.wheelHeat = from.wheelHeat; break;
+                case 16: to.driverOnly = from.driverOnly; break;
+                default: to.heat = from.heat; break;
+            }
         }
     }
+
+    /**
+     * The car's last complete reading in this process (null until one came): the seat popup draws it at once when it
+     * opens, so its first frame already has this car's seats and levels instead of an empty layout that re-flows a
+     * moment later. Main thread only.
+     */
+    static State last;
 
     static final class State implements Cloneable {
         /** The settings a tap can change: equal means the car now shows what the driver chose. */
@@ -107,6 +200,13 @@ final class Climate {
         String seatProp;
         /** True once the equipment values above have been read (or set up by the demo): only then are they logged. */
         boolean equipRead;
+        /**
+         * A whole reading of the car (DatcSource): its status, setpoints and seats have all come in since the source
+         * started. Before that, the rest are defaults, and a screen neither shows them nor sends changes from them.
+         */
+        boolean complete;
+        /** The seats and equipment in this reading were read since the source started (shown before {@link #complete}). */
+        boolean seatsFresh;
 
         /**
          * Seat options as the stock app reads them (USM *_Option; SeatHeatVentPopup): 1/2 = heat, 3/4 = vent,
@@ -120,6 +220,8 @@ final class Climate {
 
     interface Source {
         interface Listener { void onClimate(State s); }
+        /** A Listener that also wants to know at once when the car's service refused a change it was sent. */
+        interface Refused { void onRefused(); }
         void start(Listener l);
         void stop();
         boolean isVehicle();

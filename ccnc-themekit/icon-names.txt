@@ -25,6 +25,7 @@ navi_poi
 navi_search
 navi_station
 navi
+nmode
 notifications
 phone
 pp

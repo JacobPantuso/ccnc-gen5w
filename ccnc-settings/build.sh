@@ -40,7 +40,7 @@ if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
   bridge=src/hmgapi
   # Do not ship standalone vehicle writers in the HMG build, even for other products.
   for name in VehicleSection VehicleSectionUsm EvSection EvConditioning ConditioningService VoiceReceiver \
-              CameraSettings HudPosition SmartControl DemoData CustomAmbient; do
+              AutoSettings CameraSettings HudPosition SmartControl DemoData CustomAmbient; do
     exclude+=( '!' -path "src/main/java/*/$name.java" )
   done
   client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")

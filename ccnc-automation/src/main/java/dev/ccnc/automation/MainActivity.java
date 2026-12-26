@@ -84,6 +84,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Themes.apply(this);
+        App.unit();   // back from Setup: the unit may have changed
         fill();
     }
 

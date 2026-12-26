@@ -123,8 +123,8 @@ final class ThemeStore {
         refreshing = true;
         try {
             String url = indexUrl(c);
-            byte[] json = get(c, url, 512 * 1024, null, null);
-            byte[] sig = get(c, url + ".sig", 8 * 1024, null, null);
+            byte[] json = get(c, url, 512 * 1024);
+            byte[] sig = get(c, url + ".sig", 8 * 1024);
             if (!verified(json, sig)) throw new IOException("index signature doesn't match: not using it");
             List<Item> parsed = parse(json);
             File dir = new File(c.getFilesDir(), "store");
@@ -211,7 +211,7 @@ final class ThemeStore {
             if (i.preview == null) continue;
             File f = new File(dir, i.id + "-" + i.version + ".jpg");
             if (f.isFile()) continue;
-            try { write(f, get(c, resolve(c, i.preview), 1024 * 1024, null, null)); } catch (Throwable t) { Log.w(TAG, "preview " + i.id, t); }
+            try { write(f, get(c, resolve(c, i.preview), 1024 * 1024)); } catch (Throwable t) { Log.w(TAG, "preview " + i.id, t); }
         }
     }
 
@@ -283,6 +283,9 @@ final class ThemeStore {
     static boolean install(Context c, String id) {
         Item it = find(c, id);
         if (it == null) { state.put(id, "error: not in the store"); return false; }
+        // Downloads cut off by the car switching off (installs run one at a time).
+        File[] left = c.getCacheDir().listFiles();
+        if (left != null) for (File f : left) if (f.getName().startsWith("store-") && f.getName().endsWith(".zip")) f.delete();
         File tmpZip = new File(c.getCacheDir(), "store-" + id + ".zip");
         File root = ThemeProvider.packsDir(c);
         File stage = new File(root, ".install-" + id);
@@ -290,15 +293,17 @@ final class ThemeStore {
             state.put(id, "downloading 0%");
             final String sid = id;
             final long total = it.size;
-            byte[] zip = get(c, resolve(c, it.zip), it.size, tmpZip, new Progress() {
+            // Straight to a file, never whole in memory: a pack with videos is up to 80 MB.
+            MessageDigest sha = MessageDigest.getInstance("SHA-256");
+            long got = download(c, resolve(c, it.zip), it.size, tmpZip, sha, new Progress() {
                 @Override public void on(long done) { state.put(sid, "downloading " + (int) (100 * done / Math.max(1, total)) + "%"); }
             });
-            if (zip.length != it.size) throw new IOException("size doesn't match the store");
-            if (!hex(MessageDigest.getInstance("SHA-256").digest(zip)).equals(it.sha256)) throw new IOException("checksum doesn't match the store");
+            if (got != it.size) throw new IOException("size doesn't match the store");
+            if (!hex(sha.digest()).equals(it.sha256)) throw new IOException("checksum doesn't match the store");
             state.put(id, "installing");
             deleteTree(stage);
             if (!stage.mkdirs()) throw new IOException("can't write " + stage);
-            unpack(zip, stage);
+            unpack(tmpZip, stage);
             byte[] tj = read(new File(stage, "theme.json"));
             if (tj == null) throw new IOException("no theme.json in the pack");
             JSONObject t = new JSONObject(new String(tj, "UTF-8"));
@@ -345,8 +350,8 @@ final class ThemeStore {
     }
 
     /** Only files/theme/<allowed> entries; everything else in the zip (scripts, NEMESIS.data) is ignored. */
-    private static void unpack(byte[] zip, File stage) throws IOException {
-        ZipInputStream z = new ZipInputStream(new java.io.ByteArrayInputStream(zip));
+    private static void unpack(File zip, File stage) throws IOException {
+        ZipInputStream z = new ZipInputStream(new java.io.BufferedInputStream(new FileInputStream(zip), 65536));
         long total = 0;
         int icons = 0, fonts = 0;
         ZipEntry e;
@@ -442,8 +447,21 @@ final class ThemeStore {
         @Override public Socket createSocket(InetAddress h, int p, InetAddress l, int lp) throws IOException { return on(d.createSocket(h, p, l, lp)); }
     }
 
-    /** GET with redirects followed by hand (so every hop uses our TLS setup), capped at max bytes. */
-    static byte[] get(Context c, String url, long max, File spool, Progress prog) throws Exception {
+    /** A small file (the index, its signature, a preview), in memory. */
+    static byte[] get(Context c, String url, long max) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        fetch(c, url, max, out, null, null);
+        return out.toByteArray();
+    }
+
+    /** Into {@code to}, hashed on the way; returns its length. The caller deletes the file, also after a failure. */
+    private static long download(Context c, String url, long max, File to, MessageDigest hash, Progress prog) throws Exception {
+        OutputStream out = new FileOutputStream(to);
+        try { return fetch(c, url, max, out, hash, prog); } finally { out.close(); }
+    }
+
+    /** GET with redirects followed by hand (so every hop uses our TLS setup), capped at max bytes; returns the length. */
+    private static long fetch(Context c, String url, long max, OutputStream out, MessageDigest hash, Progress prog) throws Exception {
         for (int hop = 0; hop < 6; hop++) {
             HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
             if (h instanceof HttpsURLConnection) ((HttpsURLConnection) h).setSSLSocketFactory(ssl(c));
@@ -462,7 +480,6 @@ final class ThemeStore {
             if (code != 200) { h.disconnect(); throw new IOException("HTTP " + code + " for " + url); }
             InputStream in = h.getInputStream();
             try {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[16384];
                 long done = 0;
                 int r;
@@ -470,9 +487,10 @@ final class ThemeStore {
                     done += r;
                     if (done > max) throw new IOException("download is larger than expected");
                     out.write(buf, 0, r);
+                    if (hash != null) hash.update(buf, 0, r);
                     if (prog != null) prog.on(done);
                 }
-                return out.toByteArray();
+                return done;
             } finally { in.close(); h.disconnect(); }
         }
         throw new IOException("too many redirects");

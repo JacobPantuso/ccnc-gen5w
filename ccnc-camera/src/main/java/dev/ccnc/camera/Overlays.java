@@ -45,10 +45,16 @@ import dev.ccnc.common.Fonts;
  *                             receives it from other services: on / off as it says. Stock's own video-signal check only
  *                             stock can run (it holds the camera): camview revision 13 broadcasts a bare ERROR_SCREEN_ON
  *                             (no extras) every 200 ms while stock's error screen is set; that counts as on until
- *                             600 ms after the last one.
+ *                             600 ms after the last one. As a window (CamWindow, no camview patch) there is no
+ *                             relay: stock's own no-signal screen isn't shown by ccNC (car check).
+ *
+ * Rear-camera-only cars (rearOnly: stock's RearMode screen, camview revision 17): RCTA and the caption as stock's
+ * rear_main.xml places them, RCTA whenever not in P (stock's RearMode shows it while reversing), the caption ("warning")
+ * always but under the error screen, no door icon or zoom; and stock's static guide lines where RearMode draws them (dG():
+ * the camera draws none, isSupportDynamicGuideLine false, and Build.PRODUCT contains _gz, _eu, _cy or _cs).
  *
  * Pictures and text are the stock app's own resources, loaded from its package at run time, so they match the car
- * (body style, screen, language). Positions are stock's avm_display.xml at its density (1.5) in screen pixels.
+ * (body style, screen, language). Positions are stock's avm_display.xml / rear_main.xml at density 1.5 in screen pixels.
  * Callbacks arrive on binder threads and are handled on the main thread.
  */
 final class Overlays {
@@ -69,7 +75,7 @@ final class Overlays {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Resources sr;
     final FrameLayout layer;
-    private final ImageView door, rctaL, rctaR, zoomIn, zoomOut;
+    private final ImageView door, rctaL, rctaR, zoomIn, zoomOut, guide;
     private final TextView caption, errorText;
     private final LinearLayout error;
 
@@ -80,6 +86,7 @@ final class Overlays {
     private long relayAt;
     private int shownDoor = -1;             // the door picture set, so update() only loads a new one on change
     private boolean animating;
+    private boolean rearOnly;
 
     private Object pgs, avm, pgsListener, avmListener;
     final Rspa rspa;                        // stock's parking-assist screens, or null (no parking assist)
@@ -88,8 +95,10 @@ final class Overlays {
     Overlays(Context c, Host host) {
         this.c = c;
         this.host = host;
-        try { sr = c.createPackageContext(STOCK, 0).getResources(); } catch (Throwable t) { Log.w(TAG, "no stock camera resources: " + t); }
+        sr = Stock.resources(c);
         layer = new FrameLayout(c);
+        guide = image(140, 0, 1140, 720);   // under everything else, as in stock's rear_main.xml
+        guide.setScaleType(ImageView.ScaleType.FIT_XY);
 
         caption = new TextView(c);
         caption.setTextSize(TypedValue.COMPLEX_UNIT_PX, 33);
@@ -138,6 +147,40 @@ final class Overlays {
         error.setClickable(true);   // as stock's error screen: the picture below takes no touches
 
         rspa = Rspa.create(c, layer);
+    }
+
+    /** Stock's rear screen (RearMode) layout, for cars with only a rear camera; or back to the surround-view one. */
+    void rearOnly(boolean on) {
+        rearOnly = on;
+        move(rctaL, on ? 19 : 157, 212);
+        move(rctaR, 1111, 212);
+        caption.setLayoutParams(on ? at(115, 0, 930, 90) : at(Svm.X, 0, Svm.W, 90));
+        error.setLayoutParams(on ? at(0, 0, 1280, Svm.H) : at(Svm.X, 0, Svm.W, Svm.H));
+        String g = on ? guideLines() : null;
+        Drawable d = g != null ? drawable(g) : null;
+        guide.setImageDrawable(d);
+        guide.setVisibility(d != null ? View.VISIBLE : View.GONE);
+        if (on) Log.i(TAG, "overlays: rear screen layout, guide lines " + (d != null ? g : "by the camera / none"));
+        update();
+    }
+
+    /** The static guide-line picture stock's RearMode shows on this car (its dG()), or null. */
+    private String guideLines() {
+        try {
+            Object p = pgs != null ? pgs : Class.forName("com.hkmc.pgs.PgsManager").getConstructor(Context.class).newInstance(c.getApplicationContext());
+            if ((Boolean) p.getClass().getMethod("isSupportDynamicGuideLine").invoke(p)) return null;
+        } catch (Throwable t) {
+            return null;                    // can't tell: leave it to the camera, as on cars that draw their own
+        }
+        String prod = android.os.Build.PRODUCT;
+        for (String k : new String[] {"_gz", "_eu", "_cy", "_cs"}) if (prod != null && prod.contains(k)) return "guideline" + k;
+        return null;
+    }
+
+    private static void move(View v, int x, int y) {
+        FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) v.getLayoutParams();
+        l.leftMargin = x; l.topMargin = y;
+        v.setLayoutParams(l);
     }
 
     // ------------------------------------------------------------------ start / stop
@@ -238,6 +281,7 @@ final class Overlays {
     private void avmStatus(int viewMode, int display) {
         vm = viewMode;
         message = display;
+        if (rearOnly) { update(); return; }   // no surround-view module: its views aren't this car's
         if (rspa != null) rspa.viewMode(viewMode);
         else if (viewMode >= 25 && viewMode <= 27) { Log.w(TAG, "rspa: view " + viewMode + " without the parking-assist view: stock shows it"); host.handOver(); }
         update();
@@ -262,7 +306,7 @@ final class Overlays {
     private final Runnable snap = new Runnable() {
         @Override public void run() {
             try {
-                View d = ((android.app.Activity) c).getWindow().getDecorView();
+                View d = layer.getRootView();
                 android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(d.getWidth(), d.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
                 b.eraseColor(0xFF505A64);   // where the camera picture would be
                 d.draw(new android.graphics.Canvas(b));
@@ -308,20 +352,20 @@ final class Overlays {
         }
         error.setVisibility(err ? View.VISIBLE : View.GONE);
 
-        String cap = message == 2 ? string("camera_calibration_mode")
+        String cap = rearOnly ? string("warning") : message == 2 ? string("camera_calibration_mode")
                 : message >= 60 && message <= 63 ? string("warning") : null;
-        boolean showCap = cap != null && !err && v > 1 && (v < 25 || v > 27);
+        boolean showCap = cap != null && cap.length() > 0 && !err && (rearOnly || v > 1 && (v < 25 || v > 27));
         if (showCap) {
             caption.setText(cap);
             // split views (top view on the right): over the rear / front picture; every other view, and rear-only cars:
             // over the whole picture
             int w = v == 2 || v == 3 ? 1280 - Svm.X : Svm.W;
-            if (caption.getLayoutParams().width != w) caption.setLayoutParams(at(Svm.X, 0, w, 90));
+            if (!rearOnly && caption.getLayoutParams().width != w) caption.setLayoutParams(at(Svm.X, 0, w, 90));
         }
         caption.setVisibility(showCap ? View.VISIBLE : View.GONE);
 
         int n = (doors[0] ? 1 : 0) + (doors[1] ? 2 : 0) + (doors[2] ? 4 : 0) + (mirrorsUnfolded ? 0 : 8);
-        if (rspaMessage || v <= 1) n = 0;
+        if (rspaMessage || v <= 1 || rearOnly) n = 0;
         if (n != shownDoor) {
             shownDoor = n;
             Drawable d = n > 0 ? drawable(String.format(java.util.Locale.US, "cam_ico_door_%02d", n)) : null;
@@ -329,7 +373,7 @@ final class Overlays {
             door.setVisibility(d != null ? View.VISIBLE : View.GONE);
         }
 
-        boolean gate = v == 27 || v == 2 && !host.parked();
+        boolean gate = rearOnly ? !host.parked() : v == 27 || v == 2 && !host.parked();
         boolean rcta = gate && (rctaLeft == 1 || rctaRight == 1);
         if (rcta && !animating) { animating = true; step = 0; main.post(frame); }
         if (!rcta) {
@@ -340,8 +384,8 @@ final class Overlays {
         }
 
         boolean rspaView = v >= 25 && v <= 27;
-        if (rspa != null) rspa.reverse(!host.parked() && (v == 2 || v == 16 || v == 20));
-        if (zoomState < 0 || zoomState > 3 || v <= 1 || rspaView) hideZoom();
+        if (rspa != null) rspa.reverse(!rearOnly && !host.parked() && (v == 2 || v == 16 || v == 20));
+        if (zoomState < 0 || zoomState > 3 || v <= 1 || rspaView || rearOnly) hideZoom();
         zoomIn.setEnabled(zoomState != 1);
         zoomOut.setEnabled(zoomState != 2);
     }
@@ -372,6 +416,7 @@ final class Overlays {
     }
 
     private void showZoom() {
+        if (rearOnly) return;
         int v = vm > 0 ? vm : host.viewMode();
         if (zoomState < 0 || zoomState > 3 || v <= 1 || rspaMessage || v >= 25 && v <= 27) return;
         zoomIn.setVisibility(View.VISIBLE);

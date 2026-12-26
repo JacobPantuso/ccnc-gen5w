@@ -79,9 +79,15 @@ public final class MainActivity extends Activity {
         f.addAction(StockNavi.DEST_INFO);
         registerReceiver(stateReceiver, f);
         hub.invalidate();
+        CarPlaces.refresh(this, new Runnable() { @Override public void run() {
+            home = Places.home(MainActivity.this);
+            work = Places.work(MainActivity.this);
+            hub.invalidate();
+        } });
     }
 
     @Override protected void onPause() {
+        CarPlaces.quiet();
         try { unregisterReceiver(chargerReceiver); } catch (IllegalArgumentException ignored) {}
         try { unregisterReceiver(stateReceiver); } catch (IllegalArgumentException ignored) {}
         handler.removeCallbacksAndMessages(null);

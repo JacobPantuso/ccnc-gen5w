@@ -28,7 +28,12 @@ public final class SkinTest {
         File stock = new File(a[0]), list = new File(a[1]), t = new File(a[2]);
         t.mkdirs();
         Set<String> listed = new HashSet<String>();
-        for (Map<String, File> g : Skin.groups(list).values()) listed.addAll(g.keySet());
+        ZipFile gen = new ZipFile(stock);
+        boolean night = Skin.night(gen);
+        gen.close();
+        System.out.println("     " + (night ? "day and night sets" : "one (older) set"));
+        for (Map.Entry<String, LinkedHashMap<String, File>> g : Skin.groups(list).entrySet())
+            if (g.getKey().endsWith(Skin.OLDER) != night) listed.addAll(g.getValue().keySet());
 
         File out = new File(t, "out.apk"), out2 = new File(t, "out2.apk");
         ok(Skin.run(list, "black", stock, out) == 0, "art + black paint: exit 0");
@@ -64,7 +69,7 @@ public final class SkinTest {
         }
         ok(bad == 0, "only listed art and car renders changed, each the stock kind and size (" + art + " art, " + painted + " painted)");
         ok(art == listed.size(), "every listed image went in (" + art + " of " + listed.size() + ")");
-        ok(painted >= 40, "car renders painted (" + painted + ")");
+        ok(painted >= (night ? 40 : 30), "car renders painted (" + painted + ")");
         ok(prot == 0, "no warning, state, status or parking-assist image changed");
         ok(unaligned(stock) == 0 && unaligned(out) == 0, "every stored entry 4-byte aligned, as stock");
         for (String n : new String[]{"AndroidManifest.xml", "resources.arsc", "META-INF/MANIFEST.MF", "META-INF/CERT.RSA", "META-INF/CERT.SF"}) {
