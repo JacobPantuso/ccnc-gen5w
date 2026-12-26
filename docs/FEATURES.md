@@ -25,6 +25,10 @@ crossed-out eye: tap one to show it again. The edit-mode toolbar also has **Hide
 get a card too. Stock apps that a ccNC app replaces (Phone, Radio, Climate, EV and so on) are hidden while the ccNC
 version is installed; they're with the hidden apps at the end, so you can show them again.
 
+**Setup > Theme / Screen Layout > Card Style** switches the cards on Home and in Setup between Hyundai's rounded ones and
+Kia's: cut corners, soft pastel art and white line icons. A theme with its own card pictures, card colour or icons
+keeps them in either style.
+
 The bottom bar has back, home and a now-playing strip on every ccNC screen.
 
 ## Climate

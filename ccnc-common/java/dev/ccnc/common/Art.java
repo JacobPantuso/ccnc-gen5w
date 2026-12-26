@@ -32,6 +32,9 @@ public final class Art {
         return name == null || Palette.ICONS == null ? null : load(c, Palette.ICONS + "/" + name + ".png");
     }
 
+    /** An icon out of one brand's set, whatever the car and the theme (CardStyle). */
+    static Bitmap of(Context c, String brand, String name) { return load(c, "ccnc/" + brand + "/icons/" + name + ".png"); }
+
     /** Climate screen artwork by short name ("front", "driver_seat", "air_top_on"...); null if absent. */
     public static Bitmap climate(Context c, String name) {
         return load(c, "ccnc/climate/" + name + ".png");

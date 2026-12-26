@@ -35,6 +35,8 @@ final class AppRepo {
         Entry stackBack;
         /** ccNC artwork icon; drawn in preference to {@link #appIcon} and the line icon. */
         android.graphics.Bitmap art;
+        /** {@link #art}'s icon name, for the Kia card style's line icon (CardStyle.icon); null when art is null. */
+        String artName;
         String subtitle;
         /** When set, the card sends this broadcast instead of starting {@link #component}. */
         Intent broadcast;
@@ -48,6 +50,12 @@ final class AppRepo {
             this.label = dev.ccnc.common.Lang.t(label);   // shown only; keys are the component names
             this.kind = kind;
             this.appIcon = appIcon;
+        }
+
+        /** ccNC's icon {@code name} (null: none). */
+        void icon(Context c, String name) {
+            artName = name;
+            art = dev.ccnc.common.Art.icon(c, name);
         }
 
         /** Shows the Experimental chip. */
@@ -88,7 +96,7 @@ final class AppRepo {
                     : r[0].equals("com.daudio.app.phoneprojection") ? ComponentName.unflattenFromString(Curated.PROJECTION_SETTINGS)
                     : new ComponentName(r[0], r[0] + ".Main");
             Entry e = new Entry(cn, r[1], classify(r[0], "", r[1]), null);
-            e.art = dev.ccnc.common.Art.icon(ctx, e.kind == Icons.Kind.PROJECTION ? "pp" : Curated.iconFor(e.kind));
+            e.icon(ctx, e.kind == Icons.Kind.PROJECTION ? "pp" : Curated.iconFor(e.kind));
             e.subtitle = r[2].replace("\\n", "\n");
             out.add(e);
         }
@@ -141,7 +149,7 @@ final class AppRepo {
             // ccNC's themed icon where it has one (a curated card, a mod icon or the kind's icon). Otherwise the app's own
             // icon from its APK, as the app ships it; ccNC's generic icon only for an app that has no icon of its own.
             boolean own = art == null && kind == Icons.Kind.APP && icon != null && (card != null || ri.getIconResource() != 0);
-            e.art = own ? null : dev.ccnc.common.Art.icon(ctx, art != null ? art : kind == Icons.Kind.PROJECTION ? null : "themelayout");
+            e.icon(ctx, own ? null : art != null ? art : kind == Icons.Kind.PROJECTION ? null : "themelayout");
             if (kind == Icons.Kind.SETTINGS && Build.TIME > 0 && pkg.equals("com.android.settings")) {
                 e.subtitle = "Updated " + new SimpleDateFormat("MM-dd-yyyy", Locale.US).format(new Date(Build.TIME));
             }
@@ -215,8 +223,7 @@ final class AppRepo {
             // follows the theme (Curated.MOD_ICONS); null if missing keeps their own.
             String mod = Curated.MOD_ICONS.get(key);
             // no icon of its own: ccNC's generic one, not Android's default
-            e.art = mod != null ? dev.ccnc.common.Art.icon(ctx, mod)
-                    : ai.getIconResource() == 0 ? dev.ccnc.common.Art.icon(ctx, "themelayout") : null;
+            e.icon(ctx, mod != null ? mod : ai.getIconResource() == 0 ? "themelayout" : null);
             out.add(e);
             have.add(cn.getPackageName());
         }
@@ -231,7 +238,7 @@ final class AppRepo {
                 || hidden.contains(PROJECTION_KEYS[0]) && hidden.contains(PROJECTION_KEYS[1]))) return;
         Entry e = new Entry(cn, "Phone Projection", Icons.Kind.PROJECTION,
                 Projection.logo(ctx, Curated.PROJECTION_SETTINGS));
-        e.art = dev.ccnc.common.Art.icon(ctx, "pp");
+        e.icon(ctx, "pp");
         e.subtitle = "Not Connected";
         out.add(e);
     }
@@ -255,7 +262,7 @@ final class AppRepo {
         ComponentName cn = ComponentName.unflattenFromString(Curated.WEATHER_KEY);
         if (!withHidden && hidden.contains(Curated.WEATHER_KEY)) return;
         Entry e = new Entry(cn, "Weather", Icons.Kind.WEATHER, null);
-        e.art = dev.ccnc.common.Art.icon(ctx, "weather");
+        e.icon(ctx, "weather");
         e.broadcast = new Intent(Curated.WEATHER_SHORTCUT);
         out.add(e);
     }
