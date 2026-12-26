@@ -13,6 +13,19 @@ Only the earlier Creta Electric India SU2IEV 260902 fork has run on a car.
 The package retains its original ID for upgrades. Feature switches live
 under General → ccNC System Changes.
 
+## HMG package on the v2.1.2 source tree
+
+The HMG build packages 14 apps. The [mod manifest](mod/mod.json.in)
+declares optional runtime hooks and a root service. Its [settings changes](mod/patches.json)
+register the Home notification listener and disable split screen for the
+default and two driver profiles. The mod has no file changes under `/system`.
+The standalone build retains LivePatch.
+
+The Charge and Dog Mode apps in the shared tree are outside this package.
+Ignition-off power, climate ownership and shutdown recovery need separate
+vehicle support. The [release branch sync](https://github.com/JacobPantuso/ccnc-gen5w/pull/51)
+retains its own 12-app package.
+
 ## Scope
 
 - The same launcher, Setup, profile, climate, media, phone, EV, PHEV,
@@ -40,7 +53,7 @@ A development fork ran on one car with an earlier version of these
 changes. This upstream SDK variant still needs an on-car test. The test
 firmware, keys, fonts, artwork and build outputs are private inputs.
 
-## The five system changes, as hooks (`creta/mod/src/dev/ccnc/hmgapi/CcncHooks.java`)
+## Runtime hooks (`creta/mod/src/dev/ccnc/hmgapi/CcncHooks.java`)
 
 Every hook: optional point (`"optional": true`: missing on a car = that change stays stock); switched in ccNC Setup >
 General > ccNC System Changes (`Settings.Global ccnc_change_<step>`, "0" = off, read each time the hook acts, unreadable
@@ -52,7 +65,17 @@ General > ccNC System Changes (`Settings.Global ccnc_change_<step>`, "0" = off, 
 | sideosd | RightScreenHome | `rightscreen.SplitScreenService.canShowSsOsd` (replace) | Answers false (all its variants and the binder stub end there), as the NEMESIS step did |
 | welcome | com.mobis.welcome | `framework.VideoView.setVideoUri` (change) | `android.resource://com.mobis.welcome/<welcome_hyundai*>` becomes `/data/ccnc/video/welcome_hyundai.mp4` (setup.sh copies it, 644 in a 755 root folder); goodbye and other videos stay stock |
 | consent | SystemUI | `systemui.ConsentScreen.init` / `confirm` (observe), `framework.WindowManagerImpl.addView` (change); called/read: `ConsentScreen.canClose`, `ConsentScreen.container` | The start-up profile chooser inside the stock window (below) |
+| callpopup | com.hkmc.bluetooth | `framework.WindowManagerImpl.addView` (change) | For a recognized incoming-call dialog with the expected controls, verified Home and overlay permission, request the phone window layer so ccNC can appear above it. The factory handlers remain attached. |
 | usbfiles | USB Music | `usbmusic.AlertPopupView.show` (replace); read: `.type`, `.dismissListener` | For PopupType NOT_SUPPORTED_FILE only: the popup's own close step (onDismiss) without the popup, as the NEMESIS step did; ccNC Home's UsbWatch shows its message |
+
+### Checking incoming calls
+
+Run `bash creta/test/hooks-test.sh` for the selection and fallback checks.
+The layout check on Creta Electric India 260902 matched 12 incoming-call
+layouts. Actual window order still needs a parked test. Use an ordinary
+Bluetooth call to check caller privacy, answer, hold and reject. Disable
+Incoming Calls and repeat to check the stock UI. No comparative latency
+measurement with NEMESIS is available.
 
 ### Start-up profile chooser (camera-safe design)
 
