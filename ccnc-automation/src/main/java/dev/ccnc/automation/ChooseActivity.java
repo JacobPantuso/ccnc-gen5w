@@ -106,7 +106,7 @@ public final class ChooseActivity extends Activity {
         gridScroll.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
             @Override public void onGlobalLayout() {
                 int h = (gridScroll.getHeight() - GAP) / 2;
-                if (h > 0 && h != cardH) { cardH = h; fillGrid(); }
+                if (h > 0 && h != cardH) { cardH = h; showGroup(); fillGrid(); }
             }
         });
         setContentView(root);
@@ -114,6 +114,14 @@ public final class ChooseActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putInt("group", group); }
+
+    /** Scrolls the group list to the chosen group (apps' groups come last, below what fits). */
+    private void showGroup() {
+        int at = 0;
+        for (int g = 0; g < group; g++) if (count(g) > 0) at++;
+        View tab = side.getChildAt(at);
+        if (tab != null && tab.getBottom() > sideScroll.getHeight()) sideScroll.scrollTo(0, side.getHeight() - sideScroll.getHeight());
+    }
 
     private int first() {
         for (int g = 0; g < groups.length; g++) if (count(g) > 0) return g;

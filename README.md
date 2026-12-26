@@ -90,6 +90,7 @@ Install while parked. Don't use the screen while driving. Use at your own risk.
 | [Developer menu](docs/DEVELOPER-MENU.md) | Status, CPU, compatibility and on-car checks |
 | [Building](BUILDING.md) | Building the apps and the package from source |
 | [Building apps for ccNC](docs/DEVELOPING-APPS.md) | Writing your own app in the ccNC style, with menus and user themes |
+| [Adding your app to ccNC](docs/EXTENSIONS.md) | Giving any app widgets on Home and in Quick Control, and actions in Automation |
 | [ccnc-themes](https://github.com/JacobPantuso/ccnc-themes) | The theme catalog and how to make your own |
 
 ## License

@@ -63,6 +63,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     /** The welcome page's cards not on the app pages: offered by Add Widget in edit mode, not among the hidden apps. */
     private List<AppRepo.Entry> hiddenWidgets = new ArrayList<AppRepo.Entry>();
     private dev.ccnc.common.Popup widgetPopup;   // Add Widget's list, closed with edit mode and Home
+    private CardChooser cardChooser;   // closed when Home is left: its widgets are read while it's open
     private boolean resumed;
 
     // Edit/drag state.
@@ -102,6 +103,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
      */
     private final BroadcastReceiver packages = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
+            if (i.getData() != null && !i.getBooleanExtra(Intent.EXTRA_REPLACING, false) || Intent.ACTION_PACKAGE_ADDED.equals(i.getAction())) refreshExt(false);
             if (!shown) { reloadOnShow = true; return; }
             handler.removeCallbacks(reloadSoon);
             handler.postDelayed(reloadSoon, 500);
@@ -325,6 +327,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             @Override public void onValet(Valet.Mode m) { showValet(m); }
         });
         valet.start();
+        dev.ccnc.common.StartupHold.run("extList", new Runnable() { @Override public void run() { refreshExt(false); } });
         dev.ccnc.common.StartupHold.run("phone", new Runnable() { @Override public void run() { phone.start(); } });
         handleExtras(getIntent());
     }
@@ -425,6 +428,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         handler.removeCallbacks(dayNightTick);
         if (nowPlaying != null) nowPlaying.stop();
         resumed = false;
+        if (cardChooser != null) { cardChooser.dismiss(); cardChooser = null; }
+        showExt();
         intro.pause();
         if (clockOn) { clockOn = false; try { unregisterReceiver(clock); } catch (IllegalArgumentException ignored) { } }
     }
@@ -615,6 +620,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 else welcome.setApp(i, null, null, "Not Installed");
             }
         }
+        showExt();
         for (AppRepo.Entry e : entries)
             if ("ev".equals(e.widget) || "trip".equals(e.widget) || "week".equals(e.widget) || "dynamic".equals(e.widget)) ev = true;
         evHandler.removeCallbacks(evTick);
@@ -622,6 +628,42 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             evHandler.removeCallbacks(evTick);
             if (resumed) evHandler.post(evTick);
         } });
+    }
+
+    /** Other apps' widgets are read while Home is in front: the welcome cards' and the app pages'. */
+    private void showExt() {
+        List<String> keys = new ArrayList<String>();
+        if (resumed) {
+            if (landing) for (String k : welcome.slots) keys.add(k);
+            for (AppRepo.Entry e : entries) if (e.widget != null) keys.add(e.widget);
+        }
+        final List<String> show = keys;
+        dev.ccnc.common.StartupHold.run("ext", new Runnable() { @Override public void run() {
+            ExtWidgets.get(HomeActivity.this).show("home", resumed ? show : new ArrayList<String>(), redrawExt);
+        } });
+    }
+
+    private final Runnable redrawExt = new Runnable() { @Override public void run() {
+        welcome.invalidate();
+        if (welcome.onData != null) welcome.onData.run();
+    } };
+
+    /** Asks other apps for their widgets ({@code all}: also those asked before); Home follows when the list changed. */
+    private void refreshExt(boolean all) {
+        final String before = extKeys();
+        dev.ccnc.common.Extensions.refresh(this, all, new Runnable() { @Override public void run() {
+            if (isFinishing()) return;
+            ExtWidgets.get(HomeActivity.this).recheck();
+            if (before.equals(extKeys())) return;
+            if (dragging || !shown) reloadOnShow = true; else reload();
+        } });
+    }
+
+    private String extKeys() {
+        StringBuilder b = new StringBuilder();
+        for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(this, dev.ccnc.common.Extensions.T_WIDGET))
+            if (x.home) b.append(x.key()).append('=').append(x.label).append('\n');
+        return b.toString();
     }
 
     private AppRepo.Entry entryFor(String key) {
@@ -687,6 +729,13 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     @Override public void onSlotTapped(int slot, String kind) {
         if (kind.equals("weather")) onWeatherTapped();
+        else if (kind.startsWith("ext/")) {
+            ExtWidgets x = ExtWidgets.get(this);
+            if (x.takesTap(kind)) x.tap(kind, null);
+            else if (!dev.ccnc.common.Extensions.installed(this, kind))
+                dev.ccnc.common.Notice.warn(this, "That app isn't installed. Long-press the card to choose another.");
+            else ExtWidgets.open(this, kind);
+        }
         else if (kind.equals("ev") || kind.equals("trip") || kind.equals("week")) {
             // A PHEV (its firmware has the stock PHEV app) gets ccNC Plug-in Hybrid; other cars ccNC EV.
             Intent i = null;
@@ -716,7 +765,10 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         cards.add(new String[]{"ev", dev.ccnc.common.Lang.t("EV Battery")});
         cards.add(new String[]{"trip", dev.ccnc.common.Lang.t("Trip")});
         if (demo || repo.isEv()) cards.add(new String[]{"week", dev.ccnc.common.Lang.t("Weekly Trips")});
-        new CardChooser(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"), welcome, slot,
+        for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(this, dev.ccnc.common.Extensions.T_WIDGET))
+            if (x.home) cards.add(new String[]{x.key(), x.label});
+        if (cardChooser != null) cardChooser.dismiss();
+        cardChooser = new CardChooser(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"), welcome, slot,
                 cards.toArray(new String[0][]), repo.load(false), welcome.slots[slot], new CardChooser.Pick() {
                     @Override public void onPick(String key) {
                         welcome.slots[slot] = key;
@@ -724,7 +776,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                         refreshSlots();
                         welcome.invalidate();
                     }
-                }).show();
+                });
+        cardChooser.show();
     }
 
     private void onWeatherTapped() {
@@ -840,6 +893,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         indicator.setCount(pages);
         updateTray();
         topBar.setClockAlpha(landing && pager.page() == 0 ? 0f : 1f);
+        showExt();   // at the first start the welcome page is known only now, after onResume
         if (dragKey != null) {
             // Rebuilt under a held card (an app was installed, the screen width changed): pick the new view up.
             dragCard = cardByKey.get(dragKey);
@@ -1210,6 +1264,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         editChrome.setVisibility(View.VISIBLE);
         applyHiddenCards();
         maybeShowEditGuide();
+        if (!demo) refreshExt(true);
     }
 
     private void exitEditMode() {

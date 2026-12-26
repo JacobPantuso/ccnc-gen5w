@@ -10,6 +10,9 @@ You don't start from nothing. Every ccNC app is built on **`ccnc-common`**, a sm
 each app, and it has a **menu kit** (`dev.ccnc.common.menu`) for Setup-style screens. **`ccnc-template`** is a
 working starter app that uses both.
 
+To add widgets or Automation actions from any app, ccNC-styled or not, see
+[Linking your app into ccNC](#linking-your-app-into-ccnc).
+
 - [Quick start](#quick-start)
 - [The screen](#the-screen)
 - [App skeleton](#app-skeleton)
@@ -17,6 +20,7 @@ working starter app that uses both.
 - [Free-form screens](#free-form-screens)
 - [Style reference](#style-reference)
 - [Making user themes apply](#making-user-themes-apply)
+- [Linking your app into ccNC](#linking-your-app-into-ccnc)
 - [Writing UI text](#writing-ui-text)
 - [Car rules](#car-rules)
 - [Testing checklist](#testing-checklist)
@@ -339,6 +343,32 @@ reading ccNC Home's provider:
 
 The built-in themes' colours are in `ccnc-common/java/dev/ccnc/common/Themes.java`; the `theme.json` format is
 described in `ThemePacks.java` and in the [ccnc-themes](https://github.com/JacobPantuso/ccnc-themes) repository.
+
+---
+
+## Linking your app into ccNC
+
+From ccNC 2.1.2.1, any app can add widgets to ccNC Home and Quick Control, and actions, conditions and triggers to
+Automation. It doesn't need `ccnc-common` or the ccNC style.
+
+1. **Copy one file**, [`CcncExtension.java`](../ccnc-sdk/sdk/dev/ccnc/sdk/CcncExtension.java), into your app, in the
+   package `dev.ccnc.sdk`.
+2. **Extend it.** List what you offer in `onList`, then answer `onWidget`, `onTap`, `onAction` and `onCondition` for the
+   parts you use.
+3. **Declare it** in your manifest. The authority must be your package name followed by `.ccnc`:
+
+   ```xml
+   <provider android:name=".MyExtension" android:authorities="dev.example.myapp.ccnc" android:exported="true">
+       <intent-filter><action android:name="dev.ccnc.action.EXTENSION" /></intent-filter>
+   </provider>
+   ```
+
+4. **Tell ccNC when something changes**, from a background thread: `CcncExtension.widgetChanged(context, id)` for a
+   widget, `CcncExtension.fire(context, id)` for a trigger.
+5. **Install it.** Your items appear in the Home and Quick Control widget choosers and in Automation, for the driver to add.
+
+[Adding your app to ccNC](EXTENSIONS.md) has the code for each step, the limits, the safety rules, how to do it without
+the Java file, and how to test. [`ccnc-sdk`](../ccnc-sdk) is a complete sample app.
 
 ---
 

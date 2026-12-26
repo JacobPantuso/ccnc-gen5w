@@ -25,6 +25,8 @@ import java.util.Locale;
  *                                sensor or else the weather, SENSOR, WEATHER
  *   place                        a = 1 arrive, 0 leave; b = 0 home, 1 work, 2 a spot (lat, lon, label)
  *   time                         a = minute of day; b = weekdays (bit 0 Sunday .. bit 6 Saturday)
+ *   ext                          another app says its event happened: key = "ext/package/id" (dev.ccnc.common.Extensions),
+ *                                label: its name
  * Every trigger can wait {@code delay} minutes before the steps start ("N minutes after").
  *
  * Steps (type: a, s):
@@ -34,9 +36,11 @@ import java.util.Locale;
  *   source (a = car mode, or SCREEN_CARPLAY / SCREEN_AA / USB_APP), play (a = 1 play, 0 pause), volume (a = 0..45),
  *   app (s = package, t = its name), notice (s = text), wait (a = seconds),
  *   set (a car setting through ccNC Settings: s = its id, a = the value, t = its name, a line break, the value's name),
+ *   ext (another app's action: s = its key, a = the value, t = as "set"),
  *   window (a = Windows.UP / QUARTER / HALF / DOWN, s = driver / passenger / both: the front windows),
  *   if (s = the condition, "!" in front for its opposite; above / below: a = tenths of C outside, t = as "outside"'s label;
- *   time: a = between(from, to); days: a = weekdays as "time"'s b; range_above / _below: a in the car's unit).
+ *   time: a = between(from, to); days: a = weekdays as "time"'s b; range_above / _below: a in the car's unit;
+ *   another app's condition: its key, t = what it's called, a line break, its opposite).
  */
 final class Model {
     private Model() {}
@@ -60,17 +64,18 @@ final class Model {
         String type = "car_on";
         int a = 1, b;
         double lat = Double.NaN, lon = Double.NaN;
-        String label = "";
+        String label = "", key = "";
         int delay;
 
         Trigger copy() {
             Trigger t = new Trigger();
-            t.type = type; t.a = a; t.b = b; t.lat = lat; t.lon = lon; t.label = label; t.delay = delay;
+            t.type = type; t.a = a; t.b = b; t.lat = lat; t.lon = lon; t.label = label; t.key = key; t.delay = delay;
             return t;
         }
 
         JSONObject json() throws JSONException {
             JSONObject o = new JSONObject().put("type", type).put("a", a).put("b", b).put("delay", delay).put("label", label);
+            if (!key.isEmpty()) o.put("key", key);
             if (!Double.isNaN(lat)) o.put("lat", lat).put("lon", lon);
             return o;
         }
@@ -81,6 +86,7 @@ final class Model {
             t.type = o.optString("type", "car_on"); t.a = o.optInt("a", 1); t.b = o.optInt("b", 0);
             t.delay = Math.max(0, Math.min(MAX_DELAY, o.optInt("delay", 0)));
             t.label = o.optString("label", "");
+            t.key = o.optString("key", "");
             t.lat = o.has("lat") ? o.optDouble("lat", Double.NaN) : Double.NaN;
             t.lon = o.has("lon") ? o.optDouble("lon", Double.NaN) : Double.NaN;
             return t;

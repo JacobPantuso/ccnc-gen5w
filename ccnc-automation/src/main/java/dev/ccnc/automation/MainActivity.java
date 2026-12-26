@@ -55,6 +55,7 @@ public final class MainActivity extends Activity {
         App.init(this);
         Themes.apply(this);
         Runner.start(this);
+        dev.ccnc.common.Extensions.refresh(this, true, null);   // so a new app's triggers and steps are there when a routine is edited
         FrameLayout root = new FrameLayout(this);
         root.addView(new Bg(this), new FrameLayout.LayoutParams(-1, -1));
         LinearLayout col = new LinearLayout(this);

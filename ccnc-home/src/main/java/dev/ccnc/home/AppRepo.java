@@ -40,7 +40,7 @@ final class AppRepo {
         Intent broadcast;
         /** A hidden app, shown greyed with a crossed-out eye after the other apps in edit mode; a tap shows it again. */
         boolean hiddenApp;
-        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week"); null for an app. */
+        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week", or another app's widget by its key); null for an app. */
         String widget;
 
         Entry(ComponentName component, String label, Icons.Kind kind, Drawable appIcon) {
@@ -275,6 +275,15 @@ final class AppRepo {
             if (!withHidden && hidden.contains(key)) continue;
             Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + k[0]), k[1], Icons.Kind.APP, null);
             e.widget = k[0];
+            out.add(e);
+        }
+        // other apps' widgets: hidden until added, too
+        Set<String> shown = prefs().getStringSet("shown", Collections.<String>emptySet());
+        for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(ctx, dev.ccnc.common.Extensions.T_WIDGET)) {
+            String key = cardKey(x.key());
+            if (!x.home || !withHidden && (hidden.contains(key) || !shown.contains(key)) || !installed(x.pkg)) continue;
+            Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + x.key()), x.label, Icons.Kind.APP, null);
+            e.widget = x.key();
             out.add(e);
         }
     }

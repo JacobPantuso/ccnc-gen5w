@@ -58,12 +58,14 @@ final class Text {
     /** Whether the page's entry {@code x} is this trigger. */
     static boolean is(Object[] x, Model.Trigger t) {
         if (!x[1].equals(t.type)) return false;
+        if (t.type.equals("ext")) return x[5].equals(t.key);
         for (String y : ANY_A) if (y.equals(t.type)) return true;
         return (Integer) x[2] == t.a;
     }
 
     /** The trigger's name on the page ("Battery Reaches"), without its value. */
     static String triggerName(Model.Trigger t) {
+        if (t.type.equals("ext")) return t.label;
         for (Object[] x : TRIGGERS) if (is(x, t)) return (String) x[3];
         return t.type;
     }
@@ -123,6 +125,7 @@ final class Text {
     }
 
     static String icon(Model.Trigger t) {
+        if (t.type.equals("ext")) return APP_ICON;
         if (t.type.equals("place")) return t.b == 0 ? "navi_home" : t.b == 1 ? "navi_office" : "navi_poi";
         for (Object[] x : TRIGGERS) if (is(x, t)) return (String) x[4];
         return "setup";
@@ -160,6 +163,8 @@ final class Text {
     /** Per group: the page ccNC Settings files a car setting under (AutoSettings), "" for none. */
     static final String[] GROUP_KEYS = {"climate", "seats", "sound", "display", "hud", "lights", "vehicle", "ev", "", ""};
     static final int BATTERY = 7;
+    /** Other apps' triggers, steps and conditions. */
+    static final String APP_ICON = "general";
 
     /** Per group: type, a, s, label (a and s are the defaults the step starts with). */
     static final Object[][][] STEPS = {
@@ -260,7 +265,7 @@ final class Text {
         if (y.equals("seat_heat") || y.equals("seat_vent"))
             return (y.equals("seat_heat") ? "Seat Heat" : "Seat Ventilation") + " · " + sideName(x.s) + " · " + LEVELS[Math.max(0, Math.min(3, x.a))];
         if (y.equals("wheel")) return "Steering Wheel Heat " + onOff(x.a);
-        if (y.equals("set")) {
+        if (y.equals("set") || y.equals("ext")) {
             String v = CarSettings.value(x);
             return CarSettings.label(x) + (v.isEmpty() ? "" : " · " + v);
         }
@@ -294,7 +299,7 @@ final class Text {
             if (c == Windows.DOWN) return "Open " + which;
             return "Open " + (c == Windows.QUARTER ? "a Little" : "Halfway") + " · " + which;
         }
-        if (y.equals("set")) {
+        if (y.equals("set") || y.equals("ext")) {
             String l = CarSettings.label(x), v = CarSettings.value(x);
             return v.isEmpty() ? l : l.length() + v.length() < 22 ? l + " " + v : v + " · " + l;
         }
@@ -338,6 +343,7 @@ final class Text {
         if (k.equals("carplay")) return not ? "If CarPlay Isn't Connected" : "If CarPlay Is Connected";
         if (k.equals("aa")) return not ? "If Android Auto Isn't Connected" : "If Android Auto Is Connected";
         if (k.equals("call")) return not ? "If Not on a Call" : "If on a Call";
+        if (k.startsWith("ext/")) return "If " + (not ? CarSettings.value(x) : CarSettings.label(x));
         return "If";
     }
 
@@ -384,6 +390,7 @@ final class Text {
         if (y.equals("source") || y.equals("play")) return "media";
         if (y.equals("volume")) return "sound";
         if (y.equals("app")) return "general";
+        if (y.equals("ext")) return APP_ICON;
         if (y.equals("notice")) return "notifications";
         if (y.equals("wait")) return "calendar";
         if (y.equals("if")) {
@@ -398,6 +405,7 @@ final class Text {
             if (k.equals("carplay")) return "carplay";
             if (k.equals("aa")) return "aa";
             if (k.equals("call")) return "phone";
+            if (k.startsWith("ext/")) return APP_ICON;
             return "weather";
         }
         if (y.equals("else") || y.equals("end")) return null;

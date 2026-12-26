@@ -17,6 +17,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import dev.ccnc.common.CarMedia;
+import dev.ccnc.common.Extensions;
 import dev.ccnc.common.Notice;
 
 /**
@@ -30,6 +31,7 @@ import dev.ccnc.common.Notice;
  *  - media: dev.ccnc.common.CarMedia (the mode manager's launch, CarPlay's and Bluetooth's own play / pause), as
  *    ccNC Media and Voice. Volume: MicomAudioManager.setVolume on the source's channel (getCurrentStreamType), as
  *    ccNC Home's volume popup reads it and Voice sets its own.
+ *  - another app's action: that app does it (dev.ccnc.common.Extensions); its reason for a failure is only logged.
  *  - an app: only in P (other apps may not be usable while driving), except CarPlay and Android Auto.
  * Never anything about keys, secure storage or the TEE. Runs on the routine's own thread; each step returns whether
  * it worked and a short reason when not.
@@ -83,6 +85,7 @@ final class Actions {
             if (y.equals("wheel")) return command(c, "dev.ccnc.climate", "wheel.heat", on(s.a), null, Float.NaN, 0);
             if (y.equals("battery")) return command(c, "dev.ccnc.settings", s.a != 0 ? "ev.condition_on" : "ev.condition_off", null, null, Float.NaN, 0);
             if (y.equals("set")) return set(c, s);
+            if (y.equals("ext")) return ext(c, s);
             if (y.equals("window")) return window(c, s);
             if (y.equals("source")) return source(c, s.a);
             if (y.equals("play")) return play(c, s.a != 0);
@@ -126,6 +129,12 @@ final class Actions {
             java.util.Calendar now = java.util.Calendar.getInstance();
             if (k.equals("time")) return Model.within(a, now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE));
             return (a & 0x7f) == 0 || (a & (1 << (now.get(java.util.Calendar.DAY_OF_WEEK) - 1))) != 0;
+        }
+        String[] ext = Extensions.parse(k);
+        if (ext != null) {
+            Bundle b = Extensions.call(c, ext[0], Extensions.CHECK, ext[1], null, EXT_CHECK_MS);
+            Object v = b == null ? null : b.get("state");
+            return v instanceof Boolean ? (Boolean) v : null;
         }
         if (k.equals("navi")) return Runner.navigating;
         if (k.equals("wifi")) { int v = Runner.wifiNow(c); return v < 0 ? null : v == 1; }
@@ -235,6 +244,19 @@ final class Actions {
             return new Result(false, why.equals("missing") ? "This car doesn't have that setting." : why.equals("car_off") ? "The car must be on."
                     : why.equals("silent") ? "The car didn't answer." : "The car didn't accept it.");
         }
+    }
+
+    private static final long EXT_CHECK_MS = 8000, EXT_RUN_MS = 15000;
+
+    /** Another app's action. Not asked again when it doesn't answer: it may have done it. */
+    private static Result ext(Context c, Model.Step s) {
+        String[] k = Extensions.parse(s.s);
+        if (k == null || !Extensions.installed(c, s.s)) return new Result(false, "That app isn't installed.");
+        Bundle x = new Bundle();
+        x.putInt("value", s.a);
+        Bundle b = Extensions.call(c, k[0], Extensions.RUN, k[1], x, EXT_RUN_MS);
+        if (b == null) return new Result(false, "The app didn't answer.");
+        return b.getBoolean("ok") ? new Result(true, null) : new Result(false, b.getString("why")).quiet();
     }
 
     /** Front windows: sent as is; the car decides (it may not move them with the car off). */

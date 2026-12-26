@@ -39,11 +39,13 @@ import dev.ccnc.common.WeatherFeed;
  * Broadcast triggers: Bluetooth (ACL), Valet Mode (VALET_ON / OFF), the car's position (stock navigation's
  * NAVI_GPS_CHANGED), the car's weather (weather_update). Times are checked once a minute.
  *
+ * Other apps' events come through EventProvider.
+ *
  * Conditions (only in P, only by day / night) are checked when the steps are about to start, after any delay.
  */
 public final class Runner extends Service {
     static final String RELOAD = "dev.ccnc.automation.RELOAD", RUN = "dev.ccnc.automation.RUN", DEMO = "dev.ccnc.automation.DEMO",
-            EVENT = "dev.ccnc.automation.EVENT";
+            EVENT = "dev.ccnc.automation.EVENT", EXT = "dev.ccnc.automation.EXT";
     static final String VALET_ON = "com.hkmc.intent.action.VALET_ON", VALET_OFF = "com.hkmc.intent.action.VALET_OFF";
     static final String POWER_ON = "com.hkmc.intent.action.SYSTEM_POWERON", ACC = "com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED";
     static final String CONSENT_DONE = "com.mobis.intent.action.HIDE_CONSENT_SCREEN";
@@ -63,6 +65,8 @@ public final class Runner extends Service {
     static void changed(Context c) { send(c, new Intent(c, Runner.class).setAction(RELOAD)); }
     static void runNow(Context c, long id) { send(c, new Intent(c, Runner.class).setAction(RUN).putExtra("id", id)); }
     static void demo(Context c, String type, int a) { send(c, new Intent(c, Runner.class).setAction(DEMO).putExtra("type", type).putExtra("a", a)); }
+
+    static void ext(Context c, String key) { send(c, new Intent(c, Runner.class).setAction(EXT).putExtra("key", key)); }
 
     private static void send(Context c, Intent i) {
         try { c.getApplicationContext().startService(i); } catch (Throwable t) { Log.w(Store.TAG, "runner", t); }
@@ -179,6 +183,7 @@ public final class Runner extends Service {
             return;
         }
         if (a.equals(DEMO)) { demo(i.getStringExtra("type"), i.getIntExtra("a", 0)); return; }
+        if (a.equals(EXT)) { ext(i.getStringExtra("key")); return; }
         if (a.equals(EVENT)) event(i.getStringExtra("event"), i.getBundleExtra("extras"));
     }
 
@@ -216,7 +221,7 @@ public final class Runner extends Service {
     /** What a routine waits for: a change drops its place state and a delayed run of the old trigger. */
     private static String whenKey(Model.Routine r) {
         Model.Trigger w = r.when;
-        return w.type + "/" + w.a + "/" + w.b + "/" + w.lat + "/" + w.lon + "/" + w.delay + "/" + w.label;
+        return w.type + "/" + w.a + "/" + w.b + "/" + w.lat + "/" + w.lon + "/" + w.delay + "/" + w.label + "/" + w.key;
     }
 
     private void profileChosen() {
@@ -633,6 +638,14 @@ public final class Runner extends Service {
         Log.i(Store.TAG, "trigger source " + mode);
         for (Model.Routine r : new ArrayList<Model.Routine>(routines))
             if (r.on && r.when.type.equals("source") && r.when.a == mode) trigger(r);
+    }
+
+    /** Another app's event ({@link EventProvider} has checked who sent it). */
+    private void ext(String key) {
+        if (key == null) return;
+        Log.i(Store.TAG, "trigger " + key);
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines))
+            if (r.on && r.when.type.equals("ext") && key.equals(r.when.key)) trigger(r);
     }
 
     /** A phone connected or disconnected; a routine can name the phone (its Bluetooth name). */

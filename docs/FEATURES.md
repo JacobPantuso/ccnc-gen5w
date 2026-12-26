@@ -104,6 +104,9 @@ seats, windows and media, a routine can change car settings such as HUD and scre
 volumes and charge limits, and check the time, day, range, navigation or Wi-Fi first. Only settings your car has are listed;
 driver assistance, drive modes, door locks and alarms can't be automated.
 
+**Other apps** can add their own widgets to Home and Quick Control, and actions, conditions and triggers to Automation. They
+show only once you add them. Developers: see [Adding your app to ccNC](EXTENSIONS.md).
+
 **Dog Mode** (EVs, experimental) keeps the climate on while the car is off and locked, and tells people passing by on the screen. Start
 it in P with at least 20% battery, then leave with your phone and key: the doors lock by themselves. It ends when you
 unlock the car, and warns on the screen if the battery falls below 20% or the climate stops. Your car sends no alerts to

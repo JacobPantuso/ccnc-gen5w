@@ -43,6 +43,8 @@ import dev.ccnc.common.WeatherFeed;
  *
  * Two system-alert windows owned by ccNC Home (which always runs): a thin strip along the top edge that only
  * looks for the downward swipe, and the panel while it's open. Both sit under the rear camera.
+ *
+ * Other apps' widgets (dev.ccnc.common.Extensions, contents in ExtWidgets) go by their key, "ext/package/id".
  */
 final class QuickControl {
     static final String TAG = "ccncQuick";
@@ -59,6 +61,22 @@ final class QuickControl {
 
     /** "Add Widgets" lists it: Battery Conditioning only on a car whose Setup has its tab and can start it. */
     private boolean offered(String w) { return !W_BATTERY.equals(w) || QuickBattery.offered(ctx); }
+
+    private static boolean ext(String w) { return w != null && w.startsWith("ext/"); }
+
+    /** Every widget "Add Widgets" can list: ccNC's own, then other apps'. */
+    private List<String> all = Arrays.asList(ALL);
+
+    private void loadAll() {
+        List<String> l = new ArrayList<String>(Arrays.asList(ALL));
+        for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(ctx, dev.ccnc.common.Extensions.T_WIDGET)) if (x.quick) l.add(x.key());
+        all = l;
+    }
+
+    /** Whether a saved widget still exists: another app's stays while that app is installed, answering or not. */
+    private boolean known(String w) {
+        return Arrays.asList(ALL).contains(w) || dev.ccnc.common.Extensions.is(w) && dev.ccnc.common.Extensions.installed(ctx, w);
+    }
 
     // ---- widgets ----
 
@@ -78,6 +96,7 @@ final class QuickControl {
 
     /** The heights a widget can take; one entry = not resizable. */
     static int[] sizes(String w) {
+        if (ext(w)) return new int[]{1, 2};
         if (W_MEDIA.equals(w) || W_WEATHER.equals(w) || W_CLIMATE.equals(w) || W_AMBIENT.equals(w)) return new int[]{1, 2, 4};
         return new int[]{defaultRows(w)};
     }
@@ -102,6 +121,7 @@ final class QuickControl {
         if (W_CLIMATE.equals(w)) return "Climate";
         if (W_AMBIENT.equals(w)) return "Ambient Light";
         if (W_BATTERY.equals(w)) return "Battery Conditioning";
+        if (ext(w)) return sInstance == null ? "" : ExtWidgets.title(sInstance.ctx, w);
         return w;
     }
 
@@ -110,40 +130,52 @@ final class QuickControl {
             + "|" + W_MEDIA + "," + W_PROFILES + "," + W_DAYNIGHT + "," + W_WEATHER + "," + W_CLIMATE;
 
     private List<List<String>> pages = new ArrayList<List<String>>();
+    /** Saved widgets of apps that aren't installed now: saved again where they were, for when the app is back. */
+    private final List<QuickPages.Gone> gone = new ArrayList<QuickPages.Gone>();
 
     private void loadPages() {
         pages = new ArrayList<List<String>>();
         size.clear();
+        gone.clear();
+        loadAll();
+        int from = 0;
         String s = HomePrefs.get(ctx).getString("quick_pages", DEFAULT);
         for (String p : s.split("\\|")) {
             List<String> l = new ArrayList<String>();
+            List<QuickPages.Gone> away = new ArrayList<QuickPages.Gone>();
             for (String item : p.split(",")) {
                 String[] kv = item.split(":");
                 String w = kv[0];
-                if (!Arrays.asList(ALL).contains(w) || used(w)) continue;
+                if (!known(w) || used(w)) {
+                    if (!known(w) && dev.ccnc.common.Extensions.is(w)) away.add(new QuickPages.Gone(from, pages.size(), l.size() + away.size(), item));
+                    continue;
+                }
                 if (kv.length > 1) try { size.put(w, Integer.parseInt(kv[1])); } catch (NumberFormatException ignored) {}
                 l.add(w);
             }
+            for (QuickPages.Gone g : away) g.alone = l.isEmpty();
+            gone.addAll(away);
             if (!l.isEmpty()) pages.add(l);
+            from++;
         }
         if (pages.isEmpty()) pages.add(new ArrayList<String>(Arrays.asList(W_DISPLAY, W_ILLUM)));
+        // An app that came back may find its place taken: what no longer fits moves on, or goes back to Add Widgets.
+        for (int i = 0; i < pages.size(); i++) reflow(i);
+        for (List<String> p : pages) for (int i = p.size() - 1; i >= 0 && !fits(p); i--) if (ext(p.get(i))) p.remove(i);
     }
 
     private boolean used(String w) { for (List<String> p : pages) if (p.contains(w)) return true; return false; }
 
     private void savePages() {
-        StringBuilder b = new StringBuilder();
+        List<List<String>> l = new ArrayList<List<String>>();
         for (List<String> p : pages) {
-            if (p.isEmpty()) continue;
-            if (b.length() > 0) b.append('|');
-            for (int i = 0; i < p.size(); i++) {
-                String w = p.get(i);
-                if (i > 0) b.append(',');
-                b.append(w);
-                if (rows(w) != defaultRows(w)) b.append(':').append(rows(w));
-            }
+            List<String> items = new ArrayList<String>();
+            for (String w : p) items.add(rows(w) != defaultRows(w) ? w + ":" + rows(w) : w);
+            l.add(items);
         }
-        HomePrefs.get(ctx).edit().putString("quick_pages", b.toString()).apply();
+        List<QuickPages.Gone> away = new ArrayList<QuickPages.Gone>();
+        for (QuickPages.Gone g : gone) if (!used(g.item.split(":")[0])) away.add(g);   // back, and added again meanwhile
+        HomePrefs.get(ctx).edit().putString("quick_pages", QuickPages.save(l, away, MAX_PAGES)).apply();
     }
 
     /** Where each widget of a page goes: columns of ROWS rows. Null at i when it doesn't fit. */
@@ -409,6 +441,20 @@ final class QuickControl {
             }
             if (used(W_AMBIENT)) startAmbient();
             if (used(W_BATTERY)) startBattery(); else QuickBattery.check(ctx);
+            startExt();
+        }
+
+        /** Reads the other apps' widgets on the pages, and follows them until the panel closes. */
+        private void startExt() {
+            List<String> keys = new ArrayList<String>();
+            for (List<String> p : pages) for (String w : p) if (ext(w)) keys.add(w);
+            ExtWidgets.get(ctx).show("quick", keys, new Runnable() { @Override public void run() { invalidate(); } });
+        }
+
+        /** Edit mode: asks the other apps which widgets they have now. */
+        private void refreshExt() {
+            addScroll = 0;
+            dev.ccnc.common.Extensions.refresh(ctx, true, new Runnable() { @Override public void run() { if (editing) { loadAll(); invalidate(); } } });
         }
 
         private void startBattery() {
@@ -448,6 +494,7 @@ final class QuickControl {
             if (climate != null) climate.stop();
             if (ambient != null) ambient.stop();
             if (battery != null) battery.stop();
+            ExtWidgets.get(ctx).show("quick", new ArrayList<String>(), null);
         }
 
         /** Fresh for each opening (the view itself lives as long as Home). */
@@ -510,7 +557,7 @@ final class QuickControl {
         private float panelH() { return editing && anyUnused() ? PH + 150 : PH; }
 
         /** A widget that isn't on any page (the one being moved counts as in use). */
-        private boolean anyUnused() { for (String w : ALL) if (!used(w) && !w.equals(dragW) && offered(w)) return true; return false; }
+        private boolean anyUnused() { for (String w : all) if (!used(w) && !w.equals(dragW) && offered(w)) return true; return false; }
 
         private RectF box(float x, float y, float w, float h) {
             float k = k();
@@ -638,17 +685,26 @@ final class QuickControl {
         private final List<RectF> addBoxes = new ArrayList<RectF>();
         private final List<String> addIds = new ArrayList<String>();
 
+        /** How far the chips are scrolled to the left, in design px (they can be wider than the panel). */
+        private float addScroll, addMax, addFrom;
+        private boolean addDrag;
+
+        private RectF addArea() { return box(PX + 220, PH - 14, PW - 240, 60); }
+
         private void addStrip(Canvas c) {
             float k = k();
+            addScroll = Math.max(0, Math.min(addMax, addScroll));
             addBoxes.clear(); addIds.clear();
             float y = PH - 10;
             label(c, "Add Widgets", (PX + 36) * k, (y + offY()) * k + 30 * k, 24, Palette.SUBTEXT, Paint.Align.LEFT, (220 - 36 - 14) * k);
-            float x = PX + 220;
-            for (String w : ALL) {
+            float x = PX + 220 - addScroll;
+            c.save();
+            c.clipRect(addArea());
+            for (String w : all) {
                 if (used(w) || w.equals(dragW) || !offered(w)) continue;
                 float tw = textPaint(24).measureText("+  " + title(w)) / k + 40;   // sized for the text scale
                 // On the 8" screen a chip that would run past the panel at the text scale keeps the 1920 design's size.
-                if (tk() > k && x + tw > PX + PW - 20) { text.setTextSize(24 * k); tw = text.measureText("+  " + title(w)) / k + 40; }
+                if (tk() > k && x + addScroll + tw > PX + PW - 20) { text.setTextSize(24 * k); tw = text.measureText("+  " + title(w)) / k + 40; }
                 RectF b = box(x, y + 2, tw, 48);
                 fill.setColor(ctlFill());
                 c.drawRoundRect(b, 24 * k, 24 * k, fill);
@@ -656,6 +712,9 @@ final class QuickControl {
                 addBoxes.add(b); addIds.add(w);
                 x += tw + 14;
             }
+            c.restore();
+            addMax = Math.max(0, x + addScroll - 14 - (PX + PW - 20));
+            if (addScroll > addMax) { addScroll = addMax; invalidate(); }   // a chip went: no gap at the end
         }
 
         private void edgeGlow(Canvas c) {
@@ -676,7 +735,7 @@ final class QuickControl {
             float k = k();
             int rw = rows(w);
             boolean bare = W_PROFILES.equals(w) || W_MEDIA.equals(w) || (W_WEATHER.equals(w) && rw > 1);   // these draw their own content
-            tile(c, t, bare ? "" : title(w), rw >= 2 && !bare);
+            tile(c, t, bare ? "" : ext(w) ? cut(title(w), 28, t.width() * (rw >= 2 ? 0.6f : 0.5f) - 22 * k) : title(w), rw >= 2 && !bare);
             if (W_DISPLAY.equals(w)) displayOffIcon(c, t.right - 44 * k, t.centerY(), 15 * k);
             else if (W_ILLUM.equals(w)) {
                 RectF b = btn(t);
@@ -736,7 +795,67 @@ final class QuickControl {
                 ambientWidget(c, t, rw);
             } else if (W_BATTERY.equals(w)) {
                 batteryWidget(c, t);
+            } else if (ext(w)) {
+                extWidget(c, w, t, rw);
             }
+        }
+
+        // ---- another app's widget: Small (its value; highlighted when on), Medium (the value at the top right, then its
+        // buttons, or its lines and bar) ----
+
+        private String cut(String s, float size, float avail) {
+            return TextUtils.ellipsize(s, textPaint(size), Math.max(10, avail), TextUtils.TruncateAt.END).toString();
+        }
+
+        private void extWidget(Canvas c, String w, RectF t, int r) {
+            float k = k();
+            ExtWidgets x = ExtWidgets.get(ctx);
+            dev.ccnc.common.Extensions.State s = x.state(w);
+            boolean busy = x.busy(w);
+            String value = s != null ? s.value : x.failed(w) ? "Unavailable" : "";
+            if (s != null && s.on) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(3 * k); c.drawRoundRect(t, 12 * k, 12 * k, stroke); }
+            float y = r == 1 ? t.centerY() + 9 * k : t.top + 50 * k;
+            int col = s != null && s.on && !busy ? ink() : Palette.SUBTEXT;
+            label(c, cut(value, 24, t.width() * 0.4f - 22 * k), t.right - 22 * k, y, 24, col, Paint.Align.RIGHT);
+            if (r == 1 || s == null) return;
+            if (s.buttons.length > 0) {
+                for (int i = 0; i < s.buttons.length; i++) {
+                    RectF b = extBtn(t, i, s.buttons.length);
+                    boolean on = s.buttonOn[i];
+                    fill.setColor(on ? Palette.ACCENT : ctlFill());
+                    c.drawRoundRect(b, 10 * k, 10 * k, fill);
+                    label(c, cut(s.buttons[i], 26, b.width() - 16 * k), b.centerX(), b.centerY() + 9 * k, 26,
+                            on ? Palette.on(Palette.ACCENT) : busy ? Palette.SUBTEXT : ink(), Paint.Align.CENTER);
+                }
+                return;
+            }
+            float left = t.left + 22 * k, avail = t.width() - 44 * k;
+            boolean two = !s.line2.isEmpty(), bar = s.progress >= 0;
+            float base = t.top + (two ? bar ? 112 : 122 : bar ? 124 : 142) * k;
+            if (!s.line1.isEmpty()) label(c, cut(s.line1, 24, avail), left, base, 24, ink(), Paint.Align.LEFT);
+            if (two) label(c, cut(s.line2, 22, avail), left, base + (bar ? 28 : 34) * k, 22, Palette.SUBTEXT, Paint.Align.LEFT);
+            if (bar) {
+                RectF p = new RectF(left, t.bottom - 28 * k, t.right - 22 * k, t.bottom - 20 * k);
+                fill.setColor(Palette.or(Palette.SLIDER_TRACK, ctlFill()));
+                c.drawRoundRect(p, 4 * k, 4 * k, fill);
+                fill.setColor(Palette.or(Palette.SLIDER, Palette.ACCENT));
+                c.drawRoundRect(new RectF(p.left, p.top, p.left + p.width() * s.progress / 100f, p.bottom), 4 * k, 4 * k, fill);
+            }
+        }
+
+        private RectF extBtn(RectF t, int i, int n) {
+            float k = k(), gap = 12 * k, w = (t.width() - 36 * k - (n - 1) * gap) / n, l = t.left + 18 * k + i * (w + gap);
+            return new RectF(l, t.top + 96 * k, l + w, t.top + 166 * k);
+        }
+
+        private void tapExt(final String w, RectF t, float x, float y) {
+            ExtWidgets e = ExtWidgets.get(ctx);
+            dev.ccnc.common.Extensions.State s = e.state(w);
+            if (s != null && rows(w) == 2) for (int i = 0; i < s.buttons.length; i++)
+                if (touch(extBtn(t, i, s.buttons.length)).contains(x, y)) { e.tap(w, s.buttonIds[i]); return; }
+            if (s != null && s.tap) { e.tap(w, null); return; }
+            if (ctx.getPackageManager().getLaunchIntentForPackage(dev.ccnc.common.Extensions.parse(w)[0]) == null) return;   // nothing to open
+            closeThen(new Runnable() { @Override public void run() { ExtWidgets.open(ctx, w); } });
         }
 
         // ---- Battery Conditioning: one size, not expandable. The pack temperature at the top right (as the Setup tab
@@ -1244,6 +1363,7 @@ final class QuickControl {
             String w = widgetAt(downX, downY);
             if (w == null) return;
             editing = true;
+            refreshExt();
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             startMove(w, downX, downY);
             invalidate();
@@ -1317,6 +1437,8 @@ final class QuickControl {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     downX = x; downY = y; downAt = System.currentTimeMillis(); moved = false; drag = -1; sliderW = null;
+                    addDrag = editing && anyUnused() && addArea().contains(x, y);
+                    addFrom = addScroll;
                     if (editing) {
                         String w = widgetAt(x, y);
                         if (w != null && !touch(badge(slot(cur(), cur().indexOf(w), 0))).contains(x, y)) startMove(w, x, y);
@@ -1330,6 +1452,7 @@ final class QuickControl {
                     return true;
                 case MotionEvent.ACTION_MOVE:
                     if (Math.abs(x - downX) > 12 * dp || Math.abs(y - downY) > 12 * dp) { moved = true; ui.removeCallbacks(longPress); }
+                    if (addDrag) { if (moved) { addScroll = addFrom + (downX - x) / k; invalidate(); } return true; }
                     if (dragW != null) {
                         dragX = x; dragY = y;
                         RectF p = panelR();
@@ -1344,6 +1467,7 @@ final class QuickControl {
                     ui.removeCallbacks(longPress);
                     if (dragW != null) { if (moved) dropMove(); else { dragW = null; setEdgeDir(0); tapEdit(x, y); } return true; }
                     if (sliderW != null) { dragTo(x, true); sliderW = null; return true; }
+                    if (addDrag && moved) return true;   // the chips were scrolled
                     if (Math.abs(x - downX) > 80 * dp && Math.abs(x - downX) > Math.abs(y - downY)) { toPage(page + (x < downX ? 1 : -1)); return true; }
                     if (moved) return true;
                     if (editing) tapEdit(x, y); else tap(x, y);
@@ -1367,7 +1491,7 @@ final class QuickControl {
                 if (t != null && touch(badge(t)).contains(x, y)) { pg.remove(i); invalidate(); return; }
             }
             for (int i = 0; i < addBoxes.size(); i++) {
-                if (!touch(addBoxes.get(i)).contains(x, y)) continue;
+                if (!touch(addBoxes.get(i)).contains(x, y) || !addArea().contains(x, y)) continue;
                 String w = addIds.get(i);
                 if (W_AMBIENT.equals(w)) startAmbient();   // added now: its feed wasn't started when the panel opened
                 if (W_BATTERY.equals(w)) startBattery();
@@ -1379,6 +1503,7 @@ final class QuickControl {
                     for (List<String> p : pages) { p.add(w); if (fits(p)) { placed = true; break; } p.remove(w); }
                     if (!placed && pages.size() < MAX_PAGES) { List<String> n = new ArrayList<String>(); n.add(w); pages.add(n); }
                 }
+                if (ext(w)) startExt();
                 invalidate();
                 return;
             }
@@ -1451,7 +1576,7 @@ final class QuickControl {
             if (!panelR().contains(x, y)) { close(); return; }
             RectF h = header();
             if (touch(gear()).contains(x, y)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.settings", null); } }); return; }
-            if (touch(pencil()).contains(x, y)) { editing = true; ui.removeCallbacks(idle); invalidate(); return; }
+            if (touch(pencil()).contains(x, y)) { editing = true; ui.removeCallbacks(idle); refreshExt(); invalidate(); return; }
             if (h.contains(x, y) && x < h.left + 400 * k()) { close(); return; }
             List<String> pg = cur();
             for (int i = 0; i < pg.size(); i++) {
@@ -1488,6 +1613,7 @@ final class QuickControl {
             else if (W_WEATHER.equals(w)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.weather", null); } }); }
             // Climate starts at once: it opens under the panel while the panel slides away (it waited the 260 ms after).
             else if (W_CLIMATE.equals(w)) { close(); launch("dev.ccnc.climate", null); }
+            else if (ext(w)) tapExt(w, t, x, y);
             else if (W_BATTERY.equals(w)) { if (battery == null) startBattery(); battery.tap(); }
             else if (W_AMBIENT.equals(w) && ambient != null) {
                 int r = rows(w);

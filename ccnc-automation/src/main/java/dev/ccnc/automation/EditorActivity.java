@@ -20,6 +20,7 @@ import java.util.List;
 
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
+import dev.ccnc.common.Extensions;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Notice;
 import dev.ccnc.common.Palette;
@@ -86,6 +87,7 @@ public final class EditorActivity extends Activity {
         } });
         fill();
         readSettings();
+        Extensions.refresh(this, true, null);
     }
 
     /** This car's settings for the step page, read again in the background; {@code waiting}: Add Step was tapped before the first answer. */
@@ -332,6 +334,10 @@ public final class EditorActivity extends Activity {
             if (!ev && ((Integer) x[0] == 1 || x[1].equals("car_off"))) continue;   // battery and READY come from the EV system
             shownTriggers.add(x);
         }
+        // other apps' triggers: a group per app after ccNC's own
+        List<String> groups = new ArrayList<String>(java.util.Arrays.asList(Text.TRIGGER_GROUPS)), pkgs = new ArrayList<String>();
+        for (Extensions.Item x : Extensions.items(this, Extensions.T_TRIGGER))
+            shownTriggers.add(new Object[]{appGroup(x, groups, pkgs, Text.TRIGGER_GROUPS.length), "ext", 1, x.label, Text.APP_ICON, x.key()});
         int n = shownTriggers.size(), sel = -1;
         String[] labels = new String[n], icons = new String[n];
         int[] groupOf = new int[n];
@@ -340,7 +346,21 @@ public final class EditorActivity extends Activity {
             groupOf[i] = (Integer) x[0]; labels[i] = (String) x[3]; icons[i] = (String) x[4];
             if (Text.is(x, r.when)) sel = i;
         }
-        ChooseActivity.open(this, REQ_TRIGGER, "When", Text.TRIGGER_GROUPS, Text.TRIGGER_GROUP_ICONS, labels, icons, groupOf, sel);
+        ChooseActivity.open(this, REQ_TRIGGER, "When", groups.toArray(new String[0]), icons(Text.TRIGGER_GROUP_ICONS, groups.size()), labels, icons, groupOf, sel);
+    }
+
+    /** The group of {@code x}'s app on the choice page, added at the end when it's new. */
+    private static int appGroup(Extensions.Item x, List<String> groups, List<String> pkgs, int own) {
+        int i = pkgs.indexOf(x.pkg);
+        if (i < 0) { i = pkgs.size(); pkgs.add(x.pkg); groups.add(x.app); }
+        return own + i;
+    }
+
+    /** The groups' icons, the apps' groups included. */
+    private static String[] icons(String[] own, int n) {
+        String[] out = java.util.Arrays.copyOf(own, n);
+        for (int i = own.length; i < n; i++) out[i] = Text.APP_ICON;
+        return out;
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -350,7 +370,9 @@ public final class EditorActivity extends Activity {
         if (req == REQ_TRIGGER && i >= 0 && i < shownTriggers.size()) setTrigger(shownTriggers.get(i));
         else if (req == REQ_STEP && i >= 0 && i < shownSteps.size()) {
             Object[] x = shownSteps.get(i);
-            edit(new Model.Step((String) x[0], (Integer) x[1], (String) x[2]), stepAt);
+            Model.Step s = new Model.Step((String) x[0], (Integer) x[1], (String) x[2]);
+            if (x.length > 4) s.t = (String) x[4];
+            edit(s, stepAt);
         }
     }
 
@@ -363,7 +385,8 @@ public final class EditorActivity extends Activity {
         String from = type.equals("outside") && t.type.equals(type) ? t.label : "";   // Above to Below: the same source
         t.type = type;
         t.a = (Integer) x[2];
-        t.b = 0; t.lat = t.lon = Double.NaN; t.label = from;
+        t.b = 0; t.lat = t.lon = Double.NaN; t.label = from; t.key = "";
+        if (type.equals("ext")) { t.label = (String) x[3]; t.key = (String) x[5]; }
         if (type.equals("time")) { t.a = 8 * 60; t.b = 0x3e; }
         else if (type.equals("outside")) t.b = t.a == 1 ? 25 : 5;
         else if (type.equals("soc")) t.b = t.a == 1 ? 80 : 20;
@@ -573,9 +596,23 @@ public final class EditorActivity extends Activity {
                 icons.add(Text.settingIcon(x.id, x.group));
             }
         }
+        // other apps' actions: a group per app; their conditions with ccNC's own
+        List<String> groups = new ArrayList<String>(java.util.Arrays.asList(Text.GROUPS)), pkgs = new ArrayList<String>();
+        for (Extensions.Item x : Extensions.items(this, Extensions.T_ACTION)) {
+            shownSteps.add(new Object[]{"ext", 0, x.key(), x.label});
+            groupOf.add(appGroup(x, groups, pkgs, Text.GROUPS.length));
+            labels.add(x.label);
+            icons.add(Text.APP_ICON);
+        }
+        for (Extensions.Item x : Extensions.items(this, Extensions.T_CONDITION)) {
+            shownSteps.add(new Object[]{"if", 0, x.key(), x.label, x.label + "\n" + x.not});
+            groupOf.add(Text.GROUPS.length - 1);
+            labels.add(x.label);
+            icons.add(Text.APP_ICON);
+        }
         int[] go = new int[groupOf.size()];
         for (int i = 0; i < go.length; i++) go[i] = groupOf.get(i);
-        ChooseActivity.open(this, REQ_STEP, "Add Step", Text.GROUPS, Text.GROUP_ICONS, labels.toArray(new String[0]), icons.toArray(new String[0]), go, -1);
+        ChooseActivity.open(this, REQ_STEP, "Add Step", groups.toArray(new String[0]), icons(Text.GROUP_ICONS, groups.size()), labels.toArray(new String[0]), icons.toArray(new String[0]), go, -1);
     }
 
     /** Asks for the step's values, then adds it at {@code at} (a new one; an If comes with Otherwise and End If) or saves it (-1). */
@@ -634,7 +671,7 @@ public final class EditorActivity extends Activity {
             s.s = t; done.run();
         } });
         else if (y.equals("app")) pickApp(s, done);
-        else if (y.equals("set")) pickSetting(s, at, done);
+        else if (y.equals("set") || y.equals("ext")) pickSetting(s, at, done);
         else if (y.equals("window")) {
             final int was = Windows.cmd(s.a);
             int sel = java.util.Arrays.asList(Text.WINDOW_SIDES).indexOf(s.s);
@@ -672,6 +709,8 @@ public final class EditorActivity extends Activity {
                 } });
             } });
             else if (k.equals("days")) Pick.days(this, s.a, set(s, done));
+            else if (Extensions.is(k)) Pick.options(this, CarSettings.label(s), new String[]{CarSettings.label(s), CarSettings.value(s)}, s.s.startsWith("!") ? 1 : 0,
+                    new Pick.Int() { @Override public void set(int i) { s.s = i == 0 ? k : "!" + k; done.run(); } });
             else Pick.options(this, Text.conditionTitle(k), Text.conditionChoices(k), s.s.startsWith("!") ? 1 : 0,
                     new Pick.Int() { @Override public void set(int i) { s.s = i == 0 ? k : "!" + k; done.run(); } });
         }
@@ -702,10 +741,17 @@ public final class EditorActivity extends Activity {
         return new Pick.Int() { @Override public void set(int i) { s.a = i == 0 ? first : second; done.run(); } };
     }
 
-    /** A car setting's value: a switch, a choice, a level, or nothing to ask. A new step starts at what the car has now. */
+    /** A car setting's or another app's action's value: a switch, a choice, a level, or nothing to ask. A new step starts at what the car has now. */
     private void pickSetting(final Model.Step s, int at, final Runnable done) {
-        final CarSettings.Item x = CarSettings.find(this, s.s);
-        if (x == null) { Notice.warn(this, "This car doesn't have that setting."); return; }
+        final CarSettings.Item x;
+        if (s.type.equals("ext")) {
+            Extensions.Item e = Extensions.find(this, Extensions.T_ACTION, s.s);
+            if (e == null) { Notice.warn(this, Extensions.installed(this, s.s) ? "The app no longer offers that." : "That app isn't installed."); return; }
+            x = CarSettings.Item.of(e);
+        } else {
+            x = CarSettings.find(this, s.s);
+            if (x == null) { Notice.warn(this, "This car doesn't have that setting."); return; }
+        }
         int v = at >= 0 ? x.start() : s.a;
         if (x.kind == CarSettings.ACTION) { CarSettings.fill(s, x, 0); done.run(); return; }
         if (x.kind == CarSettings.LEVEL) {

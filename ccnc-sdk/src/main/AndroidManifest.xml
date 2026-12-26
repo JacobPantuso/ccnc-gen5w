@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A sample app for docs/EXTENSIONS.md: a pretend garage door. It isn't part of any ccNC package. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.garage"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <application android:label="Garage" android:icon="@drawable/ic_launcher" android:allowBackup="false">
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- This is all ccNC needs. The authority is the package name + ".ccnc". -->
+        <provider android:name=".GarageExtension" android:authorities="com.example.garage.ccnc" android:exported="true">
+            <intent-filter>
+                <action android:name="dev.ccnc.action.EXTENSION" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>
