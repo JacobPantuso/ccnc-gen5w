@@ -55,27 +55,160 @@ else
   skip "HKMC_USBMusic.odex of 250818 not found: usbfiles tests"
 fi
 
+# 3a2. callpopup (the stock incoming-call popup under ccNC's call screen: window type 2008 -> 2002), on CEEV.CAN 250818's
+# HKMC_BtPhoneContacts.odex: one byte of code plus the dex checksum. GOLD_CP has NOT run on a car yet.
+# $CCNC_BTPHONE_VARIANTS = more of these files from other Gen5W builds (not in the repository: Hyundai firmware).
+BT=${CCNC_BTPHONE:-$HOME/Documents/GEN5W/car-data/sessions/2026-12-06-call/pull/HKMC_BtPhoneContacts.odex}
+STOCK_CP=986e4cbee2657391119a10f7909a1659 GOLD_CP=a16a67b3f21db2c028c437e5163de0ad
+if [ -f "$BT" ] && [ "$(md5f "$BT")" = $STOCK_CP ]; then
+  [ "$(run callpopup "$BT" $T/cp.odex)" = 0 ] && [ "$(md5f $T/cp.odex)" = $GOLD_CP ] && ok "callpopup output = expected bytes" || bad "callpopup output ($(cat $T/log))"
+  [ "$(run callpopup $T/cp.odex $T/cp.2)" = 10 ] && [ ! -e $T/cp.2 ] && ok "callpopup re-run exits 10" || bad "callpopup re-run"
+  [ "$(cmp -l "$BT" $T/cp.odex | wc -l | tr -d ' ')" -le 5 ] && ok "callpopup changes one byte and the checksum" || bad "callpopup diff size"
+  [ -f "$USB" ] && { [ "$(run callpopup "$USB" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "callpopup refuses HKMC_USBMusic (1)" || bad "callpopup wrong file"; }
+  for f in ${CCNC_BTPHONE_VARIANTS:-$HOME/Documents/GEN5W/car-data/stock-firmware/*/app/HKMC_BtPhoneContacts.odex}; do
+    [ -f "$f" ] || continue
+    [ "$(run callpopup "$f" $T/cpv)" = 0 ] && [ "$(run check callpopup $T/cpv)" = 10 ] && [ "$(cmp -l "$f" $T/cpv | wc -l | tr -d ' ')" -le 5 ] \
+      && ok "callpopup fits $(basename "$(dirname "$(dirname "$f")")")" || bad "callpopup on $f ($(tail -1 $T/log))"
+    rm -f $T/cpv
+  done
+else
+  skip "HKMC_BtPhoneContacts.odex of 250818 not found: callpopup tests"
+fi
+
+# 3b. voicekey (the stock voice app stops answering the steering wheel voice button), on CEEV.CAN 250818's
+# HKMC_VoiceHandler.odex: only the key handler's sparse-switch payload changes (0x108 out, 0x7fff0108 last, same target),
+# plus the dex checksum. GOLD_VK has NOT run on a car yet.
+VH=$UNIT/app/app/HKMC_VoiceHandler.odex STOCK_VK=d72d368135041892e55c5b0bb8b951d3 GOLD_VK=cd52f036fd1fbe31cffcd39e05aba625
+if [ -f "$VH" ] && [ "$(md5f "$VH")" = $STOCK_VK ]; then
+  [ "$(run voicekey "$VH" $T/vk.odex)" = 0 ] && [ "$(md5f $T/vk.odex)" = $GOLD_VK ] && ok "voicekey output = expected bytes" || bad "voicekey output ($(cat $T/log))"
+  [ "$(run voicekey $T/vk.odex $T/vk.2)" = 10 ] && [ ! -e $T/vk.2 ] && ok "voicekey re-run exits 10" || bad "voicekey re-run"
+  [ "$(run check voicekey "$VH")" = 0 ] && ok "voicekey: stock voice app is patchable" || bad "voicekey check"
+  [ -f "$USB" ] && { [ "$(run voicekey "$USB" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "voicekey refuses HKMC_USBMusic (1)" || bad "voicekey wrong file"; }
+  [ "$(cmp -l "$VH" $T/vk.odex | wc -l | tr -d ' ')" -le 24 ] && ok "voicekey changes only a few bytes" || bad "voicekey diff size"
+else
+  skip "HKMC_VoiceHandler.odex of 250818 not found: voicekey tests"
+fi
+
+# 3b2. camview (the stock surround-view screen handed to ccNC Camera: P, and R / D while it is in front), on CEEV.CAN
+# 250818's HKMC_RearCamera.odex: AvmMode.aI, its UI handler's case 36 and x.onGearPStatus change; since revision 17 also
+# RearMode (rear-camera-only cars): du(), its UI handler's cases 0 and 44 and case 13's mView check; plus the dex checksum.
+# GOLD_CV (revision 17) has NOT run on a car yet. GOLD_CV_AVM: the same with RearMode left stock (revision 17's AvmMode
+# part alone: case 36 tolerates a short cover). $CCNC_CAMVIEW_REV16: optional, revision 16's output of this file (the
+# bytes on the owner's car, md5 REV16_CV), to prove the upgrade from it.
+RC=$UNIT/app/app/HKMC_RearCamera.odex STOCK_CV=aeb0294492f0920f8b9221236a76e7bc GOLD_CV=1b52f2c331b68a9d861e2124cd36cf95
+GOLD_CV_AVM=fe07d69e7a7b1905a0ee07865134838b REV16_CV=c6e0ec0c32dc30df574a8fd61bfe7c3a
+runrm0() { java -Dccnc.lp.camview.rearmode=false -cp ${CCNC_LP_CLASSES:-out/classes} ccnc.lp.DexPatch "$@" >"$T/log" 2>&1; echo $?; }
+if [ -f "$RC" ] && [ "$(md5f "$RC")" = $STOCK_CV ]; then
+  [ "$(run camview "$RC" $T/cv.odex)" = 0 ] && [ "$(md5f $T/cv.odex)" = $GOLD_CV ] && ok "camview output = expected bytes" || bad "camview output ($(cat $T/log))"
+  [ "$(run camview $T/cv.odex $T/cv.2)" = 10 ] && [ ! -e $T/cv.2 ] && ok "camview re-run exits 10" || bad "camview re-run"
+  [ "$(run check camview "$RC")" = 0 ] && ok "camview: stock camera app is patchable" || bad "camview check"
+  [ -f "$VH" ] && { [ "$(run camview "$VH" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "camview refuses HKMC_VoiceHandler (1)" || bad "camview wrong file"; }
+  [ "$(cmp -l "$RC" $T/cv.odex | wc -l | tr -d ' ')" -le 640 ] && ok "camview changes only the seven places" || bad "camview diff size"
+  [ "$(runrm0 camview "$RC" $T/cva.odex)" = 0 ] && [ "$(md5f $T/cva.odex)" = $GOLD_CV_AVM ] && ok "camview, RearMode off: AvmMode part alone, expected bytes" || bad "camview RearMode off ($(cat $T/log))"
+  [ "$(run camview $T/cva.odex $T/cvu.odex)" = 0 ] && [ "$(md5f $T/cvu.odex)" = $GOLD_CV ] && ok "camview adds RearMode to its RearMode-off output: the same bytes" || bad "camview RearMode-off upgrade ($(cat $T/log))"
+  R16=${CCNC_CAMVIEW_REV16:-}
+  if [ -n "$R16" ] && [ -f "$R16" ] && [ "$(md5f "$R16")" = $REV16_CV ]; then
+    [ "$(run camview "$R16" $T/cv16.odex)" = 0 ] && [ "$(md5f $T/cv16.odex)" = $GOLD_CV ] && grep -q "revision 16 found" $T/log \
+      && ok "camview upgrades revision 16's output (the owner's car) to the same bytes" || bad "camview upgrade from 16 ($(cat $T/log))"
+  else skip "CCNC_CAMVIEW_REV16 not set: upgrade from revision 16"; fi
+else
+  skip "HKMC_RearCamera.odex of 250818 not found: camview tests"
+fi
+
+# 3b3. camview on other firmware: $CCNC_CAMVIEW_VARIANTS = a folder of HKMC_RearCamera.odex files from other Gen5W builds
+# (not in the repository: Hyundai firmware). Each must fit by name, and write output that re-reads as done and touches
+# only the places camview changes (RearMode may be left stock: counted).
+if [ -n "${CCNC_CAMVIEW_VARIANTS:-}" ] && [ -d "$CCNC_CAMVIEW_VARIANTS" ]; then
+  n=0; nb=0; nr=0
+  for f in "$CCNC_CAMVIEW_VARIANTS"/*.odex; do
+    [ -f "$f" ] || continue
+    r1=$(run camview "$f" $T/cvv.odex); cp $T/log $T/log1
+    if [ "$r1" = 0 ] && [ "$(run check camview $T/cvv.odex)" = 10 ] \
+        && [ "$(cmp -l "$f" $T/cvv.odex | wc -l | tr -d ' ')" -le 640 ]; then n=$((n+1))
+      grep -q "RearMode left stock" $T/log1 && nr=$((nr+1))
+    else bad "camview on $(basename "$f") ($(tail -1 $T/log))"; nb=$((nb+1)); fi
+    rm -f $T/cvv.odex
+  done
+  [ $n -gt 0 ] && [ $nb = 0 ] && ok "camview fits $n other-firmware files by name (RearMode left stock on $nr)"
+else
+  skip "CCNC_CAMVIEW_VARIANTS not set: camview on other firmware"
+fi
+
+# 3b4. camview on a rear-camera-only car's firmware: Kia USA V016.010.260903 (the 2023 Forte GT the RearMode part is
+# written for). Not in the repository (Kia firmware): $CCNC_CAMVIEW_KIA, default the owner's local car-data copy.
+# GOLD_CV_KIA has NOT run on a car yet.
+KIA=${CCNC_CAMVIEW_KIA:-$HOME/Documents/GEN5W/car-data/kia-v016-rearcam/HKMC_RearCamera.odex}
+STOCK_CV_KIA=71b90c40436879e40ea93d506a379500 GOLD_CV_KIA=13fe6b03d366dee5987e3041f102c123
+if [ -f "$KIA" ] && [ "$(md5f "$KIA")" = $STOCK_CV_KIA ]; then
+  [ "$(run camview "$KIA" $T/ck.odex)" = 0 ] && [ "$(md5f $T/ck.odex)" = $GOLD_CV_KIA ] && ! grep -q "RearMode left stock" $T/log \
+    && ok "camview on Kia 260903: RearMode handed over, expected bytes" || bad "camview on Kia ($(cat $T/log))"
+  [ "$(run camview $T/ck.odex $T/ck.2)" = 10 ] && [ ! -e $T/ck.2 ] && ok "camview on Kia: re-run exits 10" || bad "camview on Kia re-run"
+  [ "$(runrm0 camview "$KIA" $T/cka.odex)" = 0 ] && [ "$(run camview $T/cka.odex $T/cku.odex)" = 0 ] && [ "$(md5f $T/cku.odex)" = $GOLD_CV_KIA ] \
+    && ok "camview on Kia: RearMode added to the RearMode-off output = the same bytes" || bad "camview on Kia upgrade ($(cat $T/log))"
+else
+  skip "Kia 260903 HKMC_RearCamera.odex not found: camview RearMode tests"
+fi
+
+# 3c. lowbattery (the EV app's low-battery popup), on CEEV.CAN 250818's HKMC_TAppEV3.apk (a plain dex inside the APK), from
+# the unit image or $CCNC_STOCK/HKMC_TAppEV3.stock.apk. GOLD_LB is the host's output (the unit's zlib may deflate
+# classes.dex to other bytes; the checks below don't depend on that). It has NOT run on a car yet.
+EV3=$UNIT/app/app/HKMC_TAppEV3.apk
+[ -f "$EV3" ] || EV3=${CCNC_STOCK:-$G/private/ev3}/HKMC_TAppEV3.stock.apk
+STOCK_LB=d28a9b9a7329a980de2e925c20ec3123 GOLD_LB=5cd83e0bb66518aa74e1dfbdd91c843c
+if [ -f "$EV3" ] && [ "$(md5f "$EV3")" = $STOCK_LB ]; then
+  [ "$(run check lowbattery "$EV3")" = 0 ] && ok "lowbattery: stock EV app is patchable" || bad "lowbattery check ($(cat $T/log))"
+  [ "$(J="java -Xmx40m -cp ${CCNC_LP_CLASSES:-out/classes} ccnc.lp.DexPatch" run lowbattery "$EV3" $T/lb.apk)" = 0 ] && [ "$(md5f $T/lb.apk)" = $GOLD_LB ] && ok "lowbattery output = expected bytes, in a 40 MB heap" || bad "lowbattery output ($(cat $T/log))"
+  [ "$(run lowbattery $T/lb.apk $T/lb.2)" = 10 ] && [ ! -e $T/lb.2 ] && ok "lowbattery re-run exits 10" || bad "lowbattery re-run"
+  # every other entry byte-for-byte (local header and data); in classes.dex only the checksum and the three edits
+  python3 - "$EV3" $T/lb.apk <<'PY2' && ok "lowbattery changes only classes.dex: checksum, the launch site and the CarPlay call" || bad "lowbattery apk diff"
+import sys, zipfile, struct
+fa = open(sys.argv[1], 'rb').read(); fb = open(sys.argv[2], 'rb').read()
+A = zipfile.ZipFile(sys.argv[1]).infolist(); B = zipfile.ZipFile(sys.argv[2]).infolist()
+assert [x.filename for x in A] == [x.filename for x in B]
+def raw(f, i):
+    o = i.header_offset; nl, xl = struct.unpack_from('<HH', f, o + 26); return f[o:o + 30 + nl + xl + i.compress_size]
+for x, y in zip(A, B):
+    if x.filename != 'classes.dex': assert raw(fa, x) == raw(fb, y), x.filename
+    else: assert (x.compress_type, x.file_size, x.date_time) == (y.compress_type, y.file_size, y.date_time)
+da = zipfile.ZipFile(sys.argv[1]).read('classes.dex'); db = zipfile.ZipFile(sys.argv[2]).read('classes.dex')
+d = [i for i in range(len(da)) if da[i] != db[i]]
+assert all(8 <= i < 12 for i in d if i < 112) and da[12:32] == db[12:32], d[:6]    # header: only adler32 redone, SHA-1 kept
+body = [i for i in d if i >= 112]
+assert 3 <= len(body) <= 18, [hex(i) for i in body]                               # the launch site and the CarPlay call
+PY2
+  if [ -f "$VOL" ]; then
+    [ "$(run lowbattery "$VOL" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "lowbattery refuses automotive-service (1)" || bad "lowbattery wrong file"
+  fi
+  python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)//2])" "$EV3" $T/trunc.apk
+  [ "$(run lowbattery $T/trunc.apk $T/x)" = 3 ] && [ ! -e $T/x ] && ok "lowbattery: truncated apk exits 3" || bad "lowbattery truncated ($(cat $T/log))"
+else
+  skip "HKMC_TAppEV3.apk of 250818 not found: lowbattery tests"
+fi
+
 # 3b. consent (SystemUI's start-up profile screen): /system/priv-app/SystemUI.odex of CEEV.CAN 250818, from the unit
 # image ($CCNC_UNIT) or $CCNC_STOCK/SystemUI.stock.odex. GOLD_CON is the tool's output on that file; it has NOT run on
 # a car yet (private/systemui/DESIGN.txt has the on-car test plan). OLD_CON is the first version's output (2.0.7 test
-# build): on the car it crashed SystemUI 12 s after start-up when the screen had already closed.
+# build): on the car it crashed SystemUI 12 s after start-up when the screen had already closed. PREV_CON is the 2.1
+# version's output (what cars have now): its reveal showed the stock screen over the rear camera picture in R.
 SUI=$UNIT/priv-app/priv-app/SystemUI.odex
 [ -f "$SUI" ] || SUI=${CCNC_STOCK:-$G/private/systemui}/SystemUI.stock.odex
-STOCK_CON=942ff036a190a058980fde2829a9e11c GOLD_CON=e536f115767bb979100295ce4863a5ac OLD_CON=786254847b9322f77fa4352297d4c6c4
+STOCK_CON=942ff036a190a058980fde2829a9e11c GOLD_CON=fa3cac9e06cf24a48ddfaa136311ba87 OLD_CON=786254847b9322f77fa4352297d4c6c4 PREV_CON=e536f115767bb979100295ce4863a5ac
 if [ -f "$SUI" ] && [ "$(md5f "$SUI")" = $STOCK_CON ]; then
   [ "$(run check consent "$SUI")" = 0 ] && ok "consent: stock SystemUI is patchable" || bad "consent check ($(cat $T/log))"
   [ "$(run consent "$SUI" $T/con.odex)" = 0 ] && [ "$(md5f $T/con.odex)" = $GOLD_CON ] && ok "consent output = expected bytes" || bad "consent output ($(cat $T/log))"
   [ "$(run consent $T/con.odex $T/con.2)" = 10 ] && [ ! -e $T/con.2 ] && ok "consent re-run exits 10" || bad "consent re-run"
   # exactly these bytes change (file offsets): the dex adler32, the window type, message 1's log line -> the gate,
   # the HIDE_CONSENT_SCREEN branch, init's two log lines (root view invisible; the reveal timer), message 1's end and
-  # message 2's log line -> the reveal stub, the switch's default, and three switch targets. Everything else, the size included, is stock.
+  # message 2's log line -> the reveal stub, message 9's log line -> the camera wait, the switch's default, and three
+  # switch targets. Everything else, the size included, is stock.
   python3 - "$SUI" $T/con.odex <<'PY' && ok "consent changes only the expected bytes" || bad "consent byte diff"
 import sys
 a = open(sys.argv[1], 'rb').read(); b = open(sys.argv[2], 'rb').read()
 assert len(a) == len(b)
 d = [i for i in range(len(a)) if a[i] != b[i]]
-want = (list(range(0x30, 0x34)) + [0x329f0] + list(range(0x35038, 0x35045)) + list(range(0x35108, 0x35115))
-        + list(range(0x35bcd, 0x35bdb)) + list(range(0x35be2, 0x35be7)) + [0x35be8] + list(range(0x35bea, 0x35bf4)) + [0x35e68, 0x35e6c, 0x35e74]
+room = [i for i in range(0x35c12, 0x35c46) if a[i] != b[i]]        # message 9's log line (its content is checked below)
+want = (list(range(0x31, 0x34)) + [0x329f0] + list(range(0x35038, 0x35045)) + list(range(0x35108, 0x35115))
+        + list(range(0x35bcd, 0x35bdb)) + list(range(0x35be2, 0x35be7)) + [0x35be8] + list(range(0x35bea, 0x35bf4)) + room + [0x35e68, 0x35e6c, 0x35e74]
         + list(range(0x37a6e, 0x37a75)) + [0x37a76, 0x37a77])
 assert d == want, [hex(x) for x in d]
 u = lambda o: b[o] | b[o + 1] << 8
@@ -87,12 +220,19 @@ assert [u(0x37a6e + 2 * i) for i in range(5)] == [0x4112, 0x2071, 0x0a1b, 0x0010
 assert [u(0x35038 + 2 * i) for i in range(7)] == [0x60f4, 0x00bc, 0x4112, 0x206e, 0x0661, 0x0010, 0x0000]
 # init: const/4 v3, -1; const-wide/16 v1, 12000; invoke-direct {this, v3, v1, v2}, a(IJ)V; nop
 assert [u(0x35108 + 2 * i) for i in range(7)] == [0xf312, 0x0116, 12000, 0x4070, 0x09cb, 0x2136, 0x0000]
-# handleMessage: default -> goto +0x0c (the stub); message 1's end: goto +0x0c (message 2's move + goto); stub:
+# handleMessage: default -> goto +0x24 (the camera wait); message 1's end: goto +0x0c (message 2's move + goto); stub:
 # iget-object-quick v2, this, root; if-eqz v2, <return v0>; invoke-virtual {v2, v0}, View.setVisibility; goto <return v0>
-assert u(0x35bcc) == 0x0c28
+assert u(0x35bcc) == 0x2428
 assert [u(0x35be2 + 2 * i) for i in range(9)] == [0x0c28, 0x92f4, 0x00bc, 0x0238, 0xffe8, 0x206e, 0x0661, 0x0002, 0xe328]
 assert [u(0x35bfa + 2 * i) for i in range(2)] == [0x1001, 0xde28]                # message 2's move v0, v1; goto <return v0>, untouched
 assert [u(0x35bf4 + 2 * i) for i in range(3)] == [0x10f8, 0x000f, 0x0009]        # message 2: enable, untouched
+# message 9's log line: goto +26 (message 9 goes on as before); the camera wait: iget-object-quick v2, this, root;
+# if-eqz v2, <return v0>; iget-quick v2, this, mIsEarlyCamOn; if-nez v2, :again; iget-quick v2, this, mIsReverseOn;
+# if-eqz v2, <the stub>; :again const/4 v2, -1; const-wide/16 v3, 1000; invoke-direct {this, v2, v3, v4}, a(IJ)V;
+# goto <return v0>; 6 nops
+assert [u(0x35c12 + 2 * i) for i in range(26)] == [0x1a28, 0x92f4, 0x00bc, 0x0238, 0xffd0, 0x92f2, 0x00d0, 0x0239, 0x0006,
+        0x92f2, 0x0140, 0x0238, 0xffde, 0xf212, 0x0316, 1000, 0x4070, 0x09cb, 0x4329, 0xc028] + [0] * 6
+assert [u(0x35c46 + 2 * i) for i in range(10)] == [0x90f2, 0x00cc, 0x0039, 0x0005, 0x10f8, 0x000f, 0x0009, 0x1001, 0xb128, 0x001a]   # message 9 goes on, untouched
 PY
   # a file with only some of the six edits is refused (1) and nothing is written
   python3 - "$SUI" $T/con.odex $T <<'PY'
@@ -100,7 +240,7 @@ import sys
 a = bytearray(open(sys.argv[1], 'rb').read()); b = open(sys.argv[2], 'rb').read()
 parts = {'type': [(0x329f0, 0x329f2)], 'gate': [(0x35bce, 0x35bdc), (0x35e68, 0x35e6a), (0x35e74, 0x35e78)],
          'hide': [(0x37a6e, 0x37a78)], 'invisible': [(0x35038, 0x35046)], 'timer': [(0x35108, 0x35116)],
-         'reveal': [(0x35bcc, 0x35bce), (0x35be2, 0x35bf4), (0x35e6c, 0x35e70)]}
+         'reveal': [(0x35bcc, 0x35bce), (0x35be2, 0x35bf4), (0x35e6c, 0x35e70), (0x35c12, 0x35c46)]}
 for name, spans in parts.items():
     c = bytearray(a)
     for s, e in spans: c[s:e] = b[s:e]
@@ -114,20 +254,33 @@ c = bytearray(b); c[0x35be2:0x35be4] = a[0x35be2:0x35be4]; w('miss-end', c)     
 c = bytearray(b); p2(c, 0x35bea, 0xffe9); w('bad-branch', c)                              # the null check goes elsewhere
 c = bytearray(a); p2(c, 0x35bae, 0x1012); w('bad-zero', c)                                # v0 isn't 0 at the switch
 c = bytearray(a); c[0x35e70:0x35e74] = a[0x35e6c:0x35e70]; w('bad-case', c)               # another message shares message 2's log line
-# the first version's output, rebuilt from this one: its stub at message 2's log line, message 1's end stock
+c = bytearray(b); c[0x35c12:0x35c46] = a[0x35c12:0x35c46]; w('miss-wait', c)             # default -> message 9's (stock) log line
+c = bytearray(b); p2(c, 0x35bcc, 0x0c28); w('wait-unused', c)                             # the camera wait there, the default -> the stub
+c = bytearray(b); p2(c, 0x35c30, 2000); w('bad-wait', c)                                  # a camera wait that isn't ours (2 s)
+c = bytearray(b); p2(c, 0x35c1e, 0x0140); w('bad-flag', c)                                 # reads reverse twice, early camera never
+c = bytearray(a); p2(c, 0x35c54, 0x2001); w('bad-tail', c)                                 # message 9 reads v2 after its log line
+c = bytearray(a); p2(c, 0x35e88, 0x37 - 0xf); w('bad-case9', c)                            # message 9's case jumps into its log line (stock)
 import zlib
-c = bytearray(b)
+def fix(c):
+    base = int.from_bytes(c[8:12], 'little'); size = int.from_bytes(c[base + 32:base + 36], 'little')
+    c[base + 8:base + 12] = (zlib.adler32(bytes(c[base + 12:base + size])) & 0xffffffff).to_bytes(4, 'little')
+    return c
+# the 2.1 version's output (on cars now), rebuilt from this one: message 9's log line stock, the default -> the stub
+c = bytearray(b); c[0x35c12:0x35c46] = a[0x35c12:0x35c46]; p2(c, 0x35bcc, 0x0c28); w('prev', fix(c))
+c = bytearray(c); c[0x37a6e:0x37a78] = a[0x37a6e:0x37a78]; w('prev-nohide', c)           # 2.1 version, another edit missing
+# the first version's output, rebuilt from this one: its stub at message 2's log line, message 1's end stock
+c = bytearray(b); c[0x35c12:0x35c46] = a[0x35c12:0x35c46]
 c[0x35be2:0x35be6] = a[0x35be2:0x35be6]; p2(c, 0x35bcc, 0x0d28)
 for i, v in enumerate([0x0012, 0x92f4, 0x00bc, 0x206e, 0x0661, 0x0002, 0xe328]): p2(c, 0x35be6 + 2 * i, v)
-base = int.from_bytes(c[8:12], 'little'); size = int.from_bytes(c[base + 32:base + 36], 'little')
-c[base + 8:base + 12] = (zlib.adler32(bytes(c[base + 12:base + size])) & 0xffffffff).to_bytes(4, 'little')
-w('old', c)
+w('old', fix(c))
 c = bytearray(c); c[0x37a6e:0x37a78] = a[0x37a6e:0x37a78]; w('old-nohide', c)             # first version, another edit missing
 PY
   [ "$(md5f $T/old.odex)" = $OLD_CON ] && ok "consent: first version's output rebuilt byte for byte" || bad "consent: rebuilt first version is $(md5f $T/old.odex)"
   [ "$(run check consent $T/old.odex)" = 0 ] && [ "$(run consent $T/old.odex $T/fixed.odex)" = 0 ] && [ "$(md5f $T/fixed.odex)" = $GOLD_CON ] && ok "consent: first version isn't 'done', repaired to the expected bytes" || bad "consent: first version ($(cat $T/log))"
-  python3 consent-run.py "$SUI" $T/con.odex $T/old.odex && ok "consent: handleMessage run: -1 with and without a root view, 1-10 as before" || bad "consent: handleMessage behaviour"
-  for p in part-type part-gate part-hide part-invisible part-timer part-reveal miss-type miss-gate miss-hide miss-invisible miss-timer miss-reveal miss-end bad-branch bad-zero bad-case old-nohide; do
+  [ "$(md5f $T/prev.odex)" = $PREV_CON ] && ok "consent: 2.1 version's output rebuilt byte for byte" || bad "consent: rebuilt 2.1 version is $(md5f $T/prev.odex)"
+  [ "$(run check consent $T/prev.odex)" = 0 ] && [ "$(run consent $T/prev.odex $T/fixed2.odex)" = 0 ] && [ "$(md5f $T/fixed2.odex)" = $GOLD_CON ] && ok "consent: 2.1 version isn't 'done', upgraded to the expected bytes" || bad "consent: 2.1 version ($(cat $T/log))"
+  python3 consent-run.py "$SUI" $T/con.odex $T/old.odex $T/prev.odex && ok "consent: handleMessage run: -1 with and without a root view, early camera / reverse on and off; 1-10 as before" || bad "consent: handleMessage behaviour"
+  for p in part-type part-gate part-hide part-invisible part-timer part-reveal miss-type miss-gate miss-hide miss-invisible miss-timer miss-reveal miss-end bad-branch bad-zero bad-case miss-wait wait-unused bad-wait bad-flag bad-tail bad-case9 old-nohide prev-nohide; do
     [ "$(run consent $T/$p.odex $T/x)" = 1 ] && [ ! -e $T/x ] && ok "consent refuses a half-patched or different file ($p)" || bad "consent $p ($(cat $T/log))"
   done
   python3 -c "import sys;d=open(sys.argv[1],'rb').read();open(sys.argv[2],'wb').write(d[:len(d)//2])" "$SUI" $T/trunc2.odex
@@ -158,7 +311,7 @@ lpoff() { # <off steps> <mode> -> exit code
   for s in $1; do echo off > $T/off/$s; done
   (cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp CCNC_LP_OFF=$T/off sh "$OLDPWD/$LP" $2 $T/in $T/out >/dev/null 2>&1; echo $?)
 }
-for m in sideosd climate usbfiles consent; do
+for m in sideosd climate usbfiles lowbattery consent; do
   [ "$(lpoff $m $m)" = 10 ] && [ "$(cat $T/lp/$m)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: $m off -> 10, record off, patcher not run" || bad "lp-ccnc: $m off"
 done
 [ ! -e $T/lp/consent.md5 ] && ok "lp-ccnc: consent off removes its md5 record" || bad "lp-ccnc: consent off kept consent.md5"
@@ -186,25 +339,51 @@ for c in "0:0:out" "10:10:in" "1:10:none" "3:1:none"; do
   [ "$got" = $want ] && [ "$(cat $T/lp/consent.md5 2>/dev/null)" = "$exp" ] && ok "lp-ccnc consent: tool exit $rc -> $want, md5 record ${rec}" || bad "lp-ccnc consent: tool exit $rc gave $got, record '$(cat $T/lp/consent.md5 2>/dev/null)'"
 done
 
+# 4c. ccNC Voice's lp-voicekey (the voice button step, in its own package since 2.1.1): the same exit mapping and
+# record, DexPatch run in voicekey mode, and ccNC's off switches don't apply to it
+LV=../gen5w/voice/bin/lp-voicekey
+for c in "0:0:applied" "10:10:applied" "1:10:unsupported" "3:1:error"; do
+  rc=${c%%:*}; rest=${c#*:}; want=${rest%%:*}; mark=${rest#*:}
+  printf '#!/bin/sh\necho "$*" > %s/dvm-args\nfor a; do o=$a; done\n[ %s = 0 ] && echo out > "$o"\nexit %s\n' $T $rc $rc > $T/dvm; chmod +x $T/dvm
+  rm -rf $T/lp $T/off; mkdir -p $T/off; echo off > $T/off/voicekey
+  got=$(cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp CCNC_LP_OFF=$T/off sh "$OLDPWD/$LV" $T/in $T/out >/dev/null 2>&1; echo $?)
+  case "$(cat $T/dvm-args 2>/dev/null)" in *"ccnc.lp.DexPatch voicekey $T/in $T/out") m=1 ;; *) m= ;; esac
+  [ "$got" = $want ] && [ "$(cat $T/lp/voicekey 2>/dev/null)" = $mark ] && [ -n "$m" ] && ok "lp-voicekey: tool exit $rc -> $want ($mark)" || bad "lp-voicekey: tool exit $rc gave $got ($(cat $T/lp/voicekey 2>/dev/null); $(cat $T/dvm-args 2>/dev/null))"
+done
+rm -f $T/pkg/files/ccnc-lp.jar
+got=$(cd $T/pkg && BOOTCLASSPATH=x DALVIKVM=$T/dvm CCNC_LP_DIR=$T/lp sh "$OLDPWD/$LV" $T/in $T/out >/dev/null 2>&1; echo $?)
+[ "$got" = 1 ] && ok "lp-voicekey: no ccnc-lp.jar stops the install" || bad "lp-voicekey without the jar gave $got"
+echo jar > $T/pkg/files/ccnc-lp.jar
+
 # 5. every other app/framework odex of the unit: no mode may match anything it shouldn't
 if [ -d "$UNIT" ]; then
   n=0
   for f in "$UNIT"/app/app/*.odex "$UNIT"/priv-app/priv-app/*.odex; do
     [ -f "$f" ] || continue
     b=$(basename "$f" .odex)
-    for m in volume sideosd climate consent usbfiles; do
+    for m in volume sideosd climate consent usbfiles lowbattery callpopup camview; do
       r=$(run $m "$f" $T/y); rm -f $T/y
-      case "$m:$b:$r" in usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
+      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|callpopup:HKMC_BtPhoneContacts:0|callpopup:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
     done
     n=$((n+1))
   done
   ok "scanned $n app odex files for false matches"
+  n=0
+  for f in "$UNIT"/app/app/*.apk "$UNIT"/priv-app/priv-app/*.apk; do   # lowbattery reads APKs: only the EV app fits
+    [ -f "$f" ] || continue
+    b=$(basename "$f" .apk); r=$(run lowbattery "$f" $T/y); rm -f $T/y
+    case "$b:$r" in HKMC_TAppEV3:0|*:1) ;; *) bad "lowbattery on $b.apk gave $r";; esac
+    n=$((n+1))
+  done
+  ok "scanned $n APKs: lowbattery fits the EV app only"
   for f in "$UNIT"/framework/*.odex; do
+    [ -f "$f" ] || continue
     b=$(basename "$f" .odex); r=$(run volume "$f" $T/y); rm -f $T/y
     case "$b:$r" in automotive-service:0|automotive-service:10|*:1) ;; *) bad "volume on framework $b gave $r";; esac
   done
   ok "framework odex: volume fits automotive-service only"
   for f in "$UNIT"/framework/*.odex; do
+    [ -f "$f" ] || continue
     b=$(basename "$f" .odex); r=$(run consent "$f" $T/y); rm -f $T/y
     [ "$r" = 1 ] || bad "consent on framework $b gave $r"
   done

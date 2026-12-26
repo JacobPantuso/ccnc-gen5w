@@ -4,6 +4,8 @@ import json, os, re, struct, sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 ICONS = set(open(os.path.join(ROOT, 'icon-names.txt')).read().split())
 COLOR = re.compile(r'^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$')
+COLOR_KEYS = {'background', 'glow1', 'glow2', 'shade', 'card', 'subtext', 'accent',
+              'popup', 'popup_text', 'alert', 'alert_button', 'slider', 'slider_track', 'slider_knob'}
 errors, warnings = [], []
 
 def err(m): errors.append(m)
@@ -51,8 +53,23 @@ def main(d):
     bg = c.get('background')
     if not (isinstance(bg, list) and len(bg) == 4): err('colors.background must be 4 colours')
     for k, v in c.items():
-        for x in (v if isinstance(v, list) else [v]):
+        for x in (v if isinstance(v, list) and k == 'background' else [v]):
             if not isinstance(x, str) or not COLOR.match(x): err('colors.%s: %r is not #rrggbb / #aarrggbb' % (k, x))
+    # Optional colours (ccNC 2.1.2): the same brightness checks as ThemePacks.java, which drops unreadable ones.
+    for k in c:
+        if k not in COLOR_KEYS: warn('colors.%s: not a ccNC colour, ignored' % k)
+    def lum(k):
+        v = c.get(k)
+        if not isinstance(v, str) or not COLOR.match(v): return None
+        r, g, b = (int(v[-6:][i:i + 2], 16) for i in (0, 2, 4))
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+    popup, text, alert = lum('popup'), lum('popup_text'), lum('alert')
+    if text is not None and popup is None: warn('colors.popup_text does nothing without colors.popup')
+    if text is not None and popup is not None and abs(text - popup) < 0.4: err('colors.popup_text is too close to colors.popup to read')
+    if alert is not None and abs((0.1205 if t.get('light') else 1.0) - alert) < 0.4:
+        err('colors.alert is too %s: the theme\'s %s text could not be read on it' % (('dark', 'dark') if t.get('light') else ('light', 'white')))
+    sub = lum('subtext')
+    if alert is not None and sub is not None and abs(sub - alert) < 0.25: err('colors.alert is too close to colors.subtext, which is also drawn on it')
     total = 0
     w = t.get('wallpaper')
     if w:

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Full screen, no window animation. Translucent like the stock camera windows (PixelFormat.TRANSLUCENT): the
+         camera picture is a video layer under the windows, and an opaque window hides it. The screen draws its own
+         black everywhere but the picture area. -->
+    <style name="CameraTheme" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowShowWallpaper">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+</resources>

@@ -39,6 +39,23 @@ public final class Palette {
     public static final int ON = 0xFF2FD06F;
     public static final int OFF = 0xFF5B6873;
 
+    // Optional theme colours (built-in themes and packs), opaque; 0 when the theme doesn't set them (the look is then ccNC's own).
+    /** Panel of ccNC's popups (Popup.panelColor) and their main button. */
+    public static int ALERT, ALERT_BUTTON;
+    /** Slider fill, groove and knob. */
+    public static int SLIDER, SLIDER_TRACK, SLIDER_KNOB;
+
+    /** {@code themed} when the theme sets it, else {@code own}. */
+    public static int or(int themed, int own) { return themed != 0 ? themed : own; }
+
+    /** {@code c} a step lighter, opaque: something raised over a panel of that colour. */
+    public static int lift(int c) {
+        return Color.rgb(Color.red(c) + (255 - Color.red(c)) / 8, Color.green(c) + (255 - Color.green(c)) / 8, Color.blue(c) + (255 - Color.blue(c)) / 8);
+    }
+
+    /** Text or an icon on {@code fill}: near-black on a light fill, white on the rest. */
+    public static int on(int fill) { return lum(fill) > 0.55f ? 0xFF0B1117 : 0xFFFFFFFF; }
+
     /** Wallpaper name (assets/ccnc/wallpaper) for the current theme, or null for the gradient. */
     public static String WALLPAPER;
     /** Icon override folder of the current theme pack ("pack:<id>/icons"), or null for the built-in icons. */

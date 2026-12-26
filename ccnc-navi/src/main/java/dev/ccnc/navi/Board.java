@@ -19,6 +19,7 @@ import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Drive;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
+import dev.ccnc.common.Screen;
 
 /**
  * A canvas-drawn ccNC surface in design pixels (ccNC's 1920 x 720 screen): cards with press states, taps and long
@@ -67,6 +68,9 @@ abstract class Board extends View {
     protected float H() { return getHeight() / k; }
 
     protected float X(float v) { return v * k; }
+
+    /** Pixel size of design text: k raised to the text floor (Screen.textK), so it stays readable on the 8" unit. X() at 1920. */
+    protected float T(float size) { return size * Screen.textK(k); }
 
     /** Left edge of a box after right-hand-drive mirroring inside this view. */
     protected float mx(float l, float w) { return rhd ? W() - l - w : l; }
@@ -165,17 +169,23 @@ abstract class Board extends View {
     protected void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a, float maxW) {
         if (t == null || t.isEmpty()) return;
         text.setTypeface(Fonts.get(getContext(), face));
-        text.setTextSize(X(size));
+        text.setTextSize(T(size));
         text.setColor(color);
         text.setTextAlign(a);
-        if (maxW > 0 && text.measureText(t) > X(maxW)) t = TextUtils.ellipsize(t, new TextPaint(text), X(maxW), TextUtils.TruncateAt.END).toString();
+        if (maxW > 0 && text.measureText(t) > X(maxW)) {
+            // Text the floor pushes past its box shrinks back toward its plain scaled size to fit; text too long even at
+            // that is cut with an ellipsis at the floor size. At 1920 (floor = plain size) only the ellipsis applies.
+            float w = text.measureText(t);
+            if (T(size) > X(size) && w * X(size) / T(size) <= X(maxW)) text.setTextSize(T(size) * X(maxW) / w);
+            else t = TextUtils.ellipsize(t, new TextPaint(text), X(maxW), TextUtils.TruncateAt.END).toString();
+        }
         c.drawText(t, X(x), X(y), text);
     }
 
     /** Text vertically centred on cy. */
     protected void txtMid(Canvas c, String t, float x, float cy, float size, int color, int face, Paint.Align a, float maxW) {
         text.setTypeface(Fonts.get(getContext(), face));
-        text.setTextSize(X(size));
+        text.setTextSize(T(size));
         Paint.FontMetrics m = text.getFontMetrics();
         txt(c, t, x, cy - (m.ascent + m.descent) / 2f / k, size, color, face, a, maxW);
     }

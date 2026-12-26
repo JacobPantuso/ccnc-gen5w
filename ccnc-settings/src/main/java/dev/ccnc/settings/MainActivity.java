@@ -3,6 +3,7 @@ package dev.ccnc.settings;
 import android.animation.TimeInterpolator;
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
@@ -37,9 +38,11 @@ import dev.ccnc.settings.sections.SystemChangesPage;
 
 /**
  * ccNC Setup, laid out like ccNC's setuphmi:
- *  - SETUP.Gate: a grid of category cards (292x250 in 308x266 cells, 6 x 2 per page, x 44 / y 94, paged sideways);
+ *  - SETUP.Gate: a grid of category cards (292x250 in 308x266 cells, 6 x 2 per page, x 44 / y 94, paged sideways;
+ *    on the 8" unit as many columns as fit, 4 x 2 per page at 1280);
  *  - SETUP.&lt;Category&gt;.Main: left HTabButton list (512 wide, rows 472 x 96, 42px) of the category's menus, the selected
- *    menu's list on the right (896 wide at x 512) and the guide-image area (512 wide) after it;
+ *    menu's list on the right (896 wide at x 512) and the guide-image area (512 wide) after it (on the 8" unit the
+ *    list takes the rest of the width and there is no guide area, see Skin.fit);
  *  - drilling from a row replaces the list in place; the top bar then shows the sub-page title (ccNC
  *    InternalBackButton: 32px #d1d1d1, co_ic_status_subdepth_arrow between depths). Back pops one level.
  * The category list is the stock Gen5W Setup's own (StockMenu: names, order and feature checks only), each backed by
@@ -50,7 +53,10 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
 
     private static final String TAG = "ccncSetup";
     private static final int TOP = 94, BODY_H = 720 - 94 - 90;   // content ends above ccNC's bottom bar (y 630)
-    private static final int CELL_W = 308, CELL_H = 252, CARD_W = 292, CARD_H = 236, PAGE_W = 1848; // 236 (ccNC 250): both rows end ~50 px above the 90 px bottom bar
+    private static final int CELL_W = 308, CELL_H = 252, CARD_W = 292, CARD_H = 236; // 236 (ccNC 250): both rows end ~50 px above the 90 px bottom bar
+    // Gate columns per page and the page width: 6 and 1848 on the 1920 unit. The 8" unit fits fewer columns, and a
+    // page must be exactly that many columns wide or cards past the screen's edge could never be paged to.
+    private static int cols = 6, PAGE_W = 6 * CELL_W;
 
     /** One gate card. */
     static final class Entry {
@@ -81,6 +87,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         dev.ccnc.common.Themes.apply(this);
+        Skin.fit(this);   // list width for this screen, before any list is built
+        cols = Math.max(3, (dev.ccnc.common.Screen.width(this) - 44) / CELL_W);   // 6 at 1920, 4 at 1280
+        PAGE_W = cols * CELL_W;
         dev.ccnc.settings.api.Demo.init(this);   // emulator-only demo data; never on (and nothing changes) on a car build
         Tree tree = Tree.load(this);
         setupTitle = tree.byId.get(Tree.ROOT).title;   // ccNC LID_1228 "Setup"
@@ -137,11 +146,16 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         if (open != null) for (Entry e : entries) {
             if (open.equalsIgnoreCase(e.label) || (e.item != null && open.equals(e.item.classId))
                     || (e.section != null && open.equals(e.section.classId()))) {
-                openEntry(e, false);
-                int t = i.getIntExtra("tab", -1);
-                if (cat != null && t >= 0 && t < cat.tabs.size()) selectTab(t);
-                String tt = i.getStringExtra("tab_title");   // a tab by its title (Home's theme picker: Theme Settings)
-                if (tt != null) selectTabTitled(tt, -1);   // kept on the intent: a theme-change rebuild lands here again
+                final int t = i.getIntExtra("tab", -1);
+                final String star = i.getStringExtra("star");     // "head" / "wheel": that star button's tab (Home's StarKeyReceiver)
+                final String tt = i.getStringExtra("tab_title");   // a tab by its title (Home's theme picker: Theme Settings)
+                if (!ready(e)) body.removeAllViews();   // an empty page, not the grid, while it gets ready
+                openEntry(e, false, new Runnable() { @Override public void run() {
+                    if (cat != null && t >= 0 && t < cat.tabs.size()) selectTab(t);
+                    String st = star == null ? null : dev.ccnc.settings.sections.ButtonSection.starTab("wheel".equals(star));
+                    if (st != null) selectTabTitled(st, -1);
+                    if (tt != null) selectTabTitled(tt, -1);   // kept on the intent: a theme-change rebuild lands here again
+                } });
                 break;
             }
         }
@@ -152,8 +166,10 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         Entry host = null; // a category that always has ccNC pages (Screen Theme/Layout: the ccNC theme tabs)
         for (Entry e : entries) if (e.section != null && "com.android.ThemeSettings".equals(e.section.classId())) host = e;
         if (host == null) return;
-        openEntry(host, false);
-        if (cat == null) return;
+        openEntry(host, false, new Runnable() { @Override public void run() { if (cat != null) pushAmbient(); } });
+    }
+
+    private void pushAmbient() {
         final String[] names = {"Polar White", "Moon White", "Ice Blue", "Ocean Blue", "Jade Green", "Orchid Green",
                 "Freesia Yellow", "Sunrise Red", "Aurora Purple", "Lightning Violet", "Concentration", "Custom Color"};
         final int[] sel = {3};
@@ -166,7 +182,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     @Override public void onResume() {
         super.onResume();
         if (askOnReturn) { askOnReturn = false; SystemChangesPage.left(this); }   // before the redraw: the page is open again
-        else if (dev.ccnc.common.ThemeVideoPrompt.changed && !onThemeSettings()) dev.ccnc.settings.sections.ThemePage.left(this);
+        else if (!onThemeSettings()) dev.ccnc.settings.sections.ThemePage.left(this);   // a start-up video change to offer a restart for
         if (cat != null && list != null) refresh();
     }
 
@@ -190,7 +206,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     }
 
     @Override public void onBackPressed() {
-        if (!depthPages.isEmpty()) {
+        if (preparing) {
+            showGate();   // Back while a category gets ready: it doesn't open, and Setup stays
+        } else if (!depthPages.isEmpty()) {
             depthPages.remove(depthPages.size() - 1);
             depthNames.remove(depthNames.size() - 1);
             updateCrumb();
@@ -222,8 +240,16 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
                 entries.add(new Entry(n.title, s, null, s != null ? s.icon() : null, null));
             }
         }
+        // ccNC Storage opens from here only: it isn't a card on Home (Curated.SKIP).
+        if (installed(STORAGE_PKG)) entries.add(new Entry("Storage", null, null, null, "storage"));
         entries.add(new Entry("Return to Stock Launcher", null, null, null, "launcher"));
         if (dev.ccnc.common.Backend.nemesis()) entries.add(new Entry("NEMESIS", null, null, null, "nemesis"));
+    }
+
+    private static final String STORAGE_PKG = "dev.ccnc.storage";
+
+    private boolean installed(String pkg) {
+        try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Throwable t) { return false; }
     }
 
     private static boolean isAlexa(String s) { return s != null && s.trim().equalsIgnoreCase("Alexa"); }
@@ -234,17 +260,19 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         if (onSystemChanges()) body.post(new Runnable() { @Override public void run() { SystemChangesPage.left(MainActivity.this); } });
         body.post(new Runnable() { @Override public void run() { dev.ccnc.settings.sections.ThemePage.left(MainActivity.this); } });
         cur = null; cat = null; tab = -1; list = null;
+        opening++; preparing = false;
         depthNames.clear(); depthPages.clear();
         setTitleText(setupTitle);
         updateCrumb();
         body.removeAllViews();
-        int pages = (entries.size() + 11) / 12;
+        int per = cols * 2;   // two rows of cards per page
+        int pages = (entries.size() + per - 1) / per;
         FrameLayout grid = new FrameLayout(this);
         for (int i = 0; i < entries.size(); i++) {
-            int page = i / 12, k = i % 12;
+            int page = i / per, k = i % per;
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(CARD_W, CARD_H);
-            p.leftMargin = page * PAGE_W + (k % 6) * CELL_W;
-            p.topMargin = (k / 6) * CELL_H;
+            p.leftMargin = page * PAGE_W + (k % cols) * CELL_W;
+            p.topMargin = (k / cols) * CELL_H;
             grid.addView(card(entries.get(i)), p);
         }
         View content;
@@ -281,8 +309,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(232, -2);
         tl.leftMargin = 30; tl.topMargin = 30;
         c.addView(t, tl);
-        Bitmap ic = e.icon != null ? Skin.bmp(this, e.icon) : null;
-        if (ic == null) ic = Art.icon(this, "launcher".equals(e.special) ? "general" : "nemesis".equals(e.special) ? "customization_frs" : null);
+        Bitmap ic = e.icon == null ? null : ConnectedIcon.NAME.equals(e.icon) ? ConnectedIcon.bitmap() : Skin.bmp(this, e.icon);
+        if (ic == null) ic = Art.icon(this, "launcher".equals(e.special) || "storage".equals(e.special) ? "general"
+                : "nemesis".equals(e.special) ? "customization_frs" : null);
         if (ic != null) {
             ImageView iv = new ImageView(this);
             iv.setImageBitmap(Art.ink(ic)); // light themes: white line icons in the text ink, coloured ones kept
@@ -320,8 +349,8 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         } catch (Throwable x) { return 1; }
     }
 
-    /** Horizontal pages of 1848 px (the gate GridView width), snapping like ccNC's page animation. */
-    /** Gate pages of 1848 px: a sideways drag anywhere (also on a card) pages; a tap still opens the card. */
+    /** Horizontal pages of PAGE_W (1848 px, the gate GridView width, on the 1920 unit), snapping like ccNC's page animation. */
+    /** Gate pages of PAGE_W: a sideways drag anywhere (also on a card) pages; a tap still opens the card. */
     private static final class Pager extends HorizontalScrollView {
         private float downX;
         private int startX;
@@ -369,7 +398,43 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
 
     // ---- category scene ----------------------------------------------------------------------------
 
-    private void openEntry(Entry e, boolean animate) {
+    private void openEntry(Entry e, boolean animate) { openEntry(e, animate, null); }
+
+    private int opening;          // counts opens: Back, another tap or leaving Setup drops one still being prepared
+    private boolean preparing;    // the latest open is still being prepared
+
+    /**
+     * A category that still waits for the stock app's first answers is prepared off the UI thread (a few hundred ms,
+     * up to its cap when nothing answers), then opens; the screen keeps drawing and taking touches meanwhile.
+     * then runs once the category is open.
+     */
+    private void openEntry(final Entry e, final boolean animate, final Runnable then) {
+        final int n = ++opening;
+        preparing = e.special == null && !ready(e);
+        if (preparing) {
+            final Context app = getApplicationContext();
+            new Thread("ccncSetupPrep") { @Override public void run() {
+                try { e.section.prepare(app); } catch (Throwable t) { Log.w(TAG, "section " + e.label + " prepare failed", t); }
+                body.post(new Runnable() { @Override public void run() {
+                    if (n != opening) return;
+                    preparing = false;
+                    showEntry(e, animate);
+                    if (then != null) then.run();
+                } });
+            } }.start();
+            return;
+        }
+        showEntry(e, animate);
+        if (then != null) then.run();
+    }
+
+    private boolean ready(Entry e) {
+        try { return e.section == null || e.section.ready(this); } catch (Throwable t) { return true; }
+    }
+
+    @Override protected void onDestroy() { opening++; super.onDestroy(); }
+
+    private void showEntry(Entry e, boolean animate) {
         if (e.special != null) { openSpecial(e.special); return; }
         Category c = new Category(this, e.label);
         if (e.section != null) {
@@ -404,9 +469,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         ls.setFadingEdgeLength(36);
         left.addView(ls, lsl);
         for (int i = 0; i < c.tabs.size(); i++) tabList.addView(tabButton(i), new LinearLayout.LayoutParams(472, -2));
-        scene.addView(left, new LinearLayout.LayoutParams(512, -1));
+        scene.addView(left, new LinearLayout.LayoutParams(Skin.RAIL_W, -1));
 
-        // right: the selected menu's list (896) and the guide-image area (512)
+        // right: the selected menu's list (896) and the guide-image area (512); on the 8" unit only the list
         listScroll = new Skin.Scroll(this);
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -418,7 +483,8 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         FrameLayout.LayoutParams gl = new FrameLayout.LayoutParams(452, 508, Gravity.RIGHT | Gravity.TOP);
         gl.rightMargin = 20;
         guide.addView(guideImg, gl);
-        scene.addView(guide, new LinearLayout.LayoutParams(512, -1));
+        // Without the guide column guideImg is never shown, but is kept so the code filling it needs no checks.
+        if (Skin.GUIDE) scene.addView(guide, new LinearLayout.LayoutParams(Skin.GUIDE_W, -1));
 
         body.addView(scene, new FrameLayout.LayoutParams(-1, -1));
         renderPage(true);
@@ -557,8 +623,7 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         if (e == null) return;
         body.post(new Runnable() { @Override public void run() {
             if (cur != e) return;
-            openEntry(e, false);
-            selectTabTitled(title, was);
+            openEntry(e, false, new Runnable() { @Override public void run() { selectTabTitled(title, was); } });
         } });
     }
 
@@ -597,6 +662,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
                 if (getPackageManager().resolveActivity(i, 0) == null) i = getPackageManager().getLaunchIntentForPackage("com.android.launcher3");
                 if (i != null) startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 else dev.ccnc.common.Notice.warn(this, "--");
+            } else if (s.equals("storage")) {
+                startActivity(new Intent().setComponent(new ComponentName(STORAGE_PKG, STORAGE_PKG + ".MainActivity"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } else if (s.equals("nemesis")) {
                 startActivity(new Intent().setComponent(new ComponentName("com.nemesis.manager", "com.nemesis.manager.MainActivity"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

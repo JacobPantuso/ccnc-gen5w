@@ -72,23 +72,28 @@ public final class ThemePage {
      * video is in. Main thread.
      */
     public static void left(final Host h) {
-        if (!ThemeVideoPrompt.changed || waiting) return;
+        if (waiting) return;
+        // A change made here: wait for it to go in. One made elsewhere (Home's theme picker) and not yet asked about
+        // is offered too (Home asks itself when it's in front: ThemeVideo.offer is shared).
+        final boolean mine = ThemeVideoPrompt.changed;
         waiting = true;
         final long until = android.os.SystemClock.uptimeMillis() + 15 * 60 * 1000L;
         new Thread(new Runnable() { @Override public void run() {
             Activity a = h.activity();
-            while (ThemeVideoPrompt.busy(a) && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(1000);
-            final boolean restart = ThemeVideoPrompt.restartNeeded(a);
+            if (mine) while (ThemeVideoPrompt.busy(a) && android.os.SystemClock.uptimeMillis() < until) android.os.SystemClock.sleep(1000);
+            final boolean offer = ThemeVideoPrompt.offer(a);
+            final boolean stillBusy = mine && ThemeVideoPrompt.busy(a);
             UI.post(new Runnable() { @Override public void run() {
                 waiting = false;
-                Activity a = h.activity();
-                if (!restart || a.isFinishing()) { if (!restart) ThemeVideoPrompt.changed = false; return; }
-                ThemeVideoPrompt.changed = false;
+                final Activity a = h.activity();
+                if (mine && !stillBusy) ThemeVideoPrompt.changed = false;
+                if (!offer || a.isFinishing()) return;
                 try {
                     new dev.ccnc.common.Popup(a, "Start-up Video Changed",
                             "Restart now to see it the next time you start the car, or it changes at the next restart.")
                             .buttons(new String[]{"Later", "Restart Now"}, new dev.ccnc.common.Popup.Pick() {
                                 @Override public void onPick(int i) {
+                                    new Thread(new Runnable() { @Override public void run() { ThemeVideoPrompt.asked(a); } }, "ccncAsked").start();
                                     if (i != 1) return;
                                     new Thread(new Runnable() { @Override public void run() {
                                         String r = dev.ccnc.common.SystemChanges.restart();
@@ -96,7 +101,7 @@ public final class ThemePage {
                                     } }, "ccncRestart").start();
                                 }
                             }).show();
-                } catch (Throwable t) { ThemeVideoPrompt.changed = true; /* not in front: asked on the next leave */ }
+                } catch (Throwable t) { /* not in front: offered again on the next leave or return */ }
             } });
         } }, "ccncThemeVideoWait").start();
     }

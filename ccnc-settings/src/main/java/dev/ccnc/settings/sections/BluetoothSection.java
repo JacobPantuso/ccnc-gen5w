@@ -31,6 +31,9 @@ public final class BluetoothSection extends Section {
     static final String PKG = "com.android.btsettings";
     static final int K_MESSAGE_NOTI = 30004;
 
+    @Override public boolean ready(Context x) { return extrasReady(x); }
+    @Override public void prepare(Context x) { prepareExtras(x); }
+
     @Override public void build(Category c) {
         c.tab("Bluetooth Connections", new Fn.Build() {
             @Override public void build(Page p) { BluetoothSectionDevices.addRows(p); }
@@ -38,12 +41,18 @@ public final class BluetoothSection extends Section {
         extras(c);
     }
 
+    static boolean extrasReady(Context x) { return Scontrol.of(x, PKG, 2).anyAnswer(); }
+    static void prepareExtras(Context x) {
+        Scontrol sc = Scontrol.of(x, PKG, 2);
+        sc.prefetch(K_MESSAGE_NOTI);
+        if (!sc.anyAnswer()) sc.await(800);
+    }
+
     /** The tabs after the device list (also used by Device Connections, which holds them in ccNC's own tree). */
     static void extras(Category c) {
         final Context x = c.context();
         final Scontrol sc = Scontrol.of(x, PKG, 2);
         sc.prefetch(K_MESSAGE_NOTI);
-        if (!sc.anyAnswer()) sc.await(800);
         if (sc.has(K_MESSAGE_NOTI)) c.tab(c.word(7004, "Message Notification"), new Fn.Build() {
             @Override public void build(Page p) {
                 sc.attach(p.host());

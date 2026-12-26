@@ -66,6 +66,11 @@ public final class MainActivity extends Activity {
     private final List<Item> items = new ArrayList<Item>();
     private final List<Item> marked = new ArrayList<Item>();
     private int amp;
+    /** The memo list, and where it was scrolled: a tick rebuilds the screen, the list stays where it was. */
+    private android.widget.HorizontalScrollView list;
+    private int listX;
+    /** Lengths by path, with the file's time and size: KitKat reads a whole AAC file to find its length. */
+    private static final java.util.HashMap<String, long[]> lengths = new java.util.HashMap<String, long[]>();
 
     private static final class Item { File f; boolean own; }
 
@@ -134,6 +139,8 @@ public final class MainActivity extends Activity {
         add(new File(STOCK_DIR), false);
         Collections_sort();
         marked.clear();
+        listX = 0;
+        list = null;   // so the next build() starts at the first memo instead of saving the old position again
     }
 
     private void add(File d, boolean own) {
@@ -161,9 +168,15 @@ public final class MainActivity extends Activity {
     }
 
     private long duration(Item it) {
+        String k = it.f.getAbsolutePath();
+        long m = it.f.lastModified(), n = it.f.length(), d;
+        long[] c = lengths.get(k);
+        if (c != null && c[0] == m && c[1] == n) return c[2];
         MediaPlayer p = new MediaPlayer();
-        try { p.setDataSource(it.f.getAbsolutePath()); p.prepare(); return p.getDuration(); }
-        catch (Throwable t) { return -1; } finally { p.release(); }
+        try { p.setDataSource(k); p.prepare(); d = p.getDuration(); }
+        catch (Throwable t) { d = -1; } finally { p.release(); }
+        lengths.put(k, new long[] { m, n, d });
+        return d;
     }
 
     // ---- recorder / player ----
@@ -189,6 +202,7 @@ public final class MainActivity extends Activity {
         recorder = r;
         startedAt = System.currentTimeMillis();
         build();
+        handler.removeCallbacks(tick); // one timer, however often this runs
         handler.post(tick);
     }
 
@@ -212,6 +226,7 @@ public final class MainActivity extends Activity {
             });
             p.start();
             player = p; playing = it;
+            handler.removeCallbacks(tick);
             handler.post(tick);
         } catch (Throwable t) { Log.w(TAG, "play failed", t); playing = null; }
         build();
@@ -234,6 +249,8 @@ public final class MainActivity extends Activity {
 
     // ---- UI ----
     private void build() {
+        if (list != null) listX = list.getScrollX();
+        list = null;
         stage.removeAllViews();
         if (deleteMode) buildDelete(); else buildMain();
     }
@@ -268,11 +285,14 @@ public final class MainActivity extends Activity {
         // list x = 44+428+40
         if (items.isEmpty()) {
             put(txt(qs(rec ? "Voice memos are saved in this system until deleted. Please go to the menu to delete." : "There are no saved Voice Memos."),
-                    32, c1(), Fonts.REGULAR, Gravity.CENTER), 512, 0, 1920 - 512 - 512, 720 - top - 130);
+                    32, c1(), Fonts.REGULAR, Gravity.CENTER), 512, 0, emptyW(), 720 - top - 130);
         } else {
             hscroll(false);
         }
     }
+
+    /** The empty-list text box from x 512: 896 wide (to 1408) at 1920, to 44 from the edge on a narrower screen. */
+    private int emptyW() { return Math.min(1920 - 512 - 512, dev.ccnc.common.Screen.width(this) - 512 - 44); }
 
     private void buildDelete() {
         put(txt("Edit", 32, c1(), Fonts.SEMIBOLD, Gravity.BOTTOM), 44 + 50, 0, 300, 84);
@@ -287,7 +307,15 @@ public final class MainActivity extends Activity {
     }
 
     private void hscroll(boolean del) {
-        android.widget.HorizontalScrollView sv = new android.widget.HorizontalScrollView(this);
+        final int keep = listX;
+        android.widget.HorizontalScrollView sv = new android.widget.HorizontalScrollView(this) {
+            private boolean placed;
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                if (!placed) { placed = true; scrollTo(keep, 0); }
+            }
+        };
+        list = sv;
         sv.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -299,7 +327,7 @@ public final class MainActivity extends Activity {
         }
         sv.addView(row);
         int x = del ? 44 + 492 : 44 + 428 + 40;
-        put(sv, x, 0, 1920 - x, 520);
+        put(sv, x, 0, dev.ccnc.common.Screen.width(this) - x, 520);   // to the screen's right edge
     }
 
     private final class Card extends View {
@@ -354,8 +382,8 @@ public final class MainActivity extends Activity {
         Progress(Context c, float f) { super(c); this.f = f; }
         @Override protected void onDraw(Canvas c) {
             int h = getHeight(), w = getWidth();
-            p.setColor(wash()); c.drawRoundRect(new RectF(0, h / 2 - 3, w, h / 2 + 3), 3, 3, p);
-            p.setColor(Palette.ACCENT); c.drawRoundRect(new RectF(0, h / 2 - 3, w * f, h / 2 + 3), 3, 3, p);
+            p.setColor(Palette.or(Palette.SLIDER_TRACK, wash())); c.drawRoundRect(new RectF(0, h / 2 - 3, w, h / 2 + 3), 3, 3, p);
+            p.setColor(Palette.or(Palette.SLIDER, Palette.ACCENT)); c.drawRoundRect(new RectF(0, h / 2 - 3, w * f, h / 2 + 3), 3, 3, p);
         }
     }
 

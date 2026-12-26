@@ -89,6 +89,57 @@ public final class Page {
         return new Row(r, null, null);
     }
 
+    // ---- a section's own view (a whole-page panel such as EV Battery Conditioning) ---------------
+
+    /** v as a full-width row, h pixels high (-2: its own height). */
+    public Row view(View v, int h) {
+        add(v, h);
+        return new Row(v, null, null);
+    }
+
+    // ---- palette (a grid of colours) ----------------------------------------------------------
+
+    /**
+     * Colour dots in 96 px cells, as many to a row as the list fits (8 on the 1920 unit, 6 on the 8" one); the one
+     * get() names has a ring. Tap calls set(index) and redraws the page.
+     */
+    public Row palette(final int[] colours, final Fn.Int get, final Fn.SetInt set) {
+        final int cols = Math.max(4, (Skin.LIST_W - 124) / 96), cell = (Skin.LIST_W - 124) / cols, rows = (colours.length + cols - 1) / cols;
+        final int h = rows * cell + 48;
+        FrameLayout r = new FrameLayout(c);
+        final int sel = safe(get);
+        View v = new View(c) {
+            private final android.graphics.Paint pt = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(android.graphics.Canvas cv) {
+                for (int i = 0; i < colours.length; i++) {
+                    float cx = (i % cols + 0.5f) * cell, cy = (i / cols + 0.5f) * cell;
+                    pt.setStyle(android.graphics.Paint.Style.FILL);
+                    pt.setColor(colours[i]);
+                    cv.drawCircle(cx, cy, cell * 0.30f, pt);
+                    if (i == sel) {
+                        pt.setStyle(android.graphics.Paint.Style.STROKE);
+                        pt.setStrokeWidth(5f);
+                        pt.setColor(Skin.fg());
+                        cv.drawCircle(cx, cy, cell * 0.42f, pt);
+                    }
+                }
+            }
+            @Override public boolean onTouchEvent(MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN) return true;
+                if (e.getAction() != MotionEvent.ACTION_UP) return super.onTouchEvent(e);
+                int cx = (int) (e.getX() / cell), cy = (int) (e.getY() / cell), i = cy * cols + cx;
+                if (cx >= 0 && cx < cols && cy >= 0 && i < colours.length) {
+                    try { set.set(i); } catch (Throwable ignored) { }
+                    host.refresh();
+                }
+                return true;
+            }
+        };
+        r.addView(v, lp(cols * cell, rows * cell, 62, 24));
+        add(r, h);
+        return new Row(r, null, null);
+    }
+
     // ---- check (toggle) -----------------------------------------------------------------------
 
     public Row toggle(String t, Fn.Bool get, Fn.SetBool set) { return toggle(t, null, get, set); }
@@ -299,9 +350,17 @@ public final class Page {
             bg = Skin.nine(c, "bco_slider_bg_n");
             fill = Skin.nine(c, "bco_slider_bg_bar_n");
             // The knob art is light grey (made for a dark page): in light themes it is drawn in the sub-text ink.
-            knob = dev.ccnc.common.Palette.LIGHT
+            if (dev.ccnc.common.Palette.SLIDER_TRACK != 0) tint(bg, dev.ccnc.common.Palette.SLIDER_TRACK);
+            if (dev.ccnc.common.Palette.SLIDER != 0) tint(fill, dev.ccnc.common.Palette.SLIDER);
+            int own = dev.ccnc.common.Palette.SLIDER_KNOB;
+            knob = own != 0 ? tint(Skin.bitmap(c, "bco_slider_btn_box_n"), own) : dev.ccnc.common.Palette.LIGHT
                     ? new android.graphics.drawable.BitmapDrawable(c.getResources(), dev.ccnc.common.Art.ink(Skin.bmp(c, "bco_slider_btn_box_n"), Skin.sub()))
                     : Skin.bitmap(c, "bco_slider_btn_box_n");
+        }
+        /** The art's shape in one colour (a theme's slider colours). */
+        private static Drawable tint(Drawable d, int color) {
+            if (d != null) d.mutate().setColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+            return d;
         }
         void step(int d) {
             value = Math.max(min, Math.min(max, value + d));
@@ -312,7 +371,7 @@ public final class Page {
         @Override protected void onDraw(Canvas cv) {
             int w = getWidth(), h = getHeight(), th = 8, ty = (h - th) / 2;
             int kx = knobX();
-            if (dev.ccnc.common.Palette.LIGHT) { // the track art is a dark slate bar: a light grey groove instead
+            if (dev.ccnc.common.Palette.LIGHT && dev.ccnc.common.Palette.SLIDER_TRACK == 0) { // the track art is a dark slate bar: a light grey groove instead
                 if (track == null) { track = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG); track.setColor(dev.ccnc.common.Palette.alpha(dev.ccnc.common.Palette.TEXT, 0x26)); }
                 cv.drawRoundRect(new android.graphics.RectF(0, ty, w, ty + th), th / 2f, th / 2f, track);
             } else if (bg != null) { bg.setBounds(0, ty, w, ty + th); bg.draw(cv); }
@@ -336,7 +395,10 @@ public final class Page {
 
     // ---- sliding switch (segmented) -------------------------------------------------------------
 
-    /** ccNC SLIDINGSWITCH delegate: title, then segments 278 x 78 (bco_sdsw_op_bg / _btn_s); tap = set(index). */
+    /**
+     * ccNC SLIDINGSWITCH delegate: title, then segments 278 x 78 (bco_sdsw_op_bg / _btn_s); tap = set(index). On the
+     * 8" unit's narrower list the segments shrink so they all stay inside it.
+     */
     public Row segmented(String t, String[] labels, final Fn.Int get, final Fn.SetInt set) {
         FrameLayout r = new FrameLayout(c);
         TextView tv = Skin.text(c, t, 32, Skin.fg(), true, 40, 1);
@@ -352,6 +414,7 @@ public final class Page {
         }
         if (sbg != null) sw.setBackground(sbg);
         int cur = safe(get);
+        int segW = Skin.LIST_W < 896 ? Math.min(278, (Skin.LIST_W - 2 * 37) / Math.max(1, labels.length)) : 278;
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             FrameLayout seg = new FrameLayout(c);
@@ -363,7 +426,7 @@ public final class Page {
             seg.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { try { set.set(idx); } catch (Throwable ignored) { } host.refresh(); }
             });
-            sw.addView(seg, new LinearLayout.LayoutParams(278, 78));
+            sw.addView(seg, new LinearLayout.LayoutParams(segW, 78));
         }
         r.addView(sw, lp(-2, 78, 37, 18 + 40 + 35));
         r.setMinimumHeight(18 + 40 + 35 + 78 + 30);

@@ -14,6 +14,7 @@ CLAUDE.md
 **/CLAUDE.md
 .claude/
 keys/
+/keys
 *.keystore
 *.jks
 *.pem
@@ -36,6 +37,10 @@ ccnc-themes/
 *.webp
 !docs/screenshots/*.png
 !ccnc-themekit/template/*.png
+!livepatch/gen5w/template/icon.png
+!ccnc-dog/src/main/res/drawable-nodpi/*.png
+# drawn for ccNC, not Hyundai / Kia's
+!ccnc-phev/art/car/*.webp
 ccnc-home/apps/
 ccnc-home/preview/
 ccnc-home/screenshots/
@@ -45,8 +50,11 @@ ccnc-*/files/
 ccnc-themekit/packs/
 ccnc-themekit/store/out/
 # LivePatch drafts and notes from before the 2.0 package
-livepatch/packages/
+livepatch/packages
 livepatch/hmgapi-alt/
 livepatch/LIVEPATCH_PLAN.md
 livepatch/mkpackages.sh
 ccnc-verify-*/
+
+# Vosk speech model and library, fetched by ccnc-voice/fetch-vosk.sh
+ccnc-voice/vosk/

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ccNC Camera: the surround view in a ccNC screen in P, R and D (camview step; stock's screen is the backup). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.ccnc.camera"
+    android:versionCode="1"
+    android:versionName="0.1">
+
+    <!-- ccNC Home opens the camera screen (CamLaunch): only apps signed with ccNC's key. Declared here and in Home,
+         since on Android 4.4 a permission only declared by an app installed later isn't granted. -->
+    <permission android:name="dev.ccnc.permission.CAMERA" android:protectionLevel="signature" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Camera brightness lives in Settings.System, where the stock camera settings keep it. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- Chrome / CcncApp: ccNC Home lookup and the Bluetooth glyph. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- The camera screen as a window over stock's camera window (CamWindow). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <application android:name="dev.ccnc.common.CcncApp"
+        android:label="Camera"
+        android:icon="@drawable/ic_launcher"
+        android:theme="@style/CameraTheme"
+        android:hardwareAccelerated="true"
+        android:allowBackup="false">
+        <activity
+            android:name=".CameraActivity"
+            android:exported="true"
+            android:taskAffinity="dev.ccnc.camera.app"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
+        <!-- The same screen under the class name the camview step checks for (see CAMERA_APP_START.java). -->
+        <activity
+            android:name="com.hkmc.intent.action.CAMERA_APP_START"
+            android:exported="true"
+            android:permission="dev.ccnc.permission.CAMERA"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
+        <!-- No launcher entry: opened only by the camera button (CamView). -->
+        <!-- camview LivePatch step: the stock camera screen announcing itself (P, R, D) opens this one instead. -->
+        <receiver android:name=".CamView" android:exported="true">
+            <intent-filter>
+                <action android:name="com.hkmc.intent.action.CAMERA_APP_START" />
+                <!-- sent by the parking service on every camera press; CAMERA_APP_START is skipped when stock's camera
+                     is still open from the last press -->
+                <action android:name="com.hkmc.intent.action.REVERSE_ON" />
+            </intent-filter>
+        </receiver>
+        <!-- ccNC Home binds to this so the process stays running and loaded (KeepWarm). Only ccNC-signed callers. -->
+        <service android:name=".KeepWarm" android:exported="true" android:permission="dev.ccnc.permission.CAMERA" />
+        <!-- ccNC's start-up screen in R: load ahead of the camera screen (Warm). Only ccNC-signed senders. -->
+        <receiver android:name=".Warm" android:exported="true" android:permission="dev.ccnc.permission.CAMERA">
+            <intent-filter>
+                <action android:name="dev.ccnc.camera.WARM" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -44,6 +44,19 @@ public final class Car {
         }
     }
 
+    /** o.name(args) by exact parameter types; true when it ran without throwing (false also when o is null). */
+    public static boolean invoke(Object o, String name, Class<?>[] types, Object... args) {
+        if (o == null) return false;
+        if (o instanceof Demo.Obj) { ((Demo.Obj) o).call(name, args); return true; }
+        try {
+            o.getClass().getMethod(name, types).invoke(o, args);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, o.getClass().getSimpleName() + "." + name + " failed: " + t);
+            return false;
+        }
+    }
+
     public static int getInt(Object o, String getter, int def) {
         Object v = call(o, getter, new Class<?>[0]);
         return v instanceof Number ? ((Number) v).intValue() : def;

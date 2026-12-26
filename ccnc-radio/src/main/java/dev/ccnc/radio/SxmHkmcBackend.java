@@ -43,6 +43,8 @@ final class SxmHkmcBackend implements Sxm.Backend {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Sxm.State s = new Sxm.State();
     private final Set<Integer> artAsked = new HashSet<Integer>();
+    /** Channels whose logo is being read (main thread): the lineup comes several times at the start. */
+    private final Set<Integer> artLoading = new HashSet<Integer>();
     private Manager mgr;
     private Sxm.Listener out;
 
@@ -320,7 +322,7 @@ final class SxmHkmcBackend implements Sxm.Backend {
         if (c.mTitle != null) k.title = trim(c.mTitle);
         k.subscribed = c.mIsSubscribed != 0;
         k.skipped = c.mIsSkipped != 0;
-        if (c.mImageName != null && c.mImageName.startsWith("/") && !s.art.containsKey(k.number)) loadArt(k.number, c.mImageName);
+        if (c.mImageName != null && c.mImageName.startsWith("/") && !s.art.containsKey(k.number) && !artLoading.contains(k.number)) loadArt(k.number, c.mImageName);
     }
 
     private void sort() {
@@ -337,14 +339,37 @@ final class SxmHkmcBackend implements Sxm.Backend {
 
     /** Channel art is a file of the SiriusXM service (/data/data/com.hkmc.media.sxm65h/sms_hb/channelart/...). */
     private void loadArt(final int ch, final String file) {
+        artLoading.add(ch);
         io.execute(new Runnable() { @Override public void run() {
-            final Bitmap b;
             Bitmap d = null;
-            try { d = BitmapFactory.decodeFile(file); } catch (Throwable ignored) { }
-            b = d;
-            if (b == null) { Log.i(TAG, "channel art not readable: " + file); return; }
-            ui.post(new Runnable() { @Override public void run() { s.art.put(ch, b); emit(); } });
+            try {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(file, o);
+                o.inJustDecodeBounds = false;
+                o.inSampleSize = 1;
+                while (Math.max(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= ART_PX) o.inSampleSize *= 2;
+                d = BitmapFactory.decodeFile(file, o);
+            } catch (Throwable ignored) { }
+            final Bitmap b = d;
+            if (b == null) Log.i(TAG, "channel art not readable: " + file);
+            ui.post(new Runnable() { @Override public void run() {
+                artLoading.remove(ch);
+                if (b != null) { s.art.put(ch, b); emitSoon(); }
+            } });
         } });
+    }
+
+    /** The largest a channel's logo is drawn (SxmView's now-playing picture, 240 px): there can be some 300 of them. */
+    private static final int ART_PX = 240;
+
+    private boolean emitPosted;
+
+    /** One update for the logos that arrive close together (the whole lineup's at the start), not one each. */
+    private void emitSoon() {
+        if (emitPosted) return;
+        emitPosted = true;
+        ui.postDelayed(new Runnable() { @Override public void run() { emitPosted = false; if (out != null) out.onSxm(s); } }, 150);
     }
 
     private static String trim(String v) { return v == null ? "" : v.trim(); }

@@ -66,6 +66,16 @@ final class ThemeStorePage {
             @Override public void run(Host h) { call(ctx, "store_refresh", null); poll(h, 600); }
         });
         String brand = dev.ccnc.common.Fonts.brand(ctx);
+        // Updates are also on each theme's own page; here they're one tap. Home installs them one after another.
+        final List<String> outdated = new ArrayList<String>();
+        for (Theme t : list)
+            if (t.installed != null && (t.state == null || t.state.startsWith("error")) && newer(t.version, t.installed)
+                    && (t.brands.length() == 0 || t.brands.contains(brand))) outdated.add(t.id);
+        if (!outdated.isEmpty() && !busy) {
+            p.button(outdated.size() == 1 ? "Update Theme" : "Update All Themes", new Fn.Act() {
+                @Override public void run(Host h) { for (String id : outdated) call(ctx, "store_install", id); poll(h, 300); }
+            });
+        }
         for (final Theme t : list) {
             if (t.brands.length() > 0 && !t.brands.contains(brand)) continue; // made for the other brand
             p.drill(t.name, new Fn.Str() { @Override public String get() { return line(t); } }, new Fn.Build() {
@@ -122,7 +132,11 @@ final class ThemeStorePage {
                 }
             });
             q.button("Remove", new Fn.Act() {
-                @Override public void run(Host h) { call(ctx, "store_remove", id); poll(h, 400); }
+                @Override public void run(Host h) {
+                    // A theme whose start-up video is in takes it along: Setup offers the restart when the page is left.
+                    dev.ccnc.common.ThemeVideoPrompt.changed = true;
+                    call(ctx, "store_remove", id); poll(h, 400);
+                }
             });
         }
     }

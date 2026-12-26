@@ -7,6 +7,8 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
 
+import dev.ccnc.common.Dst;
+import dev.ccnc.common.Lang;
 import dev.ccnc.settings.api.Ask;
 import dev.ccnc.settings.api.Car;
 import dev.ccnc.settings.api.Category;
@@ -27,7 +29,7 @@ import dev.ccnc.settings.api.Sys;
  *   Software Info/Update  versions, read only. The USB / OTA update itself is the system updater (uid system,
  *                         REBOOT / recovery): BLOCKED for a normal app, said so on the page.
  *   System Info           storage figures (StatFs), read only like the stock page.
- *   Date & Time           GPS auto time, 12/24 h, DST (stock helpers, as before); Time Zone = the stock ZoneList write
+ *   Date & Time           GPS auto time, 12/24 h, DST (stock helpers, as before, and ccNC's automatic one); Time Zone = the stock ZoneList write
  *                         AlarmManager.setTimeZone("Mobis/" + utc label) (SET_TIME_ZONE is a normal permission here);
  *                         manual date/time = the stock TimePolicyManager.setCurrentTimeMillis(SRC_USER, millis). The
  *                         service ends in SystemClock.setCurrentTimeMillis without clearing the caller identity, so
@@ -72,7 +74,7 @@ public final class GeneralSection extends Section {
             });
         }
 
-        // ccNC's own: turn off any change ccNC makes to the car's software (LivePatch steps, NAV / MEDIA keys).
+        // ccNC's own: turn off any change ccNC makes to the car's software (LivePatch steps, NAV / MEDIA / SETUP keys).
         c.tab(SystemChangesPage.TAB, new Fn.Build() {
             @Override public void build(Page p) { SystemChangesPage.build(p); }
         });
@@ -92,9 +94,7 @@ public final class GeneralSection extends Section {
                         new Fn.SetInt() { @Override public void set(int v) { st.set24(x, v == 0); } });
                 // "summer_time" pref; stock keeps it only for regions where ag.ye() is true.
                 if (st.bool(GeneralStock.AG, GeneralStock.DST_CHECK)) {
-                    p.toggle(p.word(3018, "Daylight Saving Time"),
-                            new Fn.Bool() { @Override public boolean get() { return st.dst(x); } },
-                            new Fn.SetBool() { @Override public void set(boolean on) { st.setDst(x, on); } });
+                    daylightSaving(p, x, st);
                 }
                 timeZone(p, x);
                 if (!st.gpsAuto(x)) manualTime(p, x);
@@ -142,6 +142,36 @@ public final class GeneralSection extends Section {
             p.info(title, android.text.format.Formatter.formatFileSize(p.context(), free) + " Available Of "
                     + android.text.format.Formatter.formatFileSize(p.context(), total));
         } catch (Throwable ignored) { }
+    }
+
+    // ---- Daylight Saving Time ------------------------------------------------------------------------
+
+    /**
+     * ccNC's automatic switch (ccNC Automation's AutoDst does the work) and the car's own. With automatic on, the
+     * car's own is only shown, except while Automation can't tell which rule applies: then it's the driver's.
+     */
+    private static void daylightSaving(final Page p, final Context x, final GeneralStock st) {
+        final String title = Lang.t(p.word(3018, "Daylight Saving Time"));
+        final boolean auto = st.dstAuto(x);
+        p.toggle(Lang.t("Automatic Daylight Saving Time"),
+                new Fn.Bool() { @Override public boolean get() { return st.dstAuto(x); } },
+                new Fn.SetBool() { @Override public void set(boolean on) {
+                    st.setDstAuto(x, on);
+                    Runnable again = new Runnable() { @Override public void run() { p.host().refresh(); } };
+                    android.os.Handler h = new android.os.Handler();
+                    h.post(again);
+                    if (on) h.postDelayed(again, 3000);   // Automation has looked at the place by then
+                } });
+        int state = auto ? st.dstState(x) : Dst.NO_PLACE;
+        if (state == Dst.READY) { p.info(title, Lang.t(st.dst(x) ? "On" : "Off")); return; }
+        String sub = !auto ? null : Lang.t(state == Dst.OTHER_ZONE ? "Set this yourself, or choose the time zone you're in."
+                : "It can't be set automatically yet. Set it yourself.");
+        p.toggle(title, sub,
+                new Fn.Bool() { @Override public boolean get() { return st.dst(x); } },
+                new Fn.SetBool() { @Override public void set(boolean on) {
+                    if (st.dstAuto(x) && st.dstState(x) == Dst.READY) p.host().refresh();   // found the place since this page was drawn
+                    else st.setDst(x, on);
+                } });
     }
 
     // ---- Time Zone (stock ZoneList) -----------------------------------------------------------------
@@ -295,39 +325,88 @@ public final class GeneralSection extends Section {
     // ---- Units (stock UnitSetting) ----------------------------------------------------------------------
 
     private static void units(Category c, final Context x, final GeneralStock st) {
-        if (!st.available() || !st.boolOr(GeneralStock.UNITS, "fU", true)) return;
+        // Stock GeneralSettings adds its Units tab (zr()) when fU() or fz() is true with the ignition off, or fy() with
+        // it on. fU reads a pref only the stock app sets up (i.fT()), so it is false in ccNC on every car and hid Units
+        // everywhere (found on an Ioniq 6, 2026-12-19); fy (any unit supported) is what decides. The rows below still
+        // need the car to report each unit.
+        if (!st.available() || !(st.boolOr(GeneralStock.UNITS, "fU", true) || st.boolOr(GeneralStock.UNITS, "fz", false)
+                || st.boolOr(GeneralStock.UNITS, "fy", false))) return;
         final boolean ev = Car.pkg(x, "com.hkmc.daudio.app.ev3") != null;
-        // {getter/setter suffix, title string, option strings...}; values are 1-based in this order.
+        // As stock's UnitSetting (cs..cx writes, hf/cA reads): {getter/setter suffix, title string, title, read base,
+        // write base, option strings...}. Distance reads and writes 0 km / 1 mile; tire pressure writes 1..3 and reads
+        // 0..2; temperature writes 1 C / 2 F and reads 0/1 when util.i.gd() > 0, else 1/2 (read base -1 = that rule);
+        // economy, torque 1-based both ways.
         final String[][] rows = {
-                {"DistanceSpeedUnit", "unit_distance", "Distance, Speed Unit", "km", "mile"},
-                {"TemperatureUnit", "unit_temperature", "Temperature Unit", "℃", "℉"},
-                ev ? new String[] {"FuelEfficiencyUnitKm", "unit_energy_economy", "EV Economy Unit", "km/kWh", "kWh/100km"}
-                   : new String[] {"FuelEfficiencyUnitKm", "unit_fuel_efficiency", "Fuel Economy Unit", "km/L", "L/100km"},
-                ev ? null : new String[] {"FuelEfficiencyUnitMile", "unit_fuel_efficiency", "Fuel Economy Unit", "MPG (US Gallon)", "MPG (UK Gallon)"},
-                {"TireAirPressure", "unit_tyre_pressure", "Tire Pressure Unit", "psi", "kPa", "bar"},
-                {"TorqueUnit", "unit_torque", "Torque", "Nm", "lb-ft"},
+                {"DistanceSpeedUnit", "unit_distance", "Distance, Speed Unit", "0", "0", "km", "mile"},
+                {"TemperatureUnit", "unit_temperature", "Temperature Unit", "-1", "1", "\u2103", "\u2109"},
+                ev ? new String[] {"FuelEfficiencyUnitKm", "unit_energy_economy", "EV Economy Unit", "1", "1", "km/kWh", "kWh/100km"}
+                   : new String[] {"FuelEfficiencyUnitKm", "unit_fuel_efficiency", "Fuel Economy Unit", "1", "1", "km/L", "L/100km"},
+                ev ? null : new String[] {"FuelEfficiencyUnitMile", "unit_fuel_efficiency", "Fuel Economy Unit", "1", "1", "MPG (US Gallon)", "MPG (UK Gallon)"},
+                {"TireAirPressure", "unit_tyre_pressure", "Tire Pressure Unit", "0", "1", "psi", "kPa", "bar"},
+                {"TorqueUnit", "unit_torque", "Torque", "1", "1", "Nm", "lb-ft"},
         };
         boolean any = false;
-        for (String[] r : rows) if (r != null && st.intCall0(GeneralStock.UNITS, "get" + r[0]) >= 1) any = true;
+        for (String[] r : rows) if (r != null && unitIndex(st, r) >= 0) any = true;
         if (!any) return;
         c.tab(c.word(3023, st.str("unit_tab", "Units")), new Fn.Build() {
-            @Override public void build(Page p) {
-                int dist = st.intCall0(GeneralStock.UNITS, "getDistanceSpeedUnit");
+            @Override public void build(final Page p) {
+                int dist = st.intCall0(GeneralStock.UNITS, "getDistanceSpeedUnit");   // 0 km, 1 mile
                 for (final String[] r : rows) {
                     if (r == null) continue;
-                    int cur = st.intCall0(GeneralStock.UNITS, "get" + r[0]);
-                    final int n = r.length - 3;
-                    if (cur < 1 || cur > n) continue; // not reported by this car (or a value this page doesn't know): no row
-                    // km-based and mile-based economy units: only the one matching the distance unit, as stock shows.
-                    if (r[0].equals("FuelEfficiencyUnitKm") && dist == 2 || r[0].equals("FuelEfficiencyUnitMile") && dist != 2) continue;
+                    if (unitIndex(st, r) < 0) continue; // not reported by this car (or a value this page doesn't know): no row
+                    // km-based and mile-based economy units (stock cA/hf): by the distance unit when the car has both,
+                    // else the one it has. An EV shows only the km-based one, hidden in miles (stock fD).
+                    if (r[0].equals("FuelEfficiencyUnitKm")) {
+                        boolean mile = !ev && unitIndex(st, rows[3]) >= 0;
+                        if (dist == 1 && (ev || mile)) continue;
+                    }
+                    if (r[0].equals("FuelEfficiencyUnitMile") && dist != 1 && unitIndex(st, rows[2]) >= 0) continue;
+                    final int n = r.length - 5;
                     final String[] labels = new String[n];
-                    System.arraycopy(r, 3, labels, 0, n);
+                    System.arraycopy(r, 5, labels, 0, n);
                     p.segmented(st.str(r[1], r[2]), labels,
-                            new Fn.Int() { @Override public int get() { return st.intCall0(GeneralStock.UNITS, "get" + r[0]) - 1; } },
-                            new Fn.SetInt() { @Override public void set(int v) { st.intSet1(GeneralStock.UNITS, "set" + r[0], v + 1); p.host().refresh(); } });
+                            new Fn.Int() { @Override public int get() {
+                                // the car answers about 2 s after a change (stock checks after 2 s): the tapped choice
+                                // shows meanwhile
+                                Integer w = unitPending.get(r[0]);
+                                Long at = unitPendingAt.get(r[0]);
+                                if (w != null && at != null && android.os.SystemClock.uptimeMillis() - at < UNIT_WAIT_MS) return w;
+                                unitPending.remove(r[0]);
+                                return Math.max(0, unitIndex(st, r));
+                            } },
+                            new Fn.SetInt() { @Override public void set(int v) {
+                                if (v == unitIndex(st, r)) return;   // already the car's unit: stock writes nothing
+                                unitPending.put(r[0], v);
+                                unitPendingAt.put(r[0], android.os.SystemClock.uptimeMillis());
+                                // demo keeps what is written and reads it back: give it the value the car would report
+                                st.intSet1(GeneralStock.UNITS, "set" + r[0],
+                                        v + (dev.ccnc.settings.api.Demo.on() ? readBase(st, r) : Integer.parseInt(r[4])));
+                                p.host().refresh();
+                                android.os.Handler h = new android.os.Handler();
+                                Runnable again = new Runnable() { @Override public void run() { p.host().refresh(); } };
+                                h.postDelayed(again, 1000);
+                                h.postDelayed(again, UNIT_WAIT_MS + 100);   // the car's answer, or back to what it kept
+                            } });
                 }
             }
         });
+    }
+
+    private static final long UNIT_WAIT_MS = 2500;
+    private static final java.util.Map<String, Integer> unitPending = new java.util.HashMap<String, Integer>();
+    private static final java.util.Map<String, Long> unitPendingAt = new java.util.HashMap<String, Long>();
+
+    /** The row's choice (0-based) from the car's value, -1 when the car doesn't report it or the value is unknown. */
+    private static int unitIndex(GeneralStock st, String[] r) {
+        int cur = st.intCall0(GeneralStock.UNITS, "get" + r[0]);
+        int i = cur - readBase(st, r), n = r.length - 5;
+        return i >= 0 && i < n ? i : -1;
+    }
+
+    /** What the car reports for the row's first choice; temperature: 0 when util.i.gd() > 0, else 1 (stock fB/hf). */
+    private static int readBase(GeneralStock st, String[] r) {
+        int base = Integer.parseInt(r[3]);
+        return base >= 0 ? base : st.unitsGd() > 0 ? 0 : 1;
     }
 
     private static void mediaOptions(Category c, final GeneralStock st) {

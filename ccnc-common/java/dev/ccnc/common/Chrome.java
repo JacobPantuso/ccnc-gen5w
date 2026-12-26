@@ -9,7 +9,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.text.format.DateFormat;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -17,10 +16,6 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
 
 /**
  * ccNC's system bar for our apps. ccNC draws it in its own process (statusbarhmi): indicators and
@@ -67,6 +62,8 @@ public final class Chrome {
         bt.setStyle(Paint.Style.STROKE); bt.setStrokeWidth(1.6f * dp); bt.setStrokeJoin(Paint.Join.ROUND); bt.setStrokeCap(Paint.Cap.ROUND);
         final Bitmap home = Art.chrome(a, "home");
         final RectF r = new RectF();
+        final ClockText text = new ClockText();
+        final Path q = new Path();
         View v = new View(a) {
             private final Runnable tick = new Runnable() { @Override public void run() { invalidate(); postDelayed(this, 20000); } };
             @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); post(tick); }
@@ -86,12 +83,9 @@ public final class Chrome {
                 float w = getWidth(), h = getHeight(), base = h / 2f + 6 * dp;
                 if (isPressed()) { hi.setColor(Palette.PRESS); c.drawCircle(26 * dp, h / 2f, 20 * dp, hi); }
                 if (home != null) { r.set(8 * dp, h / 2f - 18 * dp, 44 * dp, h / 2f + 18 * dp); c.drawBitmap(Art.ink(home), null, r, p); }
-                Date now = new Date();
-                Locale loc = Locale.getDefault();
-                c.drawText(new SimpleDateFormat("EEE, MMM", loc).format(now) + ". " + new SimpleDateFormat("d", loc).format(now), w / 2f, base, date);
-                boolean h24 = DateFormat.is24HourFormat(getContext());
-                String t = new SimpleDateFormat(h24 ? "H:mm" : "h:mm", loc).format(now);
-                String ap = h24 ? "" : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
+                text.update(getContext());
+                c.drawText(text.date, w / 2f, base, date);
+                String t = text.time, ap = text.ampm;
                 float right = w - 22 * dp, apW = ap.isEmpty() ? 0 : ampm.measureText(ap) + 3 * dp, tW = time.measureText(t);
                 if (!ap.isEmpty()) c.drawText(ap, right - apW + 3 * dp, base, ampm);
                 c.drawText(t, right - apW - tW, base, time);
@@ -99,7 +93,7 @@ public final class Chrome {
                 try { ad = BluetoothAdapter.getDefaultAdapter(); } catch (Throwable ignored) {}
                 if (btOn(ad)) {
                     float cx = right - apW - tW - 20 * dp, cy = base - 7 * dp, s = 8 * dp;
-                    Path q = new Path();
+                    q.rewind();
                     q.moveTo(cx - s * 0.55f, cy - s * 0.45f); q.lineTo(cx + s * 0.5f, cy + s * 0.45f); q.lineTo(cx, cy + s);
                     q.lineTo(cx, cy - s); q.lineTo(cx + s * 0.5f, cy - s * 0.45f); q.lineTo(cx - s * 0.55f, cy + s * 0.45f);
                     c.drawPath(q, bt);
@@ -150,6 +144,37 @@ public final class Chrome {
     }
 
     /**
+     * An app's own action in the middle of the bottom row, between back/home and now playing (e.g. EV Battery
+     * Conditioning's Activate): a glass pill like the others, accent-filled while on. owner marks who set it, so a
+     * page that is going away only clears its own (clearAction). One per screen; setting it again replaces it.
+     * The entry holds owner and click until cleared: clear it when the page goes (e.g. its view's onDetachedFromWindow).
+     */
+    public static void action(Activity a, Object owner, String label, boolean on, Runnable click) {
+        synchronized (CENTER) { CENTER.put(a, new Object[]{owner, label, on, click}); }
+        redrawBars(a);
+    }
+
+    /** Removes the bottom-row action if owner set it. */
+    public static void clearAction(Activity a, Object owner) {
+        synchronized (CENTER) {
+            Object[] c = CENTER.get(a);
+            if (c == null || c[0] != owner) return;
+            CENTER.remove(a);
+        }
+        redrawBars(a);
+    }
+
+    private static final java.util.WeakHashMap<Activity, Object[]> CENTER = new java.util.WeakHashMap<Activity, Object[]>();
+
+    private static void redrawBars(Activity a) {
+        try {
+            View v = a.findViewById(android.R.id.content);
+            View b = v == null ? null : v.findViewWithTag(OVERLAY_TAG);
+            if (b != null) b.postInvalidate();   // callers may be off the UI thread
+        } catch (Throwable ignored) {}
+    }
+
+    /**
      * ccNC's bottom row: a back/home pill on the left and the now-playing pill on the right (not in the media app).
      * Right-hand drive (Drive.rhd()): swapped, so back and home are next to the driver.
      */
@@ -166,18 +191,39 @@ public final class Chrome {
         });
     }
 
+    /** Width in pixels of the bottom row's back/home pill on a screen w pixels wide (330 at 1920). */
+    public static float navPillW(int w) { return BottomBars.PILL_L * w / Screen.DESIGN_W; }
+
+    /**
+     * Width in pixels of the bottom row's now-playing pill on a screen w pixels wide (472 at 1920). It shrinks no
+     * further than the text floor, so the title still has room on the 8" unit.
+     */
+    public static float playPillW(int w) { return BottomBars.PILL_R * Screen.textK(w / Screen.DESIGN_W); }
+
+    /**
+     * The clear stretch of the bottom row between the two pills, as {left, right} pixels on a screen w pixels wide,
+     * centred on the screen (both sides clear the wider pill, so it holds for left- and right-hand drive). Apps put
+     * their own bottom-row controls inside it: 472 to 1448 at 1920.
+     */
+    public static int[] bottomGap(int w) {
+        int side = Math.round(Math.max(navPillW(w), playPillW(w)));
+        return new int[]{side, w - side};
+    }
+
     /**
      * ccNC's BOTTOMBAR windows (statusbarhmi): two translucent glass pills 90 px high on the bottom
      * row. Left: back and home. Right: now playing, with the cover (90 x 90), a 4 px progress line,
-     * the title and the artist; tapping it opens the media app. Sizes are ccNC's 1920 x 720 pixels.
+     * the title and the artist; tapping it opens the media app. Sizes are ccNC's 1920 x 720 pixels:
+     * widths follow the screen's width, text and icons keep to the text floor, heights stay 90.
      */
     private static final class BottomBars extends View {
         static final int H = 90;
-        private static final float PILL_L = 330f, PILL_R = 472f, RAD = 20f;
+        static final float PILL_L = 330f, PILL_R = 472f, RAD = 20f;
         private static final String[] ACTIONS = {"com.hkmc.audio.usb.widgetupdate", "com.hkmc.audio.btaudio.widgetupdate",
                 "com.hkmc.radio.widgetupdate", "com.hkmc.radio.dab.widgetupdate", "com.hkmc.sxmradio.widgetupdate",
                 "com.hkmc.dipoaudio.widgetupdate", "com.hkmc.gpmaudio.widgetupdate", "com.hkmc.audio.mymusic.widgetupdate",
-                "com.hkmc.audio.audiocd.widgetupdate", "com.hkmc.audio.mp3cd.widgetupdate", "com.hkmc.audio.ipod.widgetupdate"};
+                "com.hkmc.audio.audiocd.widgetupdate", "com.hkmc.audio.mp3cd.widgetupdate", "com.hkmc.audio.ipod.widgetupdate",
+                "com.hkmc.melon_music.widgetupdate", "com.hkmc.genie_music.widgetupdate"};
 
         private final Activity a;
         private final boolean nowPlaying;
@@ -189,13 +235,15 @@ public final class Chrome {
         private String title = "", artist = "", action = "";
         private Bitmap art;
         private long pos, dur;
-        private int down = -1; // 0 back, 1 home, 2 now playing
+        private int down = -1; // 0 back, 1 home, 2 now playing, 3 the app's action (Chrome.action)
         /** Right-hand drive: back/home on the right (next to the driver), now playing on the left. */
         private final boolean rhd = Drive.rhd(getContext());
 
-        /** Left edges of the two pills, in ccNC pixels. */
-        private float navL() { return rhd ? getWidth() / scale() - PILL_L : 0f; }
-        private float npL() { return rhd ? 0f : getWidth() / scale() - PILL_R; }
+        /** Widths and left edges of the two pills, in screen pixels. */
+        private float navW() { return navPillW(getWidth()); }
+        private float npW() { return playPillW(getWidth()); }
+        private float navL() { return rhd ? getWidth() - navW() : 0f; }
+        private float npL() { return rhd ? 0f : getWidth() - npW(); }
 
         private final android.content.BroadcastReceiver rx = new android.content.BroadcastReceiver() {
             @Override public void onReceive(Context c, Intent i) { onFeed(i); }
@@ -224,7 +272,8 @@ public final class Chrome {
                     title = t[0]; artist = t[1]; pos = 0; dur = 0;
                     final String key = CarMedia.logoKey(i), shown = title;
                     long nowMs = android.os.SystemClock.uptimeMillis();
-                    if (key != null && (!key.equals(logoKey) || (art == null && nowMs - logoTried > 15000))) {   // retry: ccNC Radio may get it later
+                    if (key != null && (!key.equals(logoKey) || (art == null && nowMs - logoTried > CarMedia.logoRetryMs(logoTries)))) {   // retry: ccNC Radio may get it later
+                        logoTries = key.equals(logoKey) ? logoTries + 1 : 1;
                         logoTried = nowMs;   // the station's logo, from ccNC Radio
                         logoKey = key;
                         final Intent feed = new Intent(i);
@@ -242,7 +291,11 @@ public final class Chrome {
             if (i.hasExtra("valid_media") && !i.getBooleanExtra("valid_media", true)) {
                 title = ""; artist = ""; art = null; pos = 0; dur = 0;
             } else {
-                if (i.hasExtra("filename")) title = nz(i.getStringExtra("filename")).trim();
+                if (i.hasExtra("filename")) {
+                    String t = nz(i.getStringExtra("filename")).trim();
+                    if (!t.equals(title)) { artist = ""; art = null; }   // a new song: its cover may have been sent while hidden (fetchArt)
+                    title = t;
+                }
                 if (i.hasExtra("artist_name")) {
                     String t = nz(i.getStringExtra("artist_name"));
                     int bullet = t.indexOf('\u2022');
@@ -265,6 +318,7 @@ public final class Chrome {
 
         private String artTried, logoKey;
         private long logoTried;
+        private int logoTries;
 
         /** No cover yet for this title: ask ccNC Home for the one it collected (sent before this screen opened). */
         private void fetchArt() {
@@ -288,9 +342,26 @@ public final class Chrome {
         private boolean secs;
         private static boolean seconds(long total) { return total > 0 && total < 20000; }
 
-        @Override protected void onAttachedToWindow() {
-            super.onAttachedToWindow();
-            if (!nowPlaying) return;
+        private boolean listening;
+
+        /**
+         * The feed is only followed while this window can be seen: behind another app every update of every ccNC app
+         * still open would be read for nothing. The track stays as it was, and the car is asked for it again on show.
+         */
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            listen(visibility == VISIBLE);
+        }
+
+        private void listen(boolean on) {
+            if (!nowPlaying || on == listening) return;
+            listening = on;
+            artTried = null;
+            if (!on) { try { getContext().unregisterReceiver(rx); } catch (Throwable ignored) {} return; }
+            if (!action.isEmpty() && !CarMedia.isCurrentSource(getContext(), action)) {   // another source took over meanwhile
+                action = ""; title = ""; artist = ""; art = null; pos = 0; dur = 0; logoKey = null;
+                invalidate();
+            }
             try {
                 android.content.IntentFilter f = new android.content.IntentFilter();
                 for (String act : ACTIONS) f.addAction(act);
@@ -300,18 +371,21 @@ public final class Chrome {
         }
 
         @Override protected void onDetachedFromWindow() {
-            if (nowPlaying) try { getContext().unregisterReceiver(rx); } catch (Throwable ignored) {}
+            listen(false);
             super.onDetachedFromWindow();
         }
 
-        private float scale() { return getWidth() / 1920f; }
+        /** Width scale (1 at 1920) for positions, and the same raised to the text floor for text and icons. */
+        private float scale() { return getWidth() / Screen.DESIGN_W; }
+        private float textK() { return Screen.textK(scale()); }
 
         private int hit(float x, float y) {
-            float k = scale();
             if (y < 0 || y > getHeight()) return -1;
-            float px = x / k, nl = navL(), ml = npL();
-            if (px >= nl && px <= nl + PILL_L) return px < nl + PILL_L / 2f ? 0 : 1;
-            if (nowPlaying && px >= ml && px <= ml + PILL_R) return 2;
+            float nl = navL(), nw = navW(), ml = npL();
+            if (x >= nl && x <= nl + nw) return x < nl + nw / 2f ? 0 : 1;
+            if (nowPlaying && x >= ml && x <= ml + npW()) return 2;
+            Object[] ca = center();
+            if (ca != null) { float w = centerW(ca), cl = (getWidth() - w) / 2f; if (x >= cl && x <= cl + w) return 3; }
             return -1;
         }
 
@@ -331,6 +405,7 @@ public final class Chrome {
                         if (d == 0) a.onBackPressed(); // the app's own back (sub-page, then screen), like ccNC's GNB Back
                         else if (d == 1) goHome(a);
                         else if (d == 2) openMedia(a);
+                        else if (d == 3) { Object[] ca = center(); if (ca != null && ca[3] != null) try { ((Runnable) ca[3]).run(); } catch (Throwable ignored) {} }
                     }
                     return true;
                 case MotionEvent.ACTION_CANCEL: down = -1; invalidate(); return true;
@@ -338,8 +413,20 @@ public final class Chrome {
             }
         }
 
+        private Object[] center() { synchronized (CENTER) { return CENTER.get(a); } }
+
+        /** The middle pill's width in screen pixels: its label plus 64 px a side, at least 260 (at 1920). */
+        private float centerW(Object[] ca) {
+            float t = textK();
+            cp.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
+            cp.setTextSize(30f * t);
+            return Math.max(260f * t, cp.measureText(String.valueOf(ca[1])) + 128f * t);
+        }
+
+        private final Paint cp = new Paint(Paint.ANTI_ALIAS_FLAG);
+
         private void pill(Canvas c, float l, float rt, boolean pressed) {
-            r.set(l, 1f, rt, getHeight() / scale() - 1f);
+            r.set(l, 1f, rt, getHeight() - 1f);
             fill.setColor(0x1F85BAFF);
             c.drawRoundRect(r, RAD, RAD, fill);
             if (pressed) { fill.setColor(Palette.PRESS); c.drawRoundRect(r, RAD, RAD, fill); }
@@ -347,22 +434,38 @@ public final class Chrome {
             c.drawRoundRect(r, RAD, RAD, line);
         }
 
+        // Drawn in screen pixels: x positions inside the pills follow the width scale k, icon and text sizes the
+        // text scale t, and everything vertical keeps ccNC's 90 px row (the bar is 90 px high on both units).
         @Override protected void onDraw(Canvas c) {
-            float k = scale();
-            c.save();
-            c.scale(k, k); // draw in ccNC's own pixels
+            float k = scale(), t = textK(), hh = getHeight();
             // Back and home.
             float nl = navL();
-            pill(c, nl, nl + PILL_L, false);
-            float[] cx = {nl + 83f, nl + 235f};
+            pill(c, nl, nl + navW(), false);
+            float[] cx = {nl + 83f * k, nl + 235f * k};
+            float ir = 40f * t, pr = 38f * t;
             Bitmap[] ic = {back, home};
             for (int i = 0; i < 2; i++) {
-                if (down == i) { fill.setColor(Palette.PRESS); c.drawCircle(cx[i], 45f, 38f, fill); }
-                if (ic[i] != null) { r.set(cx[i] - 40f, 5f, cx[i] + 40f, 85f); c.drawBitmap(Art.ink(ic[i]), null, r, bmp); }   // dark in light themes
+                if (down == i) { fill.setColor(Palette.PRESS); c.drawCircle(cx[i], 45f, pr, fill); }
+                if (ic[i] != null) { r.set(cx[i] - ir, 45f - ir, cx[i] + ir, 45f + ir); c.drawBitmap(Art.ink(ic[i]), null, r, bmp); }   // dark in light themes
+            }
+            Object[] ca = center();
+            if (ca != null) {   // the app's action, centred
+                float w = centerW(ca), l = (getWidth() - w) / 2f;
+                if (Boolean.TRUE.equals(ca[2])) {
+                    r.set(l, 1f, l + w, hh - 1f);
+                    fill.setColor(Palette.alpha(Palette.ACCENT, 0x66));
+                    c.drawRoundRect(r, RAD, RAD, fill);
+                    if (down == 3) { fill.setColor(Palette.PRESS); c.drawRoundRect(r, RAD, RAD, fill); }
+                    line.setColor(Palette.ACCENT);
+                    c.drawRoundRect(r, RAD, RAD, line);
+                } else pill(c, l, l + w, down == 3);
+                cp.setColor(Palette.TEXT);
+                String s = String.valueOf(ca[1]);
+                c.drawText(s, l + (w - cp.measureText(s)) / 2f, 45f - (cp.descent() + cp.ascent()) / 2f, cp);
             }
             if (nowPlaying) {
-                float l = npL(); // now-playing pill origin in ccNC pixels
-                pill(c, l, l + PILL_R, down == 2);
+                float l = npL(), pw = npW(); // now-playing pill origin and width
+                pill(c, l, l + pw, down == 2);
                 // Cover (or the media icon on a plain tile), 90 x 90, rounded.
                 r.set(l, 0f, l + 90f, 90f);
                 if (art != null) {
@@ -382,16 +485,16 @@ public final class Chrome {
                     if (mi != null) { r.set(l + 21f, 21f, l + 69f, 69f); c.drawBitmap(Art.ink(mi), null, r, bmp); }
                 }
                 // Progress line along the top of the text area.
-                float tx = l + 90f, tw = PILL_R - 90f;
+                float tx = l + 90f, tw = pw - 90f;
                 if (dur > 0) {
                     // Clipped to the card's rounded outline so the line follows its top-right corner.
                     c.save();
                     android.graphics.Path clip = new android.graphics.Path();
-                    r.set(l, 1f, l + PILL_R, getHeight() / k - 1f);
+                    r.set(l, 1f, l + pw, hh - 1f);
                     clip.addRoundRect(r, RAD, RAD, android.graphics.Path.Direction.CW);
                     c.clipPath(clip);
                     bar.setColor(Palette.alpha(Palette.TEXT, 0x33));
-                    r.set(tx, 1f, l + PILL_R, 5f);
+                    r.set(tx, 1f, l + pw, 5f);
                     c.drawRect(r, bar);
                     bar.setColor(Palette.ACCENT);
                     r.set(tx, 1f, tx + tw * Math.min(1f, (float) pos / dur), 5f);
@@ -400,18 +503,18 @@ public final class Chrome {
                 }
                 // Title (28 px) and artist, left margin 18.
                 if (!title.isEmpty()) {
+                    tp.setTextSize(28f * t);
                     tp.setColor(Palette.TEXT);
-                    float avail = tw - 28f;
+                    float avail = tw - 28f * t;
                     boolean two = !artist.isEmpty();
-                    String t = android.text.TextUtils.ellipsize(title, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString();
-                    c.drawText(t, tx + 18f, two ? 40f : 54f, tp);
+                    String s = android.text.TextUtils.ellipsize(title, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString();
+                    c.drawText(s, tx + 18f * t, two ? 40f : 54f, tp);
                     if (two) {
                         tp.setColor(Palette.SUBTEXT);
-                        c.drawText(android.text.TextUtils.ellipsize(artist, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString(), tx + 18f, 76f, tp);
+                        c.drawText(android.text.TextUtils.ellipsize(artist, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString(), tx + 18f * t, 76f, tp);
                     }
                 }
             }
-            c.restore();
         }
 
         private String sourceIcon() {
@@ -431,6 +534,8 @@ public final class Chrome {
         private final float dp;
         private final Paint date = new Paint(Paint.ANTI_ALIAS_FLAG), time = new Paint(Paint.ANTI_ALIAS_FLAG),
                 ampm = new Paint(Paint.ANTI_ALIAS_FLAG), bt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final ClockText text = new ClockText();
+        private final Path btPath = new Path();
         private final Runnable tick = new Runnable() {
             @Override public void run() { invalidate(); postDelayed(this, 20000); }
         };
@@ -527,9 +632,8 @@ public final class Chrome {
             int col = Palette.TEXT;
             date.setColor(col); time.setColor(col); ampm.setColor(col); bt.setColor(col);
             float w = getWidth(), base = getHeight() / 2f + 8 * dp;
-            Date now = new Date();
-            Locale loc = Locale.getDefault();
-            String ds = new SimpleDateFormat("EEE, MMM", loc).format(now) + ". " + new SimpleDateFormat("d", loc).format(now);
+            text.update(getContext());
+            String ds = text.date;
             // The date steps aside whenever the left side (title, breadcrumb, tags) reaches into its space, so a long
             // sub-menu title never runs into it.
             float half = date.measureText(ds) / 2f + 24 * dp, leftEnd = 0;
@@ -538,9 +642,7 @@ public final class Chrome {
                 if (v.getVisibility() == VISIBLE && v.getLeft() < w / 2f) leftEnd = Math.max(leftEnd, v.getLeft() + contentRight(v));
             }
             if (showDate && leftEnd < w / 2f - half) c.drawText(ds, w / 2f, base, date);
-            boolean h24 = DateFormat.is24HourFormat(getContext());
-            String t = new SimpleDateFormat(h24 ? "H:mm" : "h:mm", loc).format(now);
-            String ap = h24 ? "" : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
+            String t = text.time, ap = text.ampm;
             float right = w - 24f * dp;
             float apW = ap.isEmpty() ? 0 : ampm.measureText(ap) + 3f * dp;
             float tW = time.measureText(t);
@@ -552,7 +654,8 @@ public final class Chrome {
         }
 
         private void glyph(Canvas c, float cx, float cy, float s) {
-            Path p = new Path();
+            Path p = btPath;
+            p.rewind();
             p.moveTo(cx - s * 0.55f, cy - s * 0.45f);
             p.lineTo(cx + s * 0.5f, cy + s * 0.45f);
             p.lineTo(cx, cy + s);

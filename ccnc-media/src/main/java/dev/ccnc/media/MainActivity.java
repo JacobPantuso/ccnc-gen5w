@@ -34,7 +34,9 @@ import dev.ccnc.common.Palette;
 /**
  * ccNC Media: media home (now-playing card + one thumbnail per source) and the now-playing
  * screen. Layout numbers come from the recovered mediahome QML (tiles 272x272, spacing 40,
- * title 30 SemiBold, sub text 28 at #80dfedfe, card title 50 / sub 32, art 472).
+ * title 30 SemiBold, sub text 28 at #80dfedfe, card title 50 / sub 32, art 472). Widths follow the real screen
+ * (1920 gives exactly those): on the 8" unit the card, tiles and gaps narrow so all four tiles fit, and the
+ * now-playing text, bar and buttons keep to the space left of the art.
  */
 public final class MainActivity extends Activity implements Media.Source.Listener {
 
@@ -43,12 +45,23 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             {"Radio", "com.hkmc.av.app.radiona", ".RadioMainActivity", "me_ic_mode_radio_160_n.png"},
             {"USB Music", "com.daudio.av.app.usbmusic", ".ui.MusicActivity", "me_ic_mode_usbmusic_n.png"},
             {"Bluetooth Audio", "com.daudio.av.app.btaudio.ui", ".BtMusicMainActivity", "me_ic_mode_btaudio_n.png"},
-            {"Apple CarPlay", "com.daudio.app.dipo", ".ui.DipoActivity", "me_ic_mode_cp_n.png"},
     };
+    // The phone projection tile, only while a phone is connected: see refreshProjection(). Android Auto's screen
+    // isn't exported (openAndroidAuto()).
+    private static final String[] CARPLAY = {"Apple CarPlay", "com.daudio.app.dipo", ".ui.DipoActivity", "me_ic_mode_cp_n.png"};
+    private static final String[] ANDROID_AUTO = {"Android Auto", "com.google.android.projection.sink", "", "me_ic_mode_aa_n.png"};
+    /** ModeManager media modes while a phone is connected (ModeType.DIPO / GPM), as ccNC Home's Projection reads them. */
+    private static final int MODE_DIPO = 0x73, MODE_GPM = 0x74;
+    private static final String ACTION_MODE_AVAILABLE = "com.hkmc.intent.action.MEDIA_MODE_AVAILABLE";
 
     /** The source tiles. SiriusXM has no tile of its own: it lives under Radio (ccNC Radio's SiriusXM tab). */
     private String[][] sources = SOURCES;
     static final String SXM = "SiriusXM";
+    private boolean car;
+    /** Off the car: the projection state to show (carplay / aa / none), from the demo_projection extra. */
+    private String demoProjection = "none";
+    /** The projection that last sent a real track here, and that track: the tie-break, and one mode check a track. */
+    private String lastProjection, checkedTrack;
 
     private Media.Source active;
     private final Map<String, Media.State> known = new HashMap<String, Media.State>();
@@ -61,8 +74,9 @@ public final class MainActivity extends Activity implements Media.Source.Listene
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         dev.ccnc.common.Themes.apply(this);
-        boolean car = false;
+        car = false;
         try { Class.forName("com.hkmc.mode.ModeManager"); car = true; } catch (Throwable t) { }
+        demo(getIntent());
         active = car ? new VehicleSource(this) : new DemoSource();
         now.title = null; now.artist = null; now.album = null; now.durationMs = 0; now.positionMs = 0; now.playing = false;
 
@@ -89,10 +103,70 @@ public final class MainActivity extends Activity implements Media.Source.Listene
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (i != null && "dev.ccnc.action.HARD_KEY".equals(i.getAction())) showPlayer(false);
+        if (demo(i)) refreshProjection();
     }
 
-    @Override protected void onStart() { super.onStart(); active.start(this); }
-    @Override protected void onStop() { super.onStop(); active.stop(); }
+    @Override protected void onStart() {
+        super.onStart();
+        refreshProjection();
+        if (car) registerReceiver(modes, new android.content.IntentFilter(ACTION_MODE_AVAILABLE));
+        active.start(this);
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (car) try { unregisterReceiver(modes); } catch (Throwable ignored) { }
+        active.stop();
+    }
+
+    /** A phone connected or disconnected: the projection tile follows. */
+    private final android.content.BroadcastReceiver modes = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { refreshProjection(); }
+    };
+
+    /** Off the car only: demo_projection (carplay / aa / none) sets the projection state. */
+    private boolean demo(Intent i) {
+        if (car || i == null) return false;
+        String d = i.getStringExtra("demo_projection");
+        if (d == null) return false;
+        demoProjection = d;
+        return true;
+    }
+
+    /**
+     * The projection tile after Radio / USB / Bluetooth: the one a phone is connected with, none without a phone.
+     * Never both: with two phones connected, the one that has the sound (or played last here), else CarPlay.
+     */
+    private void refreshProjection() {
+        boolean cp, aa;
+        int mode = -1;
+        if (car) {
+            cp = false; aa = false;
+            for (int m : dev.ccnc.common.CarMedia.availableModes(this)) {
+                if (m == MODE_DIPO) cp = true;
+                if (m == MODE_GPM) aa = true;
+            }
+            if (cp && aa) mode = dev.ccnc.common.CarMedia.currentMode(this);
+        } else {
+            cp = "carplay".equals(demoProjection);
+            aa = "aa".equals(demoProjection);
+        }
+        if (cp && aa) {
+            boolean aaFirst = mode == MODE_GPM || (mode != MODE_DIPO && ANDROID_AUTO[0].equals(lastProjection));
+            if (aaFirst) cp = false; else aa = false;
+        }
+        String[] proj = cp ? CARPLAY : aa ? ANDROID_AUTO : null;
+        String[][] s = new String[SOURCES.length + (proj == null ? 0 : 1)][];
+        System.arraycopy(SOURCES, 0, s, 0, SOURCES.length);
+        if (proj != null) s[SOURCES.length] = proj;
+        sources = s;
+        if (home != null) home.invalidate();
+    }
+
+    private boolean shown(String name) {
+        for (String[] s : sources) if (s[0].equals(name)) return true;
+        return false;
+    }
 
     @Override public void onBackPressed() {
         if (player.getVisibility() == View.VISIBLE) showPlayer(false); else super.onBackPressed();
@@ -108,6 +182,13 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             k.album = s.valid ? s.album : null;
             k.art = s.valid ? s.art : null;
             known.put(s.source, k);
+            // A real track from a projection the tiles don't show (a missed connect broadcast): read the modes again.
+            // Not the "... is running" placeholder, which the projection apps also send with no phone.
+            if ((CARPLAY[0].equals(s.source) || ANDROID_AUTO[0].equals(s.source)) && s.valid && has(s.title)) {
+                lastProjection = s.source;
+                String track = s.source + "\n" + s.title;
+                if (!shown(s.source) && !track.equals(checkedTrack)) { checkedTrack = track; refreshProjection(); }
+            }
         }
         now = s;
         home.invalidate();
@@ -150,6 +231,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             } }, "ccncSxm").start();
             return;
         }
+        if (ANDROID_AUTO[1].equals(src[1])) { openAndroidAuto(); return; }
         // Bluetooth Audio's screen isn't exported: the mode manager opens it, as the stock media list does.
         if (dev.ccnc.common.CarMedia.BT_AUDIO_PKG.equals(src[1])) {
             int r = dev.ccnc.common.CarMedia.launchMode(this, dev.ccnc.common.CarMedia.MODE_BLUETOOTH);
@@ -168,6 +250,23 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         } catch (SecurityException e) {
             dev.ccnc.common.Notice.warn(this, src[0] + " can't be opened right now");
         }
+    }
+
+    /**
+     * Android Auto's screen (projection.sink .ui.MainActivity) isn't exported. While a phone is connected, its
+     * GPM_CUSTOM_SHORTCUT broadcast opens the screen and leaves the playing source alone (as ccNC Home does);
+     * otherwise the mode manager, which says when no phone is connected.
+     */
+    private void openAndroidAuto() {
+        if (dev.ccnc.common.CarMedia.hasMode(this, MODE_GPM)) {
+            try {
+                sendBroadcast(new Intent("com.hkmc.intent.action.GPM_CUSTOM_SHORTCUT").setPackage(ANDROID_AUTO[1]));
+                return;
+            } catch (Throwable ignored) { }
+        }
+        int r = dev.ccnc.common.CarMedia.launchMode(this, MODE_GPM);
+        if (r == dev.ccnc.common.CarMedia.NOT_AVAILABLE) dev.ccnc.common.Notice.show(this, "Connect a phone to use Android Auto");
+        else if (r != dev.ccnc.common.CarMedia.LAUNCHED) dev.ccnc.common.Notice.warn(this, "Android Auto can't be opened");
     }
 
     private Bitmap asset(String n) {
@@ -249,7 +348,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         cv.restore();
         slice(cv, asset("me_bg_home_thumbnail_stroke.9.png"), x, y, sz, sz, cornerC, p);
         Bitmap ic = icon == null ? null : asset(icon);
-        if (ic != null) cv.drawBitmap(ic, null, new RectF(x + (sz - 148) / 2, y + (sz - 148) / 2, x + (sz + 148) / 2, y + (sz + 148) / 2), p);
+        if (ic != null) { float is = iconSize(sz); cv.drawBitmap(ic, null, new RectF(x + (sz - is) / 2, y + (sz - is) / 2, x + (sz + is) / 2, y + (sz + is) / 2), p); }
     }
 
     /** Light themes, no album art: a light tile with the source icon in the text ink instead of the dark default art. */
@@ -261,29 +360,36 @@ public final class MainActivity extends Activity implements Media.Source.Listene
         f.setStyle(Paint.Style.STROKE); f.setStrokeWidth(1); f.setColor(0x14000000);
         cv.drawRoundRect(r, 20, 20, f);
         Bitmap ic = icon == null ? null : inkAsset(icon);
-        if (ic != null) cv.drawBitmap(ic, null, new RectF(x + (sz - 148) / 2, y + (sz - 148) / 2, x + (sz + 148) / 2, y + (sz + 148) / 2), p);
+        if (ic != null) { float is = iconSize(sz); cv.drawBitmap(ic, null, new RectF(x + (sz - is) / 2, y + (sz - is) / 2, x + (sz + is) / 2, y + (sz + is) / 2), p); }
     }
+
+    /** The source icon on a thumbnail: 148, smaller only on tiles narrower than the card's 192 one (the 8" unit's). */
+    private static float iconSize(float sz) { return Math.min(148f, sz - 44f); }
 
     /** Light-theme tile behind a source icon: a step darker than the card, so it still reads as a tile on it. */
     private static final int LIGHT_TILE = 0xFFE8E8E8;
 
     private String[] cur() {
         for (String[] s : sources) if (s[0].equals(current)) return s;
+        if (CARPLAY[0].equals(current)) return CARPLAY;
+        if (ANDROID_AUTO[0].equals(current)) return ANDROID_AUTO;
         return null;
     }
 
     // ---- media home ----
 
     private final class Home extends View {
-        private final RectF[] hit = new RectF[SOURCES.length + 2];
+        private final RectF[] hit = new RectF[SOURCES.length + 2];   // the card, the sources, the projection tile
         private int down = -2;
         Home(Context c) { super(c); }
 
         @Override protected void onDraw(Canvas cv) {
             // Centred between the top bar and ccNC's 90 px bottom bar (back/home, now playing).
             float ch = 440, top = Math.max(24f, (getHeight() - ch) / 2f); // the view already ends above the bottom bar
+            // Widths and gaps follow the screen's width, text keeps to the text floor; heights stay ccNC's.
+            float k = getWidth() / dev.ccnc.common.Screen.DESIGN_W, t = dev.ccnc.common.Screen.textK(k), g = 40 * k;
             // now-playing card (index 0)
-            float cx = 44, cw = 584;
+            float cx = 44, cw = 584 * k, pad = 50 * k, cw0 = cw - 2 * pad;
             hit[0] = new RectF(cx, top, cx + cw, top + ch);
             if (Palette.LIGHT) { // the art is a dark slate card: the theme's light card instead (same 20 px corners)
                 Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -297,34 +403,37 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             }
             String[] cs = cur();
             boolean valid = now.valid && has(now.title);
-            thumb(cv, cx + 50, top + 44, 192, valid ? now.art : null, cs == null ? null : cs[3], 30);
+            thumb(cv, cx + pad, top + 44, 192, valid ? now.art : null, cs == null ? null : cs[3], 30);
             String title = valid ? now.title : (cs == null ? null : cs[0]);
-            text(cv, title, cx + 50, top + 310, 484, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+            text(cv, title, cx + pad, top + 310, cw0, ts(50, t), Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
             if (valid) {
-                text(cv, now.artist, cx + 50, top + 360, 484, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
-                text(cv, now.album, cx + 50, top + 402, 484, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.SUBTEXT));
+                text(cv, now.artist, cx + pad, top + 360, cw0, ts(32, t), Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+                text(cv, now.album, cx + pad, top + 402, cw0, ts(32, t), Fonts.REGULAR, ink(0xFFFFFFFF, Palette.SUBTEXT));
             }
             if (down == 0) { Paint d = new Paint(); d.setColor(ink(0x26FFFFFF, 0x14000000)); cv.drawRoundRect(hit[0], 30, 30, d); }
             // one tile per source
-            float x = cx + cw + 40;
+            float x = cx + cw + g;
             int n = sources.length;
-            // 272 wide as on ccNC; narrower when a fifth source (SiriusXM) has to fit before the screen's edge
-            float tw = Math.min(272f, (1876f - x - (n - 1) * 40f) / n);
+            // 272 wide as on ccNC; narrower when they would run past 44 from the screen's edge (a fifth source, the 8" unit)
+            float tw = Math.min(272f, (getWidth() - 44f - x - (n - 1) * g) / n), in = 11 * k;
             for (int i = n + 1; i < hit.length; i++) hit[i] = null;
             for (int i = 0; i < n; i++) {
                 String[] s = sources[i];
-                Media.State k = known.get(s[0]);
+                Media.State st = known.get(s[0]);
                 hit[i + 1] = new RectF(x, top, x + tw, top + tw + 150);
-                thumb(cv, x, top, tw, k == null ? null : k.art, s[3], 30);
-                text(cv, s[0], x + 11, top + tw + 32 + 30, (tw - 22), 30, Fonts.SEMIBOLD, ink(0xFFFFFFFF, Palette.TEXT));
-                if (k != null && has(k.title)) {
-                    text(cv, k.title, x + 11, top + tw + 32 + 38 + 26, (tw - 22), 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
-                    text(cv, k.artist, x + 11, top + tw + 32 + 38 + 34 + 8 + 26, (tw - 22), 28, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
+                thumb(cv, x, top, tw, st == null ? null : st.art, s[3], 30);
+                text(cv, s[0], x + in, top + tw + 32 + 30, (tw - 2 * in), ts(30, t), Fonts.SEMIBOLD, ink(0xFFFFFFFF, Palette.TEXT));
+                if (st != null && has(st.title)) {
+                    text(cv, st.title, x + in, top + tw + 32 + 38 + 26, (tw - 2 * in), ts(28, t), Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
+                    text(cv, st.artist, x + in, top + tw + 32 + 38 + 34 + 8 + 26, (tw - 2 * in), ts(28, t), Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
                 }
                 if (down == i + 1) { Paint d = new Paint(); d.setColor(ink(0x26FFFFFF, 0x14000000)); cv.drawRoundRect(new RectF(x, top, x + tw, top + tw), 30, 30, d); }
-                x += tw + 40;
+                x += tw + g;
             }
         }
+
+        /** A 1920 text size at text scale t. */
+        private int ts(int px, float t) { return Math.round(px * t); }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             int idx = -1;
@@ -333,7 +442,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
                 case MotionEvent.ACTION_DOWN: down = idx; invalidate(); return true;
                 case MotionEvent.ACTION_UP:
                     if (idx >= 0 && idx == down) {
-                        if (idx == 0) openNowPlaying(); else launchSource(sources[idx - 1]);
+                        if (idx == 0) openNowPlaying(); else if (idx - 1 < sources.length) launchSource(sources[idx - 1]);
                     }
                     down = -2; invalidate(); return true;
                 case MotionEvent.ACTION_CANCEL: down = -2; invalidate(); return true;
@@ -371,33 +480,34 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             Bitmap mk = asset("me_bg_nowplaying_mask.png");
             if (mk != null) cv.drawBitmap(mk, null, new RectF(ax, ay, ax + 472, ay + 472), out);
             cv.restore();
-            // song info
+            // song info, from x 104 to 85 short of the art (1180 wide at 1920)
+            float tw = ax - 104 - 85;
             String[] cs = cur();
             String t = valid ? now.title : (cs == null ? null : cs[0]);
-            text(cv, t, 104, 190, 1180, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+            text(cv, t, 104, 190, tw, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
             if (valid) {
-                text(cv, now.artist, 104, 250, 1180, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
-                text(cv, now.album, 104, 296, 360, 32, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));   // short of the buttons
+                text(cv, now.artist, 104, 250, tw, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
+                text(cv, now.album, 104, 296, Math.min(360, tw), 32, Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));   // short of the buttons
             }
-            // progress + times (shown only when a duration is known)
-            float py = H - 40 - 28 - 20;
+            // progress + times (shown only when a duration is known), from x 104 to 146 short of the art (1119 at 1920)
+            float py = H - 40 - 28 - 20, bw = ax - 104 - 146;
             if (valid && now.durationMs > 0) {
                 Paint b = new Paint(Paint.ANTI_ALIAS_FLAG);
-                b.setColor(ink(0x33FFFFFF, Palette.alpha(Palette.TEXT, 0x33)));
-                cv.drawRect(104, py, 104 + 1119, py + 4, b);
-                b.setColor(ink(0xFFFFFFFF, Palette.TEXT));
+                b.setColor(Palette.or(Palette.SLIDER_TRACK, ink(0x33FFFFFF, Palette.alpha(Palette.TEXT, 0x33))));
+                cv.drawRect(104, py, 104 + bw, py + 4, b);
+                b.setColor(Palette.or(Palette.SLIDER, ink(0xFFFFFFFF, Palette.TEXT)));
                 float f = Math.min(1f, (float) now.positionMs / now.durationMs);
-                cv.drawRect(104, py, 104 + 1119 * f, py + 4, b);
+                cv.drawRect(104, py, 104 + bw * f, py + 4, b);
                 text(cv, mmss(now.positionMs), 104, py + 48, 200, 28, Fonts.REGULAR, ink(0x80FFFFFF, Palette.SUBTEXT));
                 p.setTextSize(28);
                 String d = mmss(now.durationMs);
-                text(cv, d, 104 + 1119 - p.measureText(d), py + 48, 200, 28, Fonts.REGULAR, ink(0x80FFFFFF, Palette.SUBTEXT));
+                text(cv, d, 104 + bw - p.measureText(d), py + 48, 200, 28, Fonts.REGULAR, ink(0x80FFFFFF, Palette.SUBTEXT));
             }
             // transport: centred between the last line of text and the progress bar, so it sits the same on any
             // screen height and with or without an album line (a fixed 150 above the bar crowded the artist on the car)
             // (text y is the baseline). The album line, when there is one, sits beside the buttons: kept short of them.
             float textBottom = valid && has(now.artist) ? 250 + 8 : 190 + 10;
-            float cy = (textBottom + py) / 2f, cx0 = 104 + 1119 / 2f;
+            float cy = (textBottom + py) / 2f, cx0 = 104 + bw / 2f;   // centred over the bar, left of the art
             prev.set(cx0 - 220, cy - 50, cx0 - 120, cy + 50);
             play.set(cx0 - 50, cy - 50, cx0 + 50, cy + 50);
             next.set(cx0 + 120, cy - 50, cx0 + 220, cy + 50);

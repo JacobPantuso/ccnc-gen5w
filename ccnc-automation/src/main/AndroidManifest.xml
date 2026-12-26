@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.ccnc.automation"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <!-- Chrome's top bar shows the Bluetooth state; GET_TASKS / QUERY_ALL_PACKAGES let the bars find ccNC Home and Media
+         and the Open an App step list the apps. Bluetooth: the Phone Connected trigger. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- The car's gear, EV and media services (normal HKMC permissions, as the other ccNC apps ask). -->
+    <uses-permission android:name="com.hkmc.permission.AUTOMOTIVE_STATE" />
+    <uses-permission android:name="com.hkmc.permission.READ_MODE" />
+    <uses-permission android:name="com.hkmc.permission.WRITE_MODE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- AutoDst: the car's daylight saving setting. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- Commands to ccNC Climate, Setup and Navigation: only apps signed with ccNC's key can send them (declared in
+         each ccNC app that uses it, so the install order doesn't matter). -->
+    <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
+    <uses-permission android:name="dev.ccnc.permission.VOICE" />
+
+    <application android:name="dev.ccnc.common.CcncApp"
+        android:label="Automation"
+        android:icon="@drawable/ic_launcher"
+        android:theme="@style/CcncTheme"
+        android:hardwareAccelerated="true"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".EditorActivity"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
+
+        <activity
+            android:name=".ChooseActivity"
+            android:excludeFromRecents="true"
+            android:screenOrientation="landscape"
+            android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
+
+        <service android:name=".Runner" android:exported="false" />
+
+        <!-- The car's own broadcasts that start the runner: boot, power-on, ignition, Valet Mode. -->
+        <receiver android:name=".Runner$Wake">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="com.hkmc.intent.action.SYSTEM_POWERON" />
+                <action android:name="com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED" />
+                <action android:name="com.hkmc.intent.action.VALET_ON" />
+                <action android:name="com.hkmc.intent.action.VALET_OFF" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ccNC valet screen: mode 0, PIN keypad.
+     Replaces the stock layout of the same name in HKMC_TAppVRM.apk (res/layout, layout-hdpi, layout-w1280dp). Only
+     @id names the stock code looks up, no new ids; colours that flip day/night are stock @color resources, amber is
+     literal. ValetModeServiceNew.eD() adds a 9 px shadow strip (co_bg_status_shadow) at 60 dp, where the stock title bar
+     ends: the title and the PIN boxes sit above it and everything else below, so it reads as a header line.
+     Widths: the three columns (430 + 440 + 410) and the figure columns (200 + 174, the left column's 374 dp after its
+     padding) add up to the 10.25" screen's 1280 dp, so they show exactly at those sizes there. On a narrower screen (the
+     8" unit at 853 dp) LinearLayout takes the shortfall from them by their weights: about 273 / 330 / 250 dp, the
+     middle still holding the 328 dp of PIN boxes and keypad, and two figure columns of about 108 dp. -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android" android:background="@color/stroke" android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="match_parent">
+        <!-- Left: title, amber rule, the five figures (value over its stock label). The values' parents are
+             LinearLayouts: X() casts valet_driving_time / valet_driving_distance LayoutParams (modes 0 and 2). -->
+        <LinearLayout android:orientation="vertical" android:layout_width="430dp" android:layout_weight="157" android:layout_height="match_parent" android:paddingStart="56dp" android:paddingTop="4dp">
+            <TextView android:text="@string/valet_mode" android:textSize="36sp" android:textStyle="bold" android:textColor="@color/black" android:fontFamily="devicedefault" android:textDirection="locale" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+            <View android:background="#FFE8A33D" android:layout_width="43dp" android:layout_height="4dp" android:layout_marginTop="24dp" android:layout_marginBottom="20dp" />
+            <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
+                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_weight="92" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_mode_on" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    <TextView android:id="@id/valet_mode_on_txt" android:text="@string/valet_mode_on" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
+                </LinearLayout>
+                <LinearLayout android:orientation="vertical" android:layout_width="174dp" android:layout_weight="66" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_ign_off" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    <TextView android:id="@id/valet_ign_off_txt" android:text="@string/valet_ign_off" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
+                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_weight="92" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_driving_distance" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    <TextView android:id="@id/valet_driving_distance_txt" android:text="@string/valet_driving_distance" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
+                </LinearLayout>
+                <LinearLayout android:orientation="vertical" android:layout_width="174dp" android:layout_weight="66" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_driving_time" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    <TextView android:id="@id/valet_driving_time_txt" android:text="@string/valet_driving_time" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="18dp">
+                <LinearLayout android:orientation="vertical" android:layout_width="200dp" android:layout_height="wrap_content">
+                    <TextView android:id="@id/valet_top_speed" android:textSize="29sp" android:textColor="@color/black" android:fontFamily="devicedefault" android:includeFontPadding="false" android:singleLine="true" android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                    <TextView android:id="@id/valet_top_speed_txt" android:text="@string/valet_top_speed" android:textSize="16sp" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+        <!-- Middle: the keypad (valet_layout) or, after 5 wrong PINs, wrong_message (wrong_layout). -->
+        <FrameLayout android:layout_width="440dp" android:layout_weight="110" android:layout_height="match_parent">
+            <LinearLayout android:id="@id/wrong_layout" android:visibility="gone" android:gravity="center_vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:paddingStart="56dp" android:paddingEnd="24dp">
+                <TextView android:id="@id/wrong_message" android:textSize="24sp" android:textStyle="bold" android:textColor="@color/list_normal" android:fontFamily="devicedefault" android:textDirection="locale" android:lineSpacingMultiplier="1.1" android:layout_width="match_parent" android:layout_height="wrap_content" />
+            </LinearLayout>
+            <LinearLayout android:id="@id/valet_layout" android:orientation="vertical" android:gravity="center_horizontal" android:layoutDirection="ltr" android:layout_width="match_parent" android:layout_height="match_parent" android:paddingTop="2dp">
+                <LinearLayout android:id="@id/input_box" android:orientation="horizontal" android:layout_width="wrap_content" android:layout_height="wrap_content">
+                    <RelativeLayout android:background="@drawable/co_bg_box" android:layout_width="73dp" android:layout_height="52dp">
+                        <TextView android:id="@id/edit_text1" android:textSize="26sp" android:textColor="@color/input_box_text" android:gravity="center" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="match_parent" />
+                        <ImageView android:id="@id/input_1" android:background="@drawable/ic_pw_input" android:visibility="gone" android:layout_width="50dp" android:layout_height="50dp" android:layout_centerInParent="true" />
+                    </RelativeLayout>
+                    <RelativeLayout android:background="@drawable/co_bg_box" android:layout_width="73dp" android:layout_height="52dp" android:layout_marginStart="12dp">
+                        <TextView android:id="@id/edit_text2" android:textSize="26sp" android:textColor="@color/input_box_text" android:gravity="center" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="match_parent" />
+                        <ImageView android:id="@id/input_2" android:background="@drawable/ic_pw_input" android:visibility="gone" android:layout_width="50dp" android:layout_height="50dp" android:layout_centerInParent="true" />
+                    </RelativeLayout>
+                    <RelativeLayout android:background="@drawable/co_bg_box" android:layout_width="73dp" android:layout_height="52dp" android:layout_marginStart="12dp">
+                        <TextView android:id="@id/edit_text3" android:textSize="26sp" android:textColor="@color/input_box_text" android:gravity="center" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="match_parent" />
+                        <ImageView android:id="@id/input_3" android:background="@drawable/ic_pw_input" android:visibility="gone" android:layout_width="50dp" android:layout_height="50dp" android:layout_centerInParent="true" />
+                    </RelativeLayout>
+                    <RelativeLayout android:background="@drawable/co_bg_box" android:layout_width="73dp" android:layout_height="52dp" android:layout_marginStart="12dp">
+                        <TextView android:id="@id/edit_text4" android:textSize="26sp" android:textColor="@color/input_box_text" android:gravity="center" android:fontFamily="devicedefault" android:layout_width="match_parent" android:layout_height="match_parent" />
+                        <ImageView android:id="@id/input_4" android:background="@drawable/ic_pw_input" android:visibility="gone" android:layout_width="50dp" android:layout_height="50dp" android:layout_centerInParent="true" />
+                    </RelativeLayout>
+                </LinearLayout>
+                <GridLayout android:id="@id/ime_bg" android:orientation="horizontal" android:rowCount="4" android:columnCount="3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="18dp">
+                    <Button android:id="@id/btn_one" android:text="@string/one" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginEnd="9dp" android:layout_marginBottom="9dp" />
+                    <Button android:id="@id/btn_two" android:text="@string/two" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginEnd="9dp" android:layout_marginBottom="9dp" />
+                    <Button android:id="@id/btn_three" android:text="@string/three" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginBottom="9dp" />
+                    <Button android:id="@id/btn_four" android:text="@string/four" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginEnd="9dp" android:layout_marginBottom="9dp" />
+                    <Button android:id="@id/btn_five" android:text="@string/five" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginEnd="9dp" android:layout_marginBottom="9dp" />
+                    <Button android:id="@id/btn_six" android:text="@string/six" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginBottom="9dp" />
+                    <Button android:id="@id/btn_seven" android:text="@string/seven" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginEnd="9dp" android:layout_marginBottom="9dp" />
+                    <Button android:id="@id/btn_eight" android:text="@string/eight" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginEnd="9dp" android:layout_marginBottom="9dp" />
+                    <Button android:id="@id/btn_nine" android:text="@string/nine" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginBottom="9dp" />
+                    <RelativeLayout android:layout_width="100dp" android:layout_height="66dp" android:layout_marginEnd="9dp">
+                        <ImageButton android:id="@id/btn_del" android:background="@drawable/ime_bt_key2" android:src="@drawable/co_ime_del_selector" android:layout_width="match_parent" android:layout_height="match_parent" />
+                    </RelativeLayout>
+                    <Button android:id="@id/btn_zero" android:text="@string/zero" android:textSize="30sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" android:layout_marginEnd="9dp" />
+                    <Button android:id="@id/btn_clear" android:layout_gravity="start|top" android:text="@string/clear_all" android:textSize="22sp" android:textColor="@color/ime_bt_key_1" android:background="@drawable/ime_bt_key2" android:fontFamily="devicedefault" android:layout_width="100dp" android:layout_height="66dp" />
+                </GridLayout>
+            </LinearLayout>
+        </FrameLayout>
+        <!-- Right: the guide text (main_msg) beside an amber strip. -->
+        <LinearLayout android:gravity="center_vertical" android:layout_width="410dp" android:layout_weight="160" android:layout_height="match_parent" android:paddingEnd="48dp">
+            <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
+                <View android:background="#FFE8A33D" android:layout_width="4dp" android:layout_height="match_parent" />
+                <TextView android:id="@id/main_msg" android:textSize="18sp" android:textColor="@color/valet_guide_text" android:fontFamily="devicedefault" android:textDirection="locale" android:lineSpacingMultiplier="1.15" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="22dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</RelativeLayout>

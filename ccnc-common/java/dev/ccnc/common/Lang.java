@@ -31,7 +31,7 @@ public final class Lang {
                 // Home: welcome-page cards and their chooser
                 {"Phone & Now Playing", "전화 및 재생 정보"}, {"EV Battery", "EV 배터리"}, {"Battery", "배터리"},
                 {"Left Card", "왼쪽 카드"}, {"Right Card", "오른쪽 카드"},
-                {"Dynamic", "다이내믹"}, {"Trip", "주행 정보"}, {"Charging", "충전 중"}, {"Apps", "앱"},
+                {"Dynamic", "다이내믹"}, {"Trip", "주행 정보"}, {"Weekly Trips", "주간 주행"}, {"Last 7 Days", "최근 7일"}, {"Charging", "충전 중"}, {"Apps", "앱"},
                 {"Choose what this card on the welcome page shows.", "웰컴 화면의 이 카드에 표시할 항목을 선택하세요."},
                 // Setup: hub and Vehicle menus
                 {"Vehicle", "차량"}, {"Driver Assistance", "운전자 보조"}, {"Drive Mode", "주행 모드"},
@@ -45,6 +45,10 @@ public final class Lang {
                 {"Max. % Charge", "최대 충전량"}, {"Charging Current", "충전 전류"},
                 {"Battery Conditioning Mode", "배터리 컨디셔닝 모드"}, {"Utility Mode", "유틸리티 모드"},
                 {"Smart Regeneration System", "스마트 회생 시스템"},
+                {"Daylight Saving Time", "서머타임"}, {"Automatic Daylight Saving Time", "서머타임 자동 설정"},
+                {"On", "켜짐"}, {"Off", "꺼짐"},
+                {"It can't be set automatically yet. Set it yourself.", "아직 자동으로 설정할 수 없습니다. 직접 설정하세요."},
+                {"Set this yourself, or choose the time zone you're in.", "직접 설정하거나 현재 위치의 시간대를 선택하세요."},
         };
         for (String[] p : w) KO.put(p[0], p[1]);
     }

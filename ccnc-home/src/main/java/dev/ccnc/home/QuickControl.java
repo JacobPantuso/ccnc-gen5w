@@ -54,15 +54,20 @@ final class QuickControl {
         sInstance = new QuickControl(c.getApplicationContext());
         sInstance.addPanelWindow();
         sInstance.addStrip();
+        QuickBattery.check(sInstance.ctx);   // whether "Add Widgets" lists Battery Conditioning (EVs that can start it)
     }
+
+    /** "Add Widgets" lists it: Battery Conditioning only on a car whose Setup has its tab and can start it. */
+    private boolean offered(String w) { return !W_BATTERY.equals(w) || QuickBattery.offered(ctx); }
 
     // ---- widgets ----
 
     static final String W_DISPLAY = "display_off", W_ILLUM = "illumination", W_GUIDE = "navi_guidance",
             W_BEEPS = "navi_beeps", W_MEMO = "voice_memo", W_QUIET = "quiet_mode", W_MEDIA = "media",
-            W_PROFILES = "profiles", W_DAYNIGHT = "day_night", W_WEATHER = "weather", W_CLIMATE = "climate";
+            W_PROFILES = "profiles", W_DAYNIGHT = "day_night", W_WEATHER = "weather", W_CLIMATE = "climate",
+            W_AMBIENT = "ambient_light", W_BATTERY = "battery_conditioning";
     /** Every widget, in the order "Add Widgets" lists them. */
-    static final String[] ALL = {W_DISPLAY, W_ILLUM, W_GUIDE, W_BEEPS, W_MEMO, W_QUIET, W_MEDIA, W_PROFILES, W_DAYNIGHT, W_WEATHER, W_CLIMATE};
+    static final String[] ALL = {W_DISPLAY, W_ILLUM, W_GUIDE, W_BEEPS, W_MEMO, W_QUIET, W_MEDIA, W_PROFILES, W_DAYNIGHT, W_WEATHER, W_CLIMATE, W_AMBIENT, W_BATTERY};
 
     static int defaultRows(String w) {
         return W_DISPLAY.equals(w) || W_QUIET.equals(w) || W_DAYNIGHT.equals(w) || W_WEATHER.equals(w) || W_CLIMATE.equals(w) ? 1 : 2;
@@ -73,7 +78,7 @@ final class QuickControl {
 
     /** The heights a widget can take; one entry = not resizable. */
     static int[] sizes(String w) {
-        if (W_MEDIA.equals(w) || W_WEATHER.equals(w) || W_CLIMATE.equals(w)) return new int[]{1, 2, 4};
+        if (W_MEDIA.equals(w) || W_WEATHER.equals(w) || W_CLIMATE.equals(w) || W_AMBIENT.equals(w)) return new int[]{1, 2, 4};
         return new int[]{defaultRows(w)};
     }
 
@@ -95,6 +100,8 @@ final class QuickControl {
         if (W_DAYNIGHT.equals(w)) return "Day/Night";
         if (W_WEATHER.equals(w)) return "Weather";
         if (W_CLIMATE.equals(w)) return "Climate";
+        if (W_AMBIENT.equals(w)) return "Ambient Light";
+        if (W_BATTERY.equals(w)) return "Battery Conditioning";
         return w;
     }
 
@@ -343,7 +350,8 @@ final class QuickControl {
         private float pageShift;       // horizontal offset while changing page, in design px
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG),
                 text = new Paint(Paint.ANTI_ALIAS_FLAG), icon = new Paint(Paint.ANTI_ALIAS_FLAG),
-                img = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                img = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG),
+                pack = new Paint(Paint.ANTI_ALIAS_FLAG);   // the battery icon: square line ends, as in the Setup tab
         private final Path path = new Path();
 
         // values, read off the UI thread in load()
@@ -399,6 +407,18 @@ final class QuickControl {
                 if (climate == null) climate = new QuickClimate(new QuickClimate.Listener() { @Override public void onClimate() { invalidate(); } });
                 climate.start();
             }
+            if (used(W_AMBIENT)) startAmbient();
+            if (used(W_BATTERY)) startBattery(); else QuickBattery.check(ctx);
+        }
+
+        private void startBattery() {
+            if (battery == null) battery = new QuickBattery(ctx, new QuickBattery.Listener() { @Override public void onBattery() { invalidate(); } });
+            battery.start();
+        }
+
+        private void startAmbient() {
+            if (ambient == null) ambient = new QuickAmbient(ctx, new QuickAmbient.Listener() { @Override public void onAmbient() { invalidate(); } });
+            ambient.start();
         }
 
         private WeatherFeed.Report demoWeather() {
@@ -419,11 +439,15 @@ final class QuickControl {
         private WeatherFeed wxFeed;
         private WeatherFeed.Report wx;
         private QuickClimate climate;
+        private QuickAmbient ambient;
+        private QuickBattery battery;
 
         void stopFeeds() {
             if (np != null) np.stop();
             if (wxFeed != null) wxFeed.stop();
             if (climate != null) climate.stop();
+            if (ambient != null) ambient.stop();
+            if (battery != null) battery.stop();
         }
 
         /** Fresh for each opening (the view itself lives as long as Home). */
@@ -471,13 +495,22 @@ final class QuickControl {
 
         // ---- geometry, in ccNC's 1920 x 720 pixels ----
         private float k() { return getWidth() / 1920f; }
+        /** Text and touch scale: k on the 10.25" screen; on the 8" one text and small buttons keep at least 85 % of
+         *  their design size, while positions still follow k. */
+        private float tk() { return dev.ccnc.common.Screen.textK(k()); }
+
+        /** A small control's touch area: on the 8" screen as tall as it would be at the text scale (same centre). */
+        private RectF touch(RectF r) {
+            float k = k(), grow = k > 0 ? (tk() / k - 1f) * r.height() / 2f : 0f;
+            return grow > 0 ? new RectF(r.left, r.top - grow, r.right, r.bottom + grow) : r;
+        }
         static final float PX = 72, PW = 1776, PH = 540, GAP = 24, UNIT = 86, VGAP = 18, TOP = 86;
         private float colW() { return (PW - 64 - 2 * GAP) / 3f; }
         private float offY() { return -PH * (1 - show); }
         private float panelH() { return editing && anyUnused() ? PH + 150 : PH; }
 
         /** A widget that isn't on any page (the one being moved counts as in use). */
-        private boolean anyUnused() { for (String w : ALL) if (!used(w) && !w.equals(dragW)) return true; return false; }
+        private boolean anyUnused() { for (String w : ALL) if (!used(w) && !w.equals(dragW) && offered(w)) return true; return false; }
 
         private RectF box(float x, float y, float w, float h) {
             float k = k();
@@ -507,7 +540,7 @@ final class QuickControl {
             float k = k(), x = b.centerX(), y = b.centerY(), a = 9 * k;
             fill.setColor(Palette.ACCENT);
             c.drawOval(b, fill);
-            strokeIcon(0xFFFFFFFF, 2.5f * k);
+            strokeIcon(Palette.on(Palette.ACCENT), 2.5f * k);
             c.drawLine(x - a, y + a, x + a, y - a, icon);
             path.reset();   // arrow heads at both ends of the diagonal
             path.moveTo(x + a - 7 * k, y - a); path.lineTo(x + a, y - a); path.lineTo(x + a, y - a + 7 * k);
@@ -527,7 +560,7 @@ final class QuickControl {
             RectF p = panelR();
             shadow.setShader(new android.graphics.LinearGradient(0, p.bottom - 6 * k, 0, p.bottom + 26 * k, 0x66000000, 0x00000000, Shader.TileMode.CLAMP));
             c.drawRect(p.left + 20 * k, p.bottom - 6 * k, p.right - 20 * k, p.bottom + 26 * k, shadow);
-            fill.setColor(light() ? 0xFFEEF2F6 : 0xFF141B23);
+            fill.setColor(Palette.or(Palette.ALERT, light() ? 0xFFEEF2F6 : 0xFF141B23));
             c.drawRoundRect(p, 28 * k, 28 * k, fill);
             if (frameT0 != 0) { Log.i(TAG, "GPU drawing " + c.isHardwareAccelerated()); Log.i(TAG, "first frame " + (android.os.SystemClock.uptimeMillis() - frameT0) + " ms after the swipe began"); frameT0 = 0; }
             stroke.setStrokeWidth(Math.max(1, k));
@@ -542,7 +575,7 @@ final class QuickControl {
             float cx = h.left + 50 * k, cy = h.top + 38 * k;
             path.reset(); path.moveTo(cx - 10 * k, cy + 5 * k); path.lineTo(cx, cy - 5 * k); path.lineTo(cx + 10 * k, cy + 5 * k);
             c.drawPath(path, icon);
-            label(c, editing ? "Edit Quick Control" : "Quick Control", h.left + 76 * k, h.top + 48 * k, 32, ink(), Paint.Align.LEFT);
+            label(c, editing ? "Edit Quick Control" : "Quick Control", h.left + 76 * k, h.top + 48 * k, 32, ink(), Paint.Align.LEFT, 400 * k);
             if (pages.size() > 1 || editing) {
                 int n = pages.size();
                 for (int i = 0; i < n; i++) {
@@ -555,7 +588,7 @@ final class QuickControl {
                 RectF d = done();
                 fill.setColor(Palette.ACCENT);
                 c.drawRoundRect(d, 25 * k, 25 * k, fill);
-                label(c, "Done", d.centerX(), d.centerY() + 10 * k, 26, 0xFFFFFFFF, Paint.Align.CENTER);
+                label(c, "Done", d.centerX(), d.centerY() + 10 * k, 26, Palette.on(Palette.ACCENT), Paint.Align.CENTER, d.width() - 16 * k);
             } else {
                 pencilIcon(c, pencil().centerX(), pencil().centerY(), 13 * k);
                 gearIcon(c, gear().centerX(), gear().centerY(), 15 * k);
@@ -579,7 +612,7 @@ final class QuickControl {
                     stroke.setColor(Palette.alpha(Palette.ACCENT, 0xAA)); stroke.setStrokeWidth(2 * k);
                     c.drawRoundRect(t, 12 * k, 12 * k, stroke);
                     RectF b = badge(t);
-                    fill.setColor(light() ? 0xFFFFFFFF : 0xFF2A333D);
+                    fill.setColor(light() ? 0xFFFFFFFF : Palette.ALERT != 0 ? Palette.lift(Palette.ALERT) : 0xFF2A333D);
                     c.drawOval(b, fill);
                     strokeIcon(ink(), 3 * k);
                     c.drawLine(b.centerX() - 8 * k, b.centerY(), b.centerX() + 8 * k, b.centerY(), icon);
@@ -609,16 +642,17 @@ final class QuickControl {
             float k = k();
             addBoxes.clear(); addIds.clear();
             float y = PH - 10;
-            label(c, "Add Widgets", (PX + 36) * k, (y + offY()) * k + 30 * k, 24, Palette.SUBTEXT, Paint.Align.LEFT);
+            label(c, "Add Widgets", (PX + 36) * k, (y + offY()) * k + 30 * k, 24, Palette.SUBTEXT, Paint.Align.LEFT, (220 - 36 - 14) * k);
             float x = PX + 220;
             for (String w : ALL) {
-                if (used(w) || w.equals(dragW)) continue;
-                text.setTextSize(24 * k);
-                float tw = text.measureText("+  " + title(w)) / k + 40;
+                if (used(w) || w.equals(dragW) || !offered(w)) continue;
+                float tw = textPaint(24).measureText("+  " + title(w)) / k + 40;   // sized for the text scale
+                // On the 8" screen a chip that would run past the panel at the text scale keeps the 1920 design's size.
+                if (tk() > k && x + tw > PX + PW - 20) { text.setTextSize(24 * k); tw = text.measureText("+  " + title(w)) / k + 40; }
                 RectF b = box(x, y + 2, tw, 48);
                 fill.setColor(ctlFill());
                 c.drawRoundRect(b, 24 * k, 24 * k, fill);
-                label(c, "+  " + title(w), b.centerX(), b.centerY() + 9 * k, 24, ink(), Paint.Align.CENTER);
+                label(c, "+  " + title(w), b.centerX(), b.centerY() + 9 * k, 24, ink(), Paint.Align.CENTER, b.width() - 40 * k);
                 addBoxes.add(b); addIds.add(w);
                 x += tw + 14;
             }
@@ -648,7 +682,7 @@ final class QuickControl {
                 RectF b = btn(t);
                 fill.setColor(auto ? Palette.ACCENT : ctlFill());
                 c.drawRoundRect(b, 10 * k, 10 * k, fill);
-                label(c, "Auto", b.centerX(), b.centerY() + 10 * k, 26, auto ? 0xFFFFFFFF : ink(), Paint.Align.CENTER);
+                label(c, "Auto", b.centerX(), b.centerY() + 10 * k, 26, auto ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.CENTER, b.width() - 8 * k);
                 slider(c, bar(t), loaded ? (bright - brightMin) / (float) Math.max(1, 100 - brightMin) : 0.5f, 0);
             } else if (W_GUIDE.equals(w)) {
                 control(c, btn(t), navi == 0, 1);
@@ -663,7 +697,7 @@ final class QuickControl {
                 fill.setColor(0xFFE5383B);
                 c.drawCircle(b.centerX(), b.centerY(), 12 * k, fill);
                 RectF s = bar(t);
-                label(c, "Ready.", s.centerX(), s.centerY() + 10 * k, 26, Palette.SUBTEXT, Paint.Align.CENTER);
+                label(c, "Ready.", s.centerX(), s.centerY() + 10 * k, 26, Palette.SUBTEXT, Paint.Align.CENTER, s.width() - 24 * k);
             } else if (W_QUIET.equals(w)) {
                 if (quiet) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(3 * k); c.drawRoundRect(t, 12 * k, 12 * k, stroke); }
                 moonIcon(c, t.right - 44 * k, t.centerY(), 14 * k, quiet ? Palette.ACCENT : ink());
@@ -698,7 +732,131 @@ final class QuickControl {
                 weatherWidget(c, t, rw);
             } else if (W_CLIMATE.equals(w)) {
                 climateWidget(c, t, rw);
+            } else if (W_AMBIENT.equals(w)) {
+                ambientWidget(c, t, rw);
+            } else if (W_BATTERY.equals(w)) {
+                batteryWidget(c, t);
             }
+        }
+
+        // ---- Battery Conditioning: one size, not expandable. The pack temperature at the top right (as the Setup tab
+        // shows it); below, the battery icon and the state with what a tap does: Off / Start, Queued / Cancel (sent,
+        // waiting for the car), Conditioning / Stop. Unavailable when Setup doesn't answer. ----
+
+        private void batteryWidget(Canvas c, RectF t) {
+            float k = k();
+            QuickBattery q = battery;
+            int st = q == null ? QuickBattery.WAITING : q.shown(), cel = q == null ? QuickBattery.UNKNOWN_C : q.celsius;
+            int band = cel == QuickBattery.UNKNOWN_C ? -1 : dev.ccnc.common.PackTemp.band(cel);
+            int col = dev.ccnc.common.PackTemp.colour(band, Palette.SUBTEXT);
+            String temp = band < 0 ? "--" : dev.ccnc.common.PackTemp.WORDS[band] + "  " + cel + "\u00B0C";
+            label(c, temp, t.right - 22 * k, t.top + 50 * k, 24, col, Paint.Align.RIGHT, t.width() * 0.4f - 22 * k);
+            if (st == QuickBattery.ACTIVE) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(3 * k); c.drawRoundRect(t, 12 * k, 12 * k, stroke); }
+            RectF b = btn(t);
+            fill.setColor(ctlFill());
+            c.drawRoundRect(b, 10 * k, 10 * k, fill);
+            dev.ccnc.common.PackTemp.icon(c, pack, b.centerX() - 30 * k, b.centerY() - 22 * k, 60 * k, 44 * k, k, band, col,
+                    st == QuickBattery.ACTIVE, st < 0 ? Palette.SUBTEXT : ink());
+            RectF s = bar(t);
+            fill.setColor(ctlFill());
+            c.drawRoundRect(s, 10 * k, 10 * k, fill);
+            if (st == QuickBattery.WAITING) return;
+            if (st < 0) {
+                label(c, "Unavailable", s.centerX(), s.centerY() + 9 * k, 26, Palette.SUBTEXT, Paint.Align.CENTER, s.width() - 24 * k);
+                return;
+            }
+            String state = st == QuickBattery.ACTIVE ? "Conditioning" : st == QuickBattery.QUEUED ? "Queued" : "Off";
+            String act = st == QuickBattery.ACTIVE ? "Stop" : st == QuickBattery.QUEUED ? "Cancel" : "Start";
+            if (st == QuickBattery.QUEUED) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(2 * k); c.drawRoundRect(s, 10 * k, 10 * k, stroke); }
+            RectF chip = new RectF(s.right - 138 * k, s.top + 8 * k, s.right - 8 * k, s.bottom - 8 * k);
+            label(c, state, s.left + 22 * k, s.centerY() + 9 * k, 26, st == QuickBattery.OFF ? Palette.SUBTEXT : ink(), Paint.Align.LEFT,
+                    chip.left - 10 * k - (s.left + 22 * k));
+            boolean solid = st != QuickBattery.QUEUED;
+            fill.setColor(solid ? Palette.ACCENT : ctlFill());
+            c.drawRoundRect(chip, chip.height() / 2f, chip.height() / 2f, fill);
+            label(c, act, chip.centerX(), chip.centerY() + 9 * k, 24, solid ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.CENTER, chip.width() - 12 * k);
+        }
+
+        // ---- Ambient Light: Small (the colour; a tap steps to the next), Medium (a row of swatches), Large (swatches
+        // with names) ----
+
+        private void ambientWidget(Canvas c, RectF t, int r) {
+            float k = k();
+            QuickAmbient a = ambient;
+            List<QuickAmbient.Option> opts = a == null ? null : a.options;
+            QuickAmbient.Option cur = a == null ? null : a.current();
+            String name = cur != null ? cur.text : a != null && a.read && opts.isEmpty() ? "Not available" : "--";
+            if (r == 1) {
+                float sx = t.right - 44 * k;
+                if (cur != null) swatch(c, sx, t.centerY(), 17 * k, cur.swatch, false);
+                float avail = t.width() * 0.5f;
+                label(c, TextUtils.ellipsize(name, textPaint(24), avail, TextUtils.TruncateAt.END).toString(),
+                        cur != null ? sx - 32 * k : t.right - 22 * k, t.centerY() + 9 * k, 24, Palette.SUBTEXT, Paint.Align.RIGHT);
+                return;
+            }
+            if (opts == null || opts.isEmpty()) {
+                label(c, name, t.centerX(), t.top + 80 * k + (t.height() - 80 * k) / 2f + 9 * k, 24, Palette.SUBTEXT, Paint.Align.CENTER, t.width() - 44 * k);
+                return;
+            }
+            if (r == 2) label(c, TextUtils.ellipsize(name, textPaint(22), t.width() * 0.45f, TextUtils.TruncateAt.END).toString(),
+                    t.right - 22 * k, t.top + 50 * k, 22, Palette.SUBTEXT, Paint.Align.RIGHT);
+            for (int i = 0; i < opts.size(); i++) {
+                QuickAmbient.Option o = opts.get(i);
+                RectF b = ambientBtn(t, r, i, opts.size());
+                boolean on = cur != null && o.key == cur.key;
+                if (r == 2) { swatch(c, b.centerX(), b.centerY(), b.width() / 2f - 6 * k, o.swatch, on); continue; }
+                fill.setColor(on ? Palette.ACCENT : ctlFill());
+                c.drawRoundRect(b, b.height() / 2f, b.height() / 2f, fill);
+                float sr = Math.max(4 * k, Math.min(15 * k, b.height() / 2f - 7 * k));
+                swatch(c, b.left + 10 * k + sr, b.centerY(), sr, o.swatch, false);
+                float tx = b.left + 22 * k + 2 * sr;
+                label(c, TextUtils.ellipsize(o.text, textPaint(22), b.right - 12 * k - tx, TextUtils.TruncateAt.END).toString(),
+                        tx, b.centerY() + 8 * k, 22, on ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.LEFT);
+            }
+        }
+
+        /** Option i of n: Medium, a swatch in one or two rows under the title; Large, a chip in two or three columns. */
+        private RectF ambientBtn(RectF t, int r, int i, int n) {
+            float k = k(), left = t.left + 18 * k, w = t.width() - 36 * k, top = t.top + 90 * k, h = t.bottom - 12 * k - top;
+            if (r == 2) {
+                int perRow = n <= 11 ? n : (n + 1) / 2, rows = (n + perRow - 1) / perRow;
+                float cell = Math.min(w / perRow, h / rows), d = Math.min(cell, 64 * k);
+                int row = i / perRow, col = i % perRow, inRow = Math.min(perRow, n - row * perRow);
+                float x0 = t.centerX() - inRow * cell / 2f + col * cell + cell / 2f, y0 = top + (h - rows * cell) / 2f + row * cell + cell / 2f;
+                return new RectF(x0 - d / 2f, y0 - d / 2f, x0 + d / 2f, y0 + d / 2f);
+            }
+            int cols = n <= 12 ? 2 : 3, rows = (n + cols - 1) / cols;
+            float gap = 10 * k, cw = (w - (cols - 1) * gap) / cols, ch = Math.min(56 * k, (h - (rows - 1) * gap) / rows);
+            int row = i / cols, col = i % cols;
+            float x = left + col * (cw + gap), y = top + row * (ch + gap);
+            return new RectF(x, y, x + cw, y + ch);
+        }
+
+        /** A colour dot: one colour, two halves (upper / lower), a colour wheel (custom) or an empty ring (unknown). */
+        private void swatch(Canvas c, float x, float y, float rad, int[] cols, boolean selected) {
+            float k = k();
+            if (selected) { stroke.setColor(ink()); stroke.setStrokeWidth(3 * k); c.drawCircle(x, y, rad + 5 * k, stroke); }
+            if (cols == null) {
+                stroke.setColor(Palette.alpha(ink(), 0x66)); stroke.setStrokeWidth(2 * k);
+                c.drawCircle(x, y, rad - k, stroke);
+                return;
+            }
+            if (cols.length == 0) {
+                fill.setColor(0xFFFFFFFF);   // opaque: the paint's alpha (a chip's fill) would dim the wheel
+                fill.setShader(new android.graphics.SweepGradient(x, y, new int[]{0xFFFF3B3B, 0xFFFFD43B, 0xFF3CC864, 0xFF2FD4D0,
+                        0xFF2C7BFF, 0xFF8E5CFF, 0xFFFF3B3B}, null));
+                c.drawCircle(x, y, rad, fill);
+                fill.setShader(null);
+            } else if (cols.length == 1) {
+                fill.setColor(cols[0]);
+                c.drawCircle(x, y, rad, fill);
+            } else {
+                RectF o = new RectF(x - rad, y - rad, x + rad, y + rad);
+                fill.setColor(cols[0]); c.drawArc(o, 180f, 180f, true, fill);
+                fill.setColor(cols[1]); c.drawArc(o, 0f, 180f, true, fill);
+            }
+            stroke.setColor(Palette.alpha(ink(), 0x40)); stroke.setStrokeWidth(Math.max(1, k));
+            c.drawCircle(x, y, rad, stroke);
         }
 
         // ---- Now Playing: Small (track + play/pause), Medium (cover, track, controls), Large (big cover, progress) ----
@@ -728,10 +886,10 @@ final class QuickControl {
                     x, ty + (r == 1 ? 26 : 34) * k, as, Palette.SUBTEXT, Paint.Align.LEFT);
             if (r == 4 && np != null && np.duration > 0 && np.position >= 0) {   // progress
                 RectF bar = new RectF(t.left + 18 * k, t.top + 284 * k, t.right - 18 * k, t.top + 290 * k);
-                fill.setColor(ctlFill());
+                fill.setColor(Palette.or(Palette.SLIDER_TRACK, ctlFill()));
                 c.drawRoundRect(bar, 3 * k, 3 * k, fill);
                 float f = Math.max(0f, Math.min(1f, np.position / (float) np.duration));
-                fill.setColor(Palette.ACCENT);
+                fill.setColor(Palette.or(Palette.SLIDER, Palette.ACCENT));
                 c.drawRoundRect(new RectF(bar.left, bar.top, bar.left + bar.width() * f, bar.bottom), 3 * k, 3 * k, fill);
             }
             for (int i = 0; i < 3; i++) {
@@ -775,7 +933,7 @@ final class QuickControl {
             WeatherFeed.Report w = wx;
             if (r == 1) {
                 String line = w != null && w.hasTemp() ? (w.temp(w.tempC) + "  " + w.condition).trim() : weather;
-                label(c, line.isEmpty() ? "--" : line, t.right - 22 * k, t.centerY() + 10 * k, 24, Palette.SUBTEXT, Paint.Align.RIGHT);
+                label(c, line.isEmpty() ? "--" : line, t.right - 22 * k, t.centerY() + 10 * k, 24, Palette.SUBTEXT, Paint.Align.RIGHT, t.width() * 0.5f - 22 * k);
                 return;
             }
             Bitmap ic = w == null ? null : wxIcon(w.condition, true);
@@ -783,17 +941,17 @@ final class QuickControl {
             if (ic != null) c.drawBitmap(ic, null, ir, img);
             float x = ic != null ? ir.right + 22 * k : t.left + 22 * k;
             if (w == null || !w.hasTemp()) {
-                label(c, "Weather", x, t.top + 86 * k, 28, ink(), Paint.Align.LEFT);
-                label(c, weather.isEmpty() ? "No weather data yet" : weather, x, t.top + 124 * k, 22, Palette.SUBTEXT, Paint.Align.LEFT);
+                label(c, "Weather", x, t.top + 86 * k, 28, ink(), Paint.Align.LEFT, t.right - 22 * k - x);
+                label(c, weather.isEmpty() ? "No weather data yet" : weather, x, t.top + 124 * k, 22, Palette.SUBTEXT, Paint.Align.LEFT, t.right - 22 * k - x);
                 return;
             }
             float avail = t.right - 22 * k - x;
-            label(c, w.temp(w.tempC), x, t.top + 92 * k, 52, ink(), Paint.Align.LEFT);
+            label(c, w.temp(w.tempC), x, t.top + 92 * k, 52, ink(), Paint.Align.LEFT, avail);
             label(c, TextUtils.ellipsize(w.condition, textPaint(24), avail, TextUtils.TruncateAt.END).toString(), x, t.top + 130 * k, 24, ink(), Paint.Align.LEFT);
             label(c, TextUtils.ellipsize(w.place, textPaint(22), avail, TextUtils.TruncateAt.END).toString(), x, t.top + 162 * k, 22, Palette.SUBTEXT, Paint.Align.LEFT);
             if (!w.days.isEmpty()) {   // today's high / low, top right
                 WeatherFeed.Day d = w.days.get(0);
-                if (!Double.isNaN(d.maxC)) label(c, "H " + deg(w, d.maxC) + "  L " + deg(w, d.minC), t.right - 22 * k, t.top + 50 * k, 22, Palette.SUBTEXT, Paint.Align.RIGHT);
+                if (!Double.isNaN(d.maxC)) label(c, "H " + deg(w, d.maxC) + "  L " + deg(w, d.minC), t.right - 22 * k, t.top + 50 * k, 22, Palette.SUBTEXT, Paint.Align.RIGHT, t.width() * 0.4f - 22 * k);
             }
             if (r < 4) return;
             fill.setColor(Palette.DIVIDER);
@@ -840,18 +998,18 @@ final class QuickControl {
             String status = !q.power ? "Off" : q.auto ? "Auto" : q.fan > 0 ? "Fan " + q.fan : "On";
             if (r == 1) {
                 String txt = q.power ? q.text(true) + "   " + q.text(false) : "Off";
-                label(c, txt, t.right - 22 * k, t.centerY() + 10 * k, 28, q.power ? ink() : Palette.SUBTEXT, Paint.Align.RIGHT);
+                label(c, txt, t.right - 22 * k, t.centerY() + 10 * k, 28, q.power ? ink() : Palette.SUBTEXT, Paint.Align.RIGHT, t.width() * 0.5f - 22 * k);
                 return;
             }
-            label(c, status, t.right - 22 * k, t.top + 50 * k, 22, Palette.SUBTEXT, Paint.Align.RIGHT);
+            label(c, status, t.right - 22 * k, t.top + 50 * k, 22, Palette.SUBTEXT, Paint.Align.RIGHT, t.width() * 0.4f - 22 * k);
             int col = q.power ? ink() : Palette.SUBTEXT;
             float half = t.width() / 2f;
             String[] who = {"Driver", "Passenger"};
             boolean big = r >= 4;
             for (int i = 0; i < 2; i++) {
                 float x = t.left + 22 * k + i * half;
-                label(c, who[i], x, t.top + (big ? 130 : 114) * k, big ? 24 : 22, Palette.SUBTEXT, Paint.Align.LEFT);
-                label(c, q.text(i == 0), x, t.top + (big ? 214 : 166) * k, big ? 72 : 44, col, Paint.Align.LEFT);
+                label(c, who[i], x, t.top + (big ? 130 : 114) * k, big ? 24 : 22, Palette.SUBTEXT, Paint.Align.LEFT, half - 30 * k);
+                label(c, q.text(i == 0), x, t.top + (big ? 214 : 166) * k, big ? 72 : 44, col, Paint.Align.LEFT, half - 30 * k);
             }
             if (!big) return;
             // Large: what the climate is doing, as three read-only chips along the bottom
@@ -864,7 +1022,7 @@ final class QuickControl {
                 RectF b = new RectF(t.left + 22 * k + i * (cw + gap), cy, t.left + 22 * k + i * (cw + gap) + cw, cy + 62 * k);
                 fill.setColor(on[i] ? Palette.ACCENT : ctlFill());
                 c.drawRoundRect(b, 31 * k, 31 * k, fill);
-                label(c, chips[i], b.centerX(), b.centerY() + 9 * k, 24, on[i] ? 0xFFFFFFFF : ink(), Paint.Align.CENTER);
+                label(c, chips[i], b.centerX(), b.centerY() + 9 * k, 24, on[i] ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.CENTER, b.width() - 16 * k);
             }
         }
 
@@ -894,7 +1052,7 @@ final class QuickControl {
 
         private android.text.TextPaint textPaint(float size) {
             tp.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
-            tp.setTextSize(size * k());
+            tp.setTextSize(size * tk());
             return tp;
         }
 
@@ -905,11 +1063,11 @@ final class QuickControl {
             stroke.setColor(Palette.BORDER); stroke.setStrokeWidth(Math.max(1, k));
             c.drawRoundRect(t, 12 * k, 12 * k, stroke);
             if (tall) {
-                label(c, title, t.left + 22 * k, t.top + 50 * k, 28, ink(), Paint.Align.LEFT);
+                label(c, title, t.left + 22 * k, t.top + 50 * k, 28, ink(), Paint.Align.LEFT, t.width() * 0.6f - 22 * k);
                 fill.setColor(Palette.DIVIDER);
                 c.drawRect(t.left + 18 * k, t.top + 80 * k, t.right - 18 * k, t.top + 80 * k + Math.max(1, k), fill);
             } else {
-                label(c, title, t.left + 22 * k, t.centerY() + 10 * k, 28, ink(), Paint.Align.LEFT);
+                label(c, title, t.left + 22 * k, t.centerY() + 10 * k, 28, ink(), Paint.Align.LEFT, t.width() * 0.5f - 22 * k);
             }
         }
 
@@ -917,7 +1075,7 @@ final class QuickControl {
             float k = k();
             fill.setColor(muted ? Palette.ACCENT : ctlFill());
             c.drawRoundRect(b, 10 * k, 10 * k, fill);
-            int col = muted ? 0xFFFFFFFF : ink();
+            int col = muted ? Palette.on(Palette.ACCENT) : ink();
             if (kind == 1) voiceIcon(c, b.centerX(), b.centerY(), 13 * k, col); else bellIcon(c, b.centerX(), b.centerY(), 13 * k, col);
             if (muted) {
                 strokeIcon(col, 3 * k);
@@ -928,19 +1086,32 @@ final class QuickControl {
         private void slider(Canvas c, RectF s, float f, int kind) {
             float k = k();
             f = f < 0 ? 0 : f > 1 ? 1 : f;
-            fill.setColor(ctlFill());
+            fill.setColor(Palette.or(Palette.SLIDER_TRACK, ctlFill()));
             c.drawRoundRect(s, 10 * k, 10 * k, fill);
             float fw = 70 * k + (s.width() - 70 * k) * f;
-            fill.setColor(light() ? Palette.alpha(Palette.ACCENT, 0xCC) : 0x40FFFFFF);
+            int own = Palette.SLIDER != 0 ? Palette.SLIDER : Palette.SLIDER_TRACK != 0 ? Palette.ACCENT : 0;   // ccNC's faint fill needs its own groove
+            fill.setColor(Palette.or(own, light() ? Palette.alpha(Palette.ACCENT, 0xCC) : 0x40FFFFFF));
             c.drawRoundRect(new RectF(s.left, s.top, s.left + fw, s.bottom), 10 * k, 10 * k, fill);
-            int col = light() ? 0xFFFFFFFF : ink();
+            int col = own != 0 ? Palette.on(own) : light() ? 0xFFFFFFFF : ink();
             if (kind == 0) sunIcon(c, s.left + 34 * k, s.centerY(), 11 * k, col);
             else speakerIcon(c, s.left + 34 * k, s.centerY(), 11 * k, col);
         }
 
         private void label(Canvas c, String s, float x, float y, float size, int col, Paint.Align a) {
+            label(c, s, x, y, size, col, a, Float.MAX_VALUE);
+        }
+
+        /**
+         * Text at the text scale, made smaller (never below the layout scale k) when it would be wider than
+         * {@code max} view px. On the 10.25" screen both scales are 1, so it is drawn exactly at its design size.
+         */
+        private void label(Canvas c, String s, float x, float y, float size, int col, Paint.Align a, float max) {
             text.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
-            text.setTextSize(size * k());
+            text.setTextSize(size * tk());
+            if (max < Float.MAX_VALUE && tk() > k()) {
+                float w = text.measureText(s);
+                if (w > max) text.setTextSize(Math.max(size * k(), size * tk() * max / w));
+            }
             text.setColor(col);
             text.setTextAlign(a);
             c.drawText(s, x, y, text);
@@ -1148,12 +1319,12 @@ final class QuickControl {
                     downX = x; downY = y; downAt = System.currentTimeMillis(); moved = false; drag = -1; sliderW = null;
                     if (editing) {
                         String w = widgetAt(x, y);
-                        if (w != null && !badge(slot(cur(), cur().indexOf(w), 0)).contains(x, y)) startMove(w, x, y);
+                        if (w != null && !touch(badge(slot(cur(), cur().indexOf(w), 0))).contains(x, y)) startMove(w, x, y);
                         return true;
                     }
                     for (String w : cur()) {
                         RectF t = slot(cur(), cur().indexOf(w), 0);
-                        if (t != null && (W_ILLUM.equals(w) || W_GUIDE.equals(w) || W_BEEPS.equals(w)) && bar(t).contains(x, y)) { sliderW = w; dragTo(x, false); return true; }
+                        if (t != null && (W_ILLUM.equals(w) || W_GUIDE.equals(w) || W_BEEPS.equals(w)) && touch(bar(t)).contains(x, y)) { sliderW = w; dragTo(x, false); return true; }
                     }
                     ui.postDelayed(longPress, 600);
                     return true;
@@ -1185,19 +1356,21 @@ final class QuickControl {
         }
 
         private void tapEdit(float x, float y) {
-            if (done().contains(x, y)) { finishEdit(); return; }
+            if (touch(done()).contains(x, y)) { finishEdit(); return; }
             List<String> pg = cur();
             for (int i = 0; i < pg.size(); i++) {
                 RectF t = slot(pg, i, 0);
-                if (t != null && sizes(pg.get(i)).length > 1 && handle(t).contains(x, y)) { nextSize(pg.get(i)); return; }
+                if (t != null && sizes(pg.get(i)).length > 1 && touch(handle(t)).contains(x, y)) { nextSize(pg.get(i)); return; }
             }
             for (int i = 0; i < pg.size(); i++) {
                 RectF t = slot(pg, i, 0);
-                if (t != null && badge(t).contains(x, y)) { pg.remove(i); invalidate(); return; }
+                if (t != null && touch(badge(t)).contains(x, y)) { pg.remove(i); invalidate(); return; }
             }
             for (int i = 0; i < addBoxes.size(); i++) {
-                if (!addBoxes.get(i).contains(x, y)) continue;
+                if (!touch(addBoxes.get(i)).contains(x, y)) continue;
                 String w = addIds.get(i);
+                if (W_AMBIENT.equals(w)) startAmbient();   // added now: its feed wasn't started when the panel opened
+                if (W_BATTERY.equals(w)) startBattery();
                 List<String> into = cur();
                 into.add(w);
                 if (!fits(into)) {
@@ -1277,8 +1450,8 @@ final class QuickControl {
         private void tap(float x, float y) {
             if (!panelR().contains(x, y)) { close(); return; }
             RectF h = header();
-            if (gear().contains(x, y)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.settings", null); } }); return; }
-            if (pencil().contains(x, y)) { editing = true; ui.removeCallbacks(idle); invalidate(); return; }
+            if (touch(gear()).contains(x, y)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.settings", null); } }); return; }
+            if (touch(pencil()).contains(x, y)) { editing = true; ui.removeCallbacks(idle); invalidate(); return; }
             if (h.contains(x, y) && x < h.left + 400 * k()) { close(); return; }
             List<String> pg = cur();
             for (int i = 0; i < pg.size(); i++) {
@@ -1289,13 +1462,13 @@ final class QuickControl {
 
         private void tapWidget(String w, RectF t, float x, float y) {
             if (W_DISPLAY.equals(w)) { closeThen(new Runnable() { @Override public void run() { send(new Runnable() { @Override public void run() { QuickCar.displayOff(ctx); } }); } }); }
-            else if (W_ILLUM.equals(w) && btn(t).contains(x, y)) {
+            else if (W_ILLUM.equals(w) && touch(btn(t)).contains(x, y)) {
                 auto = !auto; final boolean a = auto; invalidate();
                 send(new Runnable() { @Override public void run() { QuickCar.setBrightnessAuto(ctx, a); } });
-            } else if (W_GUIDE.equals(w) && btn(t).contains(x, y)) {
+            } else if (W_GUIDE.equals(w) && touch(btn(t)).contains(x, y)) {
                 navi = navi == 0 ? naviBefore : 0; final int v = navi; invalidate();
                 send(new Runnable() { @Override public void run() { QuickCar.setVolume(ctx, QuickCar.NAVI, v); } });
-            } else if (W_BEEPS.equals(w) && btn(t).contains(x, y)) {
+            } else if (W_BEEPS.equals(w) && touch(btn(t)).contains(x, y)) {
                 naviFx = naviFx == 0 ? fxBefore : 0; final int v = naviFx; invalidate();
                 send(new Runnable() { @Override public void run() { QuickCar.setVolume(ctx, QuickCar.NAVI_FX, v); } });
             } else if (W_MEMO.equals(w)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.voicememo", "record"); } }); }
@@ -1303,17 +1476,37 @@ final class QuickControl {
                 quiet = !quiet; final boolean q = quiet; invalidate();
                 send(new Runnable() { @Override public void run() { QuickCar.setQuiet(ctx, q); } });
             } else if (W_MEDIA.equals(w)) {
-                for (int i = 0; i < 3; i++) if (mediaBtn(t, i).contains(x, y)) { media(i); return; }
+                for (int i = 0; i < 3; i++) if (touch(mediaBtn(t, i)).contains(x, y)) { media(i); return; }
                 closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.media", null); } });
             } else if (W_PROFILES.equals(w)) {
-                for (int i = 0; i < 3; i++) if (profileBtn(t, i).contains(x, y) && i != activeProfile) {
+                for (int i = 0; i < 3; i++) if (touch(profileBtn(t, i)).contains(x, y) && i != activeProfile) {
                     final int id = i;
                     closeThen(new Runnable() { @Override public void run() { Profiles.switchTo(ctx, id, null); } });
                     return;
                 }
             } else if (W_DAYNIGHT.equals(w)) { dayNight(); }
             else if (W_WEATHER.equals(w)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.weather", null); } }); }
-            else if (W_CLIMATE.equals(w)) { closeThen(new Runnable() { @Override public void run() { launch("dev.ccnc.climate", null); } }); }
+            // Climate starts at once: it opens under the panel while the panel slides away (it waited the 260 ms after).
+            else if (W_CLIMATE.equals(w)) { close(); launch("dev.ccnc.climate", null); }
+            else if (W_BATTERY.equals(w)) { if (battery == null) startBattery(); battery.tap(); }
+            else if (W_AMBIENT.equals(w) && ambient != null) {
+                int r = rows(w);
+                if (r == 1) { int next = ambient.nextKey(); if (next >= 0) ambient.select(next); return; }
+                List<QuickAmbient.Option> opts = ambient.options;
+                for (int i = 0; i < opts.size(); i++) {
+                    RectF b = ambientBtn(t, r, i, opts.size());
+                    if (r == 2) b.inset(-6 * k(), -6 * k());   // a little more than the dot itself
+                    if (!b.contains(x, y)) continue;
+                    // A custom colour: switch to the saved one, and open the settings, where it's chosen.
+                    if (opts.get(i).custom()) {
+                        ambient.select(opts.get(i).key);
+                        closeThen(new Runnable() { @Override public void run() { openAmbientSettings(); } });
+                        return;
+                    }
+                    ambient.select(opts.get(i).key);
+                    return;
+                }
+            }
         }
 
         /** 0 previous, 1 play/pause, 2 next: the car's own seek keys; play/pause through Bluetooth or a media key. */
@@ -1364,6 +1557,18 @@ final class QuickControl {
 
     /** Car calls, in order, off the UI thread. */
     private static void send(Runnable r) { work.execute(r); }
+
+    /** ccNC Setup's Vehicle settings on the Lights tab, where the custom ambient colour is set. */
+    private void openAmbientSettings() {
+        try {
+            Intent i = ctx.getPackageManager().getLaunchIntentForPackage("dev.ccnc.settings");
+            if (i == null) return;
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.putExtra("open", "com.android.vehiclesettings.VehicleSetting");
+            i.putExtra("tab_title", "Lights");
+            ctx.startActivity(i);
+        } catch (Throwable t) { Log.w(TAG, "ambient settings", t); }
+    }
 
     private void launch(String pkg, String flag) {
         try {

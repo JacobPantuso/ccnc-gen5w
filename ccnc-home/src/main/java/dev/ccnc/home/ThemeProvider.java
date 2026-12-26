@@ -118,8 +118,8 @@ public final class ThemeProvider extends ContentProvider {
     /**
      * The theme start-up video (ThemeVideo): video_info <pack> -> "has" (the pack has one) and "current" (the pack
      * whose video is installed, or none); video_install <pack> and video_remove: run on their own thread, with a
-     * toast for the outcome (NEMESIS restarts the head unit after an install). Installing and removing restart the
-     * head unit, so only ccNC's own apps (same signature as Home) may ask.
+     * toast for the outcome (Setup then offers the restart; NEMESIS's own countdown is kept out, ThemeVideo.quiet).
+     * Installing and removing need a restart, so only ccNC's own apps (same signature as Home) may ask.
      */
     private android.os.Bundle video(final Context c, String method, final String arg) {
         android.os.Bundle b = new android.os.Bundle();
@@ -129,8 +129,10 @@ public final class ThemeProvider extends ContentProvider {
             b.putString("chosen", ThemeVideo.chosen(c));
             b.putBoolean("restart", ThemeVideo.restartNeeded(c));
             b.putBoolean("busy", ThemeVideo.busy());
+            b.putBoolean("offer", ThemeVideo.offer(c));
             return b;
         }
+        if ("video_asked".equals(method)) { ThemeVideo.asked(c); return b; }
         int uid = android.os.Binder.getCallingUid();
         if (c.getPackageManager().checkSignatures(uid, android.os.Process.myUid()) != android.content.pm.PackageManager.SIGNATURE_MATCH) {
             android.util.Log.w(ThemeVideo.TAG, "refused " + method + " from uid " + uid);

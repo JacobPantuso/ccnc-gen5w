@@ -51,9 +51,11 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
      */
     private static final int AV_OFF_FIRST = 1000, AV_OFF_LAST = 1002;
 
-    /** A listener can't cancel a notification with these flags: such a one stays stock, with no ccNC popup. */
-    /** The system process's smart ventilation notice id (no tag). */
-    private static final int SMART_VENT_ID = 17040560;
+    /**
+     * The climate app's "Starting Smart Ventilation." notice (ClimateManager.showSmartVentSetupOSD: tag
+     * ClimateNotification_SmartVent, id 15; posted through its vehicle-info context, so the package is matched loosely).
+     */
+    private static final String SMART_VENT_TAG = "ClimateNotification_SmartVent";
 
     /** Title, else text, of a notification ("title. text" when both say something), or null. */
     private static String text(Notification n) {
@@ -65,6 +67,7 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
         return a.isEmpty() ? b : b.isEmpty() || b.equals(a) ? a : a + " " + b;
     }
 
+    /** A listener can't cancel a notification with these flags: such a one stays stock, with no ccNC popup. */
     private static final int STICKY = Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE;
     /** When the USB debugging popup was last shown (elapsedRealtime): one popup per adb connection. */
     private static volatile long adbShownAt;
@@ -103,15 +106,25 @@ public final class MediaNotificationBlocker extends NotificationListenerService 
                 Log.i(TAG, "replaced the seat memory notice");
                 return;
             }
-            if (SYSTEM.equals(sbn.getPackageName()) && sbn.getTag() == null && sbn.getId() == SMART_VENT_ID) {
-                // The climate system's "smart ventilation" notice (posted by the system process with this id and no
-                // tag; seen on a car 2026-11-29): shown by ccNC at the bottom with its own wording, like the others.
+            if (LowBatteryPopup.EV_PKG.equals(sbn.getPackageName())) {
+                // The EV app's low-battery OSD (shown instead of its popup during a call or with the rear camera).
+                if ((sbn.getNotification().flags & STICKY) != 0) return;
+                android.os.Bundle ex = sbn.getNotification().extras;
+                CharSequence ti = ex == null ? null : ex.getCharSequence(Notification.EXTRA_TITLE);
+                if (!LowBatteryPopup.osd(this, sbn.getPackageName(), sbn.getTag(), sbn.getId(), ti)) return;   // another OSD: stays stock
+                cancelNotification(sbn.getPackageName(), sbn.getTag(), sbn.getId());
+                Log.i(TAG, "replaced the EV app's low battery notice");
+                return;
+            }
+            if (SMART_VENT_TAG.equals(sbn.getTag())) {
+                // Smart Ventilation starting (the climate controls are off and the cabin is humid): shown by ccNC at
+                // the bottom, like the other climate notices, instead of the stock popup at the top.
                 if ((sbn.getNotification().flags & STICKY) != 0) return;
                 String t = text(sbn.getNotification());
-                if (t == null) return;   // nothing readable to show: stays stock
                 cancelNotification(sbn.getPackageName(), sbn.getTag(), sbn.getId());
-                ClimateNotice.show(this, new ClimateNotice.Match(ClimateNotice.AIR, t));
-                Log.i(TAG, "replaced the smart ventilation notice: " + t);
+                // The car's own words (its language), else the stock English text.
+                ClimateNotice.show(this, new ClimateNotice.Match(ClimateNotice.AIR, t != null ? t : "Starting Smart Ventilation."));
+                Log.i(TAG, "replaced the smart ventilation notice (" + sbn.getPackageName() + " id " + sbn.getId() + "): " + t);
                 return;
             }
             if (SYSTEM.equals(sbn.getPackageName()) && !(sbn.getId() >= AV_OFF_FIRST && sbn.getId() <= AV_OFF_LAST)) {

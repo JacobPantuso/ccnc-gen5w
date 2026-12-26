@@ -70,8 +70,14 @@ public final class DevMenu {
             {"sideosd", "Side Popups Off", "/system/app/RightScreenHome.odex", "0b04470678194ab7e5bf626de3738001"},
             {"climate", "Climate Buttons", "/system/app/HKMC_Climate.odex", "364fe54acec3998d06ad53c44e7056d7"},
             {"usbfiles", "USB Messages", "/system/app/HKMC_USBMusic.odex", ""},
+            {"lowbattery", "Low Battery Popup", "/system/app/HKMC_TAppEV3.apk", ""},
+            {"callpopup", "Stock Call Popup", "/system/app/HKMC_BtPhoneContacts.odex", ""},
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
+            {"rearcam", "Camera Screen Look", "/system/app/HKMC_RearCamera.apk", ""},
+            {"valet", "Valet Screen Look", "/system/app/HKMC_TAppVRM.apk", ""},
+            {"voicekey", "Voice Button (ccNC Voice)", "/system/app/HKMC_VoiceHandler.odex", ""},
+            {"camview", "ccNC Camera", "/system/app/HKMC_RearCamera.odex", ""},
     };
     private static final String LP_DIR = DIR + "/livepatch";
 
@@ -129,7 +135,7 @@ public final class DevMenu {
             panel.setOrientation(LinearLayout.VERTICAL);
             panel.setClickable(true); // taps inside don't close it
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(Palette.LIGHT ? 0xF7F5F8FA : 0xF5121A23);
+            bg.setColor(Palette.or(Palette.ALERT, Palette.LIGHT ? 0xF7F5F8FA : 0xF5121A23));
             bg.setCornerRadius(24 * dp);
             bg.setStroke(Math.max(1, (int) dp), Palette.BORDER);
             panel.setBackgroundDrawable(bg);
@@ -186,7 +192,9 @@ public final class DevMenu {
             body.addView(sc, new LinearLayout.LayoutParams(0, -1, 1f));
             panel.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(px(1040), px(400), Gravity.CENTER);
+            // 1040 wide, or the screen less a margin each side where that is narrower (the 8" unit: 1040 dp is 1560 px).
+            int panelW = Math.min(px(1040), a.getResources().getDisplayMetrics().widthPixels - 2 * px(24));
+            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(panelW, px(400), Gravity.CENTER);
             root.addView(panel, pl);
             setContentView(root);
             select(0);
@@ -412,7 +420,7 @@ public final class DevMenu {
             row("Firmware", fw, 0);
             row("Brand", cap(Fonts.brand(a)) + "  (" + brandSource() + ")", 0);
             android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
-            boolean screen = dm.widthPixels == 1920 && dm.heightPixels >= 700;
+            boolean screen = (dm.widthPixels == 1920 || dm.widthPixels == 1280) && dm.heightPixels >= 700;   // 10.25" or 8" unit
             row("Screen", dm.widthPixels + " x " + dm.heightPixels + " @ " + dm.densityDpi + " dpi", screen ? GOOD : WARN);
             heading("System Patches on This Firmware");
             note("LivePatch fits each patch to this firmware when it installs. A patch that installs successfully is supported.");
@@ -469,7 +477,7 @@ public final class DevMenu {
             content.removeAllViews();
             heading("Exporting Logs…");
             note("Collecting the logs, removing personal information, then writing them to the USB stick. This can take "
-                    + "up to a minute.");
+                    + "up to three minutes.");
             final String[] r = new String[2];
             bg(3, new Runnable() { @Override public void run() {
                 r[1] = summary(a);
@@ -494,7 +502,7 @@ public final class DevMenu {
         void selfCheck() {
             heading("Quick Self-Check");
             PackageManager pm = a.getPackageManager();
-            String[] apps = {"home", "settings", "climate", "media", "weather", "phone", "radio", "voicememo", "profile", "ev", "navi"};
+            String[] apps = {"home", "settings", "climate", "media", "weather", "phone", "radio", "voicememo", "profile", "ev", "navi", "storage", "automation"};
             for (String s : apps) {
                 String p = "dev.ccnc." + s;
                 String v = version(p);
@@ -663,6 +671,14 @@ public final class DevMenu {
                     + "ls -lR " + DIR + " > \"$R/ccnc-files.txt\" 2>&1\n"
                     + "for f in /data/hmgapi/logs/ccnc-gen5w/*.log; do [ -f \"$f\" ] && cat \"$f\"; done > \"$R/hmgapi-mod.txt\" 2>&1\n"
                     + "cat /data/data/dev.ccnc.home/files/startup.log > \"$R/startup-diary.txt\" 2>&1\n"
+                    // Dog Mode's own logs (dogmode.sh): they outlive a restart, the system log doesn't. The recording comes in
+                    // parts, the highest number oldest; the raw car messages make up most of it and are left out.
+                    + "cat " + DIR + "/dog/log " + DIR + "/dog/status > \"$R/dogmode.txt\" 2>/dev/null\n"
+                    + "cat " + DIR + "/dog/log.old > \"$R/dogmode-previous.txt\" 2>/dev/null\n"
+                    + "for f in .3 .2 .1 ''; do [ -f " + DIR + "/dog/logcat.txt$f ] && { grep -a -v /MicomD " + DIR + "/dog/logcat.txt$f || grep -v /MicomD " + DIR + "/dog/logcat.txt$f; }; done > \"$R/dogmode-recording.txt\" 2>/dev/null\n"
+                    // The charging screen's (chargescreen.sh), kept over restarts too.
+                    + "cat " + DIR + "/charge/log.old " + DIR + "/charge/log " + DIR + "/charge/status > \"$R/charging.txt\" 2>/dev/null\n"
+                    + "for f in charging dogmode dogmode-previous dogmode-recording; do [ -s \"$R/$f.txt\" ] || rm -f \"$R/$f.txt\"; done\n"
                     + "[ -f /data/anr/traces.txt ] && cp /data/anr/traces.txt \"$R/anr-traces.txt\"\n"
                     + "ls -l /data/tombstones > \"$R/tombstones.txt\" 2>&1\n"
                     + "chmod 777 \"$R\"; chmod 666 \"$R\"/*\n"
@@ -824,7 +840,15 @@ public final class DevMenu {
      * Runs cmd as root through the NEMESIS CLI: the daemon copy first (full root), then the SUID binary.
      * Returns a short report: which one ran, its exit code and the end of its output.
      */
-    public static String root(String cmd, long timeoutMs) {
+    public static String root(String cmd, long timeoutMs) { return root(cmd, timeoutMs, false); }
+
+    /**
+     * {@link #root} with only the first usable NEMESIS binary: a command that must not run twice (an install), which
+     * a failure there would otherwise repeat through the second one.
+     */
+    public static String rootOnce(String cmd, long timeoutMs) { return root(cmd, timeoutMs, true); }
+
+    private static String root(String cmd, long timeoutMs, boolean once) {
         StringBuilder why = new StringBuilder();
         // The HMG-API mod: its own root service (RootServer) first; NEMESIS may not be on the unit at all.
         boolean mod = Backend.hmgapi();
@@ -879,6 +903,7 @@ public final class DevMenu {
                 boolean refused = o.contains("Permission denied") || o.contains("not allowed") || o.contains("daemon not running");
                 if (code == 0 && !refused) return "Ran through " + bin + " (exit 0)\n" + o.trim();
                 why.append(bin).append(timedOut ? ": timed out after " + timeoutMs / 1000 + " s" : ": exit " + code).append(' ').append(o.trim()).append('\n');
+                if (once) break;
             } catch (Throwable t) {
                 why.append(bin).append(": ").append(t.getMessage()).append('\n');
             }
@@ -918,10 +943,16 @@ public final class DevMenu {
         if (lp.equals("unsupported")) return new Object[]{mounted ? "Not supported here (another package patches this file)" : "Not supported on this firmware", 0};
         if (lp.equals("error")) return new Object[]{"Patch tool error (see NEMESIS's log)", BAD};
         if (lp.equals("off")) return new Object[]{"Turned off in ccNC Setup", 0};
+        // ccNC Camera since 2.1.1.2: a window over stock's camera, no file patched; Setup's switch acts at once
+        if (lp.equals("window")) return SystemChanges.cameraWindow() ? new Object[]{"Active (window)", GOOD}
+                : new Object[]{"Turned off in ccNC Setup", 0};
         if (mounted) return new Object[]{"Patched by LivePatch (no ccNC record)", WARN};
         if (PATCHES[i][3].length() > 0 && PATCHES[i][3].equals(md5(path))) return new Object[]{"Active (1.x patch)", GOOD};
         return new Object[]{"Off", 0};
     }
+
+    /** The file a step patches, null if none. */
+    static String patchTarget(String step) { int i = patchIndex(step); return i < 0 ? null : PATCHES[i][2]; }
 
     /** PATCHES index of a step name, -1 if none. */
     static int patchIndex(String step) {

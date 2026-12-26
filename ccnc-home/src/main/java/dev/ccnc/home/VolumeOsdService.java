@@ -38,7 +38,18 @@ import java.lang.reflect.Method;
  */
 public final class VolumeOsdService extends Service {
     static final String TAG = "ccncVol";
-    static final int W = 910, H = 97, MAX = 45, STREAM = 14, POLL_MS = 80, TIMEOUT_MS = 3000, WIN_W = 1920, BAR_X = 505, VOL_TYPE = 2010;
+    static final int W = 910, H = 97, MAX = 45, STREAM = 14, POLL_MS = 80, TIMEOUT_MS = 3000, VOL_TYPE = 2010;
+    /** Side margin the bar keeps on a screen too narrow for its full 910 px. */
+    static final int MIN_MARGIN = 20;
+
+    /** The OSD windows span the screen: 1920 on the 10.25" unit, 1280 on the 8" one. */
+    static int winW(Context c) { return dev.ccnc.common.Screen.width(c); }
+
+    /** The bar's width: 910, or narrower when the screen can't hold that with a margin each side. */
+    static int barW(int winW) { return Math.min(W, winW - 2 * MIN_MARGIN); }
+
+    /** The bar is centred in the window: x 505 on a 1920 screen, as ccNC placed it, and inside an 8" one. */
+    static int barX(int winW) { return (winW - barW(winW)) / 2; }
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private WindowManager wm;
@@ -99,7 +110,10 @@ public final class VolumeOsdService extends Service {
             } catch (Throwable t) { Log.w(TAG, "volume service not reachable, OSD off", t); }
             try { startTopOsd(); } catch (Throwable t) { Log.w(TAG, "top OSD off", t); }
             CallOverlay.install(this);
+            VoiceKey.install(this);
             UsbWatch.install(this);
+            CamLaunch.install(this);
+            ClimateWarm.install(this);
         }
         return START_STICKY;
     }
@@ -132,8 +146,13 @@ public final class VolumeOsdService extends Service {
         }
     }
 
+    /** ccNC Voice's amplifier channel while it listens or speaks (-1: none); poll thread reads it. */
+    private volatile int voiceChannel = -1;
+    private volatile long voiceUntil;
+
     /** The system's own name for the stream's volume group (what the stock strip showed, e.g. "Media"). */
     private String label(int st) {
+        if (st == voiceChannel && android.os.SystemClock.uptimeMillis() < voiceUntil) return "Voice";
         String n = names.get(st);
         if (n != null) return n;
         int group = -1, type = -1, typeGroup = -1;
@@ -189,10 +208,11 @@ public final class VolumeOsdService extends Service {
     }
 
     private void show(int v) {
+        if (!view.active) view.look = OsdLook.of(this);
         view.level = Math.max(0, Math.min(MAX, v));
         view.invalidate();
         if (!attached) {
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(WIN_W, H,
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(winW(this), H,
                 VOL_TYPE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -241,7 +261,7 @@ public final class VolumeOsdService extends Service {
 
 
     // ================= top OSD =================
-    static final int TW = 1920, TH = 95, TOP_TIMEOUT_MS = 3000;
+    static final int TH = 95, TOP_TIMEOUT_MS = 3000;
 
     private void startTopOsd() {
         top = new TopView(this);
@@ -254,6 +274,14 @@ public final class VolumeOsdService extends Service {
             @Override public void onPhoneChanged() { scheduleConn(); }
         });
         phoneInfo.start();
+        // ccNC Voice says which amplifier channel it is using: over CarPlay that's CarPlay's navigation-prompt channel,
+        // whose level Voice sets to its own while it talks, so the knob there is Voice's volume and says so.
+        registerReceiver(new BroadcastReceiver() {
+            @Override public void onReceive(Context c, Intent i) {
+                voiceChannel = i.getIntExtra("channel", -1);
+                voiceUntil = android.os.SystemClock.uptimeMillis() + 120000;   // never stuck if Voice dies mid-turn
+            }
+        }, new IntentFilter("dev.ccnc.voice.CHANNEL"), "dev.ccnc.permission.VOICE", null);
         IntentFilter f = new IntentFilter(Projection.ACTION_MODE_AVAILABLE);
         f.addAction(Projection.ACTION_PP_STATUS);
         registerReceiver(new BroadcastReceiver() {
@@ -342,9 +370,10 @@ public final class VolumeOsdService extends Service {
 
     void showTop(String title, String msg) {
         if (top == null || title == null) return;
+        top.look = OsdLook.of(this);
         top.set(title, msg == null ? "" : msg);
         if (!topAttached) {
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(TW, TH,
+            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(winW(this), TH,
                 WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -362,7 +391,8 @@ public final class VolumeOsdService extends Service {
     }
 
     /** ccNC NormalOsdTitleMessage: osd_bg_title.9, title 32px at x=60 (340 wide), 1x44 divider 20px after it,
-     *  message 32px (26px and scrolling when too long) 19px after the divider, 1430 wide. */
+     *  message 32px (26px and scrolling when too long) 19px after the divider, to 50px from the right edge
+     *  (1430 wide on a 1920 screen, 790 on a 1280 one, where long messages scroll sooner). */
     private static final class TopView extends View {
         String title = "", msg = "";
         long since;
@@ -370,6 +400,7 @@ public final class VolumeOsdService extends Service {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG), mp = new Paint(Paint.ANTI_ALIAS_FLAG);
         final int divColor;
+        OsdLook look = OsdLook.STOCK;
 
         TopView(Context c) {
             super(c);
@@ -383,14 +414,15 @@ public final class VolumeOsdService extends Service {
         void set(String t, String m) { title = t; msg = m; since = System.currentTimeMillis(); invalidate(); }
 
         @Override protected void onDraw(Canvas cv) {
-            OsdView.nine(cv, bg, new Rect(0, 0, TW, TH), p);
+            tp.setColor(look.text); mp.setColor(look.text);
+            OsdView.nine(cv, look.panel(bg), new Rect(0, 0, getWidth(), TH), p);
             int cy = 44;                                  // body is 88 high
             Paint.FontMetrics fm = tp.getFontMetrics();
             float by = cy - (fm.ascent + fm.descent) / 2f;
             cv.drawText(TextUtils.ellipsize(title, new android.text.TextPaint(tp), 340, TextUtils.TruncateAt.END).toString(), 60, by, tp);
-            Paint dp = new Paint(); dp.setColor(divColor);
+            Paint dp = new Paint(); dp.setColor(look.fill == 0 ? divColor : (look.text & 0x00FFFFFF) | 0x33000000);
             cv.drawRect(420, cy - 22, 421, cy + 22, dp);
-            int mx = 440, mw = 1430;
+            int mx = 440, mw = Math.max(0, getWidth() - 490);
             mp.setTextSize(32);
             float w = mp.measureText(msg);
             if (w > mw) { mp.setTextSize(26); w = mp.measureText(msg); }
@@ -419,6 +451,7 @@ public final class VolumeOsdService extends Service {
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
         final int numColor, coverColor;
+        OsdLook look = OsdLook.STOCK;
 
         OsdView(Context c) {
             super(c);
@@ -462,25 +495,31 @@ public final class VolumeOsdService extends Service {
             if (!active) return;
             // The stock strip is switched off in automotive-service (ccnc.volume NEMESIS patch); without the
             // patch it may still flash underneath. Only the 910x97 ccNC bar is drawn.
-            cv.translate(BAR_X, 0);
-            nine(cv, bg, new Rect(0, 0, W, H));
+            int bw = barW(getWidth());
+            cv.translate(barX(getWidth()), 0);
+            nine(cv, look.panel(bg), new Rect(0, 0, bw, H));
+            int color = look.level(numColor);
+            lab.setColor(look.text); txt.setColor(look.number(numColor));
             // [label] 24 [vol icon 64] [number 48] 12 [bar 400], centred: the active stream's name, mute state, level.
+            // In a bar narrower than 910 the 400 px level bar gives up the room (never on a 1920 or 1280 screen).
             float lw = label == null || label.isEmpty() ? 0 : lab.measureText(label);
-            int content = (int) (lw > 0 ? lw + 24 : 0) + 64 + 48 + 12 + 400;
-            int start = (W - content) / 2;
+            int fixed = (int) (lw > 0 ? lw + 24 : 0) + 64 + 48 + 12;
+            int tw = bw >= W ? 400 : Math.max(60, Math.min(400, bw - 2 * 40 - fixed));
+            int content = fixed + tw;
+            int start = (bw - content) / 2;
             Paint.FontMetrics fm = txt.getFontMetrics();
             float base = H / 2f - (fm.ascent + fm.descent) / 2f;
             if (lw > 0) cv.drawText(label, start, base, lab);
             int iconX = start + (int) (lw > 0 ? lw + 24 : 0), numCx = iconX + 64 + 24, barX = iconX + 64 + 48 + 12;
             Bitmap ic = muted || level == 0 ? off : on;
-            cv.drawBitmap(ic, null, new Rect(iconX, (H - 64) / 2, iconX + 64, (H - 64) / 2 + 64), p);
+            cv.drawBitmap(look.icon(ic), null, new Rect(iconX, (H - 64) / 2, iconX + 64, (H - 64) / 2 + 64), p);
             txt.setAlpha(muted ? 110 : 255);
             cv.drawText(Integer.toString(level), numCx, base, txt);
             txt.setAlpha(255);
             int by = (H - 4) / 2;
-            nine(cv, track, new Rect(barX, by, barX + 400, by + 4));
-            int fw = muted ? 0 : Math.round(400f * level / MAX);
-            if (fw > 0) nine(cv, fill, new Rect(barX, by, barX + Math.max(fw, 6), by + 4));
+            nine(cv, track, new Rect(barX, by, barX + tw, by + 4), look.tint(look.track(), p));
+            int fw = muted ? 0 : Math.round((float) tw * level / MAX);
+            if (fw > 0) nine(cv, fill, new Rect(barX, by, barX + Math.max(fw, 6), by + 4), look.tint(color == numColor ? 0 : color, p));
         }
     }
 }

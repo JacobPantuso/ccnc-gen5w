@@ -15,7 +15,7 @@ COMMON="$(cd ../ccnc-common && pwd)"
 rm -rf build && mkdir -p build/res build/gen build/classes build/assets/fonts
 cp -R "$COMMON/fonts/." build/assets/fonts/
 cp -R "$COMMON/assets/." build/assets/
-[ -d src/main/assets ] && cp -R src/main/assets/. build/assets/
+[ -d src/main/assets ] && cp -RL src/main/assets/. build/assets/   # -L: call may be a link into the main worktree
 # A theme's start-up video package is built on the car (ThemeVideo): ccNC's own LivePatch tool, patcher and
 # descriptor from ccnc-welcome (no stock files).
 WEL="$(cd ../ccnc-welcome && pwd)"

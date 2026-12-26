@@ -75,6 +75,7 @@ public abstract class MenuActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         Themes.apply(this);   // the owner's theme, accent and font, before any view is built
+        Look.fit(this);       // list width for this screen (narrower on the 8" unit), also before any view
 
         FrameLayout root = new FrameLayout(this);
         root.addView(new Bg(this), new FrameLayout.LayoutParams(-1, -1));
@@ -115,14 +116,15 @@ public abstract class MenuActivity extends Activity {
         listScroll.addView(list, new FrameLayout.LayoutParams(Look.LIST_W, -2));
         scene.addView(listScroll, new LinearLayout.LayoutParams(Look.LIST_W, -1));
 
-        // Right: the guide picture.
+        // Right: the guide picture (1920 unit only).
         FrameLayout g = new FrameLayout(this);
         guide = new ImageView(this);
         guide.setScaleType(ImageView.ScaleType.FIT_START);
         FrameLayout.LayoutParams gl = new FrameLayout.LayoutParams(452, 508, Gravity.RIGHT | Gravity.TOP);
         gl.rightMargin = 20;
         g.addView(guide, gl);
-        scene.addView(g, new LinearLayout.LayoutParams(Look.GUIDE_W, -1));
+        // On the 8" unit there is no room for it: the picture is still set but never shown, so callers need no checks.
+        if (Look.GUIDE) scene.addView(g, new LinearLayout.LayoutParams(Look.GUIDE_W, -1));
 
         setContentView(root);
         rebuildMenus();

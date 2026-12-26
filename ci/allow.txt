@@ -1,0 +1,1 @@
+# On-screen texts ci/ui_text.py may flag that are fine as they are: one text per line, exactly as the check prints it.

@@ -1,0 +1,53 @@
+#!/system/bin/sh
+# NEMESIS LivePatch exec tool: lp-valet <in> <out>. Puts ccNC's look into a copy of the stock Bluelink app
+# (HKMC_TAppVRM.apk) for the Valet Mode lock screen and the app's PIN keypads (files/valet/valet.list, made by
+# ccnc-valet/build.sh):
+#   - the three valet lock layouts (PIN keypad, started from the phone app, started with the digital key), compiled
+#     against this firmware's resource ids: they go in only when the stock layouts and resources.arsc are this build's;
+#   - the keypad keys, PIN boxes, PIN dot and delete icon, day and night (same size and 9-patch layout as stock);
+#   - one string: the guide text says "provided to the owner" instead of "the subscriber" (in place in resources.arsc).
+# The odex (all the code: the window, the PIN check, the 5-try lockout, the ways to end valet), the manifest and
+# META-INF keep their content. Nothing reads or changes the valet PIN or its database.
+# Exit 0: written; 10: turned off, nothing fits this build, or the tool failed: left stock. This step is only looks,
+# so a failure here leaves the app stock instead of stopping ccNC's install (the record says "error").
+# Revision 2 (NEMESIS caches by this script's md5: raise it when valet.jar or files/valet change).
+in="$1"; out="$2"; step=valet
+mark() {
+    mkdir -p /data/ccnc/livepatch 2>/dev/null && chmod 755 /data/ccnc /data/ccnc/livepatch 2>/dev/null
+    echo "$2" > "/data/ccnc/livepatch/$1" 2>/dev/null && chmod 644 "/data/ccnc/livepatch/$1" 2>/dev/null
+    return 0
+}
+# Turned off in ccNC Setup (/data/ccnc/lp-off/valet): the app passes through stock.
+if [ -e "${CCNC_LP_OFF:-/data/ccnc/lp-off}/$step" ]; then
+    mark $step off
+    echo "lp-valet: turned off in ccNC Setup; left stock"; exit 10
+fi
+fail() { rm -f "$out"; mark $step error; echo "lp-valet: $1; the Bluelink app is left stock"; exit 10; }
+L=files/valet/valet.list
+[ -s files/valet.jar ] || fail "missing files/valet.jar"
+[ -s "$L" ] || fail "missing $L"
+[ -r "$in" ] || fail "cannot read $in"
+# dalvikvm, not app_process (NEMESIS and HMG-API both wrap app_process), as lp-rearcam does.
+D=$PWD/lpv-dalvik
+mkdir -p "$D/dalvik-cache" || fail "cannot make $D"
+if [ -z "$BOOTCLASSPATH" ]; then
+    while read a b c; do
+        [ "$a" = export ] && [ "$b" = BOOTCLASSPATH ] && BOOTCLASSPATH="$c"
+    done < /init.environ.rc
+fi
+[ -n "$BOOTCLASSPATH" ] || fail "no BOOTCLASSPATH"
+export BOOTCLASSPATH ANDROID_DATA="$D" ANDROID_ROOT=/system
+rm -f "$out"
+/system/bin/dalvikvm -Xmx96m -cp files/valet.jar dev.ccnc.valet.Patch "$L" "$in" "$out" > "$D.log" 2>&1
+rc=$?
+msg=""
+while read line; do msg="$line"; done < "$D.log"
+rm -rf "$D" "$D.log"
+case $rc in
+0) [ -s "$out" ] && { mark $step applied; echo "lp-valet: $msg"; exit 0; }
+   fail "no output written" ;;
+10) rm -f "$out"
+   case $msg in already*) mark $step applied ;; *) mark $step unsupported ;; esac
+   echo "lp-valet: $msg; left as it is"; exit 10 ;;
+esac
+fail "tool error $rc ($msg)"

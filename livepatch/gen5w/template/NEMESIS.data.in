@@ -5,8 +5,9 @@ id=ccnc.gen5w
 name=ccNC for Gen5W
 type=application
 package-version=@VERSION@
+favicon=icon.png
 short-desc="ccNC-style home screen and apps for Gen5W, all in one."
-detailed-desc="ccNC Home and ccNC apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Voice Memo and Profile. Also a ccNC start-up profile screen, ccNC volume and climate popups, ccNC Climate on the climate buttons and the ccNC start-up video."
+detailed-desc="ccNC Home and apps for Gen5W: Setup, Climate, EV, Media, Radio, Phone, Weather, Navigation, Camera, Automation, Voice Memo and Profile. Also the start-up profile screen, volume and climate popups, ccNC Climate on the climate buttons and start-up video."
 os=any
 models=any
 depends=usb-handler@>=@NEMESIS_MIN@,!ccnc.apps,!ccnc.home,!ccnc.volume,!ccnc.sideosd,!ccnc.climatebtn,!ccnc.welcome,!ccnc.volume.restore,!ccnc.sideosd.restore,!ccnc.climatebtn.restore,!hmgapi.ccnc-gen5w
@@ -22,7 +23,7 @@ uid=root
 ; Each step finds its code by stable class names / strings, not by firmware-specific names. On a firmware
 ; where a step doesn't fit, its tool leaves the file stock (exit 10) instead of failing the whole install;
 ; a tool error (crash, bad file) stops the install before anything is committed.
-; No stop/restart: all five are read at boot, so they apply with NEMESIS's single restart after the queue.
+; No stop/restart: every target is read at boot, so they apply with NEMESIS's single restart after the queue.
 ; Every step can be turned off in ccNC Setup (General > ccNC System Changes): /data/ccnc/lp-off/<step> makes its tool
 ; pass the file through stock. Setup then runs `nemesis livepatch repair ccnc.gen5w` (no cache) and asks for a restart.
 
@@ -79,4 +80,46 @@ target=/system/app/HKMC_USBMusic.odex
 engine=exec
 tool=bin/lp-ccnc
 args=usbfiles
+optional=1
+
+; The EV app's low-battery popup (HKMC_TAppEV3.apk: a plain dex in the APK; classes.dex is rewritten, every other entry
+; copied raw): its one launch becomes a broadcast with the same extras, it no longer asks CarPlay to give up the screen
+; first, and ccNC Home shows its own popup as an overlay over whatever is on screen.
+[patch.7]
+target=/system/app/HKMC_TAppEV3.apk
+engine=exec
+tool=bin/lp-ccnc
+args=lowbattery
+optional=1
+
+; The camera app's look (HKMC_RearCamera.apk: reverse, surround-view and parking-assist screens): images only. Its
+; controls in the ccNC style, and the white car pictures in the body colour chosen in ccNC Setup. The odex, layouts,
+; text, resources.arsc, parking-assist frames and every warning, sensor and state image keep their content; the camera
+; picture comes from the camera module. A failure leaves the app stock (exit 10).
+[patch.8]
+target=/system/app/HKMC_RearCamera.apk
+engine=exec
+tool=bin/lp-rearcam
+optional=1
+
+; The stock phone app's incoming-call popup, one window type lower (2008 -> 2002): above every app but under ccNC Home's
+; call screen, which shared its layer. Nothing else in the app changes; it still shows when ccNC's screen doesn't.
+; (Until 2.1.1 patch.10 was the voice button, now in ccNC Voice's own package: livepatch/gen5w/voice.)
+[patch.10]
+target=/system/app/HKMC_BtPhoneContacts.odex
+engine=exec
+tool=bin/lp-ccnc
+args=callpopup
+optional=1
+
+; (patch.11, camview, left out since 2.1.1.2: ccNC Camera is a window over the stock camera screen (CamWindow), and
+; stock's camera app runs untouched. A car that had the patch gets the stock HKMC_RearCamera.odex back at the restart.)
+
+; The Bluelink app's Valet Mode lock screen and PIN keypads (HKMC_TAppVRM.apk): layouts, keypad images and one string.
+; The odex (the window, the PIN check, the lockout and every way to end valet), the manifest and META-INF keep their
+; content. The layouts go in only on the firmware they were compiled for. A failure leaves the app stock (exit 10).
+[patch.9]
+target=/system/app/HKMC_TAppVRM.apk
+engine=exec
+tool=bin/lp-valet
 optional=1

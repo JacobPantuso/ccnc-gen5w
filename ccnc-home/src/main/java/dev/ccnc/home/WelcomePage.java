@@ -11,13 +11,10 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.text.TextPaint;
 import android.text.TextUtils;
-import android.text.format.DateFormat;
 import android.view.MotionEvent;
 import android.view.View;
 
-import java.text.SimpleDateFormat;
 import java.util.Calendar;
-import java.util.Date;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -52,6 +49,8 @@ final class WelcomePage extends View {
     // Trip card: since the car was started. Distance in the car's unit (-1 unknown), drive minutes, battery % used (-1 unknown).
     private int tripDist = -1, tripMin = -1, tripSocUsed = -1;
     private boolean tripKm = true;
+    private Week.Summary week;   // the Weekly Trips card; null until the first refresh
+    private final Paint weekBar = new Paint(Paint.ANTI_ALIAS_FLAG);
     /** The phone's track is playing (not only paused on screen): the Dynamic card shows it. */
     private boolean npPlaying;
     // App cards
@@ -143,10 +142,13 @@ final class WelcomePage extends View {
 
     /** The track the connected phone is playing, or title == null for none; {@code playing}: not paused. */
     void setNowPlaying(String title, String artist, Bitmap art, boolean playing) {
+        boolean on = title != null && playing;
+        // The feed repeats itself as the song plays (its position): redrawn only when what a card shows changed.
+        if (art == npArt && on == npPlaying && TextUtils.equals(title, npTitle) && TextUtils.equals(artist, npArtist)) return;
         if (art != npArt) { npArt = art; npShader = null; }
         npTitle = title;
         npArtist = artist;
-        npPlaying = title != null && playing;
+        npPlaying = on;
         changed();
     }
 
@@ -159,6 +161,9 @@ final class WelcomePage extends View {
     void setTrip(int dist, boolean km, int minutes, int socUsed) {
         tripDist = dist; tripKm = km; tripMin = minutes; tripSocUsed = socUsed; changed();
     }
+
+    /** The last 7 days for the Weekly Trips card. */
+    void setWeek(Week.Summary s) { week = s; changed(); }
 
     /**
      * What card {@code i} draws now: its own kind, or for "dynamic" the first of charging, the phone's music, the
@@ -217,10 +222,13 @@ final class WelcomePage extends View {
 
     private static String nz(String s) { return s == null ? "" : s; }
 
+    private static final Pattern OWNER = Pattern.compile("^\\s*([\\p{L}][\\p{L}\\-]{0,20})['’]s\\b");
+    private final dev.ccnc.common.ClockText clockText = new dev.ccnc.common.ClockText();
+
     /** "Jacob's iPhone" → "Jacob"; null when the name doesn't say whose it is. */
     static String owner(String phone) {
         if (phone == null) return null;
-        Matcher m = Pattern.compile("^\\s*([\\p{L}][\\p{L}\\-]{0,20})['’]s\\b").matcher(phone);
+        Matcher m = OWNER.matcher(phone);
         return m.find() ? m.group(1) : null;
     }
 
@@ -283,8 +291,7 @@ final class WelcomePage extends View {
 
         // Left: greeting, clock, date.
         float leftW = boxes[0].left - side - 24f * dp;
-        Date now = new Date();
-        Locale loc = Locale.getDefault();
+        clockText.update(getContext());
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         String g = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
         String who = driver != null ? driver : owner(phoneName);
@@ -293,18 +300,20 @@ final class WelcomePage extends View {
         fit(greet, g, leftW);
         c.drawText(TextUtils.ellipsize(g, greet, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.22f, greet);
 
-        boolean h24 = DateFormat.is24HourFormat(getContext());
-        String tm = new SimpleDateFormat(h24 ? "H:mm" : "h:mm", loc).format(now);
+        String tm = clockText.time;
         clock.setTextSize(Math.min(132f * dp, h * 0.42f));
         float clockBase = h * 0.66f;
+        String ap = clockText.ampm.isEmpty() ? null : clockText.ampm;
+        if (ap != null) ampm.setTextSize(26f * dp);
+        // The clock (and AM/PM) stays left of the cards: on the 8" screen the column is narrower than the
+        // full-size clock, so the time is drawn smaller there. On the 10.25" screen it always fits as it is.
+        float clockAvail = ap == null ? leftW + 4f * dp : leftW - 8f * dp - ampm.measureText(ap);   // the clock starts 4 dp left of the column
+        float tw = clock.measureText(tm);
+        if (tw > clockAvail && clockAvail > 0) clock.setTextSize(clock.getTextSize() * clockAvail / tw);
         c.drawText(tm, side - 4f * dp, clockBase, clock);
-        if (!h24) {
-            ampm.setTextSize(26f * dp);
-            String ap = new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
-            c.drawText(ap, side + clock.measureText(tm) + 8f * dp, clockBase, ampm);
-        }
+        if (ap != null) c.drawText(ap, side + clock.measureText(tm) + 8f * dp, clockBase, ampm);
         date.setTextSize(24f * dp);
-        String d = new SimpleDateFormat("EEEE, MMMM d", loc).format(now);
+        String d = clockText.longDate();
         c.drawText(TextUtils.ellipsize(d, date, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.82f, date);
 
         for (int i = 0; i < 2; i++) drawCard(c, boxes[i], shown(i), i, pressed == i + 1);
@@ -316,6 +325,7 @@ final class WelcomePage extends View {
         if (kind.equals("weather")) drawWeather(c, b);
         else if (kind.equals("ev") || kind.equals("charging")) drawEv(c, b);
         else if (kind.equals("trip")) drawTrip(c, b);
+        else if (kind.equals("week")) drawWeek(c, b);
         else if (kind.startsWith("app:")) drawApp(c, b, slot);
         else drawPhone(c, b);
     }
@@ -334,16 +344,52 @@ final class WelcomePage extends View {
         big.setTextSize(64f * dp);
         String dv = tripDist < 0 ? duration(tripMin) : tripDist + (tripKm ? " km" : " mi");
         fit(big, dv, avail);
-        c.drawText(dv, b.left + pad, b.bottom - pad - 52f * dp, big);
+        c.drawText(dv, b.left + pad, bigBaseline(b, pad, icon), big);
         sub.setTextSize(18f * dp);
         if (tripDist >= 0) line(c, duration(tripMin), b.left + pad, b.bottom - pad - 26f * dp, avail);
         if (tripSocUsed >= 0) line(c, tripSocUsed + "% battery used", b.left + pad, b.bottom - pad, avail);
+    }
+
+    /** The last 7 days: a bar per day (today in the accent colour) where the icon goes, the distance, trips and battery. */
+    private void drawWeek(Canvas c, RectF b) {
+        float pad = 26f * dp, avail = b.width() - 2 * pad, icon = iconSize(b);
+        Week.Summary s = week;
+        int max = 0;
+        if (s != null) for (int d : s.dist) max = Math.max(max, d);
+        {   // drawn over a theme's card picture too: the bars are this card's content
+            float gap = 8f * dp, bw = (avail - gap * (Week.DAYS - 1)) / Week.DAYS, base = b.top + pad + icon, r = Math.min(bw / 2f, 4f * dp);
+            Paint f = weekBar;
+            for (int i = 0; i < Week.DAYS; i++) {
+                float h = max > 0 && s != null ? Math.max(4f * dp, icon * s.dist[i] / max) : 4f * dp;
+                float x = b.left + pad + i * (bw + gap);
+                f.setColor(i == Week.DAYS - 1 ? Theme.current.accent() : (title.getColor() & 0x00ffffff) | 0x40000000);
+                tmp.set(x, base - h, x + bw, base);
+                c.drawRoundRect(tmp, r, r, f);
+            }
+        }
+        title.setTextSize(22f * dp);
+        c.drawText(dev.ccnc.common.Lang.t("Last 7 Days"), b.left + pad, b.top + pad + icon + 34f * dp, title);
+        big.setTextSize(64f * dp);
+        String dv = s == null || !s.known ? "--" : s.total / 10 + (tripKm ? " km" : " mi");
+        fit(big, dv, avail);
+        c.drawText(dv, b.left + pad, bigBaseline(b, pad, icon), big);
+        sub.setTextSize(18f * dp);
+        if (s != null && s.known) line(c, s.trips == 1 ? "1 trip" : s.trips + " trips", b.left + pad, b.bottom - pad - 26f * dp, avail);
+        if (s != null && s.used > 0) line(c, s.used + "% battery used", b.left + pad, b.bottom - pad, avail);
     }
 
     /** "1 h 05 min", "12 min", "--". */
     static String duration(int min) {
         if (min < 0) return "--";
         return min >= 60 ? (min / 60) + " h " + String.format(Locale.US, "%02d", min % 60) + " min" : min + " min";
+    }
+
+    /** The big number's baseline above the card's bottom padding: room under it for the bar or the first line. */
+    private static final float BIG_RISE = 64f;
+
+    /** The big number's baseline: BIG_RISE up, but never closer than 56 dp under the title (short cards in edit mode). */
+    private float bigBaseline(RectF b, float pad, float icon) {
+        return Math.max(b.bottom - pad - BIG_RISE * dp, b.top + pad + icon + (34f + 56f) * dp);
     }
 
     private float iconSize(RectF b) { return Math.min(b.width() * 0.34f, 90f * dp); }
@@ -359,7 +405,7 @@ final class WelcomePage extends View {
         big.setTextSize(64f * dp);
         String tv = temp.isEmpty() ? "--" : temp;
         fit(big, tv, avail);
-        c.drawText(tv, b.left + pad, b.bottom - pad - 52f * dp, big);
+        c.drawText(tv, b.left + pad, bigBaseline(b, pad, icon), big);
         sub.setTextSize(18f * dp);
         if (!condition.isEmpty()) line(c, condition, b.left + pad, b.bottom - pad - 26f * dp, avail);
         if (!place.isEmpty()) line(c, place, b.left + pad, b.bottom - pad, avail);
@@ -376,7 +422,7 @@ final class WelcomePage extends View {
         big.setTextSize(64f * dp);
         String sv = evSoc < 0 ? "--" : evSoc + "%";
         fit(big, sv, avail);
-        c.drawText(sv, b.left + pad, b.bottom - pad - 52f * dp, big);
+        c.drawText(sv, b.left + pad, bigBaseline(b, pad, icon), big);
         // level bar
         float by = b.bottom - pad - 40f * dp;
         tmp.set(b.left + pad, by, b.right - pad, by + 6f * dp);

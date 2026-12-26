@@ -31,10 +31,12 @@ import dev.ccnc.common.Palette;
  * ccNC Bluetooth Phone (phonehmi): Call History / Contacts / Dial tabs. Coordinates are ccNC's own
  * (1920x720 px): 508 px content area, 976x90 bottom tab bar at x=472, 44/1364/40/472 call-list columns,
  * 44/584/40/740/512 dial columns. Layout from the recovered QML (CallHistory_001_002, Contacts_001_002, Dial_001_002_003_004).
+ * Widths come from the real screen, so 1920 gives exactly those; on the 8" unit (1280) the tab bar sits between
+ * the bottom pills and the device info panel is left out, so the lists and the dial field keep their room.
  */
 public final class MainActivity extends Activity {
 
-    private static final int TOP = 122, CONTENT_H = 508, BAR_X = 472, BAR_Y = 630, BAR_W = 976, BAR_H = 90;
+    private static final int TOP = 122, CONTENT_H = 508, BAR_Y = 630, BAR_H = 90;
     private static final String[] CHOSUNG = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", ""};
     private static final String[] KEYS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#", "setting", "del", "call"};
     private static final int MAX_INPUT = 32;
@@ -55,11 +57,16 @@ public final class MainActivity extends Activity {
     private List<Row> contacts = new ArrayList<Row>(), recents = new ArrayList<Row>();
     private DialPane dial;
     private final List<Runnable> onData = new ArrayList<Runnable>();
+    /** Screen width, and whether the 452 px device info panel (20 from the right edge) has room beside the lists. */
+    private int W;
+    private boolean info;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         dev.ccnc.common.Themes.apply(this);
         dialer = new Dialer(this);
+        W = dev.ccnc.common.Screen.width(this);
+        info = !dev.ccnc.common.Screen.narrow(this);
         root = new FrameLayout(this);
         root.addView(new Bg(this), new FrameLayout.LayoutParams(-1, -1));
         LinearLayout top = new LinearLayout(this);
@@ -67,9 +74,10 @@ public final class MainActivity extends Activity {
         top.addView(dev.ccnc.common.Chrome.topBar(this, "Phone"));
         root.addView(top, new FrameLayout.LayoutParams(-1, -2));
         pane = new FrameLayout(this);
-        place(pane, 0, TOP, 1920, CONTENT_H);
+        place(pane, 0, TOP, W, CONTENT_H);
         tabBar = new TabBar(this);
-        place(tabBar, BAR_X, BAR_Y, BAR_W, BAR_H);
+        int[] gap = dev.ccnc.common.Chrome.bottomGap(W); // between the back/home and now-playing pills: 472..1448 at 1920
+        place(tabBar, gap[0], BAR_Y, gap[1] - gap[0], BAR_H);
         setContentView(root);
         showTab(0);
         loadData();
@@ -292,8 +300,15 @@ public final class MainActivity extends Activity {
         c.drawText(t, x, yCenter - (m.ascent + m.descent) / 2f, p);
     }
 
-    /** Default info area: 320 logo then the connected device's name (40 px). */
+    /** Left edge of the device info panel: 1448 at 1920. */
+    private int infoX() { return W - 472; }
+
+    /** Width of the call and contact lists from x 44: up to 40 px before the info panel, or to 44 from the edge without it. */
+    private int listW() { return info ? infoX() - 40 - 44 : W - 44 - 44; }
+
+    /** Default info area: 320 logo then the connected device's name (40 px). Left out where it has no room. */
     private void drawInfo(Canvas c, int x) {
+        if (!info) return;
         Pic.Pic9 logo = Pic.get(this, "bt_etc_logo_l.png");
         c.drawBitmap(logo.bm, x + (452 - logo.w()) / 2f, 31 + (320 - logo.h()) / 2f, null);
         Paint p = tp(40, false, Palette.TEXT);
@@ -324,8 +339,8 @@ public final class MainActivity extends Activity {
             if (r == null) return;
             if (style == 0) {
                 if (r.icon != null) { Pic.Pic9 ic = Pic.ink(getContext(), r.icon); c.drawBitmap(ic.bm, 32, (hh - ic.h()) / 2f, null); }
-                text(c, r.name.replace("\u0001", ""), pn, 112, hh / 2f, 868);
-                text(c, r.right, pr, 1148, hh / 2f, 156);
+                text(c, r.name.replace("\u0001", ""), pn, 112, hh / 2f, w - 496);   // 868 and 1148 on the 1364 row
+                text(c, r.right, pr, w - 216, hh / 2f, 156);
             } else {
                 text(c, r.name, pn, 32, hh * 0.33f, w - 160);
                 text(c, r.number, ps, 32, hh * 0.74f, w - 160);
@@ -354,12 +369,12 @@ public final class MainActivity extends Activity {
 
     private View callHistory() {
         FrameLayout f = new FrameLayout(this) {
-            @Override protected void onDraw(Canvas c) { drawInfo(c, 1448); }
+            @Override protected void onDraw(Canvas c) { drawInfo(c, infoX()); }
         };
         f.setWillNotDraw(false);
         ListBox l = new ListBox(this);
         l.setAdapter(new RowAdapter(recents, 0, 124));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1364, CONTENT_H);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(listW(), CONTENT_H);
         lp.leftMargin = 44;
         f.addView(l, lp);
         return f;
@@ -369,12 +384,12 @@ public final class MainActivity extends Activity {
 
     private View contactsPane() {
         FrameLayout f = new FrameLayout(this) {
-            @Override protected void onDraw(Canvas c) { drawInfo(c, 1448); }
+            @Override protected void onDraw(Canvas c) { drawInfo(c, infoX()); }
         };
         f.setWillNotDraw(false);
         ListBox l = new ListBox(this);
         l.setAdapter(new RowAdapter(contacts, 1, 90));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(1364, CONTENT_H);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(listW(), CONTENT_H);
         lp.leftMargin = 44;
         f.addView(l, lp);
         return f;
@@ -386,12 +401,14 @@ public final class MainActivity extends Activity {
         private final Paint pg = tp(38, false, Palette.SUBTEXT), pi = tp(38, false, Palette.LIGHT ? Palette.TEXT : 0xFFD1D1D1), ph = tp(28, false, Palette.SUBTEXT);
         private final ListBox list;
         private int pressed = -1;
+        /** The number field and match list from x 668: 740 wide, to 40 px before the info panel, or to 44 from the edge without it. */
+        private final int iw = info ? infoX() - 40 - 668 : W - 668 - 44;
 
         DialPane(Context c) {
             super(c);
             setWillNotDraw(false);
             list = new ListBox(c);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(740, 248);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(iw, 248);
             lp.leftMargin = 668; lp.topMargin = 79 + 70;
             addView(list, lp);
             refreshList();
@@ -451,16 +468,16 @@ public final class MainActivity extends Activity {
             }
             // input line
             if (digits.length() == 0) text(c, "Enter phone number.", pg, 668 + 16, 77 / 2f, 0);
-            else text(c, digits.toString(), pi, 668 + 16, 77 / 2f, 640);
-            Pic.ink(getContext(), "co_bg_input_line_n.9.png").draw(c, 668, 77, 668 + 740, 79);
+            else text(c, digits.toString(), pi, 668 + 16, 77 / 2f, iw - 100);
+            Pic.ink(getContext(), "co_bg_input_line_n.9.png").draw(c, 668, 77, 668 + iw, 79);
             if (digits.length() >= 2) {
                 Paint pc = tp(28, false, Palette.SUBTEXT); pc.setTextAlign(Paint.Align.RIGHT);
-                text(c, "(" + list.getAdapter().getCount() + ")", pc, 668 + 710 - 60, 77 / 2f, 0);
+                text(c, "(" + list.getAdapter().getCount() + ")", pc, 668 + iw - 30 - 60, 77 / 2f, 0);
             } else {
                 text(c, "Recently Called Numbers", ph, 668 + 16, 79 + 30 + 20, 0);
-                text(c, deviceName, ph, 668 + 16, 79 + 355 + 30, 538);
+                text(c, deviceName, ph, 668 + 16, 79 + 355 + 30, Math.min(538, iw - 32));
             }
-            drawInfo(c, 1448);
+            drawInfo(c, infoX());
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
