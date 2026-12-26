@@ -309,7 +309,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(232, -2);
         tl.leftMargin = 30; tl.topMargin = 30;
         c.addView(t, tl);
-        Bitmap ic = e.icon == null ? null : ConnectedIcon.NAME.equals(e.icon) ? ConnectedIcon.bitmap() : Skin.bmp(this, e.icon);
+        // The theme pack's icon first, as on Home; then Setup's own.
+        Bitmap ic = Art.themed(this, themeName(e.icon));
+        if (ic == null && e.icon != null) ic = ConnectedIcon.NAME.equals(e.icon) ? ConnectedIcon.bitmap() : Skin.bmp(this, e.icon);
         if (ic == null) ic = Art.icon(this, "launcher".equals(e.special) || "storage".equals(e.special) ? "general"
                 : "nemesis".equals(e.special) ? "customization_frs" : null);
         if (ic != null) {
@@ -325,6 +327,15 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
             @Override public void onClick(View v) { openEntry(e, true); }
         });
         return c;
+    }
+
+    /** A theme pack's name (ccnc-themekit/icon-names.txt) for one of Setup's icons: "set_ic_menu_sound" is "set_sound". */
+    private static String themeName(String icon) {
+        if (icon == null) return null;
+        if (ConnectedIcon.NAME.equals(icon)) return "set_bluelink";   // the connected-car service, as on Home
+        if (!icon.startsWith("set_ic_menu_")) return icon;
+        String n = icon.substring("set_ic_menu_".length());
+        return "set_" + (n.equals("bt") ? "bluetooth" : n.equals("electric_vehicle") ? "ev" : n.equals("navigation") ? "navi" : n);
     }
 
     /** Setup card in a light theme: the theme's card colour, darkened while pressed. */

@@ -22,11 +22,14 @@ public final class Art {
     /** App icon by short name ("phone", "set_display"...), in the brand's colours; null if absent. */
     public static Bitmap icon(Context c, String name) {
         if (name == null) return null;
-        if (Palette.ICONS != null) { // theme pack override, if the pack has this one
-            Bitmap b = load(c, Palette.ICONS + "/" + name + ".png");
-            if (b != null) return b;
-        }
+        Bitmap b = themed(c, name);
+        if (b != null) return b;
         return load(c, "ccnc/" + Fonts.brand(c) + "/icons/" + name + ".png");
+    }
+
+    /** The theme pack's own icon {@code name} (ccnc-themekit/icon-names.txt); null when there's no pack or it leaves this one out. */
+    public static Bitmap themed(Context c, String name) {
+        return name == null || Palette.ICONS == null ? null : load(c, Palette.ICONS + "/" + name + ".png");
     }
 
     /** Climate screen artwork by short name ("front", "driver_seat", "air_top_on"...); null if absent. */
