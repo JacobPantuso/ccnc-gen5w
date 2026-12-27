@@ -436,29 +436,23 @@ final class EvView extends View {
     private static final int[] DOT = {0xFF48AEC3, 0xFFE1BB31, 0xFFC6784D, 0xFF2BBB46};
     private static final String[] TITLE = {"Drivetrain", "Climate", "Electronics", "Regeneration"};
 
-    private static String kwh(int wh) {
-        return wh < 0 ? "--" : String.format(Locale.US, wh < 10000 ? "%.2f" : "%.1f", Math.max(0, wh) / 1000f);
-    }
-
     private static String kw(float v, boolean whole) {
         return Float.isNaN(v) ? "-- kW" : String.format(Locale.US, whole ? "%.0f kW" : "%.2f kW", v) ;
     }
 
     /** Energy Info: total used, a ratio bar and four cards (energy, share, power right now). Values as the stock EV app scales them (EvData.energy). */
     private void energy(Canvas c) {
-        int[] wh = {s.whDrive, s.whClimate, s.whElec};
-        long total = 0;
-        for (int w : wh) if (w > 0) total += w;
-        if (s.whBatt > 0) total += s.whBatt;
+        TripEnergy trip = new TripEnergy(s);
+        long total = trip.usedWh;
         float L = 62f, W = 1795f;
 
-        // Total used, with battery care on the right when it used anything.
-        txt(c, "Energy Used", L, 62f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
-        String t = total > 0 || s.whDrive >= 0 ? kwh((int) total) : "--";
+        // Net trip balance, with battery care on the right when it used anything.
+        txt(c, trip.title, L, 62f, 28f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+        String t = trip.amount;
         txt(c, t, L, 122f, 56f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
         txt(c, "kWh", L + width(t, 56f, Fonts.SEMIBOLD) + 10f, 122f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         if (s.whBatt > 0) {
-            String b = "Battery Care  " + kwh(s.whBatt) + " kWh";
+            String b = "Battery Care  " + TripEnergy.kwh(s.whBatt) + " kWh";
             txt(c, b, L + W, 122f, 28f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
         }
 
@@ -498,12 +492,13 @@ final class EvView extends View {
             txt(c, TITLE[i], x + 56f, cy + 53f, 30f, cw - 56f - 28f - width(kwNow, 26f, Fonts.REGULAR) - 12f, ink(DOT[i]), Fonts.SEMIBOLD, Paint.Align.LEFT);
             txt(c, kwNow, x + cw - 28f, cy + 53f, 26f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
 
-            String a = kwh(amt[i]);
+            String a = i == 0 ? trip.drive : TripEnergy.kwh(amt[i]);
             txt(c, a, x + 28f, cy + 150f, 64f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
             txt(c, "kWh", x + 38f + width(a, 64f, Fonts.SEMIBOLD), cy + 150f, 32f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
 
             // Share of the total used; for regeneration, how much came back compared with what was used.
-            float share = total > 0 && amt[i] >= 0 ? Math.max(0f, amt[i]) / total : -1f;
+            float share = i == 3 ? s.regenShare(total)
+                    : total > 0 && amt[i] >= 0 ? (float) amt[i] / total : -1f;
             float mx = x + 28f, mw = cw - 56f, my = cy + 186f;
             r.set(X(mx), X(my), X(mx + mw), X(my + 8f));
             p.setColor(track());
