@@ -319,7 +319,7 @@ public final class Keyboard extends Dialog {
         }
 
         private static final int CHAR = 0, SHIFT = 1, DEL = 2, MODE = 3, SPACE = 4, ACTION = 5;
-        private static final int LETTERS = 0, SYMBOLS = 1, MORE = 2;
+        private static final int LETTERS = 0, SYMBOLS = 1, MORE = 2, HANGUL = 3;
 
         private static final class Key {
             final int kind;
@@ -332,6 +332,10 @@ public final class Keyboard extends Dialog {
         private final String action;
         private final boolean digits;
         private int page = LETTERS;
+        /** {@link #hangul} was called: there is a 한/영 key. */
+        private boolean korean;
+        /** The page the symbols go back to: LETTERS or HANGUL. */
+        private int letters = LETTERS;
         /** 0 off, 1 the next letter, 2 on until tapped again. */
         private int shift;
         private long shiftAt;
@@ -373,9 +377,15 @@ public final class Keyboard extends Dialog {
             small.setTextAlign(Paint.Align.CENTER);
         }
 
+        /**
+         * Adds the Korean (dubeolsik) letters, shown first, and a 한/영 key to switch to English. They come one jamo at a
+         * time: the listener puts the syllables together.
+         */
+        public void hangul() { korean = true; page = letters = HANGUL; invalidate(); }
+
         /** Automatic capitals: the next letter is a capital (on) or not, unless the driver set shift themselves. */
         public void capital(boolean on) {
-            if (shift == 2 || byHand) return;
+            if (shift == 2 || byHand || letters == HANGUL) return;
             int was = shift;
             shift = on ? 1 : 0;
             if (was != shift) invalidate();
@@ -396,12 +406,13 @@ public final class Keyboard extends Dialog {
             keys.clear();
             int n = 0;
             if (digits) row(n++, chars(page == SYMBOLS ? "°#%*+=<>[]" : "1234567890"), kw);
-            if (page == LETTERS) {
-                row(n++, chars("qwertyuiop"), kw);
-                row(n++, chars("asdfghjkl"), kw);
+            boolean text = page == LETTERS || page == HANGUL;
+            if (text) {
+                row(n++, chars(page == HANGUL ? "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ" : "qwertyuiop"), kw);
+                row(n++, chars(page == HANGUL ? "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ" : "asdfghjkl"), kw);
                 ArrayList<Key> r = new ArrayList<Key>();
                 r.add(new Key(SHIFT, "", null));
-                r.addAll(chars("zxcvbnm"));
+                r.addAll(chars(page == HANGUL ? "ㅋㅌㅊㅍㅠㅜㅡ" : "zxcvbnm"));
                 r.add(new Key(DEL, "", null));
                 row(n++, r, kw);
             } else {
@@ -414,9 +425,10 @@ public final class Keyboard extends Dialog {
                 row(n++, r, (w - 2 * side() - 6 * gap) / 5f);
             }
             ArrayList<Key> r = new ArrayList<Key>();
-            r.add(new Key(MODE, page == LETTERS ? "123" : "ABC", String.valueOf(page == LETTERS ? SYMBOLS : LETTERS)));
+            r.add(new Key(MODE, text ? "123" : letters == HANGUL ? "한글" : "ABC", String.valueOf(text ? SYMBOLS : letters)));
+            if (korean && text) r.add(new Key(MODE, "한/영", String.valueOf(page == HANGUL ? LETTERS : HANGUL)));
             r.add(new Key(CHAR, ",", ","));
-            r.add(new Key(SPACE, "Space", " "));
+            r.add(new Key(SPACE, korean ? "띄어쓰기" : "Space", " "));
             r.add(new Key(CHAR, ".", "."));
             r.add(new Key(ACTION, action, null));
             row(n, r, kw);
@@ -527,13 +539,19 @@ public final class Keyboard extends Dialog {
 
         @Override protected void onDetachedFromWindow() { removeCallbacks(repeat); super.onDetachedFromWindow(); }
 
-        private boolean caps() { return page == LETTERS && shift > 0; }
+        /** A character as shift makes it: a capital, or a Korean double consonant, ㅒ or ㅖ. */
+        private String shifted(String s) {
+            if (shift == 0) return s;
+            if (page == LETTERS) return s.toUpperCase(Locale.ROOT);
+            int i = page == HANGUL ? "ㅂㅈㄷㄱㅅㅐㅔ".indexOf(s) : -1;
+            return i < 0 ? s : "ㅃㅉㄸㄲㅆㅒㅖ".substring(i, i + 1);
+        }
 
         private void press(Key k) {
             switch (k.kind) {
                 case CHAR: {
                     boolean letter = Character.isLetter(k.out.charAt(0));
-                    String s = letter && caps() ? k.out.toUpperCase(Locale.ROOT) : k.out;
+                    String s = letter ? shifted(k.out) : k.out;
                     if (letter && shift == 1) shift = 0;
                     byHand = false;   // automatic capitals carry on after any character
                     listener.onText(s);
@@ -543,13 +561,17 @@ public final class Keyboard extends Dialog {
                 case SHIFT: {
                     long now = SystemClock.uptimeMillis();
                     if (shift == 2) shift = 0;
-                    else if (now - shiftAt < 400) shift = 2;   // two quick taps: capitals stay on
+                    else if (page != HANGUL && now - shiftAt < 400) shift = 2;   // two quick taps: capitals stay on
                     else shift = shift == 0 ? 1 : 0;
                     shiftAt = now;
                     byHand = true;
                     break;
                 }
-                case MODE: page = Integer.parseInt(k.out); layout(); break;
+                case MODE:
+                    page = Integer.parseInt(k.out);
+                    if (korean && (page == LETTERS || page == HANGUL)) { letters = page; shift = 0; byHand = false; }
+                    layout();
+                    break;
                 case ACTION: listener.onAction(); break;
                 default: break;
             }
@@ -589,7 +611,7 @@ public final class Keyboard extends Dialog {
                 case DEL: deleteIcon(c, cx, cy, ink); break;
                 case CHAR:
                     big.setColor(ink);
-                    centred(c, caps() ? k.label.toUpperCase(Locale.ROOT) : k.label, cx, cy, big);
+                    centred(c, shifted(k.label), cx, cy, big);
                     break;
                 case SPACE:
                     small.setColor(Palette.SUBTEXT);
@@ -620,7 +642,7 @@ public final class Keyboard extends Dialog {
             float was = big.getTextSize();
             big.setTextSize(was * 1.37f);
             big.setColor(Palette.TEXT);
-            centred(c, caps() ? k.label.toUpperCase(Locale.ROOT) : k.label, tmp.centerX(), tmp.centerY(), big);
+            centred(c, shifted(k.label), tmp.centerX(), tmp.centerY(), big);
             big.setTextSize(was);
         }
 
