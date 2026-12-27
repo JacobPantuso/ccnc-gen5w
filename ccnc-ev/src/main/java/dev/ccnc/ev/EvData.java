@@ -192,7 +192,7 @@ final class EvData {
         return r;
     }
 
-    /** ODOMETER (0x1f) is in tenths of the car's unit; the stock EV app divides by 10 (a/f.aa). 0 and 0xffffff = not reported. */
+    /** ODOMETER (0x1f) is in tenths of a km, whatever unit the car shows. 0 and 0xffffff = not reported. */
     static int odo(int raw) { return raw > 0 && raw != 0xffffff ? raw / 10 : -1; }
 
     /** Unsigned reading, or -1 when the car hasn't reported it or it is out of range. */

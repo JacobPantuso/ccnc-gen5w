@@ -21,10 +21,11 @@ final class Trip {
     }
 
     /**
-     * {distance (car's unit, -1 unknown), minutes, battery % used (-1 unknown)} for the current odometer (tenths of the
-     * car's unit, as ODOMETER reports it; kept as "odo1" so a start saved before that change isn't compared) and battery.
+     * {distance (km, or miles when {@code km} is false; -1 unknown), minutes, battery % used (-1 unknown)} for the current
+     * odometer (always tenths of a km, whatever unit the car shows; kept as "odo1" so a start saved before that change
+     * isn't compared) and battery.
      */
-    static int[] now(Context c, int odo, int soc) {
+    static int[] now(Context c, int odo, int soc, boolean km) {
         SharedPreferences sp = p(c);
         long at = sp.getLong("at", -1), up = SystemClock.elapsedRealtime();
         // No start seen since this boot (the unit rebooted without our receiver running): count from the boot.
@@ -37,7 +38,7 @@ final class Trip {
         if (o0 < 0 && odo >= 0) { o0 = odo; ed.putInt("odo1", odo); }
         if (s0 < 0 && soc >= 0) { s0 = soc; ed.putInt("soc", soc); }
         ed.apply();
-        int dist = odo >= 0 && o0 >= 0 && odo >= o0 ? (odo - o0) / 10 : -1;
+        int dist = odo >= 0 && o0 >= 0 && odo >= o0 ? (int) ((odo - o0) / 10f * (km ? 1f : 0.6213712f)) : -1;
         int used = soc >= 0 && s0 >= 0 ? Math.max(0, s0 - soc) : -1;
         return new int[]{dist, (int) ((up - at) / 60000), used};
     }

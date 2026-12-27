@@ -705,12 +705,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                     limit = lim > 0 && lim <= 200 ? lim / 2 : -1;
                     if (remMin > 6000) remMin = -1;
                 }
-                // ODOMETER in tenths of the car's unit (the stock EV app divides by 10); 0 and 0xffffff = not reported.
+                // ODOMETER in tenths of a km, whatever unit the car shows; 0 and 0xffffff = not reported.
                 // Kept in tenths: Trip divides the difference, so a short trip isn't off by up to a whole unit.
                 int o = ((Number) g.invoke(m, 0x1f)).intValue();
                 odo = o > 0 && o != 0xffffff ? o : -1;
             } catch (Throwable ignored) { }
-            int[] trip = Trip.now(getApplicationContext(), odo, soc);
+            int[] trip = Trip.now(getApplicationContext(), odo, soc, unit != 2);
             final int dist = trip[0], mins = trip[1], used = trip[2];
             Week.record(getApplicationContext(), odo, soc, charging);
             final Week.Summary week = Week.summary(getApplicationContext());
