@@ -343,8 +343,10 @@ final class EvData {
         if (ac >= 0) s.acKw = dev.ccnc.common.Charge.acPower(read(ac));
         s.odo = odo(read(ODOMETER));
         s.eco = read(ECO_LEVEL);
-        s.dteSlow = dist(read(0x20));
-        s.dteQuick = dist(read(0x21));
+        // Range at the AC / DC limit: always km, whatever unit the car shows (-1 stays -1).
+        float unit = s.km() ? 1f : 0.6213712f;
+        s.dteSlow = Math.round(dist(read(0x20)) * unit);
+        s.dteQuick = Math.round(dist(read(0x21)) * unit);
         energy(s);
         s.depart = schedule("getLastDepartTimeNClimateSet");
         s.offPeak = schedule("getLastEconomicChargeTime");
