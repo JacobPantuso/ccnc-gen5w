@@ -100,6 +100,9 @@ by itself: when the car joins Wi-Fi, ccNC only tells you about new themes and up
 ccNC-style versions of **Radio**, **Phone**, **Weather**, **Navigation**, **Voice Memo** and **Profile**, in the
 same layout, fonts and theme as the rest.
 
+Radio's left side switches between **Sources** and **Favorites**, so the station playing stays on screen beside your
+favorites. It opens on the side you used last.
+
 **Storage** (opened from Setup) shows how full the head unit is and what uses the space, biggest first, and clears leftover
 install files and the caches of ccNC and added apps (it asks first; car apps are never touched).
 

@@ -24,39 +24,22 @@ import dev.ccnc.common.Screen;
 
 /**
  * ccNC NA radio scene (naradiohmi QML) on a 1920 x 620 grid: 512 tab menu | 896 tuner (dial bar,
- * 96px frequency, 40px unit, favorite star, tune -/+) | 512 channel info. Favorites list screen.
+ * 96px frequency, 40px unit, favorite star, tune -/+) | 512 channel info. The left 512 is {@link SideColumn}.
  */
 final class RadioView extends View {
 
     interface Actions {
         void seek(boolean up);
-        void band(int band);
-        void preset(Radio.Preset p);
         void tune(int raw);
-        /** FM/AM tab on the band already tuned: make sure radio (not SiriusXM) is the car's source. */
-        void radioSource();
-        /** The SiriusXM tab: ccNC's own SiriusXM screen. */
-        void siriusXm();
         /** The star: keep the station playing as a favourite, or (filled) remove it. */
         void favorite();
-        /** The star on a favourites row: remove that favourite. */
-        void removeFavorite(Radio.Preset p);
     }
-
-    private boolean siriusXm;
-
-    /** Show the SiriusXM tab: this car has SiriusXM. */
-    void setSiriusXm(boolean on) { if (on != siriusXm) { siriusXm = on; invalidate(); } }
 
     private List<Radio.Preset> favs = new ArrayList<Radio.Preset>();
     private StationArt art;
-    private float favScroll;
 
-    /** The favourites (FM, AM and SiriusXM, up to {@link Favorites#MAX}) and where their station logos come from. */
+    /** The favourites (for the star) and where the station logos come from. */
     void setFavorites(List<Radio.Preset> l, StationArt a) { favs = l; art = a; invalidate(); }
-
-    /** The Favorites tab (true) or the tuner of the band playing (false). */
-    void showFavorites(boolean on) { if (on != favorites) { favorites = on; favScroll = 0; invalidate(); } }
 
     private static final float DW = 1920f, DH = 620f;
     // Dark themes keep the ccNC NA colours; light themes (Day) take the shared palette's dark ink.
@@ -67,8 +50,8 @@ final class RadioView extends View {
     private static final float CX = 960f; // centre of the 896 tuner column (512..1408)
 
     private final Actions actions;
+    private final SideColumn side;
     private Radio.State s = new Radio.State();
-    private boolean favorites;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -88,13 +71,11 @@ final class RadioView extends View {
     private final RectF dial = new RectF();
     private boolean dialDown, dragged;
     private float dialX0, dialDx;
-    private boolean listDown, listDragged;
-    private float listY0, listScroll0;
-    private static final float LIST_TOP = 30f, ROW = 96f;
 
-    RadioView(Context c, Actions a) {
+    RadioView(Context c, Actions a, SideColumn left) {
         super(c);
         actions = a;
+        side = left;
         setClickable(true);
     }
 
@@ -141,30 +122,22 @@ final class RadioView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         float ex = e.getX(), ey = e.getY() - X(oy);   // in the page's own (lifted) coordinates
-        float x = ex / k, y = ey / k;
+        if (side.touch(e, ex, ey)) { invalidate(); return true; }
+        float x = ex / k;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 down = null;
                 dialDown = false;
                 for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).box.contains(ex, ey)) { down = hits.get(i); break; }
-                if (down == null && !favorites && s.live && dial.contains(ex, ey)) { dialDown = true; dragged = false; dialX0 = x; dialDx = 0; }
-                listDown = favorites && x > 512f;
-                listDragged = false; listY0 = y; listScroll0 = favScroll;
+                if (down == null && s.live && dial.contains(ex, ey)) { dialDown = true; dragged = false; dialX0 = x; dialDx = 0; }
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (dialDown) { dialDx = x - dialX0; if (Math.abs(dialDx) > 10) dragged = true; invalidate(); }
-                if (listDown && (listDragged || Math.abs(y - listY0) > 12)) {
-                    listDragged = true;
-                    down = null;
-                    favScroll = clampScroll(listScroll0 - (y - listY0));
-                    invalidate();
-                }
                 return true;
             case MotionEvent.ACTION_UP:
-                Hit h = listDragged ? null : down;
+                Hit h = down;
                 down = null;
-                listDown = false;
                 if (dialDown) {
                     dialDown = false;
                     int cur = units(s.frequency);
@@ -180,7 +153,7 @@ final class RadioView extends View {
                 if (h != null && h.box.contains(ex, ey)) h.run.run();
                 return true;
             case MotionEvent.ACTION_CANCEL:
-                down = null; dialDown = false; listDown = false;
+                down = null; dialDown = false;
                 invalidate();
                 return true;
             default:
@@ -220,11 +193,6 @@ final class RadioView extends View {
         return false;
     }
 
-    private float clampScroll(float v) {
-        float max = Math.max(0f, LIST_TOP + favs.size() * ROW + 8f - SxmView.BOTTOM); // the launcher dock covers the bottom
-        return Math.max(0f, Math.min(max, v));
-    }
-
     @Override protected void onDraw(Canvas c) {
         hits.clear();
         k = Math.min(getWidth() / DW, getHeight() / DH);
@@ -237,28 +205,12 @@ final class RadioView extends View {
     }
 
     private void page(Canvas c) {
-
-        // Left tab menu (512 wide): FM, AM, Favorites, and SiriusXM where the car has it.
-        String[] tabs = {"FM", "AM", "Favorites", "SiriusXM"};
-        for (int i = 0; i < (siriusXm ? 4 : 3); i++) {
-            final int idx = i;
-            boolean on = i == 3 ? false : i == 2 ? favorites : (!favorites && (i == 1) == isAm());
-            float t = 40f + i * 110f;
-            Hit h = hit(24f, t, 464f, 96f, new Runnable() { @Override public void run() {
-                if (idx == 3) { actions.siriusXm(); return; }
-                if (idx == 2) { if (!favorites) favScroll = 0; favorites = true; }
-                else { favorites = false; if ((idx == 1) != isAm()) actions.band(idx == 1 ? Radio.AM1 : Radio.FM1); else actions.radioSource(); }
-                invalidate(); } });
-            fill.setColor(on ? Palette.ACCENT_DIM : pressed(h) ? Palette.PRESS : 0x00000000);
-            c.drawRoundRect(h.box, X(16f), X(16f), fill);
-            txt(c, tabs[i], 60f, t + 62f, 36f, on ? text() : sub(), on ? Fonts.SEMIBOLD : Fonts.REGULAR, Paint.Align.LEFT, 400f);
-        }
+        side.draw(c, k, tk, SxmView.barsTop(getHeight(), k, oy), isAm() ? SideColumn.AM : SideColumn.FM, Art.ink(img("ra_ic_favorite_on")));
 
         if (s.error != null) {
             txt(c, s.error, 1000f, 300f, 30f, sub(), Fonts.REGULAR, Paint.Align.CENTER, 1300f);
             return;
         }
-        if (favorites) { drawFavorites(c); return; }
         drawTuner(c);
         drawInfo(c);
     }
@@ -360,42 +312,5 @@ final class RadioView extends View {
         draw(c, fav ? "ra_ic_favorite_on" : "ra_ic_favorite_off", x + 24f, 318f, 60f, 60f);
         txt(c, fav ? "Remove Favorite" : "Add to Favorites", x + 100f, 360f, 30f, text(), Fonts.SEMIBOLD, Paint.Align.LEFT, 320f);
         if (s.live && u > 0) txt(c, favs.size() + " of " + Favorites.MAX + " favorites used", x + 24f, 440f, 24f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 420f);
-    }
-
-    private Map<Integer, Bitmap> sxmArt = new HashMap<Integer, Bitmap>();
-    private int sxmPlaying;
-
-    /** SiriusXM channel art for the favourites list, and the channel playing (0: SiriusXM isn't the source). */
-    void setSxm(Map<Integer, Bitmap> art, int playing) { sxmArt = art; sxmPlaying = playing; invalidate(); }
-
-    private void drawFavorites(Canvas c) {
-        favScroll = clampScroll(favScroll);
-        c.save();
-        c.clipRect(X(512f), -X(oy), getWidth(), getHeight());   // the list may scroll up into the lift
-        int kindNow = isAm() ? Radio.KIND_AM : Radio.KIND_FM, uNow = units(s.frequency);
-        for (int i = 0; i < favs.size(); i++) {
-            final Radio.Preset p = favs.get(i);
-            float t = LIST_TOP + i * ROW - favScroll;
-            if (t + ROW < -oy || t > (oy > 0f ? getHeight() / k - oy : DH)) continue;   // lifted: rows fill the room above and below too
-            boolean cur = p.isSxm() ? sxmPlaying == p.value : sxmPlaying == 0 && p.kind == kindNow && p.value == uNow;
-            Hit h = hit(540f, t, 1352f, 88f, new Runnable() { @Override public void run() { actions.preset(p); } });
-            fill.setColor(cur ? Palette.ACCENT_DIM : pressed(h) ? Palette.PRESS : 0x00000000);
-            c.drawRoundRect(h.box, X(12f), X(12f), fill);
-            RectF box = new RectF(X(556f), X(t + 8f), X(628f), X(t + 80f));
-            Bitmap b = p.isSxm() ? sxmArt.get(p.value) : art == null ? null : art.get(p.kind, p.value);
-            if (b != null) StationArt.image(c, box, b, bmp, p.isSxm() ? 0xFF15212C : 0xFFFFFFFF);
-            else StationArt.tile(c, box, p.isSxm() ? String.valueOf(p.value) : p.name.isEmpty() ? Radio.label(p).split(" ")[0] : p.name,
-                    p.isSxm() ? "SXM" : null, getContext(), k);
-            txt(c, Radio.label(p), 656f, t + 40f, 32f, text(), Fonts.NUMERIC, Paint.Align.LEFT, 500f);
-            txt(c, p.name.isEmpty() ? (p.isSxm() ? "SiriusXM" : p.isAm() ? "AM Radio" : "FM Radio") : p.name, 656f, t + 74f, 26f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 1080f);
-            Hit x = hit(1792f, t, 100f, 88f, new Runnable() { @Override public void run() { actions.removeFavorite(p); } });
-            if (pressed(x)) { fill.setColor(Palette.PRESS); c.drawRoundRect(x.box, X(44f), X(44f), fill); }
-            draw(c, "ra_ic_favorite_on", 1812f, t + 14f, 60f, 60f);
-        }
-        c.restore();
-        if (favs.isEmpty()) {
-            txt(c, "No favorites saved yet.", 1216f, 250f, 36f, sub(), Fonts.REGULAR, Paint.Align.CENTER, 1300f);
-            txt(c, "Tap Add to Favorites while a station plays.", 1216f, 300f, 28f, sub(), Fonts.REGULAR, Paint.Align.CENTER, 1300f);
-        }
     }
 }

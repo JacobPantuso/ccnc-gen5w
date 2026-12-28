@@ -11,12 +11,13 @@ import dev.ccnc.common.CarMedia;
 import dev.ccnc.common.Palette;
 
 /** ccNC-style AM/FM radio on the unit's own tuner service, and SiriusXM on the unit's SiriusXM service. */
-public final class MainActivity extends Activity implements Radio.Listener, RadioView.Actions, SxmView.Actions, Sxm.Listener {
+public final class MainActivity extends Activity implements Radio.Listener, RadioView.Actions, SxmView.Actions, SideColumn.Actions, Sxm.Listener {
 
     private Radio.Backend backend;
     private Sxm.Backend sxm;
     private RadioView view;
     private SxmView sxmView;
+    private SideColumn side;
     private Favorites favorites;
     private StationArt art;
     private Sxm.State sxmState;
@@ -43,13 +44,14 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
         bar.setLayoutParams(new LinearLayout.LayoutParams(-1, Palette.px(this, 56)));
         content.addView(bar);
         FrameLayout pages = new FrameLayout(this);
-        view = new RadioView(this, this);
-        sxmView = new SxmView(this, this);
+        side = new SideColumn(this, this);
+        view = new RadioView(this, this, side);
+        sxmView = new SxmView(this, this, side);
         pages.addView(view, new FrameLayout.LayoutParams(-1, -1));
         pages.addView(sxmView, new FrameLayout.LayoutParams(-1, -1));
         content.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1f));
         setContentView(root);
-        view.setSiriusXm(hasSxm);
+        side.setSiriusXm(hasSxm);
         if (getIntent() != null && "sxm".equals(getIntent().getStringExtra("tab"))) sxmShown = true; // emulator screenshots
         hardKey(getIntent());
         showPage();
@@ -80,7 +82,6 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
         else if (k.endsWith(".SXM_SHORTCUT")) sxmShown = true;
         else return false;
         android.util.Log.i(HkmcBackend.TAG, "band key " + k.substring(k.lastIndexOf('.') + 1));
-        view.showFavorites(false);
         return true;
     }
 
@@ -158,7 +159,8 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
             }
             runOnUiThread(new Runnable() { @Override public void run() {
                 hasSxm = has;
-                view.setSiriusXm(has);
+                side.setSiriusXm(has);
+                view.invalidate();
                 if (sxmPlaying && !sxmShown) { sxmShown = true; showPage(); startSxm(); }  // SiriusXM is playing: show it
                 if (!has && sxmShown) { sxmShown = false; showPage(); }
             } });
@@ -180,8 +182,14 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
     private void showPage() {
         view.setVisibility(sxmShown ? View.GONE : View.VISIBLE);
         sxmView.setVisibility(sxmShown ? View.VISIBLE : View.GONE);
-        view.setSxm(sxmState == null ? new java.util.HashMap<Integer, android.graphics.Bitmap>() : sxmState.art,
-                sxmShown && sxmState != null ? sxmState.current : 0);
+        playing();
+    }
+
+    /** Tells the left column what plays, for the highlighted favourite. */
+    private void playing() {
+        if (sxmState != null) side.setSxmArt(sxmState.art);
+        if (sxmShown) side.setPlaying(Radio.KIND_SXM, sxmState == null ? 0 : sxmState.current);
+        else if (last != null) side.setPlaying(Radio.isAm(last.band) ? Radio.KIND_AM : Radio.KIND_FM, Radio.units(last.band, last.frequency));
     }
 
     private void startSxm() {
@@ -214,7 +222,7 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
 
     private void refreshFavorites() {
         final java.util.List<Radio.Preset> l = favorites.all();
-        runOnUiThread(new Runnable() { @Override public void run() { view.setFavorites(l, art); sxmView.invalidate(); } });
+        runOnUiThread(new Runnable() { @Override public void run() { side.setFavorites(l, art); view.setFavorites(l, art); sxmView.invalidate(); } });
     }
 
     private void toast(final String t) {
@@ -247,7 +255,7 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
         car.execute(new Runnable() { @Override public void run() { favorites.remove(p.kind, p.value); refreshFavorites(); } });
     }
 
-    @Override public void siriusXm() {
+    private void siriusXm() {
         if (!hasSxm) { toast("SiriusXM isn't available on this car."); return; }
         sxmShown = true;
         sxmView.reset();
@@ -264,8 +272,8 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
 
     @Override public void onRadio(final Radio.State s) {
         // Band and preset changes run on the car thread now; the view is only touched on the main thread.
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { last = s; view.setState(s); nameFavorite(s); }
-        else runOnUiThread(new Runnable() { @Override public void run() { last = s; view.setState(s); nameFavorite(s); } });
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { last = s; playing(); view.setState(s); nameFavorite(s); }
+        else runOnUiThread(new Runnable() { @Override public void run() { last = s; playing(); view.setState(s); nameFavorite(s); } });
     }
 
     /** A favourite saved before its RDS name arrived gets the name now. */
@@ -281,16 +289,6 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
 
     @Override public void seek(boolean up) { backend.seek(up); }
 
-    @Override public void band(final int band) {
-        car.execute(new Runnable() { @Override public void run() { sourceFor(band); backend.band(band); } });
-    }
-
-    @Override public void radioSource() {
-        final Radio.State s = last;
-        if (s == null) return;
-        car.execute(new Runnable() { @Override public void run() { sourceFor(s.band); } });
-    }
-
     @Override public void tune(int raw) { backend.tune(raw); }
 
     @Override public void preset(final Radio.Preset p) {
@@ -301,6 +299,7 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
             tuneSxm(p.value);
             return;
         }
+        leaveSxm();
         car.execute(new Runnable() { @Override public void run() {
             sourceFor(p.isAm() ? Radio.AM1 : Radio.FM1);
             backend.selectPreset(p);
@@ -311,23 +310,32 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
 
     @Override public void onSxm(Sxm.State s) {
         sxmState = s;
+        playing();
         sxmView.setState(s);
-        view.setSxm(s.art, sxmShown ? s.current : 0);
         if (s.current > 0 && !s.name.isEmpty() && favorites.contains(Radio.KIND_SXM, s.current)) {
             final int ch = s.current; final String n = s.name;
             car.execute(new Runnable() { @Override public void run() { favorites.rename(Radio.KIND_SXM, ch, n); } });
         }
     }
 
-    @Override public void radioTab(int tab) {
+    /** Back from the SiriusXM screen to the tuner. */
+    private void leaveSxm() {
+        if (!sxmShown) return;
         sxmShown = false;
         stopSxm();
         showPage();
-        view.showFavorites(tab == 2);
-        if (tab == 2) return;   // Favorites: SiriusXM keeps playing until a station is picked
-        final int band = tab == 1 ? Radio.AM1 : Radio.FM1;
+    }
+
+    @Override public void source(int source) {
+        if (source == SideColumn.SXM) {
+            if (sxmShown) sxmView.reset(); else siriusXm();
+            return;
+        }
+        leaveSxm();
+        final boolean am = source == SideColumn.AM;
+        final int band = am ? Radio.AM1 : Radio.FM1;
         final Radio.State s = last;
-        final boolean same = s != null && Radio.isAm(s.band) == (tab == 1);
+        final boolean same = s != null && Radio.isAm(s.band) == am;
         car.execute(new Runnable() { @Override public void run() { sourceFor(band); if (!same) backend.band(band); } });
     }
 

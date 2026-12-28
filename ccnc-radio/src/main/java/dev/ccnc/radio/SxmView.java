@@ -23,15 +23,13 @@ import dev.ccnc.common.Palette;
 import dev.ccnc.common.Screen;
 
 /**
- * ccNC SiriusXM screen, on RadioView's 1920 x 620 grid: the same 512 tab menu (SiriusXM selected), then Now Playing
+ * ccNC SiriusXM screen, on RadioView's 1920 x 620 grid: the same left column ({@link SideColumn}), then Now Playing
  * (channel art, channel number and name, category, artist and song, previous / next channel, favourite, channel
  * keypad) or Channels (categories on the left, their channels on the right; tap to tune).
  */
 final class SxmView extends View {
 
     interface Actions {
-        /** Left menu: 0 FM, 1 AM, 2 Favorites. */
-        void radioTab(int tab);
         void tuneSxm(int channel);
         /** The star: keep the channel playing as a favourite, or remove it. */
         void favoriteSxm();
@@ -44,6 +42,7 @@ final class SxmView extends View {
     private static int card() { return Palette.LIGHT ? Palette.alpha(Palette.TEXT, 0x10) : Palette.CARD; }
 
     private final Actions actions;
+    private final SideColumn side;
     private Sxm.State s = new Sxm.State();
     private int page;               // 0 Now Playing, 1 Channels
     private boolean keypad;
@@ -85,6 +84,9 @@ final class SxmView extends View {
         return Math.max(0f, ((height - DOCK_PX) / k - BOTTOM) / 2f);
     }
 
+    /** Where a list in the left column ends, in the page's design px: a little above the bottom bars, never under them. */
+    static float barsTop(int height, float k, float oy) { return (height - DOCK_PX) / k - oy - 8f; }
+
     /**
      * Pixel size for a design text size: the text floor (Screen.textK); the big display numbers (56 and up) stay on k,
      * as they are already large.
@@ -107,9 +109,10 @@ final class SxmView extends View {
     private boolean dragged;
     private float y0, scroll0;
 
-    SxmView(Context c, Actions a) {
+    SxmView(Context c, Actions a, SideColumn left) {
         super(c);
         actions = a;
+        side = left;
         setClickable(true);
     }
 
@@ -164,6 +167,7 @@ final class SxmView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         float ex = e.getX(), ey = e.getY() - X(oy);   // in the page's own (lifted) coordinates
+        if (side.touch(e, ex, ey)) { invalidate(); return true; }
         float x = ex / k, y = ey / k;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -217,21 +221,7 @@ final class SxmView extends View {
     }
 
     private void page(Canvas c) {
-
-        // Left tab menu, as in RadioView, with SiriusXM selected.
-        String[] tabs = {"FM", "AM", "Favorites", "SiriusXM"};
-        for (int i = 0; i < 4; i++) {
-            final int idx = i;
-            boolean on = i == 3;
-            float t = 40f + i * 110f;
-            Hit h = hit(24f, t, 464f, 96f, new Runnable() { @Override public void run() {
-                if (idx == 3) { reset(); return; }
-                actions.radioTab(idx);
-            } });
-            fill.setColor(on ? Palette.ACCENT_DIM : pressed(h) ? Palette.PRESS : 0x00000000);
-            c.drawRoundRect(h.box, X(16f), X(16f), fill);
-            txt(c, tabs[i], 60f, t + 62f, 36f, on ? text() : sub(), on ? Fonts.SEMIBOLD : Fonts.REGULAR, Paint.Align.LEFT, 400f);
-        }
+        side.draw(c, k, tk, barsTop(getHeight(), k, oy), SideColumn.SXM, Art.ink(img("ra_ic_favorite_on")));
 
         if (s.error != null) {
             txt(c, s.error, 1216f, 300f, 32f, sub(), Fonts.REGULAR, Paint.Align.CENTER, 1300f);
