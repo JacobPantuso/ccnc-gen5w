@@ -55,7 +55,7 @@ final class AppRepo {
         /** ccNC's icon {@code name} (null: none). */
         void icon(Context c, String name) {
             artName = name;
-            art = dev.ccnc.common.Art.icon(c, name);
+            art = ModIcons.icon(c, name);
         }
 
         /** Shows the Experimental chip. */
