@@ -50,6 +50,10 @@ public final class Extensions {
     public static final String ACTION = "dev.ccnc.action.EXTENSION";
     /** The version of the contract this ccNC speaks, sent with every call as "api". */
     public static final int API = 1;
+    /** Optional surface protocol, independent of the existing v1 calls. */
+    public static final int SURFACE_API = 2;
+    public static final String SURFACE_ATTACH = "ccnc.surface.attach", SURFACE_DETACH = "ccnc.surface.detach";
+    public static final String SURFACE_TOKEN = "dev.ccnc.surface";
     public static final int MAX_SPAN = 4;
     public static final String LIST = "ccnc.list", WIDGET = "ccnc.widget", TAP = "ccnc.tap", RUN = "ccnc.run", CHECK = "ccnc.check";
     public static final String T_WIDGET = "widget", T_ACTION = "action", T_CONDITION = "condition", T_TRIGGER = "trigger";
@@ -84,6 +88,7 @@ public final class Extensions {
         public String not = "";
         /** Widgets: where it can go. */
         public boolean home = true, quick = true;
+        public boolean live;
         public int minSpan = 1, preferredSpan = 1;
         /** Actions: the value ({@link #SWITCH}...). */
         public int kind = NONE, min, max, step = 1, start;
@@ -97,7 +102,7 @@ public final class Extensions {
             JSONArray v = new JSONArray(), n = new JSONArray();
             for (int i = 0; i < values.length; i++) { v.put(values[i]); n.put(names[i]); }
             return new JSONObject().put("type", type).put("id", id).put("label", label).put("not", not).put("home", home).put("quick", quick)
-                    .put("min_span", minSpan).put("preferred_span", preferredSpan)
+                    .put("live", live).put("min_span", minSpan).put("preferred_span", preferredSpan)
                     .put("kind", kind).put("min", min).put("max", max).put("step", step).put("start", start).put("unit", unit)
                     .put("values", v).put("names", n);
         }
@@ -106,7 +111,7 @@ public final class Extensions {
             Item x = new Item();
             x.type = o.optString("type"); x.id = o.optString("id"); x.label = o.optString("label"); x.not = o.optString("not");
             x.home = o.optBoolean("home", true); x.quick = o.optBoolean("quick", true);
-            x.minSpan = o.optInt("min_span", 1); x.preferredSpan = o.optInt("preferred_span", 1);
+            x.live = o.optBoolean("live"); x.minSpan = o.optInt("min_span", 1); x.preferredSpan = o.optInt("preferred_span", 1);
             x.kind = o.optInt("kind", NONE); x.min = o.optInt("min"); x.max = o.optInt("max"); x.step = o.optInt("step", 1);
             x.start = o.optInt("start"); x.unit = o.optString("unit");
             JSONArray v = o.optJSONArray("values"), n = o.optJSONArray("names");
@@ -122,7 +127,7 @@ public final class Extensions {
             x.type = clean(b.getString("type"), 20); x.id = clean(b.getString("id"), 60); x.label = clean(b.getString("label"), 34);
             x.not = clean(b.getString("not"), 34);
             x.home = b.getBoolean("home", true); x.quick = b.getBoolean("quick", true);
-            x.minSpan = b.getInt("min_span", 1); x.preferredSpan = b.getInt("preferred_span", 1);
+            x.live = b.getBoolean("live"); x.minSpan = b.getInt("min_span", 1); x.preferredSpan = b.getInt("preferred_span", 1);
             x.kind = b.getInt("kind", NONE);
             x.min = b.getInt("min"); x.max = b.getInt("max"); x.step = b.getInt("step", 1); x.start = b.getInt("start");
             x.unit = clean(b.getString("unit"), 8);
@@ -141,6 +146,7 @@ public final class Extensions {
             if (type.equals(T_WIDGET)) {
                 minSpan = Math.max(1, Math.min(MAX_SPAN, minSpan));
                 preferredSpan = Math.max(minSpan, Math.min(MAX_SPAN, preferredSpan));
+                if (live) quick = false; // no surface host in Quick Control
                 return true;
             }
             if (!type.equals(T_ACTION)) return type.equals(T_TRIGGER);
@@ -288,7 +294,7 @@ public final class Extensions {
                 p = app.getContentResolver().acquireUnstableContentProviderClient(authority);
                 if (p == null) return null;
                 Bundle in = extras == null ? new Bundle() : new Bundle(extras);
-                in.putInt("api", API);
+                in.putInt("api", SURFACE_ATTACH.equals(method) || SURFACE_DETACH.equals(method) ? SURFACE_API : API);
                 Bundle b = p.call(method, arg, in);
                 if (b != null) { b.setClassLoader(Bundle.class.getClassLoader()); b.isEmpty(); }   // read here, where a bad one is caught
                 return b;

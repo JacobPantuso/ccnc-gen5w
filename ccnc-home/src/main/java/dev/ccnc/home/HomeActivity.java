@@ -65,6 +65,11 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private dev.ccnc.common.Popup widgetPopup;   // Add Widget's list, closed with edit mode and Home
     private CardChooser cardChooser;   // closed when Home is left: its widgets are read while it's open
     private boolean resumed;
+    private final Map<String, LiveWidgetHost> liveHosts = new HashMap<String, LiveWidgetHost>();
+    private final Runnable liveCheck = new Runnable() {
+        @Override public void run() { syncLiveWidgets(); }
+    };
+
     // Edit/drag state.
     private boolean editing, dragging;
     private String dragKey;
@@ -295,6 +300,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             @Override public void onPagePosition(float p) {
                 indicator.setPosition(p); updateTray(); topBar.setClockAlpha(landing ? p : 1f);
                 if (dragging) onPagerMovedInDrag();
+                syncLiveWidgets();
             }
         });
         pager.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
@@ -310,6 +316,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         });
 
         setContentView(root);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override public void onGlobalLayout() { syncLiveWidgets(); }
+        });
         intro = new Intro(this, root, bold, regular);
 
         IntentFilter pf = new IntentFilter();
@@ -382,6 +391,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         // resumed first: StartupHold.run runs the work at once when nothing is held, and with resumed still false
         // the welcome card's now-playing reader never started again after Home was left (it showed only the phone).
         resumed = true;
+        handler.post(liveCheck);
         if (nowPlaying == null) nowPlaying = new NowPlaying(this, new NowPlaying.Listener() {
             @Override public void onNowPlaying(NowPlaying n) { applyNowPlaying(n); }
         });
@@ -429,6 +439,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         handler.removeCallbacks(dayNightTick);
         if (nowPlaying != null) nowPlaying.stop();
         resumed = false;
+        clearLiveWidgets();
         if (cardChooser != null) { cardChooser.dismiss(); cardChooser = null; }
         showExt();
         intro.pause();
@@ -436,6 +447,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     @Override protected void onDestroy() {
+        clearLiveWidgets();
+        handler.removeCallbacks(liveCheck);
         if (valet != null) valet.stop();
         closeWidgetPopup();
         try { unregisterReceiver(popupActive); } catch (Throwable ignored) { }
@@ -652,7 +665,85 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private final Runnable redrawExt = new Runnable() { @Override public void run() {
         welcome.invalidate();
         if (welcome.onData != null) welcome.onData.run();
+        syncLiveWidgets();
     } };
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) clearLiveWidgets(); else handler.post(liveCheck);
+    }
+
+    private void clearLiveWidgets() {
+        for (LiveWidgetHost host : liveHosts.values()) {
+            host.close();
+            if (root != null) root.removeView(host);
+        }
+        liveHosts.clear();
+    }
+
+    /** Only settled, visible Home pages own surfaces. The fallback card stays drawn underneath. */
+    private void syncLiveWidgets() {
+        if (root == null || pager == null || !resumed || !hasWindowFocus() || editing || dragging
+                || valetView != null || intro != null && intro.showing()
+                || cardChooser != null && cardChooser.isShowing() || !pagerSettled()) {
+            clearLiveWidgets();
+            return;
+        }
+        Map<String, android.graphics.Rect> desired = new java.util.LinkedHashMap<String, android.graphics.Rect>();
+        int page = pager.page();
+        if (landing && page == 0) {
+            if (!welcome.wide.isEmpty()) liveBounds(desired, welcome.wide, welcome, welcome.widgetBounds(0));
+            else for (int i = 0; i < 2; i++) liveBounds(desired, welcome.slots[i], welcome, welcome.widgetBounds(i));
+        } else if (layout != null) {
+            int cardPage = page - (landing ? 1 : 0);
+            for (int i = 0; i < entries.size() && i < layout.pages.length; i++) {
+                AppRepo.Entry e = entries.get(i);
+                CardView card = cardByKey.get(e.key());
+                if (layout.pages[i] == cardPage && card != null && e.widget != null)
+                    liveBounds(desired, e.widget, card, new android.graphics.RectF(0, 0, card.getWidth(), card.getHeight()));
+            }
+        }
+        java.util.Iterator<Map.Entry<String, LiveWidgetHost>> it = liveHosts.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, LiveWidgetHost> entry = it.next();
+            if (!desired.containsKey(entry.getKey())) {
+                entry.getValue().close();
+                root.removeView(entry.getValue());
+                it.remove();
+            }
+        }
+        for (Map.Entry<String, android.graphics.Rect> entry : desired.entrySet()) {
+            android.graphics.Rect r = entry.getValue();
+            LiveWidgetHost host = liveHosts.get(entry.getKey());
+            if (host == null) {
+                host = new LiveWidgetHost(this, entry.getKey());
+                liveHosts.put(entry.getKey(), host);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(r.width(), r.height());
+                lp.leftMargin = r.left; lp.topMargin = r.top;
+                root.addView(host, root.indexOfChild(pager) + 1, lp);
+            } else {
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) host.getLayoutParams();
+                if (lp.width != r.width() || lp.height != r.height() || lp.leftMargin != r.left || lp.topMargin != r.top) {
+                    lp.width = r.width(); lp.height = r.height();
+                    lp.leftMargin = r.left; lp.topMargin = r.top;
+                    host.setLayoutParams(lp);
+                }
+            }
+        }
+    }
+
+    private void liveBounds(Map<String, android.graphics.Rect> desired, String key, View anchor, android.graphics.RectF box) {
+        if (desired.containsKey(key) || box.width() <= 0 || box.height() <= 0 || !anchor.isShown()) return;
+        dev.ccnc.common.Extensions.Item item = ExtWidgets.item(this, key);
+        if (item == null || !item.live || !item.home || !dev.ccnc.common.Extensions.installed(this, key)) return;
+        int[] a = new int[2], r = new int[2];
+        anchor.getLocationOnScreen(a);
+        root.getLocationOnScreen(r);
+        box.offset(a[0] - r[0], a[1] - r[1]);
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        box.round(bounds);
+        desired.put(key, bounds);
+    }
 
     /** Asks other apps for their widgets ({@code all}: also those asked before); Home follows when the list changed. */
     private void refreshExt(boolean all) {
@@ -668,7 +759,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private String extKeys() {
         StringBuilder b = new StringBuilder();
         for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(this, dev.ccnc.common.Extensions.T_WIDGET))
-            if (x.home) b.append(x.key()).append('=').append(x.label)
+            if (x.home) b.append(x.key()).append('=').append(x.label).append(':').append(x.live)
                     .append(':').append(x.minSpan).append(':').append(x.preferredSpan).append('\n');
         return b.toString();
     }
@@ -796,9 +887,11 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                         edit.apply();
                         refreshSlots();
                         welcome.invalidate();
+                        syncLiveWidgets();
                     }
                 });
         cardChooser.show();
+        clearLiveWidgets();
     }
 
     private void onWeatherTapped() {
@@ -867,6 +960,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         int keepPage = pager.page();
         builtW = w;
         builtH = h;
+        clearLiveWidgets();
         strip.removeAllViews();
         cardByKey.clear();
 
@@ -1334,6 +1428,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void enterEditMode() {
         if (editing) return;
         editing = true;
+        clearLiveWidgets();
         // Swipe between pages while editing; cards are picked up with press and hold. No page numbers.
         if (tray != null) tray.setVisibility(View.GONE);
         // Drop the grid and give edit controls a dedicated toolbar row.
@@ -1350,6 +1445,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     private void exitEditMode() {
         editing = false;
+        handler.post(liveCheck);
         closeWidgetPopup();
         cancelPick();
         cancelDrag();
@@ -1948,10 +2044,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 root.removeView(valetView);
                 valetView = null;
                 if (resumed) intro.resume();   // a Restart / What's New held back while valet was on
+                handler.post(liveCheck);
             }
             return;
         }
         if (editing) exitEditMode();
+        clearLiveWidgets();
         intro.hide();   // Restart Now must not be reachable in valet mode
         if (valetView == null) {
             // A finger already down on Home would finish its tap there: end that touch first.

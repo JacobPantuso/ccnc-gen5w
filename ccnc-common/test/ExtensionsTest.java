@@ -40,10 +40,14 @@ public class ExtensionsTest {
         Extensions.Item ordinary = action(0); ordinary.type = Extensions.T_WIDGET;
         is("v1 widget keeps its defaults", ordinary.good() + " " + ordinary.minSpan + " " + ordinary.preferredSpan + " " + ordinary.quick,
                 "true 1 1 true");
-        ordinary.minSpan = 999; ordinary.preferredSpan = -1;
-        is("span bounds", ordinary.good() + " " + ordinary.minSpan + " " + ordinary.preferredSpan, "true 4 4");
-        ordinary.minSpan = -2; ordinary.preferredSpan = 999;
-        is("preferred bounds", ordinary.good() + " " + ordinary.minSpan + " " + ordinary.preferredSpan, "true 1 4");
+        Extensions.Item live = action(0); live.type = Extensions.T_WIDGET; live.live = true;
+        live.minSpan = 2; live.preferredSpan = 3;
+        is("live widget only on Home", live.good() + " " + live.minSpan + " " + live.preferredSpan + " " + live.quick,
+                "true 2 3 false");
+        live.minSpan = 999; live.preferredSpan = -1;
+        is("span bounds", live.good() + " " + live.minSpan + " " + live.preferredSpan, "true 4 4");
+        live.minSpan = -2; live.preferredSpan = 999;
+        is("preferred bounds", live.good() + " " + live.minSpan + " " + live.preferredSpan, "true 1 4");
 
         final AtomicInteger late = new AtomicInteger();
         final CountDownLatch free = new CountDownLatch(1);
