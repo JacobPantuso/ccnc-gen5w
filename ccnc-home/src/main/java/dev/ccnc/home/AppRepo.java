@@ -141,7 +141,7 @@ final class AppRepo {
             // ccNC's themed icon where it has one (a curated card, a mod icon or the kind's icon). Otherwise the app's own
             // icon from its APK, as the app ships it; ccNC's generic icon only for an app that has no icon of its own.
             boolean own = art == null && kind == Icons.Kind.APP && icon != null && (card != null || ri.getIconResource() != 0);
-            e.art = own ? null : dev.ccnc.common.Art.icon(ctx, art != null ? art : kind == Icons.Kind.PROJECTION ? null : "themelayout");
+            e.art = own ? null : ModIcons.icon(ctx, art != null ? art : kind == Icons.Kind.PROJECTION ? null : "themelayout");
             if (kind == Icons.Kind.SETTINGS && Build.TIME > 0 && pkg.equals("com.android.settings")) {
                 e.subtitle = "Updated " + new SimpleDateFormat("MM-dd-yyyy", Locale.US).format(new Date(Build.TIME));
             }
@@ -215,7 +215,7 @@ final class AppRepo {
             // follows the theme (Curated.MOD_ICONS); null if missing keeps their own.
             String mod = Curated.MOD_ICONS.get(key);
             // no icon of its own: ccNC's generic one, not Android's default
-            e.art = mod != null ? dev.ccnc.common.Art.icon(ctx, mod)
+            e.art = mod != null ? ModIcons.icon(ctx, mod)
                     : ai.getIconResource() == 0 ? dev.ccnc.common.Art.icon(ctx, "themelayout") : null;
             out.add(e);
             have.add(cn.getPackageName());

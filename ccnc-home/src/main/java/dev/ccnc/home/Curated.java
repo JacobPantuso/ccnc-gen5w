@@ -111,12 +111,13 @@ final class Curated {
     }
 
     /**
-     * NEMESIS package apps with a ccNC icon (assets/ccnc/<brand>/icons, and in theme packs): drawn with it instead
+     * NEMESIS package apps with a ccNC icon (assets/ccnc/<brand>/icons, theme packs, or ModIcons): drawn with it instead
      * of the app's own icon. Component key -> icon name.
      */
     static final Map<String, String> MOD_ICONS = new HashMap<String, String>();
     static {
         MOD_ICONS.put("com.eqengine.app/.MainActivity", "eq");   // EQ Engine (github.com/alexkozler/Gen5W-EQ-Engine)
+        MOD_ICONS.put("com.nemesis.kilowatch/.MainActivity", "kilowatch");   // Kilowatch (github.com/zpoon/gen5w-kilowatch)
     }
 
     /** Shown in "Show hidden apps" but not on the pages until the owner unhides them. */
