@@ -192,7 +192,7 @@ final class EvData {
         return r;
     }
 
-    /** ODOMETER (0x1f) is in tenths of the car's unit; the stock EV app divides by 10 (a/f.aa). 0 and 0xffffff = not reported. */
+    /** ODOMETER (0x1f) is in tenths of a km, whatever unit the car shows. 0 and 0xffffff = not reported. */
     static int odo(int raw) { return raw > 0 && raw != 0xffffff ? raw / 10 : -1; }
 
     /** Unsigned reading, or -1 when the car hasn't reported it or it is out of range. */
@@ -343,8 +343,10 @@ final class EvData {
         if (ac >= 0) s.acKw = dev.ccnc.common.Charge.acPower(read(ac));
         s.odo = odo(read(ODOMETER));
         s.eco = read(ECO_LEVEL);
-        s.dteSlow = dist(read(0x20));
-        s.dteQuick = dist(read(0x21));
+        // Range at the AC / DC limit: always km, whatever unit the car shows (-1 stays -1).
+        float unit = s.km() ? 1f : 0.6213712f;
+        s.dteSlow = Math.round(dist(read(0x20)) * unit);
+        s.dteQuick = Math.round(dist(read(0x21)) * unit);
         energy(s);
         s.depart = schedule("getLastDepartTimeNClimateSet");
         s.offPeak = schedule("getLastEconomicChargeTime");

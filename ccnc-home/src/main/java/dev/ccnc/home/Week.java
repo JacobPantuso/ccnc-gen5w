@@ -18,7 +18,7 @@ final class Week {
     private Week() {}
 
     static final int DAYS = 7;
-    /** A jump bigger than this (tenths of the car's unit) isn't driving: a new head unit, or a bad reading. */
+    /** A jump bigger than this (tenths of a km) isn't driving: a new head unit, or a bad reading. */
     private static final int MAX_STEP = 20000;
 
     private static SharedPreferences p(Context c) { return c.getSharedPreferences("week", Context.MODE_PRIVATE); }
@@ -29,7 +29,7 @@ final class Week {
     static synchronized void started(Context c) { p(c).edit().putBoolean("pending", true).apply(); }
 
     /**
-     * A reading: odometer in tenths of the car's unit (-1 unknown), battery % (-1 unknown), and whether it's charging.
+     * A reading: odometer in tenths of a km, whatever unit the car shows (-1 unknown), battery % (-1 unknown), and whether it's charging.
      * Called from Home's refresh thread and the start receiver's.
      */
     static synchronized void record(Context c, int odo, int soc, boolean charging) {
@@ -69,7 +69,7 @@ final class Week {
         ed.apply();
     }
 
-    /** The last 7 days, oldest first: distance per day in tenths of the car's unit, then trips and battery % used in all. */
+    /** The last 7 days, oldest first: distance per day in tenths of a km, then trips and battery % used in all. */
     static final class Summary {
         final int[] dist = new int[DAYS];
         int trips, used, total;

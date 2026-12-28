@@ -376,7 +376,7 @@ final class WelcomePage extends View {
         title.setTextSize(22f * dp);
         c.drawText(dev.ccnc.common.Lang.t("Last 7 Days"), b.left + pad, b.top + pad + icon + 34f * dp, title);
         big.setTextSize(64f * dp);
-        String dv = s == null || !s.known ? "--" : s.total / 10 + (tripKm ? " km" : " mi");
+        String dv = s == null || !s.known ? "--" : (int) (s.total / 10f * (tripKm ? 1f : 0.6213712f)) + (tripKm ? " km" : " mi");
         fit(big, dv, avail);
         c.drawText(dv, b.left + pad, bigBaseline(b, pad, icon), big);
         sub.setTextSize(18f * dp);
