@@ -62,6 +62,8 @@ public final class Palette {
     public static String ICONS;
     /** Theme pack card backgrounds (Art.card), or null. */
     public static String CARDS;
+    /** The theme is a pack with a card colour of its own ("colors.card"): the Kia card style keeps it (CardStyle). */
+    public static boolean OWN_CARD;
     /** Bumped whenever {@link Themes#apply} changes the palette, so views know to rebuild their shaders. */
     public static int VERSION;
 

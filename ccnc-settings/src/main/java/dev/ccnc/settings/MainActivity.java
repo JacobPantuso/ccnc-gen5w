@@ -25,6 +25,7 @@ import java.util.List;
 
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Bg;
+import dev.ccnc.common.CardStyle;
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Palette;
 import dev.ccnc.settings.api.Category;
@@ -268,9 +269,11 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         int per = cols * 2;   // two rows of cards per page
         int pages = (entries.size() + per - 1) / per;
         FrameLayout grid = new FrameLayout(this);
+        // Kia's tiles nearly touch (CardStyle); the grid stays the same.
+        int cardW = CardStyle.kia() ? CELL_W - 6 : CARD_W, cardH = CardStyle.kia() ? CELL_H - 6 : CARD_H;
         for (int i = 0; i < entries.size(); i++) {
             int page = i / per, k = i % per;
-            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(CARD_W, CARD_H);
+            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(cardW, cardH);
             p.leftMargin = page * PAGE_W + (k % cols) * CELL_W;
             p.topMargin = (k / cols) * CELL_H;
             grid.addView(card(entries.get(i)), p);
@@ -292,7 +295,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
     /** SETUP.Gate card: set_bg_black + co_bg_list_grid n/p, name at (30,30) 232 wide, icon 80x80 bottom-right (15). */
     private View card(final Entry e) {
         FrameLayout c = new FrameLayout(this);
-        if (Palette.LIGHT) {
+        if (CardStyle.kia()) {
+            c.setBackground(kiaTile());
+        } else if (Palette.LIGHT) {
             // Light themes: the theme's light card (same 20 px corners as set_bg_black), a little darker pressed.
             c.setBackground(lightTile());
         } else {
@@ -309,12 +314,22 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(232, -2);
         tl.leftMargin = 30; tl.topMargin = 30;
         c.addView(t, tl);
-        Bitmap ic = e.icon == null ? null : ConnectedIcon.NAME.equals(e.icon) ? ConnectedIcon.bitmap() : Skin.bmp(this, e.icon);
-        if (ic == null) ic = Art.icon(this, "launcher".equals(e.special) || "storage".equals(e.special) ? "general"
-                : "nemesis".equals(e.special) ? "customization_frs" : null);
+        // The theme pack's icon first, as on Home; then Setup's own.
+        String icon = themeName(e.icon);
+        Bitmap ic = Art.themed(this, icon);
+        if (ic == null && e.icon != null) ic = ConnectedIcon.NAME.equals(e.icon) ? ConnectedIcon.bitmap() : Skin.bmp(this, e.icon);
+        if (ic == null) {
+            icon = "launcher".equals(e.special) || "storage".equals(e.special) ? "general"
+                    : "nemesis".equals(e.special) ? "customization_frs" : null;
+            ic = Art.icon(this, icon);
+        }
         if (ic != null) {
             ImageView iv = new ImageView(this);
-            iv.setImageBitmap(Art.ink(ic)); // light themes: white line icons in the text ink, coloured ones kept
+            Bitmap line = CardStyle.icon(this, icon);   // null in the Hyundai style, for the theme's own icon and for logos
+            if (line != null) {   // Kia's line icon, in the text colour
+                iv.setImageBitmap(line);
+                iv.setColorFilter(Palette.TEXT | 0xFF000000, android.graphics.PorterDuff.Mode.SRC_IN);
+            } else iv.setImageBitmap(Art.ink(ic)); // light themes: white line icons in the text ink, coloured ones kept
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
             FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(80, 80, Gravity.RIGHT | Gravity.BOTTOM);
             il.rightMargin = 15; il.bottomMargin = 15;
@@ -325,6 +340,25 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
             @Override public void onClick(View v) { openEntry(e, true); }
         });
         return c;
+    }
+
+    /** A theme pack's name (ccnc-themekit/icon-names.txt) for one of Setup's icons: "set_ic_menu_sound" is "set_sound". */
+    private static String themeName(String icon) {
+        if (icon == null) return null;
+        if (ConnectedIcon.NAME.equals(icon)) return "set_bluelink";   // the connected-car service, as on Home
+        if (!icon.startsWith("set_ic_menu_")) return icon;
+        String n = icon.substring("set_ic_menu_".length());
+        return "set_" + (n.equals("bt") ? "bluetooth" : n.equals("electric_vehicle") ? "ev" : n.equals("navigation") ? "navi" : n);
+    }
+
+    /** Setup tile in the Kia card style: flat and square, in the theme pack's card colour or Kia's dark one. */
+    private static Drawable kiaTile() {
+        int fill = Palette.OWN_CARD ? Palette.CARD : Palette.LIGHT ? Palette.CARD | 0xFF000000 : CardStyle.panel(Palette.CARD, false);
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, new android.graphics.drawable.LayerDrawable(new Drawable[]{
+                new android.graphics.drawable.ColorDrawable(fill), new android.graphics.drawable.ColorDrawable(Palette.PRESS)}));
+        s.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(fill));
+        return s;
     }
 
     /** Setup card in a light theme: the theme's card colour, darkened while pressed. */
