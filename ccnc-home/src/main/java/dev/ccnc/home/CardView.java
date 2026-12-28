@@ -120,6 +120,12 @@ final class CardView extends View {
         return dx * dx + dy * dy <= badgeR() * badgeR() * 2.25f;
     }
 
+    boolean inWidgetOptions(float x, float y) {
+        if (!editMode || entry.hiddenApp || entry.stackBack != null || !entry.widgetOptions) return false;
+        float dx = x - ungroupCx(), dy = y - badgeCy();
+        return dx * dx + dy * dy <= badgeR() * badgeR() * 2.25f;
+    }
+
     /** Drawn while a dragged card is held over this one: dropping it here groups the two. */
     private boolean stackTarget;
     void setStackTarget(boolean on) { if (on != stackTarget) { stackTarget = on; invalidate(); } }
@@ -318,6 +324,18 @@ final class CardView extends View {
             stroke.setStrokeWidth(0f);
             float m = br * 0.42f, th = 2.6f * dp;
             c.drawRect(bx - m, by - th / 2f, bx + m, by + th / 2f, stroke);
+            if (entry.widgetOptions && entry.stackBack == null) {
+                float x = ungroupCx(), a = br * 0.52f, k = a * 0.55f;
+                c.drawCircle(x, by, br, badge);
+                stroke.setStyle(Paint.Style.STROKE);
+                stroke.setStrokeWidth(1.6f * dp);
+                c.drawCircle(x, by, br - 0.8f * dp, stroke);
+                c.drawLine(x-a, by, x+a, by, stroke);
+                c.drawLine(x-a, by, x-a+k, by-k, stroke);
+                c.drawLine(x-a, by, x-a+k, by+k, stroke);
+                c.drawLine(x+a, by, x+a-k, by-k, stroke);
+                c.drawLine(x+a, by, x+a-k, by+k, stroke);
+            }
         }
         drawStackTarget(c);
     }

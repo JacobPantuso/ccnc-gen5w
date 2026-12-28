@@ -65,7 +65,6 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private dev.ccnc.common.Popup widgetPopup;   // Add Widget's list, closed with edit mode and Home
     private CardChooser cardChooser;   // closed when Home is left: its widgets are read while it's open
     private boolean resumed;
-
     // Edit/drag state.
     private boolean editing, dragging;
     private String dragKey;
@@ -77,6 +76,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private int cardSide, cardW, cardStep; // slot geometry: page side margin, card width, cardW + gap
     private int edgeDir;                // -1 / 1 while the finger rests in an edge zone, else 0
     private int aimIndex = -1;          // slot of the card the dragged one is held over the middle of, or -1
+    private CardLayout layout;
     private FrameLayout cardLayer;      // every card, on one wide layer spanning all the card pages
     private final Map<String, CardView> cardByKey = new HashMap<String, CardView>();
     private final int[] loc = new int[2];
@@ -465,6 +465,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (orderDirty) { repo.saveOrder(entries); orderDirty = false; } // mid-drag (package change): keep the order so far
         entries = demo ? AppRepo.demo(this, demoConnected()) : repo.load(false);
         repo.applyStacks(entries);
+        repo.configureWidgets(entries);
         hiddenEntries = new ArrayList<AppRepo.Entry>();
         hiddenWidgets = new ArrayList<AppRepo.Entry>();
         if (!demo) {
@@ -662,7 +663,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private String extKeys() {
         StringBuilder b = new StringBuilder();
         for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(this, dev.ccnc.common.Extensions.T_WIDGET))
-            if (x.home) b.append(x.key()).append('=').append(x.label).append('\n');
+            if (x.home) b.append(x.key()).append('=').append(x.label)
+                    .append(':').append(x.minSpan).append(':').append(x.preferredSpan).append('\n');
         return b.toString();
     }
 
@@ -766,7 +768,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         cards.add(new String[]{"trip", dev.ccnc.common.Lang.t("Trip")});
         if (demo || repo.isEv()) cards.add(new String[]{"week", dev.ccnc.common.Lang.t("Weekly Trips")});
         for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(this, dev.ccnc.common.Extensions.T_WIDGET))
-            if (x.home) cards.add(new String[]{x.key(), x.label});
+            if (x.home && x.minSpan == 1) cards.add(new String[]{x.key(), x.label});
         if (cardChooser != null) cardChooser.dismiss();
         cardChooser = new CardChooser(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"), welcome, slot,
                 cards.toArray(new String[0][]), repo.load(false), welcome.slots[slot], new CardChooser.Pick() {
@@ -800,7 +802,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             String pkg = e.component.getPackageName();
             if ((proj.carplay && Projection.CARPLAY_PKG.equals(pkg))
                     || (proj.androidAuto && Projection.ANDROID_AUTO_PKG.equals(pkg))) {
-                onOpen(e);
+                openApp(e);   // bypass the widget when opening the connected projection
                 return;
             }
         }
@@ -856,6 +858,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         cardSide = side;
         cardW = (w - 2 * side - (perPage - 1) * gap) / perPage;
         cardStep = cardW + gap;
+        packCards();
         int cardPages = cardPages();
         landing = welcomeEnabled();
         if (landing) {
@@ -873,7 +876,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             CardView card = new CardView(this, entries.get(idx), bold, regular, this);
             card.setTag(entries.get(idx).key());
             card.setEditMode(editing);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.MATCH_PARENT);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(layout.width(idx, cardW, cardStep), ViewGroup.LayoutParams.MATCH_PARENT);
             lp.leftMargin = slotLeft(idx);
             cardLayer.addView(card, lp);
             cardByKey.put(entries.get(idx).key(), card);
@@ -906,11 +909,15 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         });
     }
 
-    /** Left edge of list slot {@code idx} on the card layer. */
-    private int slotLeft(int idx) {
-        int per = Math.max(1, cardsPerPage);
-        return (idx / per) * builtW + cardSide + (idx % per) * cardStep;
+    /** The existing order is unchanged; spans are packed into the existing horizontal pages. */
+    private void packCards() {
+        int[] spans = new int[entries.size() + hiddenEntries.size()];
+        for (int i = 0; i < entries.size(); i++) spans[i] = entries.get(i).span;
+        for (int i = entries.size(); i < spans.length; i++) spans[i] = 1;
+        layout = new CardLayout(cardsPerPage, spans);
     }
+
+    private int slotLeft(int idx) { return layout.left(idx, builtW, cardSide, cardStep); }
 
     /**
      * Moves every card to the slot its place in {@link #entries} gives it, without rebuilding anything. A card
@@ -918,6 +925,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
      * carries on from where it is, so quick back-and-forth reorders never jump.
      */
     private void relayoutCards() {
+        packCards();
         for (int i = 0; i < entries.size(); i++) {
             CardView c = cardByKey.get(entries.get(i).key());
             if (c == null) continue;
@@ -932,6 +940,13 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             c.setTranslationX(c.getTranslationX() + delta);
             c.animate().translationX(0f).setDuration(200).setInterpolator(EASE).start();
         }
+        for (int i = 0; i < hiddenCards.size(); i++) {
+            CardView c = hiddenCards.get(i);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) c.getLayoutParams();
+            lp.leftMargin = slotLeft(entries.size() + i);
+            c.requestLayout();
+        }
+        applyHiddenCards();
         if (dragging && !dragNeedsAnchor) pinDragCard();
     }
 
@@ -944,19 +959,27 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private String widgetShown(AppRepo.Entry e) {
         if (!"dynamic".equals(e.widget)) return e.widget;
         java.util.Set<String> others = new java.util.HashSet<String>();
-        int idx = entries.indexOf(e), per = Math.max(1, cardsPerPage);
-        if (idx >= 0) {
-            int from = idx / per * per, to = Math.min(entries.size(), from + per);
-            for (int i = from; i < to; i++) {
+        int idx = entries.indexOf(e);
+        if (idx >= 0 && layout != null && idx < layout.pages.length) {
+            for (int i = 0; i < entries.size(); i++) {
                 String w = entries.get(i).widget;
-                if (w != null && i != idx) others.add(w);
+                if (w != null && i != idx && layout.pages[i] == layout.pages[idx]) others.add(w);
             }
         }
         return welcome.dynamic(others);
     }
 
     @Override public void onOpen(AppRepo.Entry e) {
-        if (e.widget != null) { onSlotTapped(-1, WelcomePage.opens(widgetShown(e))); return; }
+        // An expanded built-in card launches the owning app rather than going through the
+        // generic welcome-card shortcut (which could select this same projection card again).
+        if (e.widget != null && (!e.expanded || e.widget.startsWith("ext/"))) {
+            onSlotTapped(-1, WelcomePage.opens(widgetShown(e)));
+            return;
+        }
+        openApp(e);
+    }
+
+    private void openApp(AppRepo.Entry e) {
         if (e.broadcast != null) {
             sendBroadcast(new Intent(e.broadcast));
             return;
@@ -1081,6 +1104,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                     hideEntry(hit.entry);
                 } else if (hit.inUngroup(lx, ly)) {
                     unstack(hit.entry);
+                } else if (hit.inWidgetOptions(lx, ly)) {
+                    chooseCardOptions(hit.entry);
                 } else {
                     // Press and hold picks the card up; a swipe that starts on it turns the page.
                     pendingPick = hit.entry; pickX = pickNowX = ev.getRawX(); pickY = pickNowY = ev.getRawY();
@@ -1167,9 +1192,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     /** Pages of cards: the apps, plus the hidden ones while editing. */
     private int cardPages() {
-        int per = Math.max(1, cardsPerPage);
         int n = entries.size() + (editing ? hiddenEntries.size() : 0);
-        return Math.max(1, (n + per - 1) / per);
+        return n == 0 || layout == null || n > layout.pages.length ? 1 : layout.pages[n - 1] + 1;
     }
 
     /**
@@ -1183,7 +1207,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         ViewGroup.LayoutParams lp = cardLayer.getLayoutParams();
         if (lp.width != cardPages * builtW) { lp.width = cardPages * builtW; cardLayer.setLayoutParams(lp); }
         indicator.setCount(pages);
-        if (pager.page() > pages - 1) { final int last = pages - 1; pager.post(new Runnable() { @Override public void run() { pager.toPage(last, true); } }); }
+        if (!dragging && pager.page() > pages - 1) { final int last = pages - 1; pager.post(new Runnable() { @Override public void run() { pager.toPage(last, true); } }); }
         updateTray();
     }
 
@@ -1212,10 +1236,47 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 unhideEntry(list.get(i));
                 pager.post(new Runnable() { @Override public void run() {
                     int at = indexOfKey(key);
-                    if (at >= 0) pager.toPage(at / Math.max(1, cardsPerPage) + (landing ? 1 : 0), true);
+                    if (at >= 0 && layout != null) pager.toPage(layout.pages[at] + (landing ? 1 : 0), true);
                 } });
             }
         });
+        widgetPopup.show();
+    }
+
+    /** Top-right badge in edit mode: resize an existing widget or expand/collapse its owning app. */
+    private void chooseCardOptions(final AppRepo.Entry e) {
+        final List<String> actions = new ArrayList<String>();
+        final List<String> labels = new ArrayList<String>();
+        if (e.widget != null) {
+            int max = Math.min(cardsPerPage, dev.ccnc.common.Extensions.MAX_SPAN);
+            for (int i = Math.min(e.minSpan, max); i <= max; i++) {
+                actions.add("span:" + i);
+                labels.add(i == 1 ? "1 Card Wide" : i + " Cards Wide");
+            }
+            if (e.expanded) { actions.add("collapse"); labels.add("Collapse to App"); }
+        } else {
+            for (String key : repo.widgetsFor(e)) {
+                actions.add("expand:" + key);
+                labels.add("Expand: " + repo.widgetLabel(key));
+            }
+        }
+        if (labels.isEmpty()) return;
+        closeWidgetPopup();
+        int selected = e.widget == null ? -1 : actions.indexOf("span:" + Math.min(e.span, cardsPerPage));
+        widgetPopup = new dev.ccnc.common.Popup(this, e.label, null).options(labels.toArray(new String[0]), selected,
+                new dev.ccnc.common.Popup.Pick() {
+                    @Override public void onPick(int i) {
+                        String action = actions.get(i);
+                        if ("collapse".equals(action)) repo.collapse(e);
+                        else if (action.startsWith("span:")) repo.resize(e, Integer.parseInt(action.substring(5)));
+                        else repo.expand(e, action.substring(7));
+                        reload();
+                        pager.post(new Runnable() { @Override public void run() {
+                            int at = indexOfKey(e.key());
+                            if (at >= 0 && layout != null) pager.toPage(layout.pages[at] + (landing ? 1 : 0), false);
+                        } });
+                    }
+                });
         widgetPopup.show();
     }
 
@@ -1239,8 +1300,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void moveToPage(String key, int page) {
         int from = indexOfKey(key);
         if (from < 0) return;
-        int per = Math.max(1, cardsPerPage), n = entries.size();
-        int to = Math.max(0, Math.min(Math.min((page + 1) * per, n) - 1, n - 1));
+        int n = entries.size();
+        int end = layout.end(page, n);
+        int to = Math.max(0, Math.min(end - (from < end ? 1 : 0), n - 1));
         if (to != from) moveEntry(from, to);
     }
 
@@ -1368,8 +1430,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         // Edge: the finger near it, or a quarter of the card pushed past it. Held there, the page flips.
         float x = rawX - loc[0], w = pager.getWidth();
         float cl = x - grabDX;   // the card's left edge on screen (pinDragCard keeps the grab point under the finger)
-        float cr = cl + cardW;
-        int edge = x > w - px(72) || cr > w + cardW * 0.25f ? 1 : x < px(72) || cl < -cardW * 0.25f ? -1 : 0;
+        float cw = dragCard.getWidth(), cr = cl + cw;
+        int edge = x > w - px(72) || cr > w + cw * 0.25f ? 1 : x < px(72) || cl < -cw * 0.25f ? -1 : 0;
         setEdge(edge);
         if (pagerSettled()) retarget(); // mid-flip the slots are flying past: decided when the page lands
     }
@@ -1386,18 +1448,18 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         int page = pager.page() - (landing ? 1 : 0);
         if (cur < 0 || page < 0 || dragCard == null) return;
         int left = ((FrameLayout.LayoutParams) dragCard.getLayoutParams()).leftMargin;
-        float xr = left + dragCard.getTranslationX() + cardW / 2f - page * builtW - cardSide;
+        float xr = left + dragCard.getTranslationX() + dragCard.getWidth() / 2f - page * builtW - cardSide;
         int col = (int) Math.floor((xr + (cardStep - cardW) / 2f) / cardStep);
         col = Math.max(0, Math.min(per - 1, col));
-        int slot = page * per + col;
-        float f = (xr - col * cardStep) / Math.max(1, cardW); // 0..1 across the slot
-        if (slot >= n) {
-            // The empty space after the last card: go to the end.
+        int slot = layout.at(page, col, n);
+        if (slot >= n || layout.pages[slot] != page) {
             clearAim();
             clearPending();
-            if (cur != n - 1) moveEntry(cur, n - 1);
+            int to = Math.max(0, Math.min(slot - (cur < slot ? 1 : 0), n - 1));
+            if (cur != to) moveEntry(cur, to);
             return;
         }
+        float f = (xr - layout.starts[slot] * cardStep) / Math.max(1, layout.width(slot, cardW, cardStep));
         // A neighbour only gives way once the card is properly into its slot. Without this dead band a finger
         // resting on the boundary swaps the two back and forth.
         if (slot == cur || (slot == cur + 1 && f < 0.08f) || (slot == cur - 1 && f > 0.92f)) {
@@ -1405,7 +1467,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             clearPending();
             return;
         }
-        if (entries.get(cur).stackBack == null && entries.get(slot).stackBack == null) {
+        if (entries.get(cur).stackBack == null && entries.get(slot).stackBack == null
+                && entries.get(cur).widget == null && entries.get(slot).widget == null) {
             if (f >= 0.30f && f <= 0.70f) {
                 clearPending();
                 if (aimIndex != slot) {
@@ -1596,7 +1659,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         panel.addView(title);
 
         TextView body = new TextView(this);
-        body.setText("Hold and drag an app to move it.\nTap \u2212 to hide an app. Tap a hidden app to show it again.");
+        body.setText("Hold to move.\nTap \u2212 to hide, hidden cards to show.\nArrows expand or resize.");
         body.setTextSize(17f);
         body.setTypeface(regular);
         body.setTextColor(light ? 0xFF5B6873 : 0xFFB4BEC6);

@@ -82,6 +82,20 @@ ccNC reads a widget when it comes into view and after `widgetChanged`, at most o
 tries again after 5, 15 and 60 seconds. It isn't read while nobody
 can see it.
 
+### Larger widgets and expandable app cards
+
+Home keeps the driver's card order and each card's chosen width per profile. In edit mode, tap the arrows
+on a widget to choose its width (one to four card slots, depending on screen size); neighboring cards
+reflow to the next page when necessary. The arrows on a compatible app tile offer its built-in widgets
+or the Home widgets declared by that app. Collapse an expanded app to restore the original tile in place.
+Resizing ordinary cards changes their available space, not the content contract: dedicated richer layouts and
+size-dependent widget data are outside this change. A widget can also be added independently with Add Widget.
+
+The optional overload `widget(id, name, home, quickControl, minSpan, preferredSpan)` declares a minimum
+and preferred width for app pages (1–4). Existing widgets default to one slot. On narrow screens the
+available columns cap both values. The driver can choose a different supported width. The existing
+Quick Control renderer is unchanged.
+
 ## Actions
 
 | Method | The driver chooses | `onAction` gets |
@@ -121,7 +135,7 @@ always has `api` (int, now 1). Check the caller as `CcncExtension.fromCcnc` does
 
 | Method | `arg` | `extras` | Answer |
 |---|---|---|---|
-| `ccnc.list` | | | `items`: ArrayList of Bundles with `type` (`widget`, `action`, `condition`, `trigger`), `id`, `label`; widgets `home`, `quick` (boolean); conditions `not`; actions `kind` (0 switch, 1 choice, 2 level, 3 none), `values` (int[]), `names` (String[]), `min`, `max`, `step`, `start`, `unit` |
+| `ccnc.list` | | | `items`: ArrayList of Bundles with `type` (`widget`, `action`, `condition`, `trigger`), `id`, `label`; widgets `home`, `quick` (boolean), optional `min_span`, `preferred_span` (int, defaults 1); conditions `not`; actions `kind` (0 switch, 1 choice, 2 level, 3 none), `values` (int[]), `names` (String[]), `min`, `max`, `step`, `start`, `unit` |
 | `ccnc.widget` | id | | `value`, `line1`, `line2`, `icon` (Bitmap), `progress` (int), `on`, `tap` (boolean), `button_ids`, `buttons` (String[]), `button_on` (boolean[]) |
 | `ccnc.tap` | id | `button` or none | `ok` (boolean) |
 | `ccnc.run` | id | `value` (int) | `ok` (boolean), `why` (logged only) |

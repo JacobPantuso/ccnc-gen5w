@@ -37,6 +37,14 @@ public class ExtensionsTest {
         is("condition", c.good() + " " + c.not, "true Not Garage Is Open");
         c.type = "other"; is("unknown type", c.good(), false);
 
+        Extensions.Item ordinary = action(0); ordinary.type = Extensions.T_WIDGET;
+        is("v1 widget keeps its defaults", ordinary.good() + " " + ordinary.minSpan + " " + ordinary.preferredSpan + " " + ordinary.quick,
+                "true 1 1 true");
+        ordinary.minSpan = 999; ordinary.preferredSpan = -1;
+        is("span bounds", ordinary.good() + " " + ordinary.minSpan + " " + ordinary.preferredSpan, "true 4 4");
+        ordinary.minSpan = -2; ordinary.preferredSpan = 999;
+        is("preferred bounds", ordinary.good() + " " + ordinary.minSpan + " " + ordinary.preferredSpan, "true 1 4");
+
         final AtomicInteger late = new AtomicInteger();
         final CountDownLatch free = new CountDownLatch(1);
         Callable<String> stuck = new Callable<String>() { public String call() throws Exception { free.await(); return "x"; } };

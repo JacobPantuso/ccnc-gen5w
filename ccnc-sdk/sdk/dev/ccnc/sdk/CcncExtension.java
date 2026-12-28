@@ -87,8 +87,14 @@ public abstract class CcncExtension extends ContentProvider {
         public Catalog widget(String id, String name) { return widget(id, name, true, true); }
 
         public Catalog widget(String id, String name, boolean home, boolean quickControl) {
+            return widget(id, name, home, quickControl, 1, 1);
+        }
+
+        /** A regular widget with an optional preferred width on the app pages (1-4 slots). */
+        public Catalog widget(String id, String name, boolean home, boolean quickControl, int minSpan, int preferredSpan) {
             Bundle b = add("widget", id, name);
             b.putBoolean("home", home); b.putBoolean("quick", quickControl);
+            b.putInt("min_span", minSpan); b.putInt("preferred_span", preferredSpan);
             return this;
         }
 

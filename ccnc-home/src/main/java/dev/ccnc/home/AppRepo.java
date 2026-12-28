@@ -42,6 +42,8 @@ final class AppRepo {
         boolean hiddenApp;
         /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week", or another app's widget by its key); null for an app. */
         String widget;
+        boolean expanded, widgetOptions;
+        int span = 1, minSpan = 1;
 
         Entry(ComponentName component, String label, Icons.Kind kind, Drawable appIcon) {
             this.component = component;
@@ -418,7 +420,63 @@ final class AppRepo {
     }
 
     void reset() {
-        prefs().edit().remove("order").remove("hidden").remove("shown").remove("stacks").remove("owner_hidden").apply();
+        SharedPreferences.Editor edit = prefs().edit().remove("order").remove("hidden").remove("shown").remove("stacks").remove("owner_hidden");
+        for (String key : prefs().getAll().keySet())
+            if (key.startsWith("expanded:") || key.startsWith("span:")) edit.remove(key);
+        edit.apply();
+    }
+
+    /** Widgets for a launchable app, including the existing built-in cards and its own extensions. */
+    List<String> widgetsFor(Entry e) {
+        List<String> list = new ArrayList<String>();
+        if (e.stackBack != null || e.component == null || (e.widget != null && !e.expanded)) return list;
+        String pkg = e.component.getPackageName();
+        if ("dev.ccnc.weather".equals(pkg) || "com.hkmc.telematics.weather".equals(pkg)) list.add("weather");
+        if ("dev.ccnc.phone".equals(pkg) || "com.hkmc.bluetooth".equals(pkg)
+                || "dev.ccnc.media".equals(pkg) || "com.hkmc.av.app.mediagate".equals(pkg)
+                || e.kind == Icons.Kind.PROJECTION) list.add("phone");
+        if (EV_PKG.equals(pkg) || PHEV_PKG.equals(pkg) || STOCK_EV_PKG.equals(pkg) || STOCK_PHEV_PKG.equals(pkg)) {
+            list.add("ev"); list.add("trip"); list.add("week");
+        }
+        for (dev.ccnc.common.Extensions.Item item : dev.ccnc.common.Extensions.items(ctx, dev.ccnc.common.Extensions.T_WIDGET))
+            if (item.home && pkg.equals(item.pkg) && installed(pkg)) list.add(item.key());
+        return list;
+    }
+
+    String widgetLabel(String key) {
+        for (String[] card : CARDS) if (card[0].equals(key)) return dev.ccnc.common.Lang.t(card[1]);
+        dev.ccnc.common.Extensions.Item item = dev.ccnc.common.Extensions.find(ctx, dev.ccnc.common.Extensions.T_WIDGET, key);
+        return item == null ? key : item.label;
+    }
+
+    void configureWidgets(List<Entry> list) {
+        for (Entry e : list) {
+            List<String> choices = widgetsFor(e);
+            String expanded = prefs().getString("expanded:" + e.key(), "");
+            if (e.widget == null && choices.contains(expanded)) {
+                e.widget = expanded;
+                e.expanded = true;
+            }
+            e.widgetOptions = e.widget != null || !choices.isEmpty();
+            if (e.widget == null || e.stackBack != null) continue;
+            dev.ccnc.common.Extensions.Item item = dev.ccnc.common.Extensions.find(ctx, dev.ccnc.common.Extensions.T_WIDGET, e.widget);
+            e.minSpan = item == null ? 1 : item.minSpan;
+            int preferred = Math.max(e.expanded ? 2 : 1, item == null ? 1 : item.preferredSpan);
+            e.span = Math.max(e.minSpan, Math.min(dev.ccnc.common.Extensions.MAX_SPAN,
+                    prefs().getInt("span:" + e.key(), preferred)));
+        }
+    }
+
+    void expand(Entry e, String widget) {
+        prefs().edit().putString("expanded:" + e.key(), widget).remove("span:" + e.key()).apply();
+    }
+
+    void collapse(Entry e) {
+        prefs().edit().remove("expanded:" + e.key()).remove("span:" + e.key()).apply();
+    }
+
+    void resize(Entry e, int span) {
+        prefs().edit().putInt("span:" + e.key(), span).apply();
     }
 
     /** Stacks as {frontKey, backKey} pairs. A stack holds exactly two cards. */
