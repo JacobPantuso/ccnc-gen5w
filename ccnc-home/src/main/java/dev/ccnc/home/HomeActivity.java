@@ -260,6 +260,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 armed = 0;
                 resetBtn.setText("Reset Layout");
                 repo.reset();
+                loadSlots();
                 reload();
             }
         });
@@ -606,12 +607,13 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void loadSlots() {
         android.content.SharedPreferences p = HomePrefs.get(this);
         for (int i = 0; i < 2; i++) welcome.slots[i] = p.getString("welcome_slot" + i, SLOT_DEFAULTS[i]);
+        welcome.wide = p.getString("welcome_wide", "");
         refreshSlots();
     }
 
     /** App cards' pictures and names, and the EV card's data. */
     private void refreshSlots() {
-        boolean ev = false;
+        boolean ev = "ev".equals(welcome.wide) || "trip".equals(welcome.wide) || "week".equals(welcome.wide);
         for (int i = 0; i < 2; i++) {
             String k = welcome.slots[i];
             if (k.equals("ev") || k.equals("trip") || k.equals("week") || k.equals("dynamic")) ev = true;
@@ -635,7 +637,10 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void showExt() {
         List<String> keys = new ArrayList<String>();
         if (resumed) {
-            if (landing) for (String k : welcome.slots) keys.add(k);
+            if (landing) {
+                if (!welcome.wide.isEmpty()) keys.add(welcome.wide);
+                else for (String k : welcome.slots) keys.add(k);
+            }
             for (AppRepo.Entry e : entries) if (e.widget != null) keys.add(e.widget);
         }
         final List<String> show = keys;
@@ -767,14 +772,28 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         cards.add(new String[]{"ev", dev.ccnc.common.Lang.t("EV Battery")});
         cards.add(new String[]{"trip", dev.ccnc.common.Lang.t("Trip")});
         if (demo || repo.isEv()) cards.add(new String[]{"week", dev.ccnc.common.Lang.t("Weekly Trips")});
-        for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(this, dev.ccnc.common.Extensions.T_WIDGET))
-            if (x.home && x.minSpan == 1) cards.add(new String[]{x.key(), x.label});
+        List<String[]> wide = new ArrayList<String[]>();
+        for (String[] card : cards) if (!"dynamic".equals(card[0])) wide.add(new String[]{"wide:" + card[0], card[1] + " · Both Cards"});
+        for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(this, dev.ccnc.common.Extensions.T_WIDGET)) {
+            if (!x.home) continue;
+            if (x.minSpan == 1) cards.add(new String[]{x.key(), x.label});
+            wide.add(new String[]{"wide:" + x.key(), x.label + " · Both Cards"});
+        }
+        cards.addAll(wide);
         if (cardChooser != null) cardChooser.dismiss();
-        cardChooser = new CardChooser(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"), welcome, slot,
-                cards.toArray(new String[0][]), repo.load(false), welcome.slots[slot], new CardChooser.Pick() {
+        cardChooser = new CardChooser(this, dev.ccnc.common.Lang.t(welcome.wide.isEmpty() ? (slot == 0 ? "Left Card" : "Right Card") : "Welcome Cards"), welcome, slot,
+                cards.toArray(new String[0][]), repo.load(false), welcome.wide.isEmpty() ? welcome.slots[slot] : "wide:" + welcome.wide, new CardChooser.Pick() {
                     @Override public void onPick(String key) {
-                        welcome.slots[slot] = key;
-                        HomePrefs.get(HomeActivity.this).edit().putString("welcome_slot" + slot, key).apply();
+                        android.content.SharedPreferences.Editor edit = HomePrefs.get(HomeActivity.this).edit();
+                        if (key.startsWith("wide:")) {
+                            welcome.wide = key.substring(5);
+                            edit.putString("welcome_wide", welcome.wide);
+                        } else {
+                            welcome.wide = "";
+                            welcome.slots[slot] = key;
+                            edit.remove("welcome_wide").putString("welcome_slot" + slot, key);
+                        }
+                        edit.apply();
                         refreshSlots();
                         welcome.invalidate();
                     }

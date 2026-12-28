@@ -41,6 +41,8 @@ final class WelcomePage extends View {
 
     /** What each card shows (see the class comment). */
     final String[] slots = {"weather", "phone"};
+    // A separate preference: choosing a wide card does not destroy the two original choices.
+    String wide = "";
     // EV card
     private int evSoc = -1, evRange = -1;
     private boolean evKm = true;
@@ -73,6 +75,7 @@ final class WelcomePage extends View {
     private final Paint press = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF[] boxes = {new RectF(), new RectF()};
+    private final RectF wideBox = new RectF();
     private final RectF tmp = new RectF();
     private Theme shaded;
     private String driver; // active user profile's name, if it has a real one
@@ -237,21 +240,22 @@ final class WelcomePage extends View {
         float x = ev.getX(), y = ev.getY();
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                pressed = boxes[0].contains(x, y) ? 1 : boxes[1].contains(x, y) ? 2 : 0;
+                pressed = !wide.isEmpty() ? (wideBox.contains(x, y) ? 1 : 0)
+                        : boxes[0].contains(x, y) ? 1 : boxes[1].contains(x, y) ? 2 : 0;
                 longFired = false;
                 removeCallbacks(longPress);
                 if (pressed != 0) postDelayed(longPress, android.view.ViewConfiguration.getLongPressTimeout());
                 invalidate();
                 return pressed != 0;
             case MotionEvent.ACTION_MOVE:
-                if (pressed != 0 && !boxes[pressed - 1].contains(x, y)) { removeCallbacks(longPress); pressed = 0; invalidate(); }
+                if (pressed != 0 && !hitBox(pressed - 1).contains(x, y)) { removeCallbacks(longPress); pressed = 0; invalidate(); }
                 return true;
             case MotionEvent.ACTION_UP:
                 removeCallbacks(longPress);
                 int p = pressed;
                 pressed = 0;
                 invalidate();
-                if (!longFired && p != 0 && boxes[p - 1].contains(x, y)) listener.onSlotTapped(p - 1, tapKind(p - 1));
+                if (!longFired && p != 0 && hitBox(p - 1).contains(x, y)) listener.onSlotTapped(p - 1, wide.isEmpty() ? tapKind(p - 1) : opens(wide));
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(longPress);
@@ -263,19 +267,26 @@ final class WelcomePage extends View {
         }
     }
 
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) { shaded = null; }
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) { shaded = null; layoutBoxes(w, h); }
+
+    private RectF hitBox(int slot) { return wide.isEmpty() ? boxes[slot] : wideBox; }
+    RectF widgetBounds(int slot) { return new RectF(hitBox(slot)); }
+
+    private void layoutBoxes(float w, float h) {
+        float gap = 18f * dp;
+        float boxW = Math.min(330f * dp, (w * 0.56f - gap) / 2f);
+        float right = w - 36f * dp;
+        boxes[1].set(right - boxW, 0, right, h);
+        boxes[0].set(right - 2 * boxW - gap, 0, right - boxW - gap, h);
+        wideBox.set(boxes[0].left, 0, boxes[1].right, h);
+    }
 
     @Override protected void onDraw(Canvas c) {
         Theme t = Theme.current;
         float w = getWidth(), h = getHeight();
         float side = 56f * dp;
 
-        // Right half: the two widgets, as tall as the app cards.
-        float gap = 18f * dp;
-        float boxW = Math.min(330f * dp, (w * 0.56f - gap) / 2f);
-        float right = w - 36f * dp;
-        boxes[1].set(right - boxW, 0, right, h);
-        boxes[0].set(right - 2 * boxW - gap, 0, right - boxW - gap, h);
+        layoutBoxes(w, h);
         if (shaded != t) {
             shaded = t;
             card.setShader(new LinearGradient(0, 0, 0, h, t.cardTop, t.cardBottom, Shader.TileMode.CLAMP));
@@ -317,7 +328,8 @@ final class WelcomePage extends View {
         String d = clockText.longDate();
         c.drawText(TextUtils.ellipsize(d, date, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.82f, date);
 
-        for (int i = 0; i < 2; i++) drawCard(c, boxes[i], shown(i), i, pressed == i + 1);
+        if (!wide.isEmpty()) drawCard(c, wideBox, wide, 0, pressed != 0);
+        else for (int i = 0; i < 2; i++) drawCard(c, boxes[i], shown(i), i, pressed == i + 1);
     }
 
     /** One card: its box and what {@code kind} shows ({@link #shown}); {@code slot} picks an app card's app. */

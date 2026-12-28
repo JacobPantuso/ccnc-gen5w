@@ -89,7 +89,8 @@ on a widget to choose its width (one to four card slots, depending on screen siz
 reflow to the next page when necessary. The arrows on a compatible app tile offer its built-in widgets
 or the Home widgets declared by that app. Collapse an expanded app to restore the original tile in place.
 Resizing ordinary cards changes their available space, not the content contract: dedicated richer layouts and
-size-dependent widget data are outside this change. A widget can also be added independently with Add Widget.
+size-dependent widget data are outside this change. A widget can also be added independently with Add Widget. On the welcome page, long-press a card and
+choose a Both Cards variant to fill the combined area; selecting an ordinary card restores the split layout.
 
 The optional overload `widget(id, name, home, quickControl, minSpan, preferredSpan)` declares a minimum
 and preferred width for app pages (1–4). Existing widgets default to one slot. On narrow screens the

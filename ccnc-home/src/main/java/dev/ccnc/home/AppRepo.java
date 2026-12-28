@@ -423,7 +423,7 @@ final class AppRepo {
         SharedPreferences.Editor edit = prefs().edit().remove("order").remove("hidden").remove("shown").remove("stacks").remove("owner_hidden");
         for (String key : prefs().getAll().keySet())
             if (key.startsWith("expanded:") || key.startsWith("span:")) edit.remove(key);
-        edit.apply();
+        edit.remove("welcome_wide").apply();
     }
 
     /** Widgets for a launchable app, including the existing built-in cards and its own extensions. */
