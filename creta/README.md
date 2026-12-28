@@ -13,7 +13,7 @@ Only the earlier Creta Electric India SU2IEV 260902 fork has run on a car.
 The package retains its original ID for upgrades. Feature switches live
 under General → ccNC System Changes.
 
-## HMG package on the v2.1.2 source tree
+## HMG package on the v2.1.2.1 source tree
 
 The HMG build packages 14 apps. The [mod manifest](mod/mod.json.in)
 declares optional runtime hooks and a root service. Its [settings changes](mod/patches.json)
@@ -44,7 +44,13 @@ retains its own 12-app package.
 - HMG-API handles vehicle commands including conditioning and
   ambient colour. AC and DC charge targets are read-only here. Use the
   vehicle EV screen to change them. Automation omits the direct BCM
-  window implementation and applies its own action policy.
+  window implementation. Only the ignition reader in Signals may use
+  IBCMService. The editor and dispatcher both exclude direct car setting
+  writes and extension actions in the HMG build. Extension conditions
+  and triggers remain available.
+- The Home volume bar uses audio callbacks and periodic checks. A failed
+  callback registration falls back to polling. Repeated read failures
+  release the stock strip, and the camera stays above the ccNC bar.
 - The separate Voice companion and the camera theme are outside this
   change. The factory camera runs unchanged. No camera mod hooks or
   artwork declarations are included.
@@ -170,6 +176,7 @@ python3 -B creta/test/voice-receivers.py
 bash ccnc-settings/test/hmg-policy.sh ccnc-settings/build/classes
 python3 -B creta/test/log-export.py
 python3 -B creta/test/conditioning-quick.py
+python3 -B creta/test/volume.py
 python3 -B creta/test/automation-actions.py
 python3 -B creta/test/targets.py
 ```

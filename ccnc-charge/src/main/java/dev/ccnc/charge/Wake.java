@@ -8,7 +8,7 @@ import dev.ccnc.common.DevMenu;
 
 /**
  * Starts bin/chargescreen.sh as root when the car is switched off and when the head unit starts (it may start with the
- * car off). The script waits for a DC charge, and ends by itself when the car is on or another one runs. The green
+ * car off). The script waits for a charge, and ends by itself when the car is on or another one runs. The green
  * ambient light (GlowService) hears of every switch-on and switch-off. EVs only.
  */
 public final class Wake extends BroadcastReceiver {

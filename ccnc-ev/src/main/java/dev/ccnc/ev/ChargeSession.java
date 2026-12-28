@@ -7,8 +7,8 @@ import android.os.SystemClock;
 /**
  * The charging session for the Charging Now tab: energy and range added since the plug-in, and the charging power
  * worked out from how fast the battery level climbs (the car reports it in 0.5 % steps) times the pack's usable
- * energy (BMS_EVENERGYCAPA). No charging power reading from the car is decoded yet, so this is the battery side
- * (charger losses excluded). The session start is kept in prefs, so reopening the app mid-charge keeps it.
+ * energy (BMS_EVENERGYCAPA). On AC the car's own reading is used when there is one (at the socket); worked out, it is
+ * the battery side (charger losses excluded). The session start is kept in prefs, so reopening the app mid-charge keeps it.
  * Values the car doesn't give stay unknown (-1 / NaN) and their tiles are left out.
  */
 final class ChargeSession {
@@ -98,7 +98,7 @@ final class ChargeSession {
                     kw = dr / 200f * s.capWh / (dt / 3600000f) / 1000f;
             }
         }
-        s.chargeKw = kw > 0 && kw < 400 ? kw : Float.NaN;
+        s.chargeKw = s.acKw > 0 ? s.acKw : kw > 0 && kw < 400 ? kw : Float.NaN;
         s.addedWh = s.capWh > 0 && raw > startRaw ? Math.round((raw - startRaw) / 200f * s.capWh) : -1;
         s.addedDist = startDte >= 0 && s.dte > startDte ? s.dte - startDte : -1;
     }

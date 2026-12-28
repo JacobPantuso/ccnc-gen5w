@@ -36,6 +36,8 @@ final class EvData {
         int capWh = -1;
         /** Charging session (ChargeSession): power (kW, NaN = unknown), energy added (Wh) and range added, -1 = unknown. */
         float chargeKw = Float.NaN;
+        /** The car's own AC charging power (kW), 0 = not reported. */
+        float acKw;
         int addedWh = -1, addedDist = -1;
         /** HEVManager.getLastDepartTimeNClimateSet() (28 ints) and getLastEconomicChargeTime() (12 ints), or null. */
         int[] depart, offPeak;
@@ -316,7 +318,7 @@ final class EvData {
     private long probeAt;
     private String probeLast;
 
-    /** Charging power candidates the car may send (scales not known yet): logged while charging for a car test. */
+    /** Charging power candidates the car may send (OBC_ACPWRDIS is 0.1 kW, the others not known yet): logged while charging for a car test. */
     private static final String[] CHARGE_PROBE = {"VCMS_PWRDIS", "OBC_ACPWRDIS", "VCRM_QCKCHRGPWR_CUSTOM",
             "UNIFICATION_CHARGING_CURRENT", "XEV_BATPWRSUM_KWH", "CHARGE_STATE_SOC_PC", "CHARGING_INTEGRATED_REM_TIME",
             "VCMS_CHRGINLETTYP", "OBC_CHRGINLETTYP"};
@@ -345,6 +347,8 @@ final class EvData {
         s.targetQuick = half(read(TARGET_SOC_QUICK));
         s.fast = read(FAST_CHARGING);
         s.std = read(STD_CHA);
+        int ac = s.std > 0 && s.fast <= 0 ? flag("OBC_ACPWRDIS", -1) : -1;
+        if (ac >= 0) s.acKw = dev.ccnc.common.Charge.acPower(read(ac));
         s.odo = odo(read(ODOMETER));
         s.eco = read(ECO_LEVEL);
         s.dteSlow = dist(read(0x20));

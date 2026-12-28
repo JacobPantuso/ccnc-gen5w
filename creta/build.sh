@@ -3,8 +3,8 @@
 # with our HMG-API 2.0 mod SDK, the mod signed with our author key, then the host tests and the plan tests on the
 # Creta Electric's map with the car's real product id (alone, and with the mods on the car).
 #   creta/build.sh    ->  dist/ccnc-creta-<V>.zip (+ .sha256, .plan.txt)
-#   V=2.1.1-creta.4 by default
-#   BASE=2.1.1.1, the upstream release the apps are (for their versionCode)
+#   V=2.1.2-creta.1 by default
+#   BASE=2.1.2.1, the upstream release the apps are (for their versionCode)
 # PRIVATE package: ccNC's fonts, artwork and start-up video are not MIT (creta/private-assets.sh puts them in
 # git-ignored folders). Never publish the zip or the build folders.
 # Environment: HMGAPI_SDK (the unpacked mod SDK of the HMG-API the car runs),
@@ -14,8 +14,8 @@
 # Keys stay where they are: nothing of them is copied into the repo or the package.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-V=${V:-2.1.1-creta.4}
-BASE=${BASE:-2.1.1.1}
+V=${V:-2.1.2-creta.1}
+BASE=${BASE:-2.1.2.1}
 # The SDK may also be present in standalone developer environments.
 export CCNC_HMG_BUILD=1
 export HMGAPI_SDK=${HMGAPI_SDK:?Set HMGAPI_SDK as described in creta/README.md}
@@ -156,7 +156,7 @@ java -cp "$HMGAPI_SDK/lib/hmgapi-engine.jar" hmgapi.engine.Signing verify "$W/v"
 if unzip -l "$Z" | grep -qiE '\.(key|p12|jks|pem|pfx|keystore|pass|java)$|build\.sh|mod\.json\.in'; then echo "a key, a source or a build file in the package"; exit 1; fi
 for a in $APPS; do [ -f "$W/v/apps/${a%%:*}.apk" ] || { echo "no apps/${a%%:*}.apk in the package"; exit 1; }; done
 [ -f "$W/v/hooks.jar" ] && [ -s "$W/v/files/welcome_hyundai.mp4" ] && [ -f "$W/v/bin/setup.sh" ] || { echo "package incomplete"; exit 1; }
-python3 - "$W/v" <<'PY_CHECK'
+python3 - "$W/v" "$ROOT/ccnc-automation/build/classes" <<'PY_CHECK'
 import json, sys, zipfile
 from pathlib import Path
 root = Path(sys.argv[1])
@@ -166,7 +166,15 @@ for app in (root/"apps").glob("*.apk"):
             raise SystemExit(f"{app.name} missing HMG build marker")
 with zipfile.ZipFile(root/"apps/automation.apk") as apk:
     dex = b"".join(apk.read(n) for n in apk.namelist() if n.endswith(".dex"))
-    assert b"IBCMService" not in dex and b"requestWindowAndIMSCmd" not in dex
+    # Signals reads the ignition state from the same service. Check the compiled
+    # users before D8 pools their strings, then verify the stub in the signed APK.
+    classes = Path(sys.argv[2])
+    users = {p.relative_to(classes).as_posix() for p in classes.rglob("*.class")
+             if b"IBCMService" in p.read_bytes()}
+    assert users <= {"dev/ccnc/automation/Signals.class"}, f"unexpected BCM users: {users}"
+    windows = (classes/"dev/ccnc/automation/Windows.class").read_bytes()
+    assert b"Window control unavailable" in windows and b"transact" not in windows
+    assert b"requestWindowAndIMSCmd" not in dex and b"T_COMMAND" not in dex
     assert b"Ldev/ccnc/automation/AutomationPolicy;" in dex and b"Window control unavailable" in dex and b"isRearViewOn" in dex
 declared = {app['apk'] for app in json.loads((root/'mod.json').read_text())['apps']}
 assert {str(p.relative_to(root)) for p in root.rglob('*.apk')} == declared, "unexpected packaged APK"

@@ -17,8 +17,8 @@ import java.io.InputStreamReader;
 import dev.ccnc.common.Charge;
 
 /**
- * The charging screen on the head unit while the car is off and fast charging (DC). A screen only: bin/chargescreen.sh
- * (started by {@link Wake}) decides when it shows, keeps the display on and gives it back. The script says so in STATUS
+ * The charging screen on the head unit while the car is off and charging: DC, and AC if switched on. A screen only:
+ * bin/chargescreen.sh (started by {@link Wake}) decides when it shows, keeps the display on and gives it back. The script says so in STATUS
  * every 2 seconds; when it says anything but "show", or nothing any more, this closes.
  *
  * Debug builds: "am start -n dev.ccnc.charge/.MainActivity --es demo '76 80 18 272 mi 168'" shows it without a car

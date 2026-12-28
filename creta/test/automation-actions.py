@@ -9,6 +9,8 @@ actions = (src / "Actions.java").read_text()
 editor = (src / "EditorActivity.java").read_text()
 main = (src / "MainActivity.java").read_text()
 assert "if (!AutomationPolicy.supports((String) x[0])) continue;" in editor
+assert 'if (AutomationPolicy.supports("set")) for (CarSettings.Item' in editor
+assert 'if (AutomationPolicy.supports("ext")) for (Extensions.Item' in editor
 assert "if (!AutomationPolicy.supports(s.type)) return;" in editor
 assert "if (!AutomationPolicy.supports(step.type))" in main
 assert "IBCMService" not in (app / "src/hmgapi/Windows.java").read_text()
@@ -37,12 +39,12 @@ class Dispatcher {
     static boolean on(int a){return a != 0;}
     static Result command(Object... a){sent++; return new Result(true,null);}
 """ + ''.join('    static Result ' + name + '(Object... a){sent++; return new Result(true,null);}\n'
-              for name in ['window','airflow','app','play','volume','source']) + actions[
+              for name in ['window','airflow','app','play','volume','source','set','ext']) + actions[
     actions.index('    static final class Result'):actions.index('    /** An "if" step')
 ] + """
     public static void main(String[] args) {
         Context c = new Context();
-        for(String s : new String[]{"window","airflow","app","play","volume","source","wheel","unknown","ac","temp","driver_only","sync","fan"})
+        for(String s : new String[]{"window","airflow","app","play","volume","source","set","ext","wheel","unknown","ac","temp","driver_only","sync","fan"})
             assert !run(c,new Model.Step(s)).ok;
         assert sent==0;
         assert run(c,new Model.Step("battery")).ok && sent==1;

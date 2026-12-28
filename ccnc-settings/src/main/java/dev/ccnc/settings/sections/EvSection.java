@@ -3,6 +3,7 @@ package dev.ccnc.settings.sections;
 import android.content.Context;
 import android.util.Log;
 
+import dev.ccnc.common.Charge;
 import dev.ccnc.common.ChargeLight;
 import dev.ccnc.settings.api.Category;
 import dev.ccnc.settings.api.Fn;
@@ -144,7 +145,7 @@ public final class EvSection extends Section {
                     }
                     row(u, p, n);
                 }
-                if (which == 0) chargeLight(p);
+                if (which == 0) { chargeScreen(p); chargeLight(p); }
                 if (which == 2 && utility != null)
                     EvUtility.row(p, utility);
             } });
@@ -152,6 +153,14 @@ public final class EvSection extends Section {
         }
         Log.i(TAG, "ev: " + tabs + " tabs, " + items.size() + " settings from the EV3 table");
         return tabs > 0;
+    }
+
+    /** The car-off charging screen (ccnc-charge) shows on DC always, on AC only with this on. */
+    private static void chargeScreen(Page p) {
+        final Context x = p.context();
+        p.toggle("Show Charging Screen on AC (L1/L2)", "The screen stays on while the car is off and charging.",
+                new Fn.Bool() { @Override public boolean get() { return Sys.getInt(x, Charge.SCREEN_AC, 0) == 1; } },
+                new Fn.SetBool() { @Override public void set(boolean on) { Sys.putInt(x, Charge.SCREEN_AC, on ? 1 : 0); } });
     }
 
     /** ccNC's green ambient light while charging (ccnc-charge's GlowService); only on a car with a green to choose. */

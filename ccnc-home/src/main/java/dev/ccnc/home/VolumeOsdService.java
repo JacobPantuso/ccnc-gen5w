@@ -12,11 +12,14 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
+import android.os.Binder;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.text.TextUtils;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcel;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -25,20 +28,22 @@ import android.view.WindowManager;
 import dev.ccnc.common.Fonts;
 
 import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 
 /**
  * ccNC's volume OSD (systempopuphmi VolumeOSD, 910x97) drawn as our own overlay window in place of the
- * Gen5W volume strip. The stock panel is MicomVolumePanel inside system_server (window "android",
- * type 2032): it is not a notification or broadcast, so it cannot be restyled. We poll the same service
- * (com.hkmc.media.MicomAudioManager, bootclasspath: getVolumePanelState / getVolume) and, while the
- * stock panel is up, call hideVolumeDisplay(false) so it is taken down at once.
+ * Gen5W volume strip. The HMG-API hook suppresses the factory strip only while Home can read the
+ * current level. The listener and fallback poll never change the audio.
  * Layout from ccNC QML: window 910x97, osd_bg_vol.9.png; row = 20 | vol icon 64 | 48 number (32px SemiBold,
  * progress colour) | 12 | 400x4 bar; closes 3000 ms after the last change.
  */
 public final class VolumeOsdService extends Service {
     static final String TAG = "ccncVol";
-    static final int W = 910, H = 97, MAX = 45, STREAM = 14, POLL_MS = 80, TIMEOUT_MS = 3000, VOL_TYPE = WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
+    static final int W = 910, H = 97, MAX = 45, STREAM = 14, POLL_MS = 80, CHECK_MS = 1000, AFTER_MS = 150, VOICE_WAIT_MS = 100, TIMEOUT_MS = 3000;
+    static final int VOL_TYPE = WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
     /** Side margin the bar keeps on a screen too narrow for its full 910 px. */
     static final int MIN_MARGIN = 20;
 
@@ -68,11 +73,14 @@ public final class VolumeOsdService extends Service {
     private final Runnable closer = new Runnable() { @Override public void run() { detach(); } };
     private HandlerThread pollThread;
     private Handler pollH;
-    private int tickN, pollFails;
-    private boolean alive;
+    private int pollFails;
+    private long slowAt = -1000;
+    private volatile boolean destroyed;
+    private volatile boolean alive;
 
     /** Creta fork: the marker the HMG-API mod's volume hook looks for ({@link VolumeBarAlive}). */
-    private void alive(boolean on) {
+    private synchronized void alive(boolean on) {
+        if (destroyed && on) return;
         alive = on;
         if (!dev.ccnc.common.VoiceVehicle.HMG_API) return;
         try {
@@ -82,19 +90,46 @@ public final class VolumeOsdService extends Service {
         } catch (Throwable t) { Log.w(TAG, "volume bar marker", t); }
     }
     private volatile boolean barOff;
+    // Checks and the fallback timer share the same health signal. A dead audio
+    // service or repeated invalid readings hand the strip back to the car.
+    private void check(int stepType) {
+        if (destroyed) return;
+        try {
+            poll(stepType);
+            if (!alive) alive(true);
+            pollFails = 0;
+        } catch (Throwable t) {
+            if (pollFails++ < 3) Log.w(TAG, "poll", t);
+            if (pollFails >= 5 && alive) alive(false);
+        }
+    }
+
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            try {
-                poll();
-                if (pollFails > 0 || !alive) alive(true);
-                pollFails = 0;
-            } catch (Throwable t) {
-                if (pollFails++ < 3) Log.w(TAG, "poll", t);
-                if (pollFails == 5) alive(false);   // the car's volume can't be read: the stock strip takes over
+            if (destroyed) return;
+            if (listening && !svcBinder.isBinderAlive()) {
+                listening = false;
+                if (alive) alive(false);
+                Log.w(TAG, "audio service gone: polling again");
             }
-            pollH.postDelayed(this, POLL_MS);
+            check(-1);
+            pollH.postDelayed(this, listening && pollFails == 0 ? CHECK_MS : POLL_MS);
         }
     };
+
+    /** The audio service's callbacks (see listen()): on while registered. */
+    private volatile boolean listening;
+    private IBinder svcBinder;
+    private Object svc, lsnProxy;
+    private Method mUnregister;
+    private volatile int volCode = -1;
+    /** One check on the poll thread; stepType: the stream an announced volume step was for, else -1. */
+    private final class Check implements Runnable {
+        final int stepType;
+        Check(int t) { stepType = t; }
+        @Override public void run() { check(stepType); }
+    }
+    private final Runnable lateCheck = new Check(-1);
 
     // ---- top OSD (media track change, phone connects) ----
     private TopView top;
@@ -125,6 +160,7 @@ public final class VolumeOsdService extends Service {
                 pollThread = new HandlerThread("ccncVolPoll"); pollThread.start();
                 pollH = new Handler(pollThread.getLooper());
                 pollH.post(tick);
+                pollH.post(new Runnable() { @Override public void run() { listen(); } });
                 Log.i(TAG, "volume OSD running");
             } catch (Throwable t) { Log.w(TAG, "volume service not reachable, OSD off", t); }
             try { startTopOsd(); } catch (Throwable t) { Log.w(TAG, "top OSD off", t); }
@@ -138,15 +174,88 @@ public final class VolumeOsdService extends Service {
     }
 
     /**
-     * Poll thread (every 80 ms): the stock volume strip is patched out of automotive-service (ccnc.volume),
-     * so a change of the active stream's level or of mute is what shows the ccNC bar.
+     * The factory audio service tells registered listeners of each volume step (onVolume, about 10 ms after the knob)
+     * and of other audio events, so the bar needs no fast poll: each callback starts a check at once and one 150 ms
+     * later, and a check every second stays as a safety net (it can hold back a mute callback). The method of
+     * EQ Engine's Loudness (github.com/alexkozler/Gen5W-EQ-Engine, VolumeWatch), in use on many cars. The callbacks'
+     * numbers are read from the unit's own listener stub. Without the service or its listener: the 80 ms poll.
      */
-    private void poll() throws Exception {
-        // About once a second: the car's start-up screen state, so the start-up diary sees every screen the car
-        // makes, also when ccNC got no signal for it (StartupDiary.track only writes when it changes).
-        if (++tickN % 12 == 0) StartupDiary.track(this, "monitor");
-        // The volume step turned off in ccNC Setup (and rebuilt): the Gen5W strip is back, so ccNC's bar stays out.
-        if (tickN % 12 == 1) barOff = dev.ccnc.common.SystemChanges.volumeBarOff(this);
+    private void listen() {
+        final String sd = "com.hkmc.media.IMicomAudioService", ld = "com.hkmc.media.IMicomAudioStateChangeListener";
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            Method get = sm.getMethod("getService", String.class);
+            IBinder b = (IBinder) get.invoke(null, "com.hkmc.micom.audiosetup");
+            if (b == null || !sd.equals(b.getInterfaceDescriptor())) {
+                b = null;
+                for (String n : (String[]) sm.getMethod("listServices").invoke(null)) {
+                    try { IBinder x = (IBinder) get.invoke(null, n); if (x != null && sd.equals(x.getInterfaceDescriptor())) { b = x; break; } }
+                    catch (Throwable t) { }
+                }
+            }
+            if (b == null) { Log.i(TAG, "audio service callbacks not found: polling every " + POLL_MS + " ms"); return; }
+            Class<?> ifc = Class.forName(ld), si = Class.forName(sd);
+            try {
+                ifc.getMethod("onVolume", int.class, int.class);
+                Field f = Class.forName(ld + "$Stub").getDeclaredField("TRANSACTION_onVolume");
+                f.setAccessible(true);
+                volCode = f.getInt(null);
+            } catch (Throwable t) { Log.w(TAG, "no onVolume(int, int): every callback is a plain check"); }
+            final Binder lsn = new Binder() {
+                @Override protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) {
+                    if (code < FIRST_CALL_TRANSACTION || code > LAST_CALL_TRANSACTION) {
+                        try { return super.onTransact(code, data, reply, flags); } catch (Throwable t) { return false; }
+                    }
+                    if (destroyed) return true;
+                    int type = -1;
+                    if (code == volCode) try { data.enforceInterface(ld); type = data.readInt(); } catch (Throwable t) { }
+                    Handler ph = pollH;
+                    ph.post(new Check(type));
+                    ph.removeCallbacks(lateCheck); ph.postDelayed(lateCheck, AFTER_MS);
+                    return true;
+                }
+            };
+            lsn.attachInterface(null, ld);
+            Object proxy = Proxy.newProxyInstance(ifc.getClassLoader(), new Class<?>[] { ifc }, new InvocationHandler() {
+                @Override public Object invoke(Object p, Method m, Object[] a) {
+                    String n = m.getName();
+                    if (n.equals("asBinder")) return lsn;
+                    if (n.equals("hashCode")) return System.identityHashCode(p);
+                    if (n.equals("equals")) return a != null && a.length == 1 && a[0] == p;
+                    return n.equals("toString") ? "ccNC volume bar" : null;
+                }
+            });
+            Object s = Class.forName(sd + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
+            Method unregister = si.getMethod("unregisterListener", ifc);
+            if (destroyed) return;
+            si.getMethod("registerListener", ifc).invoke(s, proxy);
+            boolean cancelled;
+            synchronized (this) {
+                cancelled = destroyed;
+                if (!cancelled) {
+                    svc = s; lsnProxy = proxy; svcBinder = b; mUnregister = unregister;
+                    listening = true;
+                }
+            }
+            if (cancelled) { unregister.invoke(s, proxy); return; }
+            Log.i(TAG, "audio service callbacks on: a check at each, and every " + CHECK_MS + " ms");
+        } catch (Throwable t) { Log.w(TAG, "audio service callbacks off: polling every " + POLL_MS + " ms", t); }
+    }
+
+    /**
+     * Poll thread (at each callback, else every 80 ms): the stock volume strip is patched out of automotive-service
+     * (ccnc.volume), so a change of the active stream's level or of mute is what shows the ccNC bar.
+     */
+    private void poll(int stepType) throws Exception {
+        long now = SystemClock.uptimeMillis();
+        if (now - slowAt >= 960) {
+            slowAt = now;
+            // About once a second: the car's start-up screen state, so the start-up diary sees every screen the car
+            // makes, also when ccNC got no signal for it (StartupDiary.track only writes when it changes).
+            StartupDiary.track(this, "monitor");
+            // The volume step turned off in ccNC Setup (and rebuilt): the Gen5W strip is back, so ccNC's bar stays out.
+            barOff = dev.ccnc.common.SystemChanges.volumeBarOff(this);
+        }
         // The active stream on every check: Android Auto / CarPlay guidance switches it for each prompt, and a
         // stream that only became active isn't a volume change (it showed the bar on every turn-by-turn prompt).
         if (mCur != null) {
@@ -155,24 +264,40 @@ public final class VolumeOsdService extends Service {
         int v = (Integer) mGet.invoke(mgr, stream);
         boolean mute = false;
         if (mMute != null) try { mute = (Boolean) mMute.invoke(mgr); } catch (Throwable t) { }
-        // Shown only when the same stream's level or mute changes; a switch of stream just takes its level quietly.
-        // Creta fork: a change of mute always shows, also with a switch of stream (the stock strip may be hidden).
-        boolean changed = lastStream >= 0 && (mute != lastMute || stream == lastStream && v != last);
-        if (logged++ < 3 || changed) Log.i(TAG, "stream=" + stream + " vol=" + v + " mute=" + mute + " label=" + label(stream));
+        if (v < 0) throw new IllegalStateException("No volume for stream " + stream);
+        int action = VolumeStep.action(lastStream, last, lastMute, stream, v, mute, stepType, voiceOn(stream));
+        if (logged++ < 3 || action != VolumeStep.QUIET)
+            Log.i(TAG, "stream=" + stream + " vol=" + v + " mute=" + mute + " label=" + label(stream));
         last = v; lastMute = mute; lastStream = stream;
-        if (changed && !barOff) {
-            final int fv = v; final boolean fm = mute; final String fl = label(stream);
-            h.post(new Runnable() { @Override public void run() { view.label = fl; view.muted = fm; show(fv); } });
+        if (action != VolumeStep.QUIET && !barOff) {
+            if (action == VolumeStep.SHOW) { post(stream, v, mute, false); return; }
+            // ccNC Voice sets its own level on a projection's prompt channel just before it takes that channel, which
+            // looks like a knob step. Its CHANNEL broadcast says so: wait for that, then show the level as it is by then.
+            final int fs = stream;
+            pollH.postDelayed(new Runnable() { @Override public void run() {
+                if (stream == fs && !voiceOn(fs)) post(fs, last, lastMute, true);
+            } }, VOICE_WAIT_MS);
         }
+    }
+
+    /** Poll thread: shows the bar. unlessVoice: not if Voice's broadcast was still waiting on the main thread. */
+    private void post(final int st, final int v, final boolean mute, final boolean unlessVoice) {
+        final String name = label(st);
+        h.post(new Runnable() { @Override public void run() {
+            if (destroyed || barOff || (unlessVoice && voiceOn(st))) return;
+            view.label = name; view.muted = mute; show(v);
+        } });
     }
 
     /** ccNC Voice's amplifier channel while it listens or speaks (-1: none); poll thread reads it. */
     private volatile int voiceChannel = -1;
     private volatile long voiceUntil;
 
+    private boolean voiceOn(int st) { return st == voiceChannel && SystemClock.uptimeMillis() < voiceUntil; }
+
     /** The system's own name for the stream's volume group (what the stock strip showed, e.g. "Media"). */
     private String label(int st) {
-        if (st == voiceChannel && android.os.SystemClock.uptimeMillis() < voiceUntil) return "Voice";
+        if (voiceOn(st)) return "Voice";
         String n = names.get(st);
         if (n != null) return n;
         int group = -1, type = -1, typeGroup = -1;
@@ -293,9 +418,17 @@ public final class VolumeOsdService extends Service {
     }
 
     @Override public void onDestroy() {
+        synchronized (this) {
+            destroyed = true;
+            if (alive) alive(false);
+        }
+        if (listening) {
+            listening = false;
+            try { mUnregister.invoke(svc, lsnProxy); } catch (Throwable ignored) { }
+        }
+        if (voiceReceiver != null) try { unregisterReceiver(voiceReceiver); } catch (IllegalArgumentException ignored) { }
         h.removeCallbacksAndMessages(null); if (pollH != null) pollH.removeCallbacksAndMessages(null);
         if (pollThread != null) pollThread.quit();
-        if (alive) alive(false);
         removeVolWindow(); detachTop();
         if (np != null) np.stop(); if (phoneInfo != null) phoneInfo.stop();
         super.onDestroy();
@@ -305,6 +438,7 @@ public final class VolumeOsdService extends Service {
     // ================= top OSD =================
     static final int TH = 95, TOP_TIMEOUT_MS = 3000;
 
+    private BroadcastReceiver voiceReceiver;
     private void startTopOsd() {
         top = new TopView(this);
         startedAt = System.currentTimeMillis();
@@ -318,12 +452,16 @@ public final class VolumeOsdService extends Service {
         phoneInfo.start();
         // ccNC Voice says which amplifier channel it is using: over CarPlay that's CarPlay's navigation-prompt channel,
         // whose level Voice sets to its own while it talks, so the knob there is Voice's volume and says so.
-        if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) registerReceiver(new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) {
-                voiceChannel = i.getIntExtra("channel", -1);
-                voiceUntil = android.os.SystemClock.uptimeMillis() + 120000;   // never stuck if Voice dies mid-turn
-            }
-        }, new IntentFilter("dev.ccnc.voice.CHANNEL"), "dev.ccnc.permission.VOICE", null);
+        if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) {
+            voiceReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    voiceChannel = i.getIntExtra("channel", -1);
+                    voiceUntil = android.os.SystemClock.uptimeMillis() + 120000;   // never stuck if Voice dies mid-turn
+                    if (pollH != null) pollH.postDelayed(new Check(-1), AFTER_MS);
+                }
+            };
+            registerReceiver(voiceReceiver, new IntentFilter("dev.ccnc.voice.CHANNEL"), "dev.ccnc.permission.VOICE", null);
+        }
         IntentFilter f = new IntentFilter(Projection.ACTION_MODE_AVAILABLE);
         f.addAction(Projection.ACTION_PP_STATUS);
         registerReceiver(new BroadcastReceiver() {

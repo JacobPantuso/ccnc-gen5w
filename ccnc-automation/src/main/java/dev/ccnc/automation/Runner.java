@@ -32,18 +32,20 @@ import dev.ccnc.common.WeatherFeed;
  * boot, power-on, ignition and Valet broadcasts (Wake) and by the screens. All its state lives on one thread
  * ("ccncAuto"); each routine runs on its own thread, one run per routine at a time.
  *
- * Readings that are polled (every 2 s: gear P, READY, charging, CarPlay / Android Auto, day / night) count only once
+ * Readings that are polled (every 2 s: gear P, READY, charging, seatbelts, CarPlay / Android Auto, day / night) count only once
  * two polls in a row agree, so a single failed read can't fire anything; the first value after start is the baseline,
  * except READY, CarPlay and Android Auto already on at the runner's first known reading, which count as a start /
- * connect once per boot.
+ * connect once per boot, and seatbelts (Belt).
  * Broadcast triggers: Bluetooth (ACL), Valet Mode (VALET_ON / OFF), the car's position (stock navigation's
  * NAVI_GPS_CHANGED), the car's weather (weather_update). Times are checked once a minute.
+ *
+ * Other apps' events come through EventProvider.
  *
  * Conditions (only in P, only by day / night) are checked when the steps are about to start, after any delay.
  */
 public final class Runner extends Service {
     static final String RELOAD = "dev.ccnc.automation.RELOAD", RUN = "dev.ccnc.automation.RUN", DEMO = "dev.ccnc.automation.DEMO",
-            EVENT = "dev.ccnc.automation.EVENT";
+            EVENT = "dev.ccnc.automation.EVENT", EXT = "dev.ccnc.automation.EXT";
     static final String VALET_ON = "com.hkmc.intent.action.VALET_ON", VALET_OFF = "com.hkmc.intent.action.VALET_OFF";
     static final String POWER_ON = "com.hkmc.intent.action.SYSTEM_POWERON", ACC = "com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED";
     static final String CONSENT_DONE = "com.mobis.intent.action.HIDE_CONSENT_SCREEN";
@@ -63,6 +65,8 @@ public final class Runner extends Service {
     static void changed(Context c) { send(c, new Intent(c, Runner.class).setAction(RELOAD)); }
     static void runNow(Context c, long id) { send(c, new Intent(c, Runner.class).setAction(RUN).putExtra("id", id)); }
     static void demo(Context c, String type, int a) { send(c, new Intent(c, Runner.class).setAction(DEMO).putExtra("type", type).putExtra("a", a)); }
+
+    static void ext(Context c, String key) { send(c, new Intent(c, Runner.class).setAction(EXT).putExtra("key", key)); }
 
     private static void send(Context c, Intent i) {
         try { c.getApplicationContext().startService(i); } catch (Throwable t) { Log.w(Store.TAG, "runner", t); }
@@ -107,8 +111,14 @@ public final class Runner extends Service {
     private final Map<Long, Runnable> pending = new HashMap<Long, Runnable>();
     private final Map<Long, Boolean> inside = new HashMap<Long, Boolean>();
     /** Polled readings: accepted value and the candidate seen on the last poll. */
-    private final int[] value = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2}, seen = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2};
-    private static final int GEAR = 0, READY = 1, CHARGE = 2, CARPLAY = 3, AA = 4, NIGHT = 5, SOC = 6, RANGE = 7, CALL = 8, SOURCE = 9;
+    private final int[] value = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2}, seen = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2};
+    private static final int GEAR = 0, READY = 1, CHARGE = 2, CARPLAY = 3, AA = 4, NIGHT = 5, SOC = 6, RANGE = 7, CALL = 8, SOURCE = 9,
+            DRIVER_BELT = 10, PASSENGER_BELT = 11;
+    private final Belt driverBelt = new Belt(), passengerBelt = new Belt();
+    private boolean beltsRead;
+    private long beltsAt;
+    /** The car has been on this long before a seatbelt counts as engaged: "Car Turned On" routines go first. */
+    private static final long BELT_MS = 10000;
     /** Pushed states (navigation guidance, Wi-Fi): -2 until the first report, which is the baseline. */
     private int route = -2, wifi = -2;
     private boolean guiding;
@@ -214,6 +224,7 @@ public final class Runner extends Service {
             return;
         }
         if (a.equals(DEMO)) { demo(i.getStringExtra("type"), i.getIntExtra("a", 0)); return; }
+        if (a.equals(EXT)) { ext(i.getStringExtra("key")); return; }
         if (a.equals(EVENT)) event(i.getStringExtra("event"), i.getBundleExtra("extras"));
     }
 
@@ -251,7 +262,7 @@ public final class Runner extends Service {
     /** What a routine waits for: a change drops its place state and a delayed run of the old trigger. */
     private static String whenKey(Model.Routine r) {
         Model.Trigger w = r.when;
-        return w.type + "/" + w.a + "/" + w.b + "/" + w.lat + "/" + w.lon + "/" + w.delay + "/" + w.label;
+        return w.type + "/" + w.a + "/" + w.b + "/" + w.lat + "/" + w.lon + "/" + w.delay + "/" + w.label + "/" + w.key;
     }
 
     private void profileChosen() {
@@ -537,11 +548,18 @@ public final class Runner extends Service {
         return t > 0 && t <= now ? t : 0;
     }
 
+    /** How long the car has been on, or -1 with it off. Any thread. */
+    static long carOnFor(Context c) {
+        long t = Store.misc(c).getLong("car_on_at", 0), now = SystemClock.elapsedRealtime();
+        return t > 0 && t <= now ? now - t : -1;
+    }
+
     /**
      * The car went off: the gap that keeps one start's several signals from firing twice no longer applies, so turning
      * it back on a minute later is a start (it used to be ignored for 2 minutes).
      */
     private void carOffSeen(String why) {
+        beltsOff();
         if (carOnAt == 0 && since("car_on_at") == 0) return;
         carOnAt = 0;
         Store.misc(this).edit().remove("car_on_at").apply();
@@ -577,9 +595,15 @@ public final class Runner extends Service {
         boolean audio = false;
         for (int m : SOURCES) if (m == src) audio = true;   // a call, standby or a screen mode isn't a source change
         int[] now = {Signals.parked(c), ready, charging, p[0], p[1], Signals.night(c),
-                soc > 0 ? soc : -1, range > 0 ? range : -1, Signals.call(c), audio ? src : -1};
-        for (int k = 0; k < now.length; k++) accept(k, now[k]);
+                soc > 0 ? soc : -1, range > 0 ? range : -1, Signals.call(c), audio ? src : -1,
+                Signals.belt(c, true), Signals.belt(c, false)};
         long t = SystemClock.elapsedRealtime();
+        // an extra poll (event()) can come right after another: a belt's two have to be apart, or a 0 while the car is
+        // being switched off could count as disengaged
+        boolean apart = t - beltsAt >= POLL_MS / 2;
+        if (apart) beltsAt = t;
+        for (int k = 0; k < now.length; k++) if (apart || k != DRIVER_BELT && k != PASSENGER_BELT) accept(k, now[k]);
+        belts();
         if (weatherAt == 0 || t - weatherAt > WEATHER_MS) { weatherAt = t; try { weather.start(); } catch (Throwable e) { Log.w(Store.TAG, "weather", e); } }
         if (needsPlaces() && (placesAt == 0 || t - placesAt > PLACES_MS)) { placesAt = t; places(); }
         Calendar cal = Calendar.getInstance();
@@ -633,6 +657,46 @@ public final class Runner extends Service {
         }
     }
 
+    /** The seatbelts' triggers, from their accepted readings. */
+    private void belts() {
+        readBelts();
+        if (value[DRIVER_BELT] < 0 && value[PASSENGER_BELT] < 0 && Signals.ignition(this) == 0) beltsOff();
+        long on = carOnAt != 0 ? carOnAt : since("car_on_at");
+        boolean started = on != 0 && SystemClock.elapsedRealtime() - on >= BELT_MS;
+        belt("belt_driver", driverBelt, value[DRIVER_BELT], started);
+        belt("belt_passenger", passengerBelt, value[PASSENGER_BELT], started);
+    }
+
+    /** A runner restarted mid-drive doesn't take an engaged belt for a new one: what had fired is kept for this boot. */
+    private void readBelts() {
+        if (beltsRead) return;
+        beltsRead = true;
+        String boot = bootId();
+        if (boot == null) return;
+        driverBelt.on = boot.equals(Store.misc(this).getString("belt_driver", null));
+        passengerBelt.on = boot.equals(Store.misc(this).getString("belt_passenger", null));
+    }
+
+    private void belt(String type, Belt b, int v, boolean started) {
+        int a = b.step(v, started);
+        if (a == Belt.NOTHING) return;
+        keep(type, a == 1);
+        fire(type, a);
+    }
+
+    /** The car went off: a belt still engaged at the next start counts again. */
+    private void beltsOff() {
+        readBelts();
+        if (driverBelt.on) { driverBelt.on = false; keep("belt_driver", false); }
+        if (passengerBelt.on) { passengerBelt.on = false; keep("belt_passenger", false); }
+    }
+
+    private void keep(String key, boolean on) {
+        String boot = bootId();
+        if (on && boot != null) Store.misc(this).edit().putString(key, boot).apply();
+        else Store.misc(this).edit().remove(key).apply();
+    }
+
     /** Charging started (of the kind a routine asks for: any, AC or DC) or stopped. */
     private void charge(int on) {
         int kind = on == 1 ? Signals.chargeKind(this) : 0;
@@ -669,6 +733,14 @@ public final class Runner extends Service {
         Log.i(Store.TAG, "trigger source " + mode);
         for (Model.Routine r : new ArrayList<Model.Routine>(routines))
             if (r.on && r.when.type.equals("source") && r.when.a == mode) trigger(r);
+    }
+
+    /** Another app's event ({@link EventProvider} has checked who sent it). */
+    private void ext(String key) {
+        if (key == null) return;
+        Log.i(Store.TAG, "trigger " + key);
+        for (Model.Routine r : new ArrayList<Model.Routine>(routines))
+            if (r.on && r.when.type.equals("ext") && key.equals(r.when.key)) trigger(r);
     }
 
     /** A phone connected or disconnected; a routine can name the phone (its Bluetooth name). */
@@ -823,6 +895,8 @@ public final class Runner extends Service {
         else if (type.equals("soc")) Signals.demoSoc = a;
         else if (type.equals("range")) Signals.demoRange = a;
         else if (type.equals("call")) Signals.demoCall = a;
+        else if (type.equals("belt_driver")) Signals.demoDriverBelt = a;
+        else if (type.equals("belt_passenger")) Signals.demoPassengerBelt = a;
         else if (type.equals("source")) Signals.demoSource = a;
         else if (type.equals("bt")) phone(a, "");
         else if (type.equals("car_off")) { if (Signals.demoReady == 1) Signals.demoReady = 0; else fire("car_off", 0); }   // READY off: the poll fires it

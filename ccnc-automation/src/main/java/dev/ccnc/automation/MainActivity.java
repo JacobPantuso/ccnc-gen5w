@@ -55,6 +55,7 @@ public final class MainActivity extends Activity {
         App.init(this);
         Themes.apply(this);
         Runner.start(this);
+        dev.ccnc.common.Extensions.refresh(this, true, null);   // so a new app's triggers and steps are there when a routine is edited
         FrameLayout root = new FrameLayout(this);
         root.addView(new Bg(this), new FrameLayout.LayoutParams(-1, -1));
         LinearLayout col = new LinearLayout(this);
@@ -184,6 +185,8 @@ public final class MainActivity extends Activity {
             {"aa", 1, "Connect Android Auto"}, {"bt", 1, "Connect Phone"},
             {"car_off", 0, "Turn the Car Off"}, {"reverse", 1, "Shift Into Reverse"},
             {"charge", 1, "Start AC Charging"}, {"charge", 2, "Start DC Fast Charging"}, {"charge", 0, "Stop Charging"},
+            {"belt_driver", 1, "Engage Driver Seatbelt"}, {"belt_driver", 0, "Disengage Driver Seatbelt"},
+            {"belt_passenger", 1, "Engage Passenger Seatbelt"}, {"belt_passenger", 0, "Disengage Passenger Seatbelt"},
             {"soc", 80, "Battery 80%"}, {"soc", 15, "Battery 15%"}, {"range", 40, "Range 40"}, {"range", 250, "Range 250"},
             {"call", 1, "Start a Call"}, {"call", 0, "End a Call"},
             {"source", 0x2, "Switch to FM"}, {"source", 0x36, "Switch to Bluetooth Audio"},

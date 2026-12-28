@@ -8,7 +8,7 @@ dumpsys() {
     case $1 in
         com.hkmc.micom.bcm) i=$(v ign); echo " mDrvOpenedState: $(v door)"; echo " mACCStatus: $(v acc)"; echo " mIgnition1: $i"; echo " mIgnition2: $i" ;;
         com.hkmc.micom.hev) l=255; [ $(v awake) = 1 ] && l=$(v soc)
-            echo " mChargingIntegratedRemTime: $(v left)"; echo " mDisplaySoc: $l"; echo " mStdCha: $(v ac)"; echo " fastCharging: $(v fast)" ;;
+            echo " mChargingIntegratedRemTime: $(v left)"; echo " mDisplaySoc: $l"; echo " mStdCha120V: $(v l1)"; echo " mStdCha: $(v ac)"; echo " fastCharging: $(v fast)"; c=0; { [ "$(v ac)" = 1 ] || [ "$(v l1)" = 1 ]; } && c=7; echo " VCMS_RDY: 1"; echo " VCMS_CHGALARM_STA: $c" ;;
         window) /system/bin/dumpsys window displays ;;   # where a newer Android lists the window in front
         *) /system/bin/dumpsys "$@" ;;
     esac

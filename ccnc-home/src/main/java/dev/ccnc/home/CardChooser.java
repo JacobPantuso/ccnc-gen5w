@@ -39,7 +39,7 @@ final class CardChooser extends Dialog {
     private final long shownAt = SystemClock.uptimeMillis();
 
     /**
-     * @param cards  card keys ("dynamic", "weather", "phone", "ev", "trip") with their names
+     * @param cards  card keys ("dynamic", "weather", "phone", "ev", "trip", another app's widget) with their names
      * @param apps   apps for the second row
      */
     CardChooser(Activity activity, String title, final WelcomePage welcome, final int slot, String[][] cards,
@@ -82,6 +82,8 @@ final class CardChooser extends Dialog {
         int tw = Math.round(cw * scale), th = Math.round(ch * scale);
         LinearLayout row = new LinearLayout(a);
         row.setPadding(0, px(16), 0, px(4));
+        final List<View> ext = new java.util.ArrayList<View>();   // other apps' widgets: read while the chooser is open
+        List<String> extKeys = new java.util.ArrayList<String>();
         for (final String[] cd : cards) {
             final String key = cd[0];
             final String kind = key.equals("dynamic") ? welcome.previewDynamic(slot) : key;
@@ -96,6 +98,7 @@ final class CardChooser extends Dialog {
                     c.restore();
                 }
             };
+            if (key.startsWith("ext/")) { ext.add(preview); extKeys.add(key); }
             LinearLayout cell = new LinearLayout(a);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -114,6 +117,11 @@ final class CardChooser extends Dialog {
             lp.rightMargin = px(10);
             row.addView(cell, lp);
         }
+        final ExtWidgets feed = ExtWidgets.get(a);
+        feed.show("chooser", extKeys, new Runnable() { @Override public void run() { for (View v : ext) v.invalidate(); } });
+        setOnDismissListener(new OnDismissListener() { @Override public void onDismiss(android.content.DialogInterface d) {
+            feed.show("chooser", new java.util.ArrayList<String>(), null);
+        } });
         HorizontalScrollView cardScroll = new HorizontalScrollView(a);
         cardScroll.setHorizontalScrollBarEnabled(false);
         cardScroll.addView(row);

@@ -1,6 +1,8 @@
 package dev.ccnc.automation;
 
 import android.content.Context;
+import android.os.IBinder;
+import android.os.Parcel;
 import android.util.Log;
 
 import java.lang.reflect.Method;
@@ -15,6 +17,8 @@ import dev.ccnc.common.QuickCar;
  *   READY         com.hkmc.hev.HEVManager.getHEVStatus(HEVFlag.EV_RDY)        (ccNC Setup's battery conditioning)
  *   charging      getHEVStatus(0x28 fast) or (0x1c standard) above 0         (ccNC EV's EvData.charging)
  *   projection    ModeManager.getAvailableMediaModes(): 0x73 CarPlay, 0x74 Android Auto (dev.ccnc.common.CarMedia)
+ *   seatbelts     tm_hscan_service (ITM_HSCANService) getDrvStBltSwSta() / getAsstStBltSwSta(): 1 engaged. It answers 0
+ *                 with the ignition off, so that is asked first: com.hkmc.micom.bcm (IBCMService) getIGNStatus()
  *   day / night   dev.ccnc.common.DayNight (the theme's)
  * Off the car (emulator) each reading is a demo value the Demo panel sets. -1 = can't be read. Off the UI thread.
  */
@@ -26,7 +30,8 @@ final class Signals {
 
     /** Demo values (emulator only). */
     static volatile int demoParked = 1, demoReady = 0, demoCharging = 0, demoCarPlay = 0, demoAa = 0, demoNight = 0,
-            demoSoc = 60, demoRange = 250, demoCall = 0, demoSource = 0x2;
+            demoSoc = 60, demoRange = 250, demoCall = 0, demoSource = 0x2,
+            demoDriverBelt = 0, demoPassengerBelt = 0;
 
     /** The car shows distances in miles (its TRIP_UNIT, read with the range). */
     static volatile boolean miles;
@@ -131,6 +136,39 @@ final class Signals {
             return m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION
                     || m == android.media.AudioManager.MODE_RINGTONE ? 1 : 0;
         } catch (Throwable t) { return UNKNOWN; }
+    }
+
+    private static final String HSCAN = "tm_hscan_service", HSCAN_IFACE = "com.hkmc.telematics.hscan.tm_interface.ITM_HSCANService";
+    private static final String BCM = "com.hkmc.micom.bcm", BCM_IFACE = "com.hkmc.bcm.IBCMService";
+    private static final int T_DRIVER_BELT = 0xd1, T_PASSENGER_BELT = 0xcd, T_IGNITION = 0x11;   // the same on 15.012, 16.x and KOR 39.001
+
+    /** 1 the ignition is on, 0 off, -1 unknown. */
+    static int ignition(Context c) {
+        if (!onCar(c)) return 1;
+        int v = ask(BCM, BCM_IFACE, T_IGNITION);
+        return v < 0 ? UNKNOWN : v != 0 ? 1 : 0;
+    }
+
+    /** A front seatbelt: 1 engaged, 0 not, -1 unknown (the ignition is off, or it can't be read). */
+    static int belt(Context c, boolean driver) {
+        if (!onCar(c)) return driver ? demoDriverBelt : demoPassengerBelt;
+        int v = ask(HSCAN, HSCAN_IFACE, driver ? T_DRIVER_BELT : T_PASSENGER_BELT);
+        if (v != 0 && v != 1) return UNKNOWN;
+        return ignition(c) == 1 ? v : UNKNOWN;   // asked last: a 0 because the car was just switched off doesn't count
+    }
+
+    /** A car service's getter without arguments that returns an int (or a boolean, as 0 / 1), or -1. */
+    private static int ask(String service, String descriptor, int code) {
+        Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+        try {
+            IBinder b = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, service);
+            if (b == null) return UNKNOWN;
+            data.writeInterfaceToken(descriptor);
+            if (!b.transact(code, data, reply, 0)) return UNKNOWN;
+            reply.readException();
+            return reply.dataAvail() < 4 ? UNKNOWN : reply.readInt();
+        } catch (Throwable t) { return UNKNOWN; }
+        finally { data.recycle(); reply.recycle(); }
     }
 
     /** The car's audio source (FM2 counts as FM), or -1. */

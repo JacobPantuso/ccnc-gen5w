@@ -57,6 +57,9 @@
             android:screenOrientation="landscape"
             android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
 
+        <!-- Other apps' triggers (docs/EXTENSIONS.md). Open to every app: it only takes an event from the app it belongs to. -->
+        <provider android:name=".EventProvider" android:authorities="dev.ccnc.automation.events" android:exported="true" />
+
         <service android:name=".Runner" android:exported="false" />
 
         <!-- The car's own broadcasts that start the runner: boot, power-on, ignition, Valet Mode. -->

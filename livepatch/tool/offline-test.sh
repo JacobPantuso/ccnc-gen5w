@@ -11,7 +11,8 @@ RSH=${CCNC_STOCK:-$G/ccnc-sideosd/files}/RightScreenHome.stock.odex
 CLI=${CCNC_STOCK:-$G/ccnc-climatebtn/files}/HKMC_Climate.stock.odex
 UNIT=${CCNC_UNIT:-$G/../offline/unit/system}   # a unit image kept next to this repository
 # Outputs on 250818: volume and climate have run on the car (ccnc.gen5w 2.0.2); sideosd adds the right-screen AV off view skip (2.0.3)
-GOLD_VOL=601edc082cfe33c541e6f1dac452cef3 GOLD_RSH=3d2a5482c8beda0f39af8f0f1065d237 GOLD_CLI=ceb68dcc555cfe2aa7c8e0bc32870e90   # climate with the seat key as a broadcast: not on a car yet
+# and the CarPlay / Android Auto AV off popup skip (2.1.2.1). Those last bytes ran on a car on 2026-12-27; 2.0.3 - 2.1.2.1 test builds ran 3d2a5482c8beda0f39af8f0f1065d237.
+GOLD_VOL=601edc082cfe33c541e6f1dac452cef3 GOLD_RSH=aa5a9707b0a9045ffdcff874c474fbee GOLD_CLI=ceb68dcc555cfe2aa7c8e0bc32870e90   # climate with the seat key as a broadcast: not on a car yet
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 J="java -cp ${CCNC_LP_CLASSES:-out/classes} ccnc.lp.DexPatch"   # CCNC_LP_CLASSES: classes compiled elsewhere (checks without a build)
 fail=0
@@ -29,6 +30,20 @@ if [ -f "$VOL" ] && [ -f "$RSH" ] && [ -f "$CLI" ]; then
     [ "$(run $1 $T/$1.odex $T/$1.2)" = 10 ] && [ ! -e $T/$1.2 ] && ok "$1 re-run exits 10" || bad "$1 re-run"
   done
   [ "$(run climate $CLI $T/c.odex)" = 0 ] && [ "$(grep -c -- '-> implicit' $T/log)" = 2 ] && grep -q "seat key -> broadcast" $T/log && ok "climate rewrites both launch sites" || bad "climate sites"
+  # 1a. sideosd on the file 2.0.3 left on cars (the same patch without the CarPlay popup call, rebuilt here from the new
+  # output by putting that one call back): upgraded to the same bytes
+  python3 - "$RSH" $T/sideosd.odex $T/rsh203.odex <<'PY'
+import sys, struct, zlib, hashlib
+a, b = [bytearray(open(f, 'rb').read()) for f in sys.argv[1:3]]
+i = 0x7a08c
+assert a[i-4:i] == b'\x13\x00\xb8\x0b' and b[i:i+6] == bytes(6)   # const/16 v0, 3000; then the call
+b[i:i+6] = a[i:i+6]
+o, n = struct.unpack('<II', b[8:16])
+b[o+8:o+12] = struct.pack('<I', zlib.adler32(bytes(b[o+12:o+n])) & 0xffffffff)
+open(sys.argv[3], 'wb').write(b)
+PY
+  [ "$(md5f $T/rsh203.odex)" = 3d2a5482c8beda0f39af8f0f1065d237 ] && [ "$(run sideosd $T/rsh203.odex $T/rshup.odex)" = 0 ] && [ "$(md5f $T/rshup.odex)" = $GOLD_RSH ] \
+    && ok "sideosd upgrades 2.0.3's output to the same bytes" || bad "sideosd upgrade from 2.0.3 ($(cat $T/log))"
   # 2. wrong file for the mode: exit 1 (doesn't fit), nothing written
   [ "$(run volume $RSH $T/x)" = 1 ] && [ ! -e $T/x ] && ok "volume refuses RightScreenHome (1)" || bad "volume wrong file"
   [ "$(run climate $VOL $T/x)" = 1 ] && [ ! -e $T/x ] && ok "climate refuses automotive-service (1)" || bad "climate wrong file"

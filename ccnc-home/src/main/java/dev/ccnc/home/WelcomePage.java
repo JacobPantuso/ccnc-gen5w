@@ -29,6 +29,7 @@ import java.util.regex.Pattern;
  *   dynamic       whichever of those matters now ({@link #shown}): charging, then the phone's music, then the
  *                 weather, the trip, the battery. Never what the other card already shows; one per page.
  *   app:<key>     any app: its icon and name
+ *   ext/<pkg>/<id> another app's widget (ExtWidgets)
  * Default: weather, phone. Tapping a card opens it; the app cards follow on the next pages.
  */
 final class WelcomePage extends View {
@@ -321,7 +322,9 @@ final class WelcomePage extends View {
 
     /** One card: its box and what {@code kind} shows ({@link #shown}); {@code slot} picks an app card's app. */
     void drawCard(Canvas c, RectF b, String kind, int slot, boolean down) {
+        boolean ext = kind.startsWith("ext/");
         drawBox(c, b, down, "welcome:" + kind);
+        if (ext) { drawExt(c, b, kind); return; }
         if (kind.equals("weather")) drawWeather(c, b);
         else if (kind.equals("ev") || kind.equals("charging")) drawEv(c, b);
         else if (kind.equals("trip")) drawTrip(c, b);
@@ -443,6 +446,54 @@ final class WelcomePage extends View {
         if (chg) bottom = evRemMin > 0 ? duration(evRemMin) + (evLimit > 0 ? " to " + evLimit + "%" : " left") : evLimit > 0 ? "Limit " + evLimit + "%" : "Charging";
         else bottom = evRange < 0 ? "Range --" : "Range " + evRange + (evKm ? " km" : " mi");
         line(c, bottom, b.left + pad, b.bottom - pad, avail);
+    }
+
+    /** Another app's widget: its icon and name, its value large, a bar, two lines. An accent border when it's on. */
+    private void drawExt(Canvas c, RectF b, String key) {
+        ExtWidgets x = ExtWidgets.get(getContext());
+        dev.ccnc.common.Extensions.Item it = ExtWidgets.item(getContext(), key);
+        dev.ccnc.common.Extensions.State s = x.state(key);
+        float pad = 26f * dp, avail = b.width() - 2 * pad, icon = iconSize(b);
+        Bitmap ic = x.icon(key);
+        if (ic != null && !boxPicture) {   // the app's picture can be any shape: kept, inside the icon's square
+            float f = Math.min(icon / ic.getWidth(), icon / ic.getHeight()), w = ic.getWidth() * f, h = ic.getHeight() * f;
+            tmp.set(b.left + pad, b.top + pad + (icon - h) / 2f, b.left + pad + w, b.top + pad + (icon + h) / 2f);
+            c.drawBitmap(ic, null, tmp, bmp);
+        }
+        title.setTextSize(22f * dp);
+        String name = it != null ? it.label : dev.ccnc.common.Extensions.installed(getContext(), key) ? "" : "Not Installed";
+        fit(title, name, avail);
+        c.drawText(TextUtils.ellipsize(name, title, avail, TextUtils.TruncateAt.END).toString(), b.left + pad, b.top + pad + icon + 34f * dp, title);
+        big.setTextSize(64f * dp);
+        String v = s == null || s.value.isEmpty() ? (s == null ? "--" : "") : s.value;
+        fit(big, v, avail);
+        if (s != null && x.busy(key)) big.setColor(sub.getColor());
+        c.drawText(TextUtils.ellipsize(v, big, avail, TextUtils.TruncateAt.END).toString(), b.left + pad, bigBaseline(b, pad, icon), big);
+        big.setColor(title.getColor());
+        if (s == null) return;
+        boolean bar = s.progress >= 0;
+        if (bar) {
+            float by = b.bottom - pad - 40f * dp;
+            tmp.set(b.left + pad, by, b.right - pad, by + 6f * dp);
+            c.drawRoundRect(tmp, 3f * dp, 3f * dp, press);
+            weekBar.setColor(Theme.current.accent());
+            tmp.right = tmp.left + tmp.width() * s.progress / 100f;
+            c.drawRoundRect(tmp, 3f * dp, 3f * dp, weekBar);
+        }
+        sub.setTextSize(18f * dp);
+        if (!s.line1.isEmpty() && !bar) line(c, s.line1, b.left + pad, b.bottom - pad - (s.line2.isEmpty() ? 0 : 26f * dp), avail);
+        String last = bar && s.line2.isEmpty() ? s.line1 : s.line2;   // the bar takes the first line's place
+        if (!last.isEmpty()) line(c, last, b.left + pad, b.bottom - pad, avail);
+        if (s.on) {
+            float sw = 3f * dp, rad = 14f * dp;
+            weekBar.setColor(Theme.current.accent());
+            weekBar.setStyle(Paint.Style.STROKE);
+            weekBar.setStrokeWidth(sw);
+            tmp.set(b);
+            tmp.inset(sw / 2f, sw / 2f);
+            c.drawRoundRect(tmp, rad, rad, weekBar);
+            weekBar.setStyle(Paint.Style.FILL);
+        }
     }
 
     /** Any app: its picture and name. */

@@ -55,7 +55,7 @@ shot() { $A exec-out screencap -p > "$OUT/$1.png"; }
 climb() { sh_ "setsid sh $C/climb.sh $1 </dev/null >/dev/null 2>&1 &"; }   # setsid: else adb waits for it
 start() { # a fresh car, switched off with the display dark; $*: what differs
     echo "== $1"; shift
-    set_ ign=true acc=0 door=0 awake=1 ig3=0 soc=152 left=18 fast=0 ac=0 climb=1; sh_ "rm -f $C/calls"
+    set_ ign=true acc=0 door=0 awake=1 ig3=0 soc=152 left=18 fast=0 ac=0 l1=0 climb=1; sh_ "rm -f $C/calls"
     sh_ "input keyevent 224; am start -a android.intent.action.MAIN -c android.intent.category.HOME" >/dev/null
     set_ "$@"; acc 6; sleep 2; set_ ign=false acc=6; sh_ "input keyevent 223"
 }
@@ -79,10 +79,17 @@ set_ fast=1 climb=1; ok "plugged in again: back" "$(until_ "charge on" 120)" "ch
 sh_ "input tap 900 300"; ok "a tap: gone and dark" "$(until_ "other off" 120)" "other off"
 sleep 10; ok "and stays so for this charge" "$(now_)" "other off"; gone
 
+sh_ "settings delete system ccnc_charge_screen_ac" >/dev/null
 start "AC" ac=1; sleep 20; ok "stays dark" "$(now_)" "other off"
 ok "nothing was sent to the car" "$(calls .)" ""; set_ ac=0 fast=1
 ok "DC later on" "$(until_ "charge on" 120)" "charge on"
 set_ ign=true acc=1; until_ "other on" 120 >/dev/null; sleep 5; ok "switched on: gone, the display stays on" "$(now_)" "other on"; gone
+
+sh_ "settings put system ccnc_charge_screen_ac 1"
+start "AC, switched on in Setup" ac=1 left=560; ok "shown and lit" "$(until_ "charge on" 120)" "charge on"; sleep 40; shot 6-ac
+ok "still there" "$(now_)" "charge on"; set_ ac=0; ok "unplugged: gone and dark" "$(until_ "other off" 120)" "other off"
+set_ l1=1; ok "a household socket" "$(until_ "charge on" 120)" "charge on"; set_ l1=0; ok "gone and dark" "$(until_ "other off" 120)" "other off"; gone
+sh_ "settings delete system ccnc_charge_screen_ac" >/dev/null
 
 start "Dog Mode comes up during a charge" fast=1; ok "shown" "$(until_ "charge on" 120)" "charge on"
 sh_ "mkdir -p /data/ccnc/dog; setsid sh $C/dogmode.sh </dev/null >/dev/null 2>&1 &"

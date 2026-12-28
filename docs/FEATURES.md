@@ -99,10 +99,13 @@ same layout, fonts and theme as the rest.
 **Storage** (opened from Setup) shows how full the head unit is and what uses the space, biggest first, and clears leftover
 install files and the caches of ccNC and added apps (it asks first; car apps are never touched).
 
-**Automation** runs routines when something happens: a time, the temperature, shifting, charging and more. Besides climate,
+**Automation** runs routines when something happens: a time, the temperature, shifting, a seatbelt, charging and more. Besides climate,
 seats, windows and media, a routine can change car settings such as HUD and screen brightness, themes, ambient light,
 volumes and charge limits, and check the time, day, range, navigation or Wi-Fi first. Only settings your car has are listed;
 driver assistance, drive modes, door locks and alarms can't be automated.
+
+**Other apps** can add their own widgets to Home and Quick Control, and actions, conditions and triggers to Automation. They
+show only once you add them. Developers: see [Adding your app to ccNC](EXTENSIONS.md).
 
 **Dog Mode** (EVs, experimental) keeps the climate on while the car is off and locked, and tells people passing by on the screen. Start
 it in P with at least 20% battery, then leave with your phone and key: the doors lock by themselves. It ends when you
@@ -115,7 +118,9 @@ Charging and ECO Driving.
 
 **Charging screen** (EVs): while the car is off and DC fast charging, the screen shows the battery level, charge limit, time
 left, range and an estimate of the charging power, large enough to read from outside. It goes when the charge ends or you
-switch the car on, and a tap turns it off for that charge. Not for AC charging; while Dog Mode is on, its screen stays.
+switch the car on, and a tap turns it off for that charge. For AC charging
+(Level 1 and 2) turn it on in Settings > EV > Charging; it then stays on until the charge ends. While Dog Mode is on, its
+screen stays.
 
 ## System changes
 

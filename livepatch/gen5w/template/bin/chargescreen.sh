@@ -1,6 +1,7 @@
 #!/system/bin/sh
-# ccNC's charging screen (ccnc-charge): on the head unit while the car is off and fast charging (DC), never for AC.
-#   chargescreen.sh watch     waits for a DC charge while the car is off, ends once the car is on. The app's Wake starts it
+# ccNC's charging screen (ccnc-charge): on the head unit while the car is off and fast charging (DC), and on AC
+# (Level 1 and 2) too if the owner switched that on: ccnc_charge_screen_ac, ccNC Setup > EV > Charging.
+#   chargescreen.sh watch     waits for a charge while the car is off, ends once the car is on. The app's Wake starts it
 #                             as root at every switch-off and when the head unit starts.
 #   chargescreen.sh release   gives back what a killed one left on (the app asks for it when the script goes silent).
 # The app only draws. This writes $D/status ("<boot id> <uptime> show|off"); a tap on the screen writes "hide" to the
@@ -27,9 +28,10 @@ fi
 echo $$ > $D/pid; sleep 1; P=; read P < $D/pid; [ "$P" = $$ ] || exit 3   # two started at once: the last one stays
 STALE=30         # seconds without a battery level: the car stopped reporting (it then says 255)
 FROZEN=1200      # seconds without any change in level or time left: at 5 kW half a percent takes about 5 minutes
+FROZENAC=7200    # the same on AC: a household socket takes half an hour for half a percent of a big battery
 HOLD=30          # seconds the car gets to put IG3 on by itself before it's asked for
 RENEW=840        # the car cut IG3 15 minutes after Dog Mode asked for it (2026-12-23)
-LCD=0 IGSENT=0 IG3=x IGAT=0 IGTRY=0 OK=0 IGN1= IGN2= DOOR= DOOR0= ACC= ACC0= FAST=x STD=x SOC=x REM=x RAW= GN=0 K=0
+LCD=0 IGSENT=0 IG3=x IGAT=0 IGTRY=0 OK=0 IGN1= IGN2= DOOR= DOOR0= ACC= ACC0= FAST=x STD=x SOC=x REM=x RAW= GN=0 K=0 CHG=x AC=0 ACOK=
 OFFAT=0 DOORAT=0 BYED=0 DOGPID= WPID= LAST= F0= WHY=
 
 put() { echo "$BOOT $(now) $*" > $D/status.new && mv $D/status.new $D/status; }
@@ -61,7 +63,7 @@ state() {
     set -- $(dumpsys com.hkmc.micom.bcm | grep -E "mDrvOpenedState|mACCStatus|mIgnition1|mIgnition2")
     [ $# = 8 ] && [ "$1$3$5$7" = "mDrvOpenedState:mACCStatus:mIgnition1:mIgnition2:" ] || return
     DOOR=$2 ACC=$4 IGN1=$6 IGN2=$8; OK=1
-    if [ $IGN1 = true ]; then OFFAT=0 DOORAT=0 BYED=0; GN=$((GN+1))
+    if [ $IGN1 = true ]; then OFFAT=0 DOORAT=0 BYED=0; GN=$((GN+1)); [ $GN -ge 2 ] && ACOK=   # the switch may be changed now
     else
         GN=0; [ $OFFAT = 0 ] && OFFAT=$(now)
         [ $DOOR = 1 ] && [ "$DOOR0" != 1 ] && [ $DOORAT = 0 ] && DOORAT=$(now)
@@ -70,23 +72,42 @@ state() {
 }
 ison() { [ $OK = 1 ] && [ $GN -ge 2 ]; }
 off() { [ $OK = 1 ] && [ $IGN1 = false ] && [ $IGN2 = false ]; }
-# The charge. SOC in half percents, x while the car doesn't report it: the charging flag has no such sign and may be old.
+# The owner's switch for AC, read once per charge: "settings" is slow. Not set = off.
+acok() {
+    [ -n "$ACOK" ] || { off && ACOK=$(settings get system ccnc_charge_screen_ac 2>/dev/null); }
+    [ "$ACOK" = 1 ]
+}
+# The charge: CHG 1 = one to show, x = not known; AC=1 when it isn't DC. A household socket (120V) has a flag of its own.
+# On AC those flags only say plugged in, also while the car waits for off-peak hours or is done. ST says if it charges, as
+# the stock navigation reads it: VCMS_CHGALARM_STA 7, 8 or 10 on a car with a VCMS (E-GMP), where CHG_STS doesn't count;
+# else CHG_STS 1.
+# SOC in half percents, x while the car doesn't report it: the charging flag has no such sign and may be old.
 hev() {
-    FAST=x STD=x SOC=x REM=x RAW=
-    set -- $(dumpsys com.hkmc.micom.hev | grep -E "mChargeState:|mElectricDTE:|mChargingIntegratedRemTime:|mDisplaySoc:|mStdCha:|mChgSts:|targetSoc_quick:|fastCharging:|OBC_ACPWRDIS:|VCRM_QCKCHRGPWR_CUSTOM:|VCMS_PWRDIS:")
+    FAST=x STD=x SOC=x REM=x RAW= ST=x VR=x VA=x CS=x
+    set -- $(dumpsys com.hkmc.micom.hev | grep -E "mChargeState:|mElectricDTE:|mChargingIntegratedRemTime:|mDisplaySoc:|mStdCha|mChgSts:|targetSoc_quick:|fastCharging:|OBC_ACPWRDIS:|VCMS_RDY:|VCMS_CHGALARM_STA:|VCRM_QCKCHRGPWR_CUSTOM:|VCMS_PWRDIS:")
     while [ $# -ge 2 ]; do
         case $1 in
             fastCharging:) FAST=$2 ;;
-            mStdCha:) STD=$2 ;;
+            mStdCha:) [ $STD = 1 ] || STD=$2 ;;
+            mStdCha120V:) RAW="$RAW $1$2"; [ $2 = 1 ] && STD=1 ;;
+            VCMS_RDY:) VR=$2 ;;
+            VCMS_CHGALARM_STA:) VA=$2 ;;
+            mChgSts:) CS=$2 ;;
             mDisplaySoc:) case $2 in ''|*[!0-9]*) ;; *) [ $2 -le 200 ] && SOC=$2 ;; esac ;;
             mChargingIntegratedRemTime:) REM=$2 ;;
             *) RAW="$RAW $1$2" ;;
         esac
         shift 2
     done
+    if [ $VR = 1 ]; then case $VA in 7|8|10) ST=1 ;; x|255) ;; *) ST=0 ;; esac
+    else case $CS in x|255) ;; 1) ST=1 ;; *) ST=0 ;; esac; fi
+    RAW="$RAW VCMS_RDY:$VR VCMS_CHGALARM_STA:$VA mChgSts:$CS"
+    CHG=$FAST AC=0
+    [ $FAST = x ] && [ $STD != x ] && CHG=0
+    if [ $STD != 1 ]; then ACOK=; elif [ $FAST != 1 ] && acok; then CHG=$ST AC=1; fi
 }
 note() { # to the log when something changed; $2 = with every value (for finding the car's power reading)
-    X="$1 fast=$FAST ac=$STD soc=$SOC left=$REM ign=$IGN1/$IGN2 acc=$ACC door=$DOOR ig3=$IG3"
+    X="$1 fast=$FAST ac=$STD charging=$ST show=$CHG soc=$SOC left=$REM ign=$IGN1/$IGN2 acc=$ACC door=$DOOR ig3=$IG3"
     [ -z "$2" ] && [ "$X" = "$LAST" ] && return
     LAST=$X; say "$X$RAW"
 }
@@ -168,11 +189,12 @@ screen() {
         if dog; then WHY=dog; break; fi
         ison && { WHY=on; break; }
         hidden && { WHY=hide; break; }
-        case $FAST in 1) GONE=0 ;; x) ;; *) GONE=$((GONE+1)); [ $GONE -ge 3 ] && { WHY=ended; break; } ;; esac
+        case $CHG in 1) GONE=0 ;; x) ;; *) GONE=$((GONE+1)); [ $GONE -ge 3 ] && { WHY=ended; break; } ;; esac
         [ $SOC = x ] || LIVEAT=$R
         [ $((R-LIVEAT)) -ge $STALE ] && { WHY=stale; break; }
         [ $SOC = x ] || [ "$SOC $REM" = "$SIG" ] || { SIG="$SOC $REM"; NEWAT=$R; }
-        [ $((R-NEWAT)) -ge $FROZEN ] && { WHY=frozen; break; }
+        L=$FROZEN; [ $AC = 1 ] && L=$FROZENAC
+        [ $((R-NEWAT)) -ge $L ] && { WHY=frozen; break; }
         put show
         # IG3 only when the car doesn't have it on by itself
         if [ "$IG3" = 1 ]; then IGTRY=0; [ $IGSENT = 1 ] && [ $((R-IGAT)) -ge $RENEW ] && { say "renewing IG3"; ig3on; }
@@ -194,9 +216,9 @@ while :; do
     if [ $OK = 1 ]; then LOST=0; else LOST=$((LOST+1)); [ $LOST -ge 450 ] && { say "the car can't be read"; bye 1; }; fi
     # The switch-off broadcast comes before the ignition reads off, so "on" only counts after a while.
     if [ "$IGN1" = true ]; then [ $ONAT = 0 ] && ONAT=$R; [ $((R-ONAT)) -ge 20 ] && { say "the car is on"; bye 0; }; else ONAT=0; fi
-    case $FAST in 1) Z=0 ;; x) ;; *) OLD=0; Z=$((Z+1)); [ $Z -ge 3 ] && SKIP= ;; esac
+    case $CHG in 1) Z=0 ;; x) ;; *) OLD=0; Z=$((Z+1)); [ $Z -ge 3 ] && SKIP= ;; esac
     case $SKIP in stale) [ $SOC = x ] || SKIP= ;; frozen) [ $SOC = x ] || [ "$SOC $REM" = "$SIG" ] || SKIP= ;; esac
-    if [ "$FAST" != 1 ] || [ -n "$SKIP" ] || ! off || dog; then N=0
+    if [ $CHG != 1 ] || [ -n "$SKIP" ] || ! off || dog; then N=0
     elif [ $SOC != x ]; then
         N=$((N+1))
         if [ $N -ge 2 ]; then
@@ -214,6 +236,6 @@ while :; do
         esac
     fi
     # The readings came and it wasn't charging, or the car was switched on meanwhile
-    [ $IGSENT = 1 ] && { [ "$FAST" != 1 ] || [ "$IGN1" = true ]; } && { ig3off; OLD=0; }
+    [ $IGSENT = 1 ] && { [ $CHG != 1 ] || [ "$IGN1" = true ]; } && { ig3off; OLD=0; }
     sleep 2
 done

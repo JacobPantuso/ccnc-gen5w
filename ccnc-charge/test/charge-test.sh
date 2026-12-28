@@ -13,11 +13,11 @@ run() { # name, end time, scenario (the body of tick), what (watch)
     local c=$T/$1; mkdir -p "$c/ccnc/charge" "$c/ccnc/dog" "$c/files" "$c/proc/sys/kernel/random"
     echo boot-1 > "$c/proc/sys/kernel/random/boot_id"; echo "0.00 0" > "$c/proc/uptime"
     for f in events calls screen; do : > "$c/$f"; done
-    for v in ign=true acc=0 door=0 soc=152 left=18 fast=0 flag=0 ac=0 awake=1 ig3on=0 ig3works=1 ig3car=0 broken=0 covered=0 onend=0; do echo "${v#*=}" > "$c/${v%%=*}"; done
+    for v in ign=true acc=0 door=0 soc=152 left=18 fast=0 flag=0 ac=0 l1=0 vcms=1 va=auto cs=auto acon=null awake=1 ig3on=0 ig3works=1 ig3car=0 broken=0 covered=0 onend=0; do echo "${v#*=}" > "$c/${v%%=*}"; done
     # Switching the car on at the end makes the script end by itself.
     printf 'tick() {\n%s\n[ $U = %s ] && set_ ign true\n}\n' "$3" "$2" > "$c/scenario"
     ( CHARGE_TEST=$H/car.sh CHARGE_CAR=$c CHARGE_DIR=$c/ccnc/charge CHARGE_APP=$c/files CHARGE_PROC=$c/proc "$SH" "$S" "${4:-watch}" > "$c/out" 2>&1 &
-      p=$!; mkdir -p "$c/proc/$p"; echo chargescreen > "$c/proc/$p/cmdline"; ( exec >/dev/null 2>&1; sleep 100; kill -9 $p ) & k=$!; wait $p; echo $? > "$c/exit"; kill $k 2>/dev/null ) 2>/dev/null &
+      p=$!; mkdir -p "$c/proc/$p"; echo chargescreen > "$c/proc/$p/cmdline"; ( exec >/dev/null 2>&1; sleep 240; kill -9 $p ) & k=$!; wait $p; echo $? > "$c/exit"; kill $k 2>/dev/null ) 2>/dev/null &
 }
 fail=0 n=0 C=
 c() { C=$1; D=$T/$1; }
@@ -40,6 +40,21 @@ DOGOFF='read dp < $DC/dogpid; kill $dp; rm -f $DC/ccnc/dog/pid $DC/proc/$dp/cmdl
 run before 400 "$UP $OFF [ \$U = 2 ] && set_ fast 1; [ \$U = 300 ] && set_ fast 0"
 run after 400 "$UP $OFF [ \$U = 100 ] && set_ fast 1; [ \$U = 300 ] && set_ fast 0"
 run ac 400 "$UP $OFF [ \$U = 50 ] && set_ ac 1"
+ACON='[ $U = 1 ] && set_ acon 1;'
+run acon 400 "$ACON $UP $OFF [ \$U = 50 ] && set_ ac 1; [ \$U = 300 ] && set_ ac 0"
+run l1on 400 "$ACON $UP $OFF [ \$U = 50 ] && set_ l1 1; [ \$U = 300 ] && set_ l1 0"
+run l1off 300 "$UP $OFF [ \$U = 50 ] && set_ l1 1"
+run acslow 1700 "$ACON $OFF [ \$U = 40 ] && set_ l1 1; [ \$U = 1400 ] && set_ soc 153; [ \$U = 1600 ] && set_ l1 0"
+run aclate 400 "$ACON $UP $OFF [ \$U = 50 ] && set_ ac 1; [ \$U = 100 ] && set_ ign true; [ \$U = 102 ] && set_ ign false; [ \$U = 200 ] && { set_ ac 0; set_ fast 1; }; [ \$U = 300 ] && set_ fast 0"
+run acold 300 "$ACON $OFF [ \$U = 2 ] && set_ ac 1; [ \$U = 6 ] && { set_ awake 0; set_ ig3works 0; }"
+run acturned 400 "$UP [ \$U = 1 ] && set_ ac 1; [ \$U = 5 ] && set_ ign false; [ \$U = 60 ] && { set_ ign true; set_ acon 1; }; [ \$U = 72 ] && set_ ign false; [ \$U = 200 ] && set_ ac 0"
+OLDCAR='[ $U = 1 ] && set_ vcms 0;'
+run acoldcar 400 "$OLDCAR $ACON $UP $OFF [ \$U = 50 ] && set_ ac 1; [ \$U = 300 ] && set_ ac 0"
+run acwait 500 "$ACON $OFF [ \$U = 1 ] && { set_ va 3; set_ cs 1; }; [ \$U = 50 ] && set_ ac 1; [ \$U = 300 ] && set_ va 8; [ \$U = 400 ] && set_ ac 0"
+run acwaitold 500 "$OLDCAR $ACON $OFF [ \$U = 1 ] && { set_ cs 0; set_ va 7; }; [ \$U = 50 ] && set_ l1 1; [ \$U = 300 ] && set_ cs 1; [ \$U = 400 ] && set_ l1 0"
+run acdone 500 "$ACON $UP $OFF [ \$U = 50 ] && set_ ac 1; [ \$U = 200 ] && set_ va 9"
+run acdoneold 500 "$OLDCAR $ACON $UP $OFF [ \$U = 50 ] && set_ ac 1; [ \$U = 200 ] && set_ cs 0"
+run acnone 300 "$ACON $OFF [ \$U = 1 ] && set_ va 255; [ \$U = 50 ] && set_ ac 1"
 run nocharge 200 "$OFF"
 run caron 150 "$UP $OFF [ \$U = 50 ] && set_ fast 1"
 run carig3 300 "$UP $OFF [ \$U = 40 ] && { set_ fast 1; set_ ig3car 1; ig3 1; }; [ \$U = 200 ] && set_ fast 0"
@@ -89,7 +104,20 @@ c before;   ok "shown from switch-off to the end of the charge" 'between "$(firs
             ok "IG3 asked for after half a minute, given back" 'between "$(at "$IG3")" 36 50 && [ "$(calls "$IG3")" = 1 ] && [ "$(calls "$IG3OFF")" = 1 ] && [ "$(cat "$D/ig3on")" = 0 ]'
             ok "the climate is never touched" '[ "$(calls "tm_hscan_service 70")" = 0 ]'
 c after;    ok "shown when plugged in later" 'between "$(first)" 101 108 && between "$(until_)" 296 308 && ended'
-c ac;       ok "never for AC" 'never && [ "$(calls "")" = 0 ] && ended'
+c ac;       ok "not for AC unless switched on, asked once" 'never && [ "$(calls "")" = 0 ] && [ "$(grep -c . "$D/asked")" = 1 ] && ended'
+c acon;     ok "AC, switched on: shown to the end of the charge" 'between "$(first)" 51 58 && between "$(until_)" 296 308 && over ended && [ "$(calls "$DARK")" = 1 ] && [ "$(cat "$D/ig3on")" = 0 ] && ended'
+c l1on;     ok "a household socket's own flag counts too" 'between "$(first)" 51 58 && between "$(until_)" 296 308 && over ended && ended'
+c l1off;    ok "and stays dark when switched off" 'never && [ "$(calls "")" = 0 ] && ended'
+c acslow;   ok "a slow charge isn't taken for frozen, IG3 renewed" 'between "$(first)" 41 48 && between "$(until_)" 1596 1608 && [ "$(calls "$DARK")" = 1 ] && [ "$(calls "$IG3")" -ge 2 ] && ended'
+c aclate;   ok "stays through an odd ignition reading and a change to DC" 'between "$(until_)" 296 308 && [ "$(calls "$DARK")" = 1 ] && over ended && ended'
+c acold;    ok "an old AC flag without readings: never shown" 'never && [ "$(calls "$IG3")" = 1 ] && ended'
+c acturned; ok "switched on while the car is on: counts at the next switch-off" 'between "$(first)" 73 82 && between "$(until_)" 196 208 && ended'
+c acoldcar; ok "a car without a VCMS: by CHG_STS" 'between "$(first)" 51 58 && between "$(until_)" 296 308 && over ended && ended'
+c acwait;   ok "plugged in, waiting for off-peak hours: dark, IG3 left alone, shown once it charges" 'between "$(first)" 301 308 && between "$(until_)" 396 408 && { [ -z "$(at "$IG3")" ] || [ "$(at "$IG3")" -ge 300 ]; } && ended'
+c acwaitold; ok "the same on a car without a VCMS" 'between "$(first)" 301 308 && between "$(until_)" 396 408 && { [ -z "$(at "$IG3")" ] || [ "$(at "$IG3")" -ge 300 ]; } && ended'
+c acdone;   ok "charge done, still plugged in: gone, IG3 given back" 'between "$(first)" 51 58 && between "$(until_)" 196 208 && over ended && [ "$(calls "$DARK")" = 1 ] && [ "$(cat "$D/ig3on")" = 0 ] && ended'
+c acdoneold; ok "the same on a car without a VCMS" 'between "$(until_)" 196 208 && over ended && [ "$(cat "$D/ig3on")" = 0 ] && ended'
+c acnone;   ok "status not reported: not shown" 'never && [ "$(calls "$IG3")" = 0 ] && ended'
 c nocharge; ok "nothing without a charge" 'never && [ "$(calls "")" = 0 ] && ended'
 c caron;    ok "the goodbye app is left alone once the car is on" '[ "$(calls "$BYE")" = 1 ]'
             ok "gone when the car is on, its screen left alone" 'between "$(until_)" 148 156 && over on && [ "$(calls "$DARK")" = 0 ] && ended'

@@ -73,6 +73,16 @@ final class CarSettings {
             return x;
         }
 
+        /** Another app's action, with the same kinds of value. */
+        static Item of(dev.ccnc.common.Extensions.Item e) {
+            Item x = new Item();
+            x.id = e.key(); x.label = e.label; x.unit = e.unit; x.min = e.min; x.max = e.max; x.step = e.step; x.now = e.start;
+            x.values = e.values; x.names = e.names;
+            x.kind = e.kind == dev.ccnc.common.Extensions.SWITCH ? SWITCH : e.kind == dev.ccnc.common.Extensions.OPTIONS ? OPTIONS
+                    : e.kind == dev.ccnc.common.Extensions.LEVEL ? LEVEL : ACTION;
+            return x;
+        }
+
         private static String str(String s) { return s == null ? "" : s; }
 
         boolean good() { return !id.isEmpty() && !label.isEmpty() && values.length == names.length; }

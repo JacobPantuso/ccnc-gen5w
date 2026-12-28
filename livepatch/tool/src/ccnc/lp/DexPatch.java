@@ -228,7 +228,8 @@ public final class DexPatch {
         }
         if (!plain) throw new Fail("sideosd: no canShowSSOsd()Z in this file");
         int view = avOffView(write);   // 1 already, 0 patched/patchable, -1 not on this build (left as it is)
-        int done = view == 0 ? -1 : 0;
+        int phone = avOffPhone(write);  // same values
+        int done = view == 0 || phone == 0 ? -1 : 0;
         for (int[] m : ms) {
             int insns = m[2] + 16;
             if (u2(insns) == 0x0012 && u2(insns + 2) == 0x000f) { done++; continue; }
@@ -236,6 +237,7 @@ public final class DexPatch {
             say("sideosd: " + typeName(methClass(m[0])) + "->" + methName(m[0]) + protoStr(m[0]) + (write ? " -> false" : " patchable"));
         }
         if (view < 0) say("sideosd: no right-screen AV off view call found on this build; left as it is");
+        if (phone < 0) say("sideosd: no CarPlay / Android Auto AV off popup call found on this build; left as it is");
         return done == ms.size() ? DONE : PATCHABLE;
     }
 
@@ -282,6 +284,47 @@ public final class DexPatch {
             }
         }
         return -1;
+    }
+
+    /**
+     * The CarPlay / Android Auto panel's own "Off" popup (audio muted with the volume button). It doesn't ask
+     * canShowSSOsd: SplitScreenViewConnectivity's connectivitySplitScreenUpdate calls showOsd(3000) when the phone app
+     * reports AV off, and showOsd(5000) for everything else (left as it is). Found by shape: in the one method with that
+     * log string, a single const/16 vA, 3000 followed by a two-register call with vA as its argument; the call becomes
+     * three nops. Returns 1 if already nops, 0 if patched (or patchable), -1 if the shape isn't there.
+     */
+    int avOffPhone(boolean write) {
+        int str = stringIdx("connectivitySplitScreenUpdate isAvModeForeground =  ");
+        if (str < 0) return -1;
+        int at = -1, state = -1, sites = 0;
+        String where = null;
+        for (int c = 0; c < cdefN; c++) {
+            if (!typeName(u4(cdefOff + c * 32)).startsWith("Lcom/mobis/splitscreen/right/connectivity/")) continue;
+            for (int[] m : methods(c)) {
+                if (m[2] == 0) continue;
+                int insns = m[2] + 16, n = u4(m[2] + 12);
+                boolean here = false;
+                for (int pc = 0; pc < n; pc += width(insns, pc, n)) {
+                    int[] cs = constString(insns, pc, n);
+                    if (cs != null && cs[1] == str) here = true;
+                    int w = u2(insns + pc * 2);
+                    if (!here || (w & 0xff) != 0x13 || u2(insns + pc * 2 + 2) != 3000 || pc + 5 > n) continue;
+                    int q = insns + (pc + 2) * 2, i = u2(q), op = i & 0xff;
+                    boolean nops = i == 0 && u2(q + 2) == 0 && u2(q + 4) == 0;
+                    boolean call = (op == 0x6e || op == 0xf8) && i >> 12 == 2 && (u2(q + 4) >> 4 & 15) == w >> 8;
+                    if (op == 0x6e && call) call = protoStr(u2(q + 2)).equals("(I)V") && methClass(u2(q + 2)) == methClass(m[0]);
+                    sites++;
+                    state = nops ? 1 : call ? 0 : -1;
+                    at = q;
+                    where = typeName(methClass(m[0])) + "->" + methName(m[0]);
+                }
+            }
+        }
+        if (sites != 1 || state < 0) return -1;
+        if (state == 1) return 1;
+        if (write) { p2(at, 0); p2(at + 2, 0); p2(at + 4, 0); }
+        say("sideosd: " + where + " CarPlay / Android Auto AV off popup -> " + (write ? "skipped" : "patchable"));
+        return 0;
     }
 
     static final String CLIMATE_PKG = "com.hkmc.telematics.service.apps.climate";
