@@ -96,7 +96,7 @@ public final class Runner extends Service {
         int failed = Store.misc(c).getInt("failed_" + id, 0);
         java.text.DateFormat f = android.text.format.DateFormat.getTimeFormat(c);
         boolean today = android.text.format.DateUtils.isToday(at);
-        String when = today ? f.format(new java.util.Date(at)) : android.text.format.DateFormat.format("MMM d", at).toString();
+        String when = today ? f.format(new java.util.Date(at)) : android.text.format.DateFormat.format(dev.ccnc.common.Lang.korean() ? "M월 d일" : "MMM d", at).toString();
         return "Ran " + when + (failed > 0 ? " · " + failed + (failed == 1 ? " Step Failed" : " Steps Failed") : "");
     }
 
@@ -114,6 +114,10 @@ public final class Runner extends Service {
     private final int[] value = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2}, seen = {-2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2, -2};
     private static final int GEAR = 0, READY = 1, CHARGE = 2, CARPLAY = 3, AA = 4, NIGHT = 5, SOC = 6, RANGE = 7, CALL = 8, SOURCE = 9,
             DRIVER_BELT = 10, PASSENGER_BELT = 11;
+    /** The climate, asked for on a thread of its own (ccNC Climate's process answers), only while a routine waits for it. */
+    private final Hvac.Watch climate = new Hvac.Watch();
+    private final Hvac.Limit climateRuns = new Hvac.Limit();
+    private boolean climateAsked;
     private final Belt driverBelt = new Belt(), passengerBelt = new Belt();
     private boolean beltsRead;
     private long beltsAt;
@@ -568,6 +572,7 @@ public final class Runner extends Service {
         if (apart) beltsAt = t;
         for (int k = 0; k < now.length; k++) if (apart || k != DRIVER_BELT && k != PASSENGER_BELT) accept(k, now[k]);
         belts();
+        climate();
         if (weatherAt == 0 || t - weatherAt > WEATHER_MS) { weatherAt = t; try { weather.start(); } catch (Throwable e) { Log.w(Store.TAG, "weather", e); } }
         if (needsPlaces() && (placesAt == 0 || t - placesAt > PLACES_MS)) { placesAt = t; places(); }
         Calendar cal = Calendar.getInstance();
@@ -619,6 +624,33 @@ public final class Runner extends Service {
             case NIGHT: fire("daynight", v); break;
             default: break;
         }
+    }
+
+    private boolean needsClimate() {
+        for (Model.Routine r : routines) if (r.on && Hvac.is(r.when.type)) return true;
+        return false;
+    }
+
+    private void climate() {
+        if (!needsClimate()) { climate.reset(); return; }
+        if (climateAsked) return;
+        climateAsked = true;
+        new Thread(new Runnable() { @Override public void run() {
+            final int[] r = ClimateRead.now(Runner.this);
+            final boolean on = Signals.ignition(Runner.this) == 1;   // asked last: a climate off because the car was just switched off doesn't count
+            h.post(new Runnable() { @Override public void run() {
+                climateAsked = false;
+                long t = SystemClock.elapsedRealtime();
+                int[] now = climate.step(r, on, t);
+                for (Model.Routine x : new ArrayList<Model.Routine>(routines)) {
+                    Model.Trigger w = x.when;
+                    if (!x.on || !Hvac.is(w.type) || !Hvac.fires(climate.was, now, w.type, w.a, w.b, w.label)) continue;
+                    Log.i(Store.TAG, "trigger " + Text.trigger(w));
+                    if (climateRuns.allow(x.id, t)) trigger(x);
+                    else Log.i(Store.TAG, "\"" + x.title() + "\": started " + Hvac.Limit.MOST + " times in a minute, not again yet");
+                }
+            } });
+        } }, "ccncAutoClimate").start();
     }
 
     /** The seatbelts' triggers, from their accepted readings. */

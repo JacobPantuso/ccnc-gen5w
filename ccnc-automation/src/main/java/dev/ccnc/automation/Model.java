@@ -26,13 +26,15 @@ import java.util.Locale;
  *                                sensor or else the weather, SENSOR, WEATHER
  *   place                        a = 1 arrive, 0 leave; b = 0 home, 1 work, 2 a spot (lat, lon, label)
  *   time                         a = minute of day; b = weekdays (bit 0 Sunday .. bit 6 Saturday)
+ *   hv_...                       the climate, the seats and the wheel changed (Hvac has the keys and what a, b and
+ *                                label are)
  *   ext                          another app says its event happened: key = "ext/package/id" (dev.ccnc.common.Extensions),
  *                                label: its name
  * Every trigger can wait {@code delay} minutes before the steps start ("N minutes after").
  *
  * Steps (type: a, s):
- *   temp (a = tenths of C, s = driver / passenger / both), fan (a = 1..8), climate / ac / defrost / sync / driver_only /
- *   wheel (a = 1 on, 0 off), airflow (a = 1 face, 2 face and feet, 3 feet, 4 feet and windshield),
+ *   temp (a = tenths of C, s = driver / passenger / both), fan (a = 1..8), climate / auto / ac / recirc / heat_mode /
+ *   defrost / sync / driver_only / wheel (a = 1 on, 0 off), airflow (a = 1 face, 2 face and feet, 3 feet, 4 feet and windshield),
  *   seat_heat / seat_vent (s = driver / passenger / both / rear, a = 0..3), battery (a = 1 start, 0 stop),
  *   source (a = car mode, or SCREEN_CARPLAY / SCREEN_AA / USB_APP), play (a = 1 play, 0 pause), volume (a = 0..45),
  *   app (s = package, t = its name), notice (s = text), wait (a = seconds),
@@ -41,6 +43,7 @@ import java.util.Locale;
  *   window (a = Windows.UP / QUARTER / HALF / DOWN, s = driver / passenger / both: the front windows),
  *   if (s = the condition, "!" in front for its opposite; above / below: a = tenths of C outside, t = as "outside"'s label;
  *   time: a = between(from, to); days: a = weekdays as "time"'s b; range_above / _below: a in the car's unit;
+ *   the climate: Hvac's keys;
  *   another app's condition: its key, t = what it's called, a line break, its opposite).
  */
 final class Model {

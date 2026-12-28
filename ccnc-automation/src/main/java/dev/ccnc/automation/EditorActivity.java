@@ -87,7 +87,19 @@ public final class EditorActivity extends Activity {
         } });
         fill();
         readSettings();
+        readClimate();
         Extensions.refresh(this, true, null);
+    }
+
+    /** Which climate controls this car has, so the pages leave the others out: known a moment after the first question. */
+    private void readClimate() {
+        final android.content.Context c = getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() {
+            for (int i = 0; i < 6 && ClimateRead.lacks == ClimateRead.NOT_SAID; i++) {
+                if (i > 0) android.os.SystemClock.sleep(800);
+                ClimateRead.now(c);
+            }
+        } }, "ccncAutoClimate").start();
     }
 
     /** This car's settings for the step page, read again in the background; {@code waiting}: Add Step was tapped before the first answer. */
@@ -269,6 +281,8 @@ public final class EditorActivity extends Activity {
                     t.label = Text.TEMP_FROM_KEYS[i]; changed();
                 } });
             } });
+        } else if (Hvac.is(t.type)) {
+            row(when, null, "Changes To", Text.climateValue(t), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
         } else if (t.type.equals("place")) {
             row(when, null, "Place", Text.place(t), new View.OnClickListener() { @Override public void onClick(View v) { pickPlace(); } });
         } else if (t.type.equals("soc")) {
@@ -331,7 +345,8 @@ public final class EditorActivity extends Activity {
         shownTriggers.clear();
         boolean car = Signals.onCar(this), ev = !car || Signals.ready(this) != Signals.UNKNOWN;
         for (Object[] x : Text.TRIGGERS) {
-            if (!ev && ((Integer) x[0] == 1 || x[1].equals("car_off"))) continue;   // battery and READY come from the EV system
+            if (ClimateRead.lacking((String) x[1], "")) continue;
+            if (!ev && ((Integer) x[0] == Text.TRIGGER_BATTERY || x[1].equals("car_off"))) continue;   // battery and READY come from the EV system
             shownTriggers.add(x);
         }
         // other apps' triggers: a group per app after ccNC's own
@@ -391,6 +406,8 @@ public final class EditorActivity extends Activity {
         else if (type.equals("outside")) t.b = t.a == 1 ? 25 : 5;
         else if (type.equals("soc")) t.b = t.a == 1 ? 80 : 20;
         else if (type.equals("range")) t.b = 50;
+        else if (type.equals("hv_fan")) t.b = 4;
+        else if (type.equals("hv_temp")) t.b = 220;
         changed();
         if (type.equals("outside")) pickOutside();
         else if (type.equals("place")) pickPlace();
@@ -400,7 +417,7 @@ public final class EditorActivity extends Activity {
     private boolean hasValue(Model.Trigger t) {
         if (t.type.equals("profile")) return r.all;
         String y = t.type;
-        return y.equals("soc") || y.equals("range") || y.equals("source") || Text.device(y) != null || y.equals("charge") && t.a == 1;
+        return Hvac.is(y) || y.equals("soc") || y.equals("range") || y.equals("source") || Text.device(y) != null || y.equals("charge") && t.a == 1;
     }
 
     /** The value of a battery, range, source, charging or phone trigger. */
@@ -408,7 +425,10 @@ public final class EditorActivity extends Activity {
         final Model.Trigger t = r.when;
         String y = t.type;
         Pick.Int setB = new Pick.Int() { @Override public void set(int v) { t.b = v; changed(); } };
-        if (y.equals("soc")) Pick.number(this, Text.triggerName(t), 5, 100, 5, t.b, new Views.Stepper.Show() {
+        if (Hvac.is(y)) pickClimate(y, t.a, t.b, t.label, new Climate() { @Override public void set(int a, int b, String side) {
+            t.a = a; t.b = b; t.label = side; changed();
+        } });
+        else if (y.equals("soc")) Pick.number(this, Text.triggerName(t), 5, 100, 5, t.b, new Views.Stepper.Show() {
             @Override public String text(int v) { return v + "%"; }
         }, setB);
         else if (y.equals("range")) Pick.number(this, Text.triggerName(t), 10, 500, 10, t.b, new Views.Stepper.Show() {
@@ -463,6 +483,36 @@ public final class EditorActivity extends Activity {
         if (n == null) return;
         n = n.trim();
         if (!n.isEmpty() && !names.contains(n)) names.add(n);
+    }
+
+    private interface Climate { void set(int a, int b, String side); }
+
+    /** The value of a climate trigger or condition, in a trigger's terms (Hvac): on or off, above or below, which seat. */
+    private void pickClimate(final String key, final int a, final int b, final String side, final Climate done) {
+        final String name = Text.climate(key, 0).replace("Driver Seat", "Seat");
+        if (key.equals("hv_flow")) {
+            Pick.options(this, name, java.util.Arrays.copyOfRange(Text.AIRFLOW, 1, Text.AIRFLOW.length), Math.max(0, a - 1), new Pick.Int() { @Override public void set(int i) { done.set(i + 1, 0, ""); } });
+        } else if (key.equals("hv_fan")) {
+            Pick.options(this, name, new String[]{"Above", "Below"}, a == 1 ? 0 : 1, new Pick.Int() { @Override public void set(final int i) {
+                Pick.number(EditorActivity.this, i == 0 ? "Fan Speed Above" : "Fan Speed Below", i == 0 ? 1 : 2, i == 0 ? 7 : 8, 1, b, plain(), new Pick.Int() { @Override public void set(int v) { done.set(i == 0 ? 1 : 0, v, ""); } });
+            } });
+        } else if (key.equals("hv_temp")) {
+            Pick.options(this, name, new String[]{"Driver Above", "Driver Below", "Passenger Above", "Passenger Below"}, (side.equals("passenger") ? 2 : 0) + (a == 1 ? 0 : 1), new Pick.Int() { @Override public void set(final int i) {
+                pickDegrees(name, b, new Pick.Int() { @Override public void set(int v) { done.set(i % 2 == 0 ? 1 : 0, v, i < 2 ? "driver" : "passenger"); } });
+            } });
+        } else if (Hvac.seat(key)) {
+            Pick.options(this, name, Text.SEAT_NAMES, b, new Pick.Int() { @Override public void set(final int seat) {
+                Pick.options(EditorActivity.this, Text.climate(key, seat), new String[]{"On", "Off"}, a == 1 ? 0 : 1, new Pick.Int() { @Override public void set(int i) { done.set(i == 0 ? 1 : 0, seat, ""); } });
+            } });
+        } else Pick.options(this, name, new String[]{"On", "Off"}, a == 1 ? 0 : 1, new Pick.Int() { @Override public void set(int i) { done.set(i == 0 ? 1 : 0, 0, ""); } });
+    }
+
+    /** A set temperature in tenths of C. Fahrenheit: whole degrees F; Celsius: half degrees. */
+    private void pickDegrees(String title, int tenths, final Pick.Int done) {
+        final boolean f = Text.fahrenheit;
+        Pick.number(this, title, f ? 60 : 32, f ? 90 : 64, 1, f ? Math.round(tenths / 10f * 1.8f + 32) : Math.round(tenths / 5f), new Views.Stepper.Show() {
+            @Override public String text(int x) { return f ? x + "°" : Model.tenths(x * 5) + "°"; }
+        }, new Pick.Int() { @Override public void set(int x) { done.set(f ? Math.round((x - 32) / 1.8f * 10) : x * 5); } });
     }
 
     private void pickOutside() {
@@ -582,6 +632,7 @@ public final class EditorActivity extends Activity {
             if (g == Text.BATTERY && !ev) continue;   // battery conditioning: EVs only
             for (Object[] x : Text.STEPS[g]) {
                 String k = (String) x[2];
+                if (ClimateRead.lacking((String) x[0], k)) continue;
                 if (!ev && x[0].equals("if") && (k.equals("charging") || k.startsWith("soc") || k.startsWith("range"))) continue;
                 shownSteps.add(x);
                 groupOf.add(g);
@@ -628,23 +679,16 @@ public final class EditorActivity extends Activity {
         final String y = s.type;
         final String[] onOff = {"On", "Off"};
         if (y.equals("climate")) Pick.options(this, "Climate", new String[]{"On (Auto)", "Off"}, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
-        else if (y.equals("ac") || y.equals("defrost") || y.equals("sync") || y.equals("driver_only") || y.equals("wheel"))
+        else if (y.equals("auto") || y.equals("heat_mode") || y.equals("recirc") || y.equals("ac") || y.equals("defrost") || y.equals("sync") || y.equals("driver_only") || y.equals("wheel"))
             Pick.options(this, Text.step(new Model.Step(y, 1, "")).replace(" On", ""), onOff, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
         else if (y.equals("temp")) {
             final String[] sides = {"Driver", "Passenger", "Both Sides"};
             final String[] keys = {"driver", "passenger", "both"};
             int sel = s.s.equals("passenger") ? 1 : s.s.equals("both") ? 2 : 0;
+            final Pick.Int degrees = set(s, done);
             Pick.options(this, "Temperature", sides, sel, new Pick.Int() { @Override public void set(int i) {
                 s.s = keys[i];
-                boolean f = Text.fahrenheit;
-                // Fahrenheit: whole degrees F, kept in tenths of C; Celsius: half degrees
-                int min = f ? 60 : 32, max = f ? 90 : 64, v = f ? Math.round(s.a / 10f * 1.8f + 32) : Math.round(s.a / 5f);
-                Pick.number(EditorActivity.this, "Temperature", min, max, 1, v, new Views.Stepper.Show() {
-                    @Override public String text(int x) { return Text.fahrenheit ? x + "°" : Model.tenths(x * 5) + "°"; }
-                }, new Pick.Int() { @Override public void set(int x) {
-                    s.a = Text.fahrenheit ? Math.round((x - 32) / 1.8f * 10) : x * 5;
-                    done.run();
-                } });
+                pickDegrees("Temperature", s.a, degrees);
             } });
         } else if (y.equals("fan")) Pick.number(this, "Fan Speed", 1, 8, 1, s.a, plain(), set(s, done));
         else if (y.equals("airflow")) {
@@ -690,7 +734,18 @@ public final class EditorActivity extends Activity {
         }
         else if (y.equals("if") && !(s.s.equals("night") || s.s.equals("day") || s.s.equals("above") || s.s.equals("below"))) {
             final String k = s.s.startsWith("!") ? s.s.substring(1) : s.s;
-            if (k.startsWith("soc")) Pick.options(this, "Battery Level", new String[]{"Above", "Below"}, k.equals("soc_below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
+            if (Hvac.is(k)) {
+                final boolean value = k.endsWith("_above") || k.endsWith("_below");
+                final String key = value ? k.substring(0, k.length() - 6) : k;
+                boolean flow = k.equals("hv_flow");
+                pickClimate(key, flow ? s.a : value ? (k.endsWith("_above") ? 1 : 0) : s.s.startsWith("!") ? 0 : 1, s.a, s.t, new Climate() { @Override public void set(int a, int b, String side) {
+                    if (value) { s.s = key + (a == 1 ? "_above" : "_below"); s.a = b; s.t = side; }
+                    else if (key.equals("hv_flow")) s.a = a;
+                    else { s.s = (a == 1 ? "" : "!") + key; s.a = b; }
+                    done.run();
+                } });
+            }
+            else if (k.startsWith("soc")) Pick.options(this, "Battery Level", new String[]{"Above", "Below"}, k.equals("soc_below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
                 final String key = i == 0 ? "soc_above" : "soc_below";
                 Pick.number(EditorActivity.this, i == 0 ? "Battery Above" : "Battery Below", 5, 100, 5, Math.max(5, s.a), new Views.Stepper.Show() {
                     @Override public String text(int v) { return v + "%"; }

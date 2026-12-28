@@ -119,6 +119,11 @@ final class DatcSource implements Climate.Source {
     /** The car's climate status and setpoints have arrived since start, and the equipment (its temperature range) is read. */
     boolean heard() { return statusSeen && tempsSeen && state.equipRead; }
 
+    /** What of the reading has come in since start: the climate's status, its setpoints, the seats and equipment. */
+    boolean hasStatus() { return statusSeen; }
+    boolean hasTemps() { return tempsSeen; }
+    boolean hasSeats() { return seatsSeen; }
+
     /**
      * A copy of the car's climate made on the worker thread, after everything the car has sent so far is decoded
      * (the readings are decoded there, in order); null if the source isn't running or the worker doesn't answer in 1 s.

@@ -109,7 +109,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
                     .card(up ? "climate/clm_ic_up_red" : "climate/clm_ic_down_blue", up ? T("Warmer", "Plus chaud", "Más calor") : T("Cooler", "Plus frais", "Más fresco"), sideName(c, side, now), shown);
         }
         if (!frontOk) return new Reply(UNAVAILABLE, T("This car's climate is set with its own buttons.", "La climatisation de cette voiture se règle avec ses boutons.", "El clima de este auto se ajusta con sus propios botones."));
-        boolean on = !i.hasExtra("on") || i.getBooleanExtra("on", true);
+        final boolean on = !i.hasExtra("on") || i.getBooleanExtra("on", true);
         if (cmd.equals("climate.temp_set")) {
             float n = i.getFloatExtra("number", Float.NaN);
             if (Float.isNaN(n)) return new Reply(UNAVAILABLE, T("What temperature would you like?", "Quelle température voulez-vous?", "¿Qué temperatura quieres?"));
@@ -143,6 +143,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
         }
         if (cmd.equals("climate.ac")) {
             if (front != null && !front.control(DatcSource.C_AC, on ? 1 : 0)) return failed();
+            if (front == null) demoState.ac = on;
             return new Reply(DONE, on ? T("I've turned the A/C on.", "J'ai allumé l'air climatisé.", "Encendí el aire acondicionado.") : T("I've turned the A/C off.", "J'ai éteint l'air climatisé.", "Apagué el aire acondicionado."))
                     .card("A/C", "", onOff(on));
         }
@@ -152,6 +153,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
             if (now != null && !Equipment.of(c, now).dual) return new Reply(UNAVAILABLE, T("This car has one temperature for everyone.",
                     "Cette voiture n'a qu'une température pour tous.", "Este auto tiene una sola temperatura para todos."));
             if (front != null && !front.control(DatcSource.C_SYNC, on ? 2 : 1)) return failed();
+            if (front == null) demoState.dual = !on;
             return new Reply(DONE, on ? T("I've turned on Sync. The passenger side follows yours.", "J'ai activé la synchronisation. Le côté passager suit le vôtre.", "Activé Sync. El lado del pasajero sigue al tuyo.")
                     : T("I've turned off Sync.", "J'ai désactivé la synchronisation.", "Desactivé Sync."))
                     .card(T("Sync", "Synchro", "Sync"), "", onOff(on));
@@ -162,20 +164,66 @@ public final class VoiceReceiver extends BroadcastReceiver {
             if (now != null && !now.driverOnlyAvail) return new Reply(UNAVAILABLE, T("This car doesn't have Driver Only.",
                     "Cette voiture n'a pas le mode conducteur seul.", "Este auto no tiene Solo conductor."));
             if (front != null && !front.control(DatcSource.C_DRV_ONLY, on ? 1 : 0)) return failed();
+            if (front == null) demoState.driverOnly = on;
             return new Reply(DONE, on ? T("I've set the climate to the driver only.", "J'ai réglé la climatisation sur le conducteur seul.", "Puse el clima solo para el conductor.")
                     : T("I've turned off Driver Only.", "J'ai désactivé le mode conducteur seul.", "Desactivé Solo conductor."))
                     .card(T("Driver Only", "Conducteur seul", "Solo conductor"), "", onOff(on));
         }
         if (cmd.equals("climate.power")) {
-            if (front != null && !front.control(on ? DatcSource.C_AUTO : DatcSource.C_OFF_REQ, 1)) return failed();
+            // already on in Auto: nothing to send (a second AUTO request moves some cars to their next AUTO level)
+            Climate.State now = on && front != null ? live(front) : null;
+            boolean already = now != null && now.power && now.auto;
+            if (front != null && !already && !front.control(on ? DatcSource.C_AUTO : DatcSource.C_OFF_REQ, 1)) return failed();
+            if (front == null) { demoState.power = on; demoState.auto = on; }
             return new Reply(DONE, on ? T("I've turned the climate on, in Auto.", "J'ai allumé la climatisation, en mode Auto.", "Encendí el clima en automático.")
                     : T("I've turned the climate off.", "J'ai éteint la climatisation.", "Apagué el clima.")).card(T("Climate", "Climatisation", "Clima"), "", on ? "Auto" : T("Off", "Arrêt", "Apagado"));
+        }
+        if (cmd.equals("climate.auto")) {
+            Climate.State now = live(front);
+            if (now != null && front != null && !Equipment.of(c, now).auto) return new Reply(UNAVAILABLE, T("This car's climate doesn't have Auto.",
+                    "La climatisation de cette voiture n'a pas de mode Auto.", "El clima de este auto no tiene modo automático."));
+            boolean is = now != null && now.power && now.auto;
+            if (front == null) { demoState.auto = on; if (on) demoState.power = true; }
+            else if (now == null || is != on) {
+                // On as the AUTO button. Off: cars with AUTO levels take another AUTO request as "next level", so there
+                // the fan is set to where it is, which ends AUTO as the car's own fan button does.
+                boolean byFan = !on && now != null && now.autoLevels && now.blower >= 1;
+                if (!(byFan ? front.control(DatcSource.C_BLOWER_LEVEL, now.blower + 1) : front.control(DatcSource.C_AUTO, on ? 1 : 0))) return failed();
+                if (now != null && !became(new Is() { @Override public boolean is(Climate.State s) { return (s.power && s.auto) == on; } })) return failed();
+            }
+            return new Reply(DONE, on ? T("I've turned on Auto.", "J'ai activé le mode Auto.", "Activé el modo automático.")
+                    : T("I've turned off Auto.", "J'ai désactivé le mode Auto.", "Desactivé el modo automático.")).card(T("Climate", "Climatisation", "Clima"), "Auto", onOff(on));
+        }
+        if (cmd.equals("climate.recirc")) {
+            // The car reports 1 recirculated, 2 fresh air (an EV6's log). The stock app has no button for it, so what it
+            // takes for fresh air isn't known: 2 as it reports it, then 0 if it is still recirculating.
+            Climate.State now = live(front);
+            if (front == null) demoState.recirculated = on;
+            else if (now == null || now.recirculated != on) {
+                Is there = new Is() { @Override public boolean is(Climate.State s) { return s.recirculated == on; } };
+                if (!front.control(DatcSource.C_INTAKE, on ? 1 : 2)) return failed();
+                if (now != null && !became(there) && (on || !front.control(DatcSource.C_INTAKE, 0) || !became(there))) return failed();
+            }
+            return new Reply(DONE, on ? T("I've turned on recirculation.", "J'ai activé la recirculation.", "Activé la recirculación.")
+                    : T("I've turned off recirculation.", "J'ai désactivé la recirculation.", "Desactivé la recirculación."))
+                    .card(T("Recirculation", "Recirculation", "Recirculación"), "", onOff(on));
+        }
+        if (cmd.equals("climate.heat")) {
+            // HEAT, on the EVs whose stock screen has the button (DatcSource.decideHeat): 1 on, 0 off
+            Climate.State now = live(front);
+            if (now != null && front != null && !now.heatAvail) return new Reply(UNAVAILABLE, T("This car doesn't have a Heat button.",
+                    "Cette voiture n'a pas de bouton Chauffage.", "Este auto no tiene botón de calefacción."));
+            if (front == null) demoState.heat = on;
+            else if ((now == null || now.heat != on) && !front.control(DatcSource.C_HEAT, on ? 1 : 0)) return failed();
+            return new Reply(DONE, on ? T("I've turned the heat on.", "J'ai allumé le chauffage.", "Encendí la calefacción.")
+                    : T("I've turned the heat off.", "J'ai éteint le chauffage.", "Apagué la calefacción.")).card(T("Heat", "Chauffage", "Calefacción"), "", onOff(on));
         }
         if (cmd.equals("climate.defrost")) {
             String t = String.valueOf(i.getStringExtra("text")).toLowerCase(java.util.Locale.US);
             if (t.contains("rear") || t.contains("back") || t.contains("arrière") || t.contains("arriere") || t.contains("lunette"))
                 return new Reply(UNAVAILABLE, T("I can't change the rear defroster.", "Je ne peux pas régler le dégivrage arrière.", "No puedo cambiar el desempañador trasero."));
             if (front != null && !front.control(DatcSource.C_FRONT_DEFOG, on ? 1 : 0)) return failed();
+            if (front == null) demoState.frontDefrost = on;
             return new Reply(DONE, on ? T("I've turned on the front defrost.", "J'ai activé le dégivrage avant.", "Encendí el desempañador delantero.") : T("I've turned off the front defrost.", "J'ai désactivé le dégivrage avant.", "Apagué el desempañador delantero."))
                     .card(on ? "climate/clm_ic_defog_on" : "climate/clm_ic_defog_off", T("Front Defrost", "Dégivrage avant", "Desempañador delantero"), "", onOff(on));
         }
@@ -198,6 +246,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
                 if (now != null && (now.frontDefrost || DatcSource.isDefrost(now.ccMode)) && !front.control(DatcSource.C_FRONT_DEFOG, 0)) return failed();
                 if (!(mode == 5 ? front.control(DatcSource.C_FRONT_DEFOG, 1) : front.control(DatcSource.C_BLOWER_MODE, mode))) return failed();
             }
+            if (front == null) { demoState.ccMode = mode; demoState.frontDefrost = mode == 5; }
             String name = mode == 1 ? "Face" : mode == 2 ? "Face and Feet" : mode == 3 ? "Feet" : mode == 4 ? "Feet and Windshield" : "Windshield";
             String nom = mode == 1 ? "Visage" : mode == 2 ? "Visage et pieds" : mode == 3 ? "Pieds" : mode == 4 ? "Pieds et pare-brise" : "Pare-brise";
             String modo = mode == 1 ? "Cara" : mode == 2 ? "Cara y pies" : mode == 3 ? "Pies" : mode == 4 ? "Pies y parabrisas" : "Parabrisas";
@@ -242,7 +291,20 @@ public final class VoiceReceiver extends BroadcastReceiver {
 
     /** The emulator's front climate (no car): what live() reports there. */
     private static final Climate.State demoState = demo();
-    private static Climate.State demo() { Climate.State s = new Climate.State(); s.celsius = false; s.driverTemp = TempRange.celsius(70, false); s.passengerTemp = s.driverTemp; s.power = true; return s; }
+    private static Climate.State demo() { Climate.State s = new Climate.State(); s.celsius = false; s.driverTemp = TempRange.celsius(70, false); s.passengerTemp = s.driverTemp; s.power = true;
+        s.dual = true; s.heatAvail = true; s.driverOnlyAvail = true; s.ccMode = 1; s.equipRead = true; s.wheelAvail = true; return s; }
+
+    /** The emulator's climate, seats and wheel as these commands left them ({@link StateProvider}). */
+    static Climate.State demoReading() {
+        Climate.State s = demoState.copy();
+        s.driverSeatHeat = Math.max(0, demo[0]); s.driverSeatVent = Math.max(0, -demo[0]);
+        s.passengerSeatHeat = Math.max(0, demo[1]); s.passengerSeatVent = Math.max(0, -demo[1]);
+        s.rearLeftHeat = Math.max(0, demo[2]); s.rearLeftVent = Math.max(0, -demo[2]);
+        s.rearRightHeat = Math.max(0, demo[3]); s.rearRightVent = Math.max(0, -demo[3]);
+        s.wheelHeat = demoWheel;
+        s.drvOpt = s.astOpt = s.rlOpt = s.rrOpt = 6;
+        return s;
+    }
 
     /** One listener on the car's climate for every voice command: registered once, at the first command, and left
      *  registered (idle between commands, decoding what the car sends) so later readings are current at once.
@@ -270,6 +332,22 @@ public final class VoiceReceiver extends BroadcastReceiver {
                 liveSource.idle();
             }
         }
+    }
+
+    private interface Is { boolean is(Climate.State s); }
+
+    /** Whether the car shows it within 1.5 s of being asked (after live(), whose source keeps listening). */
+    private static boolean became(Is want) {
+        long end = android.os.SystemClock.uptimeMillis() + 1500;
+        try {
+            while (android.os.SystemClock.uptimeMillis() < end) {
+                Thread.sleep(100);
+                Climate.State s = liveSource.snapshot();
+                if (s != null && want.is(s)) return true;
+            }
+        } catch (InterruptedException ignored) { }
+        Log.i(TAG, "voice: the car didn't show the change");
+        return false;
     }
 
     /** At most LO to HI on any car's scale (TempRange.steps already counts between them): only a guard. */

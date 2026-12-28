@@ -70,6 +70,9 @@
         </receiver>
         <!-- ccNC Home binds to this so the process stays running and loaded (KeepWarm). Only ccNC-signed callers. -->
         <service android:name=".KeepWarm" android:exported="true" android:permission="dev.ccnc.permission.CLIMATE" />
+        <!-- ccNC Automation reads the climate here for its triggers and conditions. Only ccNC-signed callers. -->
+        <provider android:name=".StateProvider" android:authorities="dev.ccnc.climate.state" android:exported="true"
+            android:permission="dev.ccnc.permission.VOICE" />
         <!-- ccNC Voice: seats, steering wheel and (where the car allows it) the front climate. -->
         <receiver android:name=".VoiceReceiver" android:exported="true" android:permission="dev.ccnc.permission.VOICE">
             <intent-filter>

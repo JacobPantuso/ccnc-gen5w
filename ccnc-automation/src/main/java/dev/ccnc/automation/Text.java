@@ -11,8 +11,10 @@ final class Text {
 
     // ---- triggers ----
 
-    static final String[] TRIGGER_GROUPS = {"Car", "Battery", "Phone", "Media", "Navigation", "Time and Weather", "Devices"};
-    static final String[] TRIGGER_GROUP_ICONS = {"vehicle", "ev", "phone", "media", "navi", "weather", "deviceconnections"};
+    static final String[] TRIGGER_GROUPS = {"Car", "Climate", "Battery", "Phone", "Media", "Navigation", "Time and Weather", "Devices"};
+    static final String[] TRIGGER_GROUP_ICONS = {"vehicle", "climate", "ev", "phone", "media", "navi", "weather", "deviceconnections"};
+
+    static final int TRIGGER_BATTERY = 2;
 
     /** The trigger page, in order: group, type, a, label, icon. */
     static final Object[][] TRIGGERS = {
@@ -28,32 +30,46 @@ final class Text {
             {0, "belt_passenger", 0, "Passenger Seatbelt Disengaged", "vehicle"},
             {0, "valet", 1, "Valet Mode On", "vehicle"},
             {0, "valet", 0, "Valet Mode Off", "vehicle"},
-            {1, "charge", 1, "Charging Started", "ev"},
-            {1, "charge", 0, "Charging Stopped", "ev"},
-            {1, "soc", 1, "Battery Reaches", "ev"},
-            {1, "soc", 0, "Battery Falls Below", "ev"},
-            {1, "range", 0, "Range Falls Below", "eco"},
-            {2, "bt", 1, "Phone Connected", "phone"},
-            {2, "bt", 0, "Phone Disconnected", "phone"},
-            {2, "call", 1, "Call Started", "phone"},
-            {2, "call", 0, "Call Ended", "phone"},
-            {2, "carplay", 1, "CarPlay Connected", "carplay"},
-            {2, "carplay", 0, "CarPlay Disconnected", "carplay"},
-            {2, "aa", 1, "Android Auto Connected", "aa"},
-            {2, "aa", 0, "Android Auto Disconnected", "aa"},
-            {3, "source", 0x2, "Audio Source Changes", "media"},
-            {4, "navi", 1, "Navigation Started", "navi"},
-            {4, "navi", 2, "Arrived at Destination", "navi_search"},
-            {4, "place", 1, "Arrive at a Place", "navi_home"},
-            {4, "place", 0, "Leave a Place", "navi_poi"},
-            {5, "time", 1, "Time of Day", "calendar"},
-            {5, "daynight", 1, "Night Begins", "display"},
-            {5, "daynight", 0, "Day Begins", "display"},
-            {5, "outside", 1, "Outside Above", "weather"},
-            {5, "outside", 0, "Outside Below", "weather"},
-            {6, "wifi", 1, "Wi-Fi Connected", "set_wifi"},
-            {6, "wifi", 0, "Wi-Fi Disconnected", "set_wifi"},
-            {6, "usb", 1, "USB Drive Connected", "usb_music"},
+            {1, "hv_power", 1, "Climate", "climate"},
+            {1, "hv_auto", 1, "Auto", "climate"},
+            {1, "hv_ac", 1, "A/C", "climate"},
+            {1, "hv_heat", 1, "Heat", "climate"},
+            {1, "hv_temp", 1, "Temperature", "climate"},
+            {1, "hv_fan", 1, "Fan Speed", "climate"},
+            {1, "hv_flow", 1, "Air Flow", "climate"},
+            {1, "hv_recirc", 1, "Recirculation", "climate"},
+            {1, "hv_defrost", 1, "Front Defrost", "climate"},
+            {1, "hv_sync", 1, "Sync", "climate"},
+            {1, "hv_driver_only", 1, "Driver Only", "climate"},
+            {1, "hv_seat_heat", 1, "Seat Heat", "climate"},
+            {1, "hv_seat_vent", 1, "Seat Ventilation", "climate"},
+            {1, "hv_wheel", 1, "Steering Wheel Heat", "climate"},
+            {2, "charge", 1, "Charging Started", "ev"},
+            {2, "charge", 0, "Charging Stopped", "ev"},
+            {2, "soc", 1, "Battery Reaches", "ev"},
+            {2, "soc", 0, "Battery Falls Below", "ev"},
+            {2, "range", 0, "Range Falls Below", "eco"},
+            {3, "bt", 1, "Phone Connected", "phone"},
+            {3, "bt", 0, "Phone Disconnected", "phone"},
+            {3, "call", 1, "Call Started", "phone"},
+            {3, "call", 0, "Call Ended", "phone"},
+            {3, "carplay", 1, "CarPlay Connected", "carplay"},
+            {3, "carplay", 0, "CarPlay Disconnected", "carplay"},
+            {3, "aa", 1, "Android Auto Connected", "aa"},
+            {3, "aa", 0, "Android Auto Disconnected", "aa"},
+            {4, "source", 0x2, "Audio Source Changes", "media"},
+            {5, "navi", 1, "Navigation Started", "navi"},
+            {5, "navi", 2, "Arrived at Destination", "navi_search"},
+            {5, "place", 1, "Arrive at a Place", "navi_home"},
+            {5, "place", 0, "Leave a Place", "navi_poi"},
+            {6, "time", 1, "Time of Day", "calendar"},
+            {6, "daynight", 1, "Night Begins", "display"},
+            {6, "daynight", 0, "Day Begins", "display"},
+            {6, "outside", 1, "Outside Above", "weather"},
+            {6, "outside", 0, "Outside Below", "weather"},
+            {7, "wifi", 1, "Wi-Fi Connected", "set_wifi"},
+            {7, "wifi", 0, "Wi-Fi Disconnected", "set_wifi"},
+            {7, "usb", 1, "USB Drive Connected", "usb_music"},
     };
 
     /** Triggers whose {@code a} is a value (a time, a source), not which way it goes: any a is the same entry. */
@@ -63,6 +79,7 @@ final class Text {
     static boolean is(Object[] x, Model.Trigger t) {
         if (!x[1].equals(t.type)) return false;
         if (t.type.equals("ext")) return x[5].equals(t.key);
+        if (Hvac.is(t.type)) return true;   // on or off, above or below: chosen after
         for (String y : ANY_A) if (y.equals(t.type)) return true;
         return (Integer) x[2] == t.a;
     }
@@ -79,6 +96,10 @@ final class Text {
         String base = triggerName(t);
         String y = t.type;
         if (y.equals("time")) return clock(t.a) + " " + days(t.b);
+        if (y.equals("hv_flow")) return "Air Flow Changes to " + airflow(t.a);
+        if (y.equals("hv_fan")) return "Fan Speed" + way(t.a) + t.b;
+        if (y.equals("hv_temp")) return tempSide(t.label) + " Temperature" + way(t.a) + degrees(t.b);
+        if (Hvac.is(y)) return climate(y, t.b) + (t.a == 1 ? " Turned On" : " Turned Off");
         if (y.equals("outside")) return outside(t.label) + (t.a == 1 ? " Above " : " Below ") + degrees(t.b * 10);
         if (y.equals("place")) return (t.a == 1 ? "Arrive at " : "Leave ") + place(t);
         if (y.equals("soc")) return base + " " + t.b + "%";
@@ -90,6 +111,30 @@ final class Text {
         if (y.equals("profile") && t.b > 0 && !named.isEmpty()) return named + " Chosen";
         if (device(y) != null && !named.isEmpty()) return base + " · “" + named + "”";
         return base;
+    }
+
+    private static String way(int above) { return above == 1 ? " Above " : " Below "; }
+
+    static String airflow(int a) { return AIRFLOW[a >= 1 && a < AIRFLOW.length ? a : 1]; }
+
+    /** Whose temperature: "Driver" or "Passenger". */
+    static String tempSide(String side) { return "passenger".equals(side) ? "Passenger" : "Driver"; }
+
+    static final String[] SEAT_NAMES = {"Driver", "Passenger", "Rear"};   // Hvac.SEATS
+
+    /** A climate switch by its key: "Auto", "Passenger Seat Heat". */
+    static String climate(String key, int seat) {
+        for (Object[] x : TRIGGERS) if (x[1].equals(key))
+            return (Hvac.seat(key) ? SEAT_NAMES[Math.max(0, Math.min(2, seat))] + " " : "") + x[3];
+        return "Climate";
+    }
+
+    /** A climate trigger's value, beside its name: "On", "Above 4", "Rear Off", "Passenger Above 22°", "Feet". */
+    static String climateValue(Model.Trigger t) {
+        if (t.type.equals("hv_flow")) return airflow(t.a);
+        if (t.type.equals("hv_fan")) return way(t.a).trim() + " " + t.b;
+        if (t.type.equals("hv_temp")) return tempSide(t.label) + way(t.a) + degrees(t.b);
+        return (Hvac.seat(t.type) ? SEAT_NAMES[Math.max(0, Math.min(2, t.b))] + " " : "") + onOff(t.a);
     }
 
     /** Triggers that can be for one phone or network: what the row is called, or null. */
@@ -162,10 +207,10 @@ final class Text {
 
     // ---- steps ----
 
-    static final String[] GROUPS = {"Climate", "Seats and Windows", "Media and Sound", "Display", "Head-Up Display", "Lights", "Vehicle", "Battery", "Other", "Conditions"};
-    static final String[] GROUP_ICONS = {"climate", "customization_frs", "media", "display", "set_cluster_hud", "light", "vehicle", "ev", "setup", "general"};
+    static final String[] GROUPS = {"Climate", "Seats and Windows", "Media and Sound", "Display", "Head-Up Display", "Lights", "Vehicle", "Battery", "Other", "Climate Conditions", "Conditions"};
+    static final String[] GROUP_ICONS = {"climate", "customization_frs", "media", "display", "set_cluster_hud", "light", "vehicle", "ev", "setup", "climate", "general"};
     /** Per group: the page ccNC Settings files a car setting under (AutoSettings), "" for none. */
-    static final String[] GROUP_KEYS = {"climate", "seats", "sound", "display", "hud", "lights", "vehicle", "ev", "", ""};
+    static final String[] GROUP_KEYS = {"climate", "seats", "sound", "display", "hud", "lights", "vehicle", "ev", "", "", ""};
     static final int BATTERY = 7;
     /** Other apps' triggers, steps and conditions. */
     static final String APP_ICON = "general";
@@ -174,10 +219,13 @@ final class Text {
     static final Object[][][] STEPS = {
             {
                     {"climate", 1, "", "Climate On or Off"},
+                    {"auto", 1, "", "Auto"},
                     {"temp", 220, "both", "Temperature"},
                     {"fan", 4, "", "Fan Speed"},
                     {"ac", 1, "", "A/C"},
+                    {"heat_mode", 1, "", "Heat"},
                     {"airflow", 1, "", "Air Flow"},
+                    {"recirc", 1, "", "Recirculation"},
                     {"defrost", 1, "", "Front Defrost"},
                     {"sync", 1, "", "Sync"},
                     {"driver_only", 1, "", "Driver Only"},
@@ -203,6 +251,23 @@ final class Text {
                     {"wait", 30, "", "Wait"},
                     {"notice", 0, "", "Show a Notice"},
                     {"app", 0, "", "Open an App"},
+            },
+            {
+                    // Hvac's keys
+                    {"if", 0, "hv_power", "Climate"},
+                    {"if", 0, "hv_auto", "Auto"},
+                    {"if", 0, "hv_ac", "A/C"},
+                    {"if", 0, "hv_heat", "Heat"},
+                    {"if", 220, "hv_temp_above", "Temperature"},
+                    {"if", 4, "hv_fan_above", "Fan Speed"},
+                    {"if", 1, "hv_flow", "Air Flow"},
+                    {"if", 0, "hv_recirc", "Recirculation"},
+                    {"if", 0, "hv_defrost", "Front Defrost"},
+                    {"if", 0, "hv_sync", "Sync"},
+                    {"if", 0, "hv_driver_only", "Driver Only"},
+                    {"if", 0, "hv_seat_heat", "Seat Heat"},
+                    {"if", 0, "hv_seat_vent", "Seat Ventilation"},
+                    {"if", 0, "hv_wheel", "Steering Wheel Heat"},
             },
             {
                     // a: whole degrees C x 10; s: above / below / night / day
@@ -260,11 +325,14 @@ final class Text {
         if (y.equals("temp")) return "Temperature " + degrees(x.a) + " · " + (x.s.equals("both") ? "Both Sides" : sideName(x.s));
         if (y.equals("fan")) return "Fan Speed " + x.a;
         if (y.equals("ac")) return "A/C " + onOff(x.a);
+        if (y.equals("auto")) return "Auto " + onOff(x.a);
+        if (y.equals("heat_mode")) return "Heat " + onOff(x.a);
+        if (y.equals("recirc")) return "Recirculation " + onOff(x.a);
         if (y.equals("window")) {
             int c = Windows.cmd(x.a);
             return (c == Windows.UP ? "Close " : "Open ") + windowName(x.s) + (c == Windows.QUARTER ? " · A Little" : c == Windows.HALF ? " · Halfway" : "");
         }
-        if (y.equals("airflow")) return "Air Flow · " + (x.a >= 1 && x.a < AIRFLOW.length ? AIRFLOW[x.a] : AIRFLOW[1]);
+        if (y.equals("airflow")) return "Air Flow · " + airflow(x.a);
         if (y.equals("defrost")) return "Front Defrost " + onOff(x.a);
         if (y.equals("sync")) return "Sync " + onOff(x.a);
         if (y.equals("driver_only")) return "Driver Only " + onOff(x.a);
@@ -336,6 +404,10 @@ final class Text {
         boolean not = x.s.startsWith("!");
         String k = not ? x.s.substring(1) : x.s;
         if (k.equals("night")) return "If It's Night";
+        if (k.startsWith("hv_fan")) return "If Fan Speed" + way(k.endsWith("_above") ? 1 : 0) + x.a;
+        if (k.startsWith("hv_temp")) return "If " + tempSide(x.t) + " Temperature" + way(k.endsWith("_above") ? 1 : 0) + degrees(x.a);
+        if (k.equals("hv_flow")) return "If Air Flow Is " + airflow(x.a);
+        if (Hvac.is(k)) return "If " + climate(k, x.a) + (not ? " Is Off" : " Is On");
         if (k.equals("day")) return "If It's Day";
         if (k.equals("above") || k.equals("below")) return "If " + outside(x.t) + (k.equals("below") ? " Below " : " Above ") + degrees(x.a);
         if (k.equals("soc_above")) return "If Battery Above " + x.a + "%";
@@ -405,6 +477,7 @@ final class Text {
         if (y.equals("wait")) return "calendar";
         if (y.equals("if")) {
             String k = x.s.startsWith("!") ? x.s.substring(1) : x.s;
+            if (Hvac.is(k)) return "climate";
             if (k.equals("night") || k.equals("day")) return "display";
             if (k.equals("parked")) return "drive";
             if (k.startsWith("belt_")) return "vehicle";

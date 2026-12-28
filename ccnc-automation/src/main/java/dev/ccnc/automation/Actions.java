@@ -73,6 +73,9 @@ final class Actions {
             if (y.equals("climate")) return command(c, "dev.ccnc.climate", "climate.power", on(s.a), null, Float.NaN, 0);
             if (y.equals("temp")) return command(c, "dev.ccnc.climate", "climate.temp_set", null, side(s.s, false), s.a / 10f, 0);
             if (y.equals("fan")) return command(c, "dev.ccnc.climate", "climate.fan_up", null, null, Math.max(1, Math.min(8, s.a)), 0);
+            if (y.equals("auto")) return command(c, "dev.ccnc.climate", "climate.auto", on(s.a), null, Float.NaN, 0);
+            if (y.equals("recirc")) return command(c, "dev.ccnc.climate", "climate.recirc", on(s.a), null, Float.NaN, 0);
+            if (y.equals("heat_mode")) return command(c, "dev.ccnc.climate", "climate.heat", on(s.a), null, Float.NaN, 0);
             if (y.equals("ac")) return command(c, "dev.ccnc.climate", "climate.ac", on(s.a), null, Float.NaN, 0);
             if (y.equals("defrost")) return command(c, "dev.ccnc.climate", "climate.defrost", on(s.a), null, Float.NaN, 0);
             if (y.equals("sync")) return command(c, "dev.ccnc.climate", "climate.sync", on(s.a), null, Float.NaN, 0);
@@ -130,6 +133,7 @@ final class Actions {
             if (k.equals("time")) return Model.within(a, now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE));
             return (a & 0x7f) == 0 || (a & (1 << (now.get(java.util.Calendar.DAY_OF_WEEK) - 1))) != 0;
         }
+        if (Hvac.is(k)) return ClimateRead.check(c, k, a, from);
         String[] ext = Extensions.parse(k);
         if (ext != null) {
             Bundle b = Extensions.call(c, ext[0], Extensions.CHECK, ext[1], null, EXT_CHECK_MS);
