@@ -54,6 +54,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private LinearLayout strip;
     private ChromeViews.PageIndicator indicator;
     private int builtW = -1, builtH = -1;
+    private boolean builtKia;   // the card style the pages were built in
     private Object profileWatch;        // follows profile switches for the welcome greeting
     private boolean landing;            // page 0 is the welcome page
     private View profileChip;           // top-left profile chip, on every page
@@ -846,6 +847,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         int keepPage = pager.page();
         builtW = w;
         builtH = h;
+        builtKia = dev.ccnc.common.CardStyle.kia();
         strip.removeAllViews();
         cardByKey.clear();
 
@@ -1829,9 +1831,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         Theme.loadAccent(this); // Settings may have changed it (ThemeProvider)
         Theme t = Theme.resolve(this, Theme.savedId(this));
         String iconsBefore = dev.ccnc.common.Palette.ICONS;
-        boolean kiaBefore = dev.ccnc.common.CardStyle.kia();
         applySharedPalette();
-        boolean restyled = kiaBefore != dev.ccnc.common.CardStyle.kia();   // Setup's Card Style
+        // Setup's Card Style. Against the pages, not the style before: Quick Control or a call may have applied it already.
+        boolean restyled = builtW > 0 && builtKia != dev.ccnc.common.CardStyle.kia();
         String iconsNow = dev.ccnc.common.Palette.ICONS;
         updateWelcomeWeather(); // its art is inked for light or dark (and by the clock, day or night may have changed)
         if (!entries.isEmpty() && (iconsBefore == null ? iconsNow != null : !iconsBefore.equals(iconsNow))) {
