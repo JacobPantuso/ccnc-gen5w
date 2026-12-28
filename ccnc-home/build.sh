@@ -23,10 +23,14 @@ WEL="$(cd ../ccnc-welcome && pwd)"
 mkdir -p build/assets/themevideo
 cp "$WEL/build/patch.jar" "$WEL/theme/lp-themevideo" "$WEL/theme/NEMESIS.data.in" build/assets/themevideo/
 MANIFEST=src/main/AndroidManifest.xml
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
+  python3 ../creta/manifest.py "$MANIFEST" build/AndroidManifest.xml
+  MANIFEST=build/AndroidManifest.xml
+fi
 if [ -n "${PREVIEW:-}" ]; then
   # Off-car preview: stand-in weather classes plus a fake weather service.
-  sed 's#</application>#<receiver android:name=".FakeWeatherReceiver" android:exported="true"><intent-filter><action android:name="com.hkmc.intent.action.request_weather_update"/></intent-filter></receiver></application>#' "$MANIFEST" > build/AndroidManifest.xml
-  MANIFEST=build/AndroidManifest.xml
+  sed 's#</application>#<receiver android:name=".FakeWeatherReceiver" android:exported="true"><intent-filter><action android:name="com.hkmc.intent.action.request_weather_update"/></intent-filter></receiver></application>#' "$MANIFEST" > build/preview.xml
+  MANIFEST=build/preview.xml
 fi
 
 "$BT/aapt2" compile --dir src/main/res -o build/res/
@@ -36,9 +40,15 @@ fi
   --min-sdk-version 19 --target-sdk-version "${TARGET_SDK:-19}" ${DEBUGGABLE:+--debug-mode} \
   --java build/gen build/res/*.flat
 
+voice="$COMMON/voice/standalone"
+if [ "${CCNC_HMG_BUILD:-0}" = 1 ]; then
+  voice="$COMMON/voice/hmgapi"
+  client=$(realpath "$HMGAPI_SDK/lib/hmgapi-client.jar")
+  (cd build/classes && jar xf "$client" hmgapi/client)
+fi
 javac -source 8 -target 8 -Xlint:-options -encoding UTF-8 \
-  -bootclasspath "$PLATFORM" -classpath "$PLATFORM" \
-  -d build/classes $(find src/main/java "$COMMON/java" build/gen ${PREVIEW:+src/preview/java} -name '*.java')
+  -bootclasspath "$PLATFORM" -classpath "$PLATFORM:build/classes" \
+  -d build/classes $(find src/main/java "$COMMON/java" "$voice" build/gen ${PREVIEW:+src/preview/java} -name '*.java')
 
 "$BT/d8" --min-api 19 --release --lib "$PLATFORM" --output build $(find build/classes -name '*.class')
 

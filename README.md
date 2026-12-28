@@ -1,3 +1,5 @@
+> **HMG-API 2.0** — See the [source port and testing notes](creta/README.md) for mapped Gen5W firmware. The original project documentation follows.
+
 <div align="center">
 
 # ccNC for Gen5W

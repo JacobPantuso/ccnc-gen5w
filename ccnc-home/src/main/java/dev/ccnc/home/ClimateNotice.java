@@ -277,6 +277,7 @@ final class ClimateNotice {
     }
 
     private static void showNow(Context c, Match m) {
+        if (!VolumeOsdService.canShowOsd(c)) return;
         if (wm == null) {
             wm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
             view = new NoticeView(c);

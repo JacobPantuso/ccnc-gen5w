@@ -22,6 +22,9 @@ import java.io.File;
  *                     ccnc.voice`, which takes the app, the files and the patch out; the patch at the restart, which
  *                     Setup then asks for. On = installed; the switch can't install it (the NEMESIS Store does).
  * /data/ccnc belongs to root, so the writes go through NEMESIS root ({@link DevMenu#root}).
+ * The HMG-API mod ({@link Backend#hmgapi}) makes the LivePatch steps' changes with hooks instead (the mod's hooks.jar):
+ * nothing is rebuilt and no restart is needed. Each hook reads its switch, Settings.Global ccnc_change_<step> ("0" =
+ * off, anything else or nothing = on), each time it acts, so a switch takes effect the next time that screen comes.
  */
 public final class SystemChanges {
     private SystemChanges() {}
@@ -73,12 +76,15 @@ public final class SystemChanges {
             new Step("sideosd", LIVEPATCH, "Hide Side Popups",
                     "Turning this off will show the stock Gen5W popups on the right-hand screen.",
                     "Turn this on to hide the popups on the right-hand screen."),
+            new Step("callpopup", LIVEPATCH, "ccNC Incoming Calls",
+                    "Use the original window priority for incoming calls.",
+                    "Keep the phone popup behind ccNC during incoming calls."),
             new Step("usbfiles", LIVEPATCH, "ccNC USB Messages",
                     "Turning this off will use the stock \"No supported files\" popup.",
                     "Turn this on to use ccNC's popup for USB sticks."),
-            new Step("lowbattery", LIVEPATCH, "ccNC Low Battery Popup",
-                    "Turning this off will use the stock Gen5W low battery popup.",
-                    "Turn this on to use ccNC's low battery popup."),
+            new Step("lowbattery", LIVEPATCH, Backend.hmgapi() ? "ccNC EV Warning Style" : "ccNC Low Battery Popup",
+                    Backend.hmgapi() ? "Use factory styling for new EV warnings." : "Turning this off will use the stock Gen5W low battery popup.",
+                    Backend.hmgapi() ? "Style low battery, charging fault and climate warnings." : "Turn this on to use ccNC's low battery popup."),
             new Step("consent", LIVEPATCH, "ccNC Start-Up Profile Chooser",
                     "Turning this off will use the stock Gen5W start-up screen.",
                     "Turn this on to use ccNC's profile chooser."),
@@ -92,8 +98,8 @@ public final class SystemChanges {
                     "Turning this off will show the stock camera screen.",
                     "Turn this on to use ccNC Camera in P, R and D."),
             new Step("valet", LIVEPATCH, "ccNC Valet Screen",
-                    "Turning this off will use the stock Valet Mode screen and keypads.",
-                    "Turn this on to use ccNC's Valet Mode screen and keypads."),
+                    Backend.hmgapi() ? "Use factory colours next time Valet Mode opens." : "Turning this off will use the stock Valet Mode screen and keypads.",
+                    Backend.hmgapi() ? "Style the factory lock screen next time Valet Mode opens." : "Turn this on to use ccNC's Valet Mode screen and keypads."),
     };
 
     /**
@@ -134,6 +140,21 @@ public final class SystemChanges {
         return null;
     }
 
+    /** Advertise only changes this backend can deliver. New LivePatch steps
+     * need a corresponding provider before appearing on HMG-API. */
+    public static boolean available(Step s) {
+        if (!Backend.hmgapi()) return true;
+        if (s.kind != LIVEPATCH) return s.kind == RUNTIME;
+        return "valet".equals(s.id) || "volume".equals(s.id) || "sideosd".equals(s.id)
+                || "callpopup".equals(s.id) || "usbfiles".equals(s.id) || "lowbattery".equals(s.id) || "consent".equals(s.id) || "welcome".equals(s.id);
+    }
+
+    /** The HMG-API mod's switch for a LivePatch step's hook (Settings.Global; "0" = off). Read by the mod's hooks.jar. */
+    public static String hookKey(String id) { return "ccnc_change_" + id; }
+
+    private static boolean hooks(Step s) { return s.kind == LIVEPATCH && Backend.hmgapi(); }
+
+
     /** The Settings.Global key of a RUNTIME step: "0" = off, anything else (or nothing) = on. */
     private static String runtimeKey(String id) {
         return id.equals("callscreen") ? CALLSCREEN : HARDKEYS;
@@ -142,10 +163,17 @@ public final class SystemChanges {
     /** ccNC Home: the steering wheel voice button opens ccNC Voice: ccNC Voice's voicekey step's patch went in (the
      *  stock voice app no longer answers the button). Its record is written when the files are built (and removed by
      *  Voice's uninstall), so after a change it is ahead of the running car until the restart. */
-    public static boolean voiceKeyOn() { return "applied".equals(record("voicekey")); }
+    public static boolean live(String id) {
+        if (Backend.hmgapi()) return false;
+        long boot = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+        return "applied".equals(record(id)) && new File(REC_DIR, id).lastModified() < boot;
+    }
+
+    public static boolean voiceKeyOn() { return !Backend.hmgapi() && "applied".equals(record("voicekey")); }
 
     /** Setup lists this change (ccNC Voice only where it's installed or can be; ccNC Camera's only with it). */
     public static boolean offered(Context c, Step s) {
+        if (!available(s)) return false;
         // ccNC Voice: not installed, only where it can be (NEMESIS's storage on /oem_data, which its package needs)
         if (s.id.equals("voice")) return voiceInstalled() || mounts().contains(" /data/nemesis/storage ");
         if (!s.id.equals("camview")) return true;
@@ -161,8 +189,8 @@ public final class SystemChanges {
 
     /** What the owner asked for (on unless turned off; ccNC Camera starts off on a new install, pre.sh). */
     public static boolean wanted(Context c, Step s) {
-        if (s.kind == RUNTIME) {
-            try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), runtimeKey(s.id))); }
+        if (s.kind == RUNTIME || hooks(s)) {
+            try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), hooks(s) ? hookKey(s.id) : runtimeKey(s.id))); }
             catch (Throwable t) { return true; }
         }
         if (s.kind == PACKAGE) return voiceInstalled();
@@ -176,19 +204,31 @@ public final class SystemChanges {
     }
 
     /**
-     * The step's patched file is what the car runs: its record is from before this start. NEMESIS writes the record when it
-     * builds the file and only puts the file in place at the next start.
+     * ccNC Home: the volume step is turned off and was rebuilt that way, so the stock strip is back and ccNC's bar stays out.
+     * The HMG-API mod: ccNC's bar shows only while the mod's volume hook is in system_server (it sets {@link #VOLUME_HOOK})
+     * and its switch is on; otherwise the stock strip is what shows, never both.
      */
-    public static boolean live(String id) {
-        long boot = System.currentTimeMillis() - SystemClock.elapsedRealtime();
-        return "applied".equals(record(id)) && new File(REC_DIR, id).lastModified() < boot;
+    public static boolean volumeBarOff(Context c) {
+        if (!Backend.hmgapi()) return "off".equals(record("volume"));
+        return !"1".equals(StartupScreen.prop(VOLUME_HOOK)) || !wanted(c, step("volume"));
     }
+
+    /**
+     * The step's change is in effect: the NEMESIS package's step was applied; the HMG-API mod's hook is switched on (its
+     * hook acts as soon as its app runs).
+     */
+    public static boolean active(Context c, String id) {
+        Step s = step(id);
+        if (s != null && hooks(s)) return wanted(c, s);
+        return "applied".equals(record(id));
+    }
+
+    /** Set to 1 by the HMG-API mod's hooks.jar in system_server once its volume strip hook is in. */
+    public static final String VOLUME_HOOK = "sys.ccnc.volume_hook";
 
     /** ccNC Voice's package is installed (NEMESIS keeps its folder until it's uninstalled). */
     public static boolean voiceInstalled() { return new File(VOICE_DIR).isDirectory(); }
 
-    /** ccNC Home: the volume step is turned off and was rebuilt that way, so the stock strip is back and ccNC's bar stays out. */
-    public static boolean volumeBarOff() { return "off".equals(record("volume")); }
 
     /**
      * ccNC Camera draws in its own window over the stock camera screen (since 2.1.1.2): the package has no camview
@@ -203,7 +243,7 @@ public final class SystemChanges {
 
     /** A LivePatch step whose files don't match what the owner asked for yet: {@link #apply} rebuilds them. */
     public static boolean needsApply(Context c, Step s) {
-        if (s.kind != LIVEPATCH) return false;
+        if (s.kind != LIVEPATCH || hooks(s)) return false;
         String r = record(s.id);
         if (s.id.equals("camview") && r.equals("window")) return false;   // a window, not files: the switch acts at once
         boolean want = wanted(c, s);
@@ -250,7 +290,7 @@ public final class SystemChanges {
         final String later = "Takes effect after a restart.";
         boolean want = wanted(c, s);
         if (s.kind == PACKAGE && !want && restartPending(s.id)) return later;   // uninstalled: the patch goes at the restart
-        if (s.kind == RUNTIME || s.kind == PACKAGE) return want ? s.whenOn : s.whenOff;
+        if (s.kind == RUNTIME || hooks(s) || s.kind == PACKAGE) return want ? s.whenOn : s.whenOff;
         String r = record(s.id);
         if (s.id.equals("camview") && r.equals("window")) return want ? s.whenOn : s.whenOff;   // acts at once
         if (needsApply(c, s)) return later;
@@ -268,6 +308,7 @@ public final class SystemChanges {
      * keys apply at once. Returns null when done, else why not.
      */
     public static String set(Step s, boolean on) {
+        if (!available(s)) return "Unavailable on this system";
         String cmd;
         if (s.kind == PACKAGE) {   // ccNC Voice: off uninstalls it, the voice button's patch with it
             if (on) return s.whenOff;   // the switch can't install it
@@ -288,8 +329,8 @@ public final class SystemChanges {
             String r = DevMenu.rootOnce(cmd, 5 * 60 * 1000L);
             return r.startsWith("Ran through") ? null : r;
         }
-        if (s.kind == RUNTIME) {
-            cmd = "settings put global " + runtimeKey(s.id) + " " + (on ? "1" : "0");
+        if (s.kind == RUNTIME || hooks(s)) {
+            cmd = "settings put global " + (hooks(s) ? hookKey(s.id) : runtimeKey(s.id)) + " " + (on ? "1" : "0");
         } else {
             cmd = on ? "rm -f " + OFF_DIR + "/" + s.id
                     : "mkdir -p " + OFF_DIR + " && chmod 755 " + OFF_DIR + " && echo off > " + OFF_DIR + "/" + s.id

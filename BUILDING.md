@@ -2,6 +2,8 @@
 
 [← Back to README](README.md)
 
+For the HMG-API build, follow the [SDK and mapping instructions](creta/README.md).
+
 Everything is built with plain shell scripts, no Gradle.
 
 ## You need

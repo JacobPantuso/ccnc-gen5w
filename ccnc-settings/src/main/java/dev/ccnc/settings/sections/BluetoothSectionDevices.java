@@ -228,7 +228,9 @@ final class BluetoothSectionDevices {
                 q.button("Make Vehicle Visible", new Fn.Act() {
                     @Override public void run(Host h) {
                         boolean ok = makeVisible(x, adapter);
+                        // Creta fork: no "use the car instead" wording on the Creta.
                         dev.ccnc.common.Notice.warn(h.activity(), ok ? "Visible for 2 minutes. Pair from your phone now."
+                                : dev.ccnc.common.Creta.is() ? "The vehicle couldn't be made visible. Try again."
                                 : "The vehicle couldn't be made visible. Try again, or use the car's own Bluetooth settings.");
                         h.refresh();
                     }

@@ -65,6 +65,7 @@ final class LowBatteryPopup {
     public static final class Receiver extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent i) {
             if (i == null || !ACTION.equals(i.getAction())) return;
+            if (dev.ccnc.common.Backend.hmgapi()) return; // EV3 retains its own dialog
             Log.i(TAG, "low battery: alert " + i.getIntExtra("low_soc_alert", -1) + ", " + i.getIntExtra("display_soc", -1) + " %");
             show(c.getApplicationContext(), i);
         }
@@ -289,6 +290,7 @@ final class LowBatteryPopup {
      */
     static boolean osd(Context c, String pkg, String tag, int id, CharSequence text) {
         if (!EV_PKG.equals(pkg) || !"MUSIC_OSD_TAG".equals(tag) || id != 1000 || text == null) return false;
+        if (dev.ccnc.common.Backend.hmgapi()) return false;
         if (!"applied".equals(dev.ccnc.common.SystemChanges.record("lowbattery"))) return false;
         String own;
         try {

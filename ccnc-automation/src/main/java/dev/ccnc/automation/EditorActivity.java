@@ -332,6 +332,7 @@ public final class EditorActivity extends Activity {
         boolean car = Signals.onCar(this), ev = !car || Signals.ready(this) != Signals.UNKNOWN;
         for (Object[] x : Text.TRIGGERS) {
             if (!ev && ((Integer) x[0] == 1 || x[1].equals("car_off"))) continue;   // battery and READY come from the EV system
+            if ("reverse".equals(x[1]) && !AutomationPolicy.reverseTrigger()) continue;
             shownTriggers.add(x);
         }
         // other apps' triggers: a group per app after ccNC's own
@@ -518,7 +519,7 @@ public final class EditorActivity extends Activity {
         } else if (y.equals("end")) {
             o.add("Add Step After");
         } else {
-            o.add("Change");
+            if (AutomationPolicy.supports(y)) o.add("Change");
             o.add("Add Step Below");
             if (i > 0) o.add("Move Up");
             if (i < r.steps.size() - 1) o.add("Move Down");
@@ -581,6 +582,7 @@ public final class EditorActivity extends Activity {
         for (int g = 0; g < Text.GROUPS.length; g++) {
             if (g == Text.BATTERY && !ev) continue;   // battery conditioning: EVs only
             for (Object[] x : Text.STEPS[g]) {
+                if (!AutomationPolicy.supports((String) x[0])) continue;
                 String k = (String) x[2];
                 if (!ev && x[0].equals("if") && (k.equals("charging") || k.startsWith("soc") || k.startsWith("range"))) continue;
                 shownSteps.add(x);
@@ -588,7 +590,7 @@ public final class EditorActivity extends Activity {
                 labels.add((String) x[3]);
                 icons.add(Text.icon(new Model.Step((String) x[0], (Integer) x[1], k)));
             }
-            for (CarSettings.Item x : car) {
+            if (AutomationPolicy.supports("set")) for (CarSettings.Item x : car) {
                 if (!Text.GROUP_KEYS[g].equals(x.group)) continue;
                 shownSteps.add(new Object[]{"set", 0, x.id, x.label});
                 groupOf.add(g);
@@ -598,7 +600,7 @@ public final class EditorActivity extends Activity {
         }
         // other apps' actions: a group per app; their conditions with ccNC's own
         List<String> groups = new ArrayList<String>(java.util.Arrays.asList(Text.GROUPS)), pkgs = new ArrayList<String>();
-        for (Extensions.Item x : Extensions.items(this, Extensions.T_ACTION)) {
+        if (AutomationPolicy.supports("ext")) for (Extensions.Item x : Extensions.items(this, Extensions.T_ACTION)) {
             shownSteps.add(new Object[]{"ext", 0, x.key(), x.label});
             groupOf.add(appGroup(x, groups, pkgs, Text.GROUPS.length));
             labels.add(x.label);
@@ -617,6 +619,7 @@ public final class EditorActivity extends Activity {
 
     /** Asks for the step's values, then adds it at {@code at} (a new one; an If comes with Otherwise and End If) or saves it (-1). */
     private void edit(final Model.Step s, final int at) {
+        if (!AutomationPolicy.supports(s.type)) return;
         final Runnable done = new Runnable() { @Override public void run() {
             if (at >= 0) {
                 int p = Math.min(at, r.steps.size());

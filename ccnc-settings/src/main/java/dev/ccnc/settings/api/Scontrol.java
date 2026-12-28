@@ -107,7 +107,10 @@ public final class Scontrol {
     /** The page to redraw when answers arrive. */
     public void attach(Host h) { host = h; }
 
+    public boolean allowed(int key) { return SettingsPolicy.allowed(pkg, type, key); }
+
     private void ask(int key) {
+        if (!allowed(key)) return;
         if (Demo.on()) { // emulator demo: the answer comes from the in-memory car
             asked.put(key, System.currentTimeMillis());
             vals.put(key, Demo.sc(type, key));
@@ -141,7 +144,7 @@ public final class Scontrol {
     public boolean anyAnswer() { return !vals.isEmpty(); }
 
     /** Last value the stock app reported for keyID (asks for a fresh one); {@link #NONE} when it never answered. */
-    public int value(int key) { ask(key); Integer v = vals.get(key); return v == null ? NONE : v; }
+    public int value(int key) { if (!allowed(key)) return NONE; ask(key); Integer v = vals.get(key); return v == null ? NONE : v; }
 
     /** True when the stock app answered with a real (non-negative) value: the setting exists on this car. */
     public boolean has(int key) { return value(key) >= 0; }
@@ -151,6 +154,7 @@ public final class Scontrol {
 
     /** Ask the stock app to change keyID; it answers SCONTROL_SET_RES and the value is then read back. */
     public void set(int key, int status) {
+        if (!allowed(key)) return;
         if (Demo.on()) { Demo.scSet(type, key, status); vals.put(key, status); return; }
         try {
             asked.put(key, System.currentTimeMillis());

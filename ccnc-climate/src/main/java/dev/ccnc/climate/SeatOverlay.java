@@ -175,6 +175,10 @@ final class SeatOverlay implements Climate.Source.Listener, Climate.Source.Refus
         long t0 = android.os.SystemClock.uptimeMillis();
         source.start(this);
         if (!source.isVehicle()) { // no DATC service (bench, emulator): interactive demo
+            if (dev.ccnc.common.VoiceVehicle.HMG_API) {
+                hide();
+                return;
+            }
             source.stop();
             source = new Climate.DemoSource();
             source.start(this);
@@ -299,7 +303,7 @@ final class SeatOverlay implements Climate.Source.Listener, Climate.Source.Refus
     /** The popup changed {@link #state}. Same rules as MainActivity: controls the car unless Vehicle control was turned off. */
     @Override public void onChanged() {
         bumpIdle();
-        startSource();   // tapped before the car was asked: ask it now
+        startSource(); if (!attached) return;   // tapped before the car was asked: ask it now
         if (source.isVehicle()) {
             if (control && vehicleState == null) {
                 // Before the car's first whole reading (about 0.1 s after opening): shown now, sent when it comes in.

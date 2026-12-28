@@ -106,7 +106,7 @@ public final class QuickCar {
         Object v = video(c);
         if (v == null) return demoLevel;
         int r;
-        if (brightnessAuto(c)) {
+        if (brightnessAuto(c) || cretaUserLevel(v)) {
             try { r = Settings.System.getInt(c.getContentResolver(), userKey(c, "user_bright")); } catch (Throwable t) { r = -1; }
             if (r < 1 || r > 100) r = callInt(v, "getLastManualBrightLevel", 500) / 10;
         } else {
@@ -119,13 +119,30 @@ public final class QuickCar {
         Object v = video(c);
         level = Math.max(1, Math.min(100, level));
         if (v == null) { demoLevel = level; return; }
-        if (brightnessAuto(c)) {
+        if (brightnessAuto(c) || cretaUserLevel(v)) {
             call(v, "setUserBrightness", new Class<?>[]{int.class}, level * 10);
             backup(c, "user_bright", level);
         } else {
             call(v, "setManualBrightness", new Class<?>[]{int.class}, level * 10);
             backup(c, "manual_bright", level);
         }
+    }
+
+    /**
+     * Creta fork: on the Creta Electric (it has the new light sensor: its stock DisplaySettings logs
+     * "getVCRMData_ManualStep(NewLightSensorOn)"), the stock Illumination screen sets the level with
+     * setUserBrightness(level x 10) in both modes and keeps it in user_bright (DisplayIlluminationNew.aY and its
+     * backupToDB); setManualBrightness is its call only on units without that sensor. Other cars: upstream.
+     */
+    private static Boolean cretaUserLevel;
+    private static boolean cretaUserLevel(Object video) {
+        if (cretaUserLevel == null) {
+            boolean sensor = false;
+            if (Creta.is()) { Object o = call(video, "isNewLightSensorOn", new Class<?>[0]); sensor = Boolean.TRUE.equals(o); }
+            cretaUserLevel = Creta.is() && sensor;
+            if (Creta.is()) Log.i(TAG, "Creta: new light sensor " + sensor + (sensor ? ": levels through setUserBrightness, as the stock screen" : ": upstream calls"));
+        }
+        return cretaUserLevel;
     }
 
     // ---- Quiet Mode ----
@@ -141,6 +158,15 @@ public final class QuickCar {
         Object a = manager(c, "com.hkmc.media.MicomAudioManager");
         if (a == null) { demoQuiet = on; return; }
         call(a, "setRearSleepMode", new Class<?>[]{int.class}, on ? 1 : 0);
+        // Creta fork: the stock sound app (Utils.setRearSleepMode) follows the call with these two broadcasts, which
+        // the status bar's Quiet Mode icon and the stock sound screens listen to.
+        if (Creta.is()) {
+            try {
+                c.sendBroadcast(new Intent("com.mobis.action.CHANGED_RSM_STATUS"));
+                c.sendBroadcast(new Intent("mobis.intent.action.QUIET_MODE").putExtra("mobis.intent.extra.QUIET_MODE_ON", on ? 1 : 0));
+                Log.i(TAG, "quiet mode " + (on ? 1 : 0) + " (stock broadcasts sent)");
+            } catch (Throwable t) { Log.w(TAG, "quiet mode broadcasts: " + t); }
+        }
     }
 
     // ---- Guidance volumes (smart control) ----

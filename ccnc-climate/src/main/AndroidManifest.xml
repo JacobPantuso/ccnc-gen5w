@@ -12,8 +12,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH"/>
     <!-- The seat popup is drawn as a system overlay over whatever is on screen (SeatOverlay). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- ccNC Voice's commands: only apps signed with ccNC's key can send them (declared in each ccNC app that uses it,
-         so the install order doesn't matter). -->
+    <!-- Declare before use even if Voice is installed later (KitKat). -->
     <permission android:name="dev.ccnc.permission.VOICE" android:protectionLevel="signature" />
     <uses-permission android:name="dev.ccnc.permission.VOICE" />
     <!-- ccNC Home binds to KeepWarm: only apps signed with ccNC's key (declared in both apps, so install order doesn't matter). -->

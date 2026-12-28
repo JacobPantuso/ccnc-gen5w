@@ -35,16 +35,15 @@ import java.lang.reflect.Proxy;
 
 /**
  * ccNC's volume OSD (systempopuphmi VolumeOSD, 910x97) drawn as our own overlay window in place of the
- * Gen5W volume strip. The stock panel is MicomVolumePanel inside system_server (window "android",
- * type 2032): it is not a notification or broadcast, so it cannot be restyled. We read the same service
- * (com.hkmc.media.MicomAudioManager, bootclasspath: getVolumePanelState / getVolume) and, while the
- * stock panel is up, call hideVolumeDisplay(false) so it is taken down at once.
+ * Gen5W volume strip. The HMG-API hook suppresses the factory strip only while Home can read the
+ * current level. The listener and fallback poll never change the audio.
  * Layout from ccNC QML: window 910x97, osd_bg_vol.9.png; row = 20 | vol icon 64 | 48 number (32px SemiBold,
  * progress colour) | 12 | 400x4 bar; closes 3000 ms after the last change.
  */
 public final class VolumeOsdService extends Service {
     static final String TAG = "ccncVol";
-    static final int W = 910, H = 97, MAX = 45, STREAM = 14, POLL_MS = 80, CHECK_MS = 1000, AFTER_MS = 150, VOICE_WAIT_MS = 100, CARPLAY_PROMPT = 13, ANDROID_AUTO_PROMPT = 18, TIMEOUT_MS = 3000, VOL_TYPE = 2010;
+    static final int W = 910, H = 97, MAX = 45, STREAM = 14, POLL_MS = 80, CHECK_MS = 1000, AFTER_MS = 150, VOICE_WAIT_MS = 100, TIMEOUT_MS = 3000;
+    static final int VOL_TYPE = WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
     /** Side margin the bar keeps on a screen too narrow for its full 910 px. */
     static final int MIN_MARGIN = 20;
 
@@ -74,13 +73,47 @@ public final class VolumeOsdService extends Service {
     private final Runnable closer = new Runnable() { @Override public void run() { detach(); } };
     private HandlerThread pollThread;
     private Handler pollH;
-    private long slowAt;
+    private int pollFails;
+    private long slowAt = -1000;
+    private volatile boolean destroyed;
+    private volatile boolean alive;
+
+    /** Creta fork: the marker the HMG-API mod's volume hook looks for ({@link VolumeBarAlive}). */
+    private synchronized void alive(boolean on) {
+        if (destroyed && on) return;
+        alive = on;
+        if (!dev.ccnc.common.VoiceVehicle.HMG_API) return;
+        try {
+            Intent m = new Intent(this, VolumeBarAlive.class);
+            if (on) startService(m); else stopService(m);
+            Log.i(TAG, "ccNC volume bar " + (on ? "ready" : "can't read the volume: stock strip"));
+        } catch (Throwable t) { Log.w(TAG, "volume bar marker", t); }
+    }
     private volatile boolean barOff;
+    // Checks and the fallback timer share the same health signal. A dead audio
+    // service or repeated invalid readings hand the strip back to the car.
+    private void check(int stepType) {
+        if (destroyed) return;
+        try {
+            poll(stepType);
+            if (!alive) alive(true);
+            pollFails = 0;
+        } catch (Throwable t) {
+            if (pollFails++ < 3) Log.w(TAG, "poll", t);
+            if (pollFails >= 5 && alive) alive(false);
+        }
+    }
+
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            try { poll(-1); } catch (Throwable t) { Log.w(TAG, "poll", t); }
-            if (listening && !svcBinder.isBinderAlive()) { listening = false; Log.w(TAG, "audio service gone: polling again"); }
-            pollH.postDelayed(this, listening ? CHECK_MS : POLL_MS);
+            if (destroyed) return;
+            if (listening && !svcBinder.isBinderAlive()) {
+                listening = false;
+                if (alive) alive(false);
+                Log.w(TAG, "audio service gone: polling again");
+            }
+            check(-1);
+            pollH.postDelayed(this, listening && pollFails == 0 ? CHECK_MS : POLL_MS);
         }
     };
 
@@ -94,7 +127,7 @@ public final class VolumeOsdService extends Service {
     private final class Check implements Runnable {
         final int stepType;
         Check(int t) { stepType = t; }
-        @Override public void run() { try { poll(stepType); } catch (Throwable t) { Log.w(TAG, "poll", t); } }
+        @Override public void run() { check(stepType); }
     }
     private final Runnable lateCheck = new Check(-1);
 
@@ -126,15 +159,15 @@ public final class VolumeOsdService extends Service {
                 try { mName = c.getMethod("getUserVolumeGroupName", int.class, int.class); } catch (Throwable t) { }
                 pollThread = new HandlerThread("ccncVolPoll"); pollThread.start();
                 pollH = new Handler(pollThread.getLooper());
-                pollH.post(new Runnable() { @Override public void run() { listen(); } });
                 pollH.post(tick);
+                pollH.post(new Runnable() { @Override public void run() { listen(); } });
                 Log.i(TAG, "volume OSD running");
             } catch (Throwable t) { Log.w(TAG, "volume service not reachable, OSD off", t); }
             try { startTopOsd(); } catch (Throwable t) { Log.w(TAG, "top OSD off", t); }
             CallOverlay.install(this);
-            VoiceKey.install(this);
+            if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) VoiceKey.install(this);
             UsbWatch.install(this);
-            CamLaunch.install(this);
+            if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) CamLaunch.install(this);
             ClimateWarm.install(this);
         }
         return START_STICKY;
@@ -173,6 +206,7 @@ public final class VolumeOsdService extends Service {
                     if (code < FIRST_CALL_TRANSACTION || code > LAST_CALL_TRANSACTION) {
                         try { return super.onTransact(code, data, reply, flags); } catch (Throwable t) { return false; }
                     }
+                    if (destroyed) return true;
                     int type = -1;
                     if (code == volCode) try { data.enforceInterface(ld); type = data.readInt(); } catch (Throwable t) { }
                     Handler ph = pollH;
@@ -192,9 +226,18 @@ public final class VolumeOsdService extends Service {
                 }
             });
             Object s = Class.forName(sd + "$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
+            Method unregister = si.getMethod("unregisterListener", ifc);
+            if (destroyed) return;
             si.getMethod("registerListener", ifc).invoke(s, proxy);
-            svc = s; lsnProxy = proxy; svcBinder = b; mUnregister = si.getMethod("unregisterListener", ifc);
-            listening = true;
+            boolean cancelled;
+            synchronized (this) {
+                cancelled = destroyed;
+                if (!cancelled) {
+                    svc = s; lsnProxy = proxy; svcBinder = b; mUnregister = unregister;
+                    listening = true;
+                }
+            }
+            if (cancelled) { unregister.invoke(s, proxy); return; }
             Log.i(TAG, "audio service callbacks on: a check at each, and every " + CHECK_MS + " ms");
         } catch (Throwable t) { Log.w(TAG, "audio service callbacks off: polling every " + POLL_MS + " ms", t); }
     }
@@ -211,7 +254,7 @@ public final class VolumeOsdService extends Service {
             // makes, also when ccNC got no signal for it (StartupDiary.track only writes when it changes).
             StartupDiary.track(this, "monitor");
             // The volume step turned off in ccNC Setup (and rebuilt): the Gen5W strip is back, so ccNC's bar stays out.
-            barOff = dev.ccnc.common.SystemChanges.volumeBarOff();
+            barOff = dev.ccnc.common.SystemChanges.volumeBarOff(this);
         }
         // The active stream on every check: Android Auto / CarPlay guidance switches it for each prompt, and a
         // stream that only became active isn't a volume change (it showed the bar on every turn-by-turn prompt).
@@ -221,16 +264,13 @@ public final class VolumeOsdService extends Service {
         int v = (Integer) mGet.invoke(mgr, stream);
         boolean mute = false;
         if (mMute != null) try { mute = (Boolean) mMute.invoke(mgr); } catch (Throwable t) { }
-        // Shown only when the same stream's level or mute changes; a switch of stream just takes its level quietly,
-        // unless the service announced a step for it (a switch has no callback, so it can be newer than the last check).
-        boolean switched = stream != lastStream;
-        boolean changed = lastStream >= 0 && (switched ? stepType == stream : v != last || mute != lastMute);
-        if (logged++ < 3 || changed) Log.i(TAG, "stream=" + stream + " vol=" + v + " mute=" + mute + " label=" + label(stream));
-        // A level set on a projection's prompt channel may be Voice starting during a prompt, not the knob.
-        boolean maybeVoice = switched || (v != last && (stream == CARPLAY_PROMPT || stream == ANDROID_AUTO_PROMPT) && !voiceOn(stream));
+        if (v < 0) throw new IllegalStateException("No volume for stream " + stream);
+        int action = VolumeStep.action(lastStream, last, lastMute, stream, v, mute, stepType, voiceOn(stream));
+        if (logged++ < 3 || action != VolumeStep.QUIET)
+            Log.i(TAG, "stream=" + stream + " vol=" + v + " mute=" + mute + " label=" + label(stream));
         last = v; lastMute = mute; lastStream = stream;
-        if (changed && !barOff) {
-            if (!maybeVoice) { post(stream, v, mute, false); return; }
+        if (action != VolumeStep.QUIET && !barOff) {
+            if (action == VolumeStep.SHOW) { post(stream, v, mute, false); return; }
             // ccNC Voice sets its own level on a projection's prompt channel just before it takes that channel, which
             // looks like a knob step. Its CHANNEL broadcast says so: wait for that, then show the level as it is by then.
             final int fs = stream;
@@ -244,7 +284,7 @@ public final class VolumeOsdService extends Service {
     private void post(final int st, final int v, final boolean mute, final boolean unlessVoice) {
         final String name = label(st);
         h.post(new Runnable() { @Override public void run() {
-            if (unlessVoice && voiceOn(st)) return;
+            if (destroyed || barOff || (unlessVoice && voiceOn(st))) return;
             view.label = name; view.muted = mute; show(v);
         } });
     }
@@ -312,7 +352,28 @@ public final class VolumeOsdService extends Service {
         return "Media";
     }
 
+    // Main thread only, on an actual presentation request (never on the 80 ms idle poll).
+    // Cache the manager, never the state. The window layer is the backstop for late status.
+    private static Object modes;
+    private static Method rearView;
+
+    static boolean canShowOsd(Context context) {
+        if (android.os.Build.VERSION.SDK_INT >= 26) return true; // emulator
+        try {
+            if (modes == null) {
+                Class<?> manager = Class.forName("com.hkmc.mode.ModeManager");
+                rearView = manager.getMethod("isRearViewOn");
+                modes = manager.getConstructor(Context.class).newInstance(context.getApplicationContext());
+            }
+            return Boolean.FALSE.equals(rearView.invoke(modes));
+        } catch (Exception | LinkageError unavailable) {
+            modes = null;
+            return false;
+        }
+    }
+
     private void show(int v) {
+        if (!canShowOsd(this)) return;
         if (!view.active) view.look = OsdLook.of(this);
         view.level = Math.max(0, Math.min(MAX, v));
         view.invalidate();
@@ -357,7 +418,15 @@ public final class VolumeOsdService extends Service {
     }
 
     @Override public void onDestroy() {
-        if (listening) { listening = false; try { mUnregister.invoke(svc, lsnProxy); } catch (Throwable t) { } }
+        synchronized (this) {
+            destroyed = true;
+            if (alive) alive(false);
+        }
+        if (listening) {
+            listening = false;
+            try { mUnregister.invoke(svc, lsnProxy); } catch (Throwable ignored) { }
+        }
+        if (voiceReceiver != null) try { unregisterReceiver(voiceReceiver); } catch (IllegalArgumentException ignored) { }
         h.removeCallbacksAndMessages(null); if (pollH != null) pollH.removeCallbacksAndMessages(null);
         if (pollThread != null) pollThread.quit();
         removeVolWindow(); detachTop();
@@ -369,6 +438,7 @@ public final class VolumeOsdService extends Service {
     // ================= top OSD =================
     static final int TH = 95, TOP_TIMEOUT_MS = 3000;
 
+    private BroadcastReceiver voiceReceiver;
     private void startTopOsd() {
         top = new TopView(this);
         startedAt = System.currentTimeMillis();
@@ -382,15 +452,16 @@ public final class VolumeOsdService extends Service {
         phoneInfo.start();
         // ccNC Voice says which amplifier channel it is using: over CarPlay that's CarPlay's navigation-prompt channel,
         // whose level Voice sets to its own while it talks, so the knob there is Voice's volume and says so.
-        registerReceiver(new BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) {
-                voiceChannel = i.getIntExtra("channel", -1);
-                voiceUntil = android.os.SystemClock.uptimeMillis() + 120000;   // never stuck if Voice dies mid-turn
-                // Android Auto's prompt channel has no start callback: take it as the active stream now, so the first
-                // knob step on it isn't mistaken for Voice's own level. Voice takes the channel just after this.
-                if (pollH != null) pollH.postDelayed(new Check(-1), AFTER_MS);
-            }
-        }, new IntentFilter("dev.ccnc.voice.CHANNEL"), "dev.ccnc.permission.VOICE", null);
+        if (!dev.ccnc.common.Creta.is() && !dev.ccnc.common.Backend.hmgapi()) {
+            voiceReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    voiceChannel = i.getIntExtra("channel", -1);
+                    voiceUntil = android.os.SystemClock.uptimeMillis() + 120000;   // never stuck if Voice dies mid-turn
+                    if (pollH != null) pollH.postDelayed(new Check(-1), AFTER_MS);
+                }
+            };
+            registerReceiver(voiceReceiver, new IntentFilter("dev.ccnc.voice.CHANNEL"), "dev.ccnc.permission.VOICE", null);
+        }
         IntentFilter f = new IntentFilter(Projection.ACTION_MODE_AVAILABLE);
         f.addAction(Projection.ACTION_PP_STATUS);
         registerReceiver(new BroadcastReceiver() {
@@ -478,7 +549,7 @@ public final class VolumeOsdService extends Service {
     }
 
     void showTop(String title, String msg) {
-        if (top == null || title == null) return;
+        if (top == null || title == null || !canShowOsd(this)) return;
         top.look = OsdLook.of(this);
         top.set(title, msg == null ? "" : msg);
         if (!topAttached) {

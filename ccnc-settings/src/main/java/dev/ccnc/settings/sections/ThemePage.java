@@ -43,7 +43,8 @@ public final class ThemePage {
                 }
             });
         }
-        if (p.bootVideo != null && p.bootVideo.length() > 0) {
+        // The video goes in as a NEMESIS package (ccNC Home's ThemeVideo): not offered on an HMG-API unit without NEMESIS.
+        if (p.bootVideo != null && p.bootVideo.length() > 0 && dev.ccnc.common.Backend.nemesis()) {
             page.heading("Start-up Video");
             page.radios(new String[]{"ccNC", p.name + "'s Video"}, new Fn.Int() {
                 // The choice shows at once, while NEMESIS is still putting it in and before the restart.

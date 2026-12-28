@@ -27,7 +27,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
     private static final long CHARGER_WAIT_MS = 8000;
 
     @Override public void onReceive(Context c, Intent i) {
-        if (!COMMAND.equals(i.getAction())) return;
+        if (!isOrderedBroadcast() || !COMMAND.equals(i.getAction())) return;
         final Context app = c.getApplicationContext();
         String cmd = String.valueOf(i.getStringExtra("cmd"));
         Log.i(StockNavi.TAG, "voice: " + cmd);

@@ -56,6 +56,13 @@ final class Store {
         return p >= 0 && p < Profiles.COUNT ? p : Profiles.DRIVER1;
     }
 
+    /** No profile lookup or vehicle calls while deciding whether to start the listeners. */
+    static synchronized boolean anyEnabled(Context c) {
+        for (int p = ALL; p < Profiles.COUNT; p++)
+            for (Model.Routine r : load(c, p)) if (r.on) return true;
+        return false;
+    }
+
     static synchronized List<Model.Routine> load(Context c, int profile) {
         List<Model.Routine> out = new ArrayList<Model.Routine>();
         try {
