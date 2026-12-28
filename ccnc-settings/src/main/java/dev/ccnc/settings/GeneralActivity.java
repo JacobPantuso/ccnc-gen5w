@@ -28,7 +28,7 @@ public final class GeneralActivity extends Activity {
         col.addView(Ui.row(this, "Region", null, l.getDisplayCountry(l).isEmpty() ? "—" : l.getDisplayCountry(l), stock));
         Ui.section(this, col, "Date and time");
         col.addView(Ui.row(this, "Time", null, new SimpleDateFormat(DateFormat.is24HourFormat(this) ? "H:mm" : "h:mm a", l).format(now), stock));
-        col.addView(Ui.row(this, "Date", null, new SimpleDateFormat("EEE, MMM d, yyyy", l).format(now), stock));
+        col.addView(Ui.row(this, "Date", null, new SimpleDateFormat(dev.ccnc.common.Lang.korean() ? "yyyy년 M월 d일 (E)" : "EEE, MMM d, yyyy", l).format(now), stock));
         col.addView(Ui.row(this, "Clock format", null, DateFormat.is24HourFormat(this) ? "24-hour" : "12-hour", stock));
         TimeZone tz = TimeZone.getDefault();
         col.addView(Ui.row(this, "Time zone", null, tz.getDisplayName(tz.inDaylightTime(now), TimeZone.SHORT, l), stock));

@@ -318,6 +318,7 @@ final class WelcomePage extends View {
         if (ap != null) c.drawText(ap, side + clock.measureText(tm) + 8f * dp, clockBase, ampm);
         date.setTextSize(24f * dp);
         String d = clockText.longDate();
+        fit(date, d, leftW);   // a long one ("Wednesday, December 23") is drawn smaller on the 8" screen, not cut off
         c.drawText(TextUtils.ellipsize(d, date, leftW, TextUtils.TruncateAt.END).toString(), side, h * 0.82f, date);
 
         for (int i = 0; i < 2; i++) drawCard(c, boxes[i], shown(i), i, pressed == i + 1);

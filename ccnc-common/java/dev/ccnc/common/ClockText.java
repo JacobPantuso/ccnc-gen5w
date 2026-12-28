@@ -13,7 +13,7 @@ import java.util.TimeZone;
  * 12/24-hour setting has changed, not on every draw. Call {@link #update} at the start of a draw (UI thread).
  */
 public final class ClockText {
-    /** "Tue, Dec. 23", "9:41" (or "21:41") and "AM" / "PM" ("" with the 24-hour clock). */
+    /** "Tue, Dec. 23" (Korean: "12월 23일 (화)"), "9:41" (or "21:41") and "AM" / "PM" ("" with the 24-hour clock). */
     public String date = "", time = "", ampm = "";
 
     private long minute = Long.MIN_VALUE;
@@ -31,14 +31,15 @@ public final class ClockText {
         minute = m; locale = l; zone = z; h24 = h;
         now = new Date(ms);
         longDate = null;
-        date = new SimpleDateFormat("EEE, MMM", l).format(now) + ". " + new SimpleDateFormat("d", l).format(now);
+        date = Lang.korean() ? new SimpleDateFormat("M월 d일 (E)", l).format(now)
+                : new SimpleDateFormat("EEE, MMM", l).format(now) + ". " + new SimpleDateFormat("d", l).format(now);
         time = new SimpleDateFormat(h ? "H:mm" : "h:mm", l).format(now);
         ampm = h ? "" : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
     }
 
-    /** "Tuesday, December 23", after {@link #update}. */
+    /** "Tuesday, December 23" (Korean: "12월 23일 화요일"), after {@link #update}. */
     public String longDate() {
-        if (longDate == null) longDate = new SimpleDateFormat("EEEE, MMMM d", locale).format(now);
+        if (longDate == null) longDate = new SimpleDateFormat(Lang.korean() ? "M월 d일 EEEE" : "EEEE, MMMM d", locale).format(now);
         return longDate;
     }
 }
