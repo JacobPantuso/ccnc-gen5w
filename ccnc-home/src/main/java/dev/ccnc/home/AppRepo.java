@@ -40,6 +40,8 @@ final class AppRepo {
         Intent broadcast;
         /** A hidden app, shown greyed with a crossed-out eye after the other apps in edit mode; a tap shows it again. */
         boolean hiddenApp;
+        /** Found without a LAUNCHER activity: a card only when its package has no other ({@link #split}). */
+        boolean mainOnly;
         /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week", or another app's widget by its key); null for an app. */
         String widget;
 
@@ -54,6 +56,27 @@ final class AppRepo {
         boolean experimental() { return key().startsWith(DOG_PKG + "/"); }
 
         String key() { return component.flattenToShortString(); }
+
+        /** As loaded: the pages put their own state (subtitle, stack, hidden) on the copy. */
+        Entry copy() {
+            Entry e = new Entry(component, label, kind, appIcon);
+            e.art = art; e.subtitle = subtitle; e.broadcast = broadcast; e.mainOnly = mainOnly; e.widget = widget;
+            return e;
+        }
+    }
+
+    /** What {@link #load} found, whatever the owner hid or ordered; not changed afterwards. */
+    static final class Loaded {
+        final List<Entry> found = new ArrayList<Entry>();
+        /** Stock apps ({@link Curated#REPLACED}) whose ccNC app is installed. */
+        final Set<String> replaced = new HashSet<String>();
+        final Projection.State proj;
+        Loaded(Projection.State proj) { this.proj = proj; }
+    }
+
+    /** The cards in saved order: the ones on the pages, and every one with the hidden ones. */
+    static final class Pages {
+        final List<Entry> visible = new ArrayList<Entry>(), all = new ArrayList<Entry>();
     }
 
     private final Context ctx;
@@ -95,14 +118,18 @@ final class AppRepo {
         return out;
     }
 
-    /** Every launchable app, in saved order, hidden ones included when {@code withHidden}. */
-    List<Entry> load(boolean withHidden) {
+    /**
+     * Every launchable app, hidden ones included: one pass over the package manager, with labels and icons, so for a
+     * worker thread. Doesn't read the owner's layout, which can change meanwhile: {@link #split} does, on the UI
+     * thread. {@code proj} is read there too: the car's mode manager isn't known to work off it.
+     */
+    Loaded load(Projection.State proj) {
         PackageManager pm = ctx.getPackageManager();
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> infos = pm.queryIntentActivities(main, 0);
-        Set<String> hidden = hidden();
-        Projection.State proj = Projection.read(ctx);
-        List<Entry> out = new ArrayList<Entry>();
+        Loaded loaded = new Loaded(proj);
+        for (Map.Entry<String, String> r : Curated.REPLACED.entrySet()) if (installed(r.getValue())) loaded.replaced.add(r.getKey());
+        List<Entry> out = loaded.found;
         for (ResolveInfo ri : infos) {
             String pkg = ri.activityInfo.packageName;
             if (pkg.equals(ctx.getPackageName()) || pkg.equals(STOCK_LAUNCHER)) continue;
@@ -117,7 +144,6 @@ final class AppRepo {
             if ((EV_PKG.equals(pkg) || DOG_PKG.equals(pkg)) && !installed(STOCK_EV_PKG)) continue;
             // Only the projection that's connected (both if the mode service can't be read).
             if (!proj.shows(pkg)) continue;
-            if (!withHidden && hidden.contains(key)) continue;
             Curated.Card card = Curated.get(key);
             String label;
             Icons.Kind kind;
@@ -147,12 +173,30 @@ final class AppRepo {
             }
             out.add(e);
         }
-        addHiddenLaunchers(pm, hidden, withHidden, out);
-        addWeather(pm, hidden, withHidden, out);
-        addCards(hidden, withHidden, out);
-        if (proj.none()) addProjectionPlaceholder(pm, hidden, withHidden, out);
-        sort(out);
-        return out;
+        addHiddenLaunchers(pm, out);
+        addWeather(pm, out);
+        addCards(out);
+        if (proj.none()) addProjectionPlaceholder(pm, out);
+        return loaded;
+    }
+
+    /** The loaded apps as the owner's layout has them now. Asks the package manager nothing. */
+    Pages split(Loaded loaded) {
+        Set<String> hidden = hidden(loaded.replaced), shown = prefs().getStringSet("shown", Collections.<String>emptySet());
+        Set<String> have = new HashSet<String>(), haveAll = new HashSet<String>();   // packages with a card
+        Pages p = new Pages();
+        for (Entry f : loaded.found) {
+            String key = f.key(), pkg = f.component.getPackageName();
+            boolean hide = hidden.contains(key)
+                    || dev.ccnc.common.Extensions.is(f.widget) && !shown.contains(key)   // other apps' widgets: hidden until added
+                    || key.equals(Curated.PROJECTION_SETTINGS) && hidden.contains(PROJECTION_KEYS[0]) && hidden.contains(PROJECTION_KEYS[1]);
+            Entry e = f.copy();
+            if (haveAll.add(pkg) || !f.mainOnly) p.all.add(e);
+            if (!hide && (have.add(pkg) || !f.mainOnly)) p.visible.add(e);
+        }
+        sort(p.visible);
+        sort(p.all);
+        return p;
     }
 
     /** Apps the stock launcher only shows through HMG-API's hooks: they have no LAUNCHER category. */
@@ -168,9 +212,9 @@ final class AppRepo {
      * under provides.launcher in /data/hmgapi/mods/<id>/mod.json (when readable), and any app installed by the
      * owner (not part of the system image) that has a MAIN activity but no LAUNCHER one.
      */
-    private void addHiddenLaunchers(PackageManager pm, Set<String> hidden, boolean withHidden, List<Entry> out) {
-        Set<String> have = new java.util.HashSet<String>();
-        for (Entry e : out) have.add(e.component.getPackageName());
+    private void addHiddenLaunchers(PackageManager pm, List<Entry> out) {
+        Set<ComponentName> have = new HashSet<ComponentName>();
+        for (Entry e : out) have.add(e.component);
         java.util.LinkedHashSet<ComponentName> want = new java.util.LinkedHashSet<ComponentName>();
         for (String[] a : HOOKED_APPS) want.add(new ComponentName(a[0], a[1]));
         java.io.File[] mods = new java.io.File("/data/hmgapi/mods").listFiles();
@@ -201,9 +245,9 @@ final class AppRepo {
             }
         } catch (Throwable ignored) { }
         for (ComponentName cn : want) {
-            if (have.contains(cn.getPackageName())) continue;                // already has a card (or another entry)
+            if (have.contains(cn)) continue;   // has a card; another activity of its package is left out in split()
             String key = cn.flattenToShortString();
-            if (Curated.SKIP.contains(key) || (!withHidden && hidden.contains(key))) continue;
+            if (Curated.SKIP.contains(key)) continue;
             android.content.pm.ActivityInfo ai;
             try { ai = pm.getActivityInfo(cn, 0); } catch (Throwable t) { continue; }   // not installed
             if (!ai.exported || !ai.enabled) continue;
@@ -217,18 +261,16 @@ final class AppRepo {
             // no icon of its own: ccNC's generic one, not Android's default
             e.art = mod != null ? dev.ccnc.common.Art.icon(ctx, mod)
                     : ai.getIconResource() == 0 ? dev.ccnc.common.Art.icon(ctx, "themelayout") : null;
+            e.mainOnly = true;
             out.add(e);
-            have.add(cn.getPackageName());
         }
     }
 
     /** Nothing connected: one card for the phone projection settings, as the stock home does. */
-    private void addProjectionPlaceholder(PackageManager pm, Set<String> hidden, boolean withHidden, List<Entry> out) {
+    private void addProjectionPlaceholder(PackageManager pm, List<Entry> out) {
         ComponentName cn = ComponentName.unflattenFromString(Curated.PROJECTION_SETTINGS);
         Intent i = new Intent(Intent.ACTION_MAIN).setComponent(cn);
         if (pm.resolveActivity(i, 0) == null) return;
-        if (!withHidden && (hidden.contains(Curated.PROJECTION_SETTINGS)
-                || hidden.contains(PROJECTION_KEYS[0]) && hidden.contains(PROJECTION_KEYS[1]))) return;
         Entry e = new Entry(cn, "Phone Projection", Icons.Kind.PROJECTION,
                 Projection.logo(ctx, Curated.PROJECTION_SETTINGS));
         e.art = dev.ccnc.common.Art.icon(ctx, "pp");
@@ -241,7 +283,7 @@ final class AppRepo {
      * opened by the telematics app (Vrm.main) on the WEATHER_SHORTCUT broadcast, as the
      * stock home does for its weather tile.
      */
-    private void addWeather(PackageManager pm, Set<String> hidden, boolean withHidden, List<Entry> out) {
+    private void addWeather(PackageManager pm, List<Entry> out) {
         try {
             pm.getPackageInfo("dev.ccnc.weather", 0);
             return; // ccNC Weather is installed: it has its own card
@@ -253,7 +295,6 @@ final class AppRepo {
             return;
         }
         ComponentName cn = ComponentName.unflattenFromString(Curated.WEATHER_KEY);
-        if (!withHidden && hidden.contains(Curated.WEATHER_KEY)) return;
         Entry e = new Entry(cn, "Weather", Icons.Kind.WEATHER, null);
         e.art = dev.ccnc.common.Art.icon(ctx, "weather");
         e.broadcast = new Intent(Curated.WEATHER_SHORTCUT);
@@ -267,21 +308,17 @@ final class AppRepo {
 
     static String cardKey(String kind) { return "dev.ccnc.home/card." + kind; }
 
-    private void addCards(Set<String> hidden, boolean withHidden, List<Entry> out) {
+    private void addCards(List<Entry> out) {
         boolean ev = isEv();
         for (String[] k : CARDS) {
             if ((k[0].equals("ev") || k[0].equals("week")) && !ev) continue;   // battery and week: EVs and PHEVs only
-            String key = cardKey(k[0]);
-            if (!withHidden && hidden.contains(key)) continue;
             Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + k[0]), k[1], Icons.Kind.APP, null);
             e.widget = k[0];
             out.add(e);
         }
-        // other apps' widgets: hidden until added, too
-        Set<String> shown = prefs().getStringSet("shown", Collections.<String>emptySet());
+        // other apps' widgets: hidden until added, too (split)
         for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(ctx, dev.ccnc.common.Extensions.T_WIDGET)) {
-            String key = cardKey(x.key());
-            if (!x.home || !withHidden && (hidden.contains(key) || !shown.contains(key)) || !installed(x.pkg)) continue;
+            if (!x.home || !installed(x.pkg)) continue;
             Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + x.key()), x.label, Icons.Kind.APP, null);
             e.widget = x.key();
             out.add(e);
@@ -317,7 +354,8 @@ final class AppRepo {
         return false;
     }
 
-    private void sort(List<Entry> list) {
+    /** Puts the cards in the order saved now. */
+    void sort(List<Entry> list) {
         final List<String> order = order();
         Collections.sort(list, new Comparator<Entry>() {
             @Override public int compare(Entry a, Entry b) {
@@ -387,12 +425,12 @@ final class AppRepo {
                 : new HashSet<String>(prefs().getStringSet("hidden", Collections.<String>emptySet()));
     }
 
-    Set<String> hidden() {
+    /** What is off the pages now; {@code replaced}: {@link Loaded#replaced}. */
+    private Set<String> hidden(Set<String> replaced) {
         Set<String> h = chosen();
         // Stock apps a ccNC app replaces stay off the pages while it's installed, unless the owner showed them.
         Set<String> shown = prefs().getStringSet("shown", Collections.<String>emptySet());
-        for (Map.Entry<String, String> r : Curated.REPLACED.entrySet())
-            if (!shown.contains(r.getKey()) && installed(r.getValue())) h.add(r.getKey());
+        for (String k : replaced) if (!shown.contains(k)) h.add(k);
         for (String k : Curated.HIDDEN_UNLESS_SHOWN) if (!shown.contains(k)) h.add(k);
         return h;
     }

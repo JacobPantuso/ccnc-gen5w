@@ -43,6 +43,10 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private Projection.State proj = new Projection.State(false, false, false);
     private boolean demo;
     private List<AppRepo.Entry> entries = new ArrayList<AppRepo.Entry>();
+    /** The apps as last loaded, and split by the layout; null until the first load is done. */
+    private AppRepo.Loaded loaded;
+    private AppRepo.Pages apps;
+    private boolean loading, loadAgain;   // a load is running; something changed since it began
 
     private FrameLayout root;
     /** The stock Valet Mode state and ccNC's valet face over Home while it is on. */
@@ -260,7 +264,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 armed = 0;
                 resetBtn.setText("Reset Layout");
                 repo.reset();
-                reload();
+                relist();
             }
         });
         final TextView welcomeBtn = outlinePill(welcomeEnabled() ? "Hide Welcome" : "Show Welcome");
@@ -339,7 +343,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             i.removeExtra("stack");
             List<String[]> l = repo.stacks();
             String[] k = st.split("\\|");
-            if (k.length == 2) { l.add(k); repo.saveStacks(l); reload(); }
+            if (k.length == 2) { l.add(k); repo.saveStacks(l); relist(); }
         }
         String th = i == null ? null : i.getStringExtra("theme"); // preview: am start ... --es theme day (Home already running)
         if (th != null) {
@@ -414,7 +418,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             getIntent().removeExtra("diag");
             weather.logDiagnostics();
             android.util.Log.i(WeatherClient.TAG, "diag: phone carplay=" + phone.name(true) + " other=" + phone.name(false));
-            for (AppRepo.Entry e : repo.load(true)) {
+            for (AppRepo.Entry e : repo.split(repo.load(Projection.read(this))).all) {
                 android.util.Log.i(WeatherClient.TAG, "diag: app " + e.component.flattenToShortString()
                         + " label=\"" + e.label + "\" kind=" + e.kind);
             }
@@ -461,16 +465,49 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     /** Preview: --ez projection false shows the phone as not connected. */
     private boolean demoConnected() { return getIntent().getBooleanExtra("projection", true); }
 
+    /**
+     * Loads the app list again on a worker, then shows it ({@link #relist}). One load at a time: a change during one
+     * is loaded after it, and what the first found is dropped, except at the start, when there is nothing to show yet.
+     */
     private void reload() {
+        if (loading) { loadAgain = true; return; }
+        loading = true;
+        final Projection.State now = Projection.read(this);
+        if (loaded == null) { setProjection(now); updatePhone(); }   // the welcome page's phone card doesn't wait
+        new Thread(new Runnable() { @Override public void run() {
+            final AppRepo.Loaded l = repo.load(now);
+            runOnUiThread(new Runnable() { @Override public void run() { onLoaded(l); } });
+        } }, "ccncHomeApps").start();
+    }
+
+    private void onLoaded(AppRepo.Loaded l) {
+        loading = false;
+        if (isDestroyed()) return;
+        if (loadAgain) {
+            loadAgain = false;
+            reload();
+            if (loaded != null) return;
+        }
+        loaded = l;
+        relist();
+    }
+
+    /**
+     * Shows the loaded apps in the layout saved now: at once after the owner hid, showed or grouped a card, and after
+     * a load, so that a change made while it ran is kept. Before the first load is done there is nothing to show.
+     */
+    private void relist() {
+        if (loaded == null) return;
         if (orderDirty) { repo.saveOrder(entries); orderDirty = false; } // mid-drag (package change): keep the order so far
-        entries = demo ? AppRepo.demo(this, demoConnected()) : repo.load(false);
+        apps = repo.split(loaded);
+        entries = demo ? AppRepo.demo(this, demoConnected()) : new ArrayList<AppRepo.Entry>(apps.visible);
         repo.applyStacks(entries);
         hiddenEntries = new ArrayList<AppRepo.Entry>();
         hiddenWidgets = new ArrayList<AppRepo.Entry>();
         if (!demo) {
             java.util.Set<String> shown = new java.util.HashSet<String>();
             for (AppRepo.Entry e : entries) { shown.add(e.key()); if (e.stackBack != null) shown.add(e.stackBack.key()); }
-            for (AppRepo.Entry e : repo.load(true)) {
+            for (AppRepo.Entry e : apps.all) {
                 if (shown.contains(e.key())) continue;
                 if (e.widget != null) { hiddenWidgets.add(e); continue; }
                 if (stockReplaced(e.key())) continue;
@@ -479,7 +516,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             }
         }
         if (editWidget != null) editWidget.setVisibility(hiddenWidgets.isEmpty() ? View.GONE : View.VISIBLE);
-        proj = demo ? new Projection.State(true, demoConnected(), false) : Projection.read(this);
+        setProjection(loaded.proj);
         setWeatherSubtitle(weather.cached());
         updateWelcomeWeather();
         updatePhone();
@@ -488,6 +525,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         buildPages();
         refreshSlots();   // a battery or trip card on the app pages needs the car's data too
     }
+
+    private void setProjection(Projection.State car) { proj = demo ? new Projection.State(true, demoConnected(), false) : car; }
 
     private boolean welcomeEnabled() {
         return HomePrefs.get(this).getBoolean("welcome_page", true);
@@ -614,7 +653,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         for (int i = 0; i < 2; i++) {
             String k = welcome.slots[i];
             if (k.equals("ev") || k.equals("trip") || k.equals("week") || k.equals("dynamic")) ev = true;
-            if (k.startsWith("app:")) {
+            if (k.startsWith("app:") && apps != null) {   // before the first load: when it's done (relist)
                 AppRepo.Entry e = entryFor(k.substring(4));
                 if (e != null) welcome.setApp(i, e.art, e.appIcon, e.label);
                 else welcome.setApp(i, null, null, "Not Installed");
@@ -667,7 +706,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     private AppRepo.Entry entryFor(String key) {
-        for (AppRepo.Entry e : repo.load(true)) if (e.key().equals(key)) return e;
+        if (apps != null) for (AppRepo.Entry e : apps.all) if (e.key().equals(key)) return e;
         return null;
     }
 
@@ -746,6 +785,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             if (i == null) i = getPackageManager().getLaunchIntentForPackage("dev.ccnc.ev");
             if (i != null) launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "EV");
         } else if (kind.startsWith("app:")) {
+            if (apps == null) return;   // not loaded yet: the card has no name or picture either
             AppRepo.Entry e = entryFor(kind.substring(4));
             if (e != null) onOpen(e);
             else dev.ccnc.common.Notice.warn(this, "That app isn't installed. Long-press the card to choose another.");
@@ -767,9 +807,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (demo || repo.isEv()) cards.add(new String[]{"week", dev.ccnc.common.Lang.t("Weekly Trips")});
         for (dev.ccnc.common.Extensions.Item x : dev.ccnc.common.Extensions.items(this, dev.ccnc.common.Extensions.T_WIDGET))
             if (x.home) cards.add(new String[]{x.key(), x.label});
+        List<AppRepo.Entry> visible = new ArrayList<AppRepo.Entry>();
+        if (apps != null) visible.addAll(apps.visible);
+        repo.sort(visible);   // cards may have been moved since the list was made
         if (cardChooser != null) cardChooser.dismiss();
         cardChooser = new CardChooser(this, dev.ccnc.common.Lang.t(slot == 0 ? "Left Card" : "Right Card"), welcome, slot,
-                cards.toArray(new String[0][]), repo.load(false), welcome.slots[slot], new CardChooser.Pick() {
+                cards.toArray(new String[0][]), visible, welcome.slots[slot], new CardChooser.Pick() {
                     @Override public void onPick(String key) {
                         welcome.slots[slot] = key;
                         HomePrefs.get(HomeActivity.this).edit().putString("welcome_slot" + slot, key).apply();
@@ -792,6 +835,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     private void onPhoneTapped() {
+        if (apps == null && (proj.carplay || proj.androidAuto)) return;   // its app isn't loaded yet
         // The connected projection, whether or not its card is on the pages: hiding the CarPlay / Android Auto card
         // keeps the welcome page's phone button working (it looked only at the shown cards).
         java.util.List<AppRepo.Entry> all = new java.util.ArrayList<AppRepo.Entry>(entries);
@@ -1194,9 +1238,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private boolean stockReplaced(String key) {
         if (repo.ownerHid(key)) return false;
         if (Curated.DEFAULT_HIDDEN.contains(key)) return true;
-        String ccnc = Curated.REPLACED.get(key);
-        if (ccnc == null) return false;
-        try { getPackageManager().getPackageInfo(ccnc, 0); return true; } catch (Exception e) { return false; }
+        return loaded.replaced.contains(key);
     }
 
     /** Add Widget: the welcome page's cards that aren't on the app pages yet; the one picked goes after the apps. */
@@ -1232,7 +1274,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         repo.saveOrder(entries);
         orderDirty = false;
         dev.ccnc.common.Notice.show(this, "Shown: " + e.label);
-        reload();
+        relist();
     }
 
     /** Puts the card at the end of the given page of cards (the caller saves the order). */
@@ -1636,7 +1678,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (dragging) cancelDrag();
         dev.ccnc.common.Notice.show(this, "Hidden: " + e.label);
         if (entries.isEmpty()) exitEditMode();
-        reload(); // its card moves to the hidden apps after the others
+        relist(); // its card moves to the hidden apps after the others
     }
 
     // ---- card lookup helpers ----
@@ -1729,19 +1771,19 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         List<String[]> st = repo.stacks();
         st.add(new String[]{target.key(), droppedKey});
         repo.saveStacks(st);
-        reload();
+        relist();
     }
 
     private void unstack(AppRepo.Entry e) {
         List<String[]> st = repo.stacks();
         for (int i = st.size() - 1; i >= 0; i--) if (st.get(i)[0].equals(e.key()) || st.get(i)[1].equals(e.key())) st.remove(i);
         repo.saveStacks(st);
-        reload();
+        relist();
     }
 
     private String labelOf(String key) {
-        for (AppRepo.Entry e : repo.load(true)) if (e.key().equals(key)) return e.label;
-        return key;
+        AppRepo.Entry e = entryFor(key);
+        return e == null ? key : e.label;
     }
 
     private void showThemes() {
@@ -1831,7 +1873,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         applySharedPalette();
         String iconsNow = dev.ccnc.common.Palette.ICONS;
         updateWelcomeWeather(); // its art is inked for light or dark (and by the clock, day or night may have changed)
-        if (!entries.isEmpty() && (iconsBefore == null ? iconsNow != null : !iconsBefore.equals(iconsNow))) {
+        if ((loading || !entries.isEmpty()) && (iconsBefore == null ? iconsNow != null : !iconsBefore.equals(iconsNow))) {
             reload(); // the cards' icons come from the new theme pack (or back to the built-in set)
         }
         if (t == Theme.current && root.getTag() == t && root.getTag(R_ACCENT) != null && (Integer) root.getTag(R_ACCENT) == Theme.accentOverride) return;
