@@ -512,7 +512,7 @@ final class CallOverlay {
         private String title() {
             if (s.name.length() > 0) return s.name;
             if (s.number.length() > 0) return s.number;
-            return s.looking ? "" : "Unknown Caller";
+            return s.looking ? "" : dev.ccnc.common.Lang.part("Unknown Caller");
         }
 
         /**
@@ -523,7 +523,7 @@ final class CallOverlay {
             boolean in = s.mode == CallLogic.INCOMING, active = s.mode == CallLogic.ACTIVE, ended = s.mode == CallLogic.ENDED;
             boolean ringing = !active && !ended, typing = active && keypad;
             glow(c, ended ? 0x18 : 0x40);
-            text(c, "Phone", 60, 60, 600, 36, true, Palette.TEXT, Paint.Align.LEFT);
+            text(c, dev.ccnc.common.Lang.part("Phone"), 60, 60, 600, 36, true, Palette.TEXT, Paint.Align.LEFT);
             if (typing) keys(c); else contact(c, ringing);
 
             int x = 760, y = 470, h = 120;
@@ -536,7 +536,7 @@ final class CallOverlay {
                 c.drawBitmap(ic, null, new Rect(x, 156, x + 44, 200), p);
                 p.setColorFilter(null);
             }
-            text(c, st, ic == null ? x : x + 60, 178, 900, 38, true, tone, Paint.Align.LEFT);
+            text(c, st == drawnClock ? st : dev.ccnc.common.Lang.part(st), ic == null ? x : x + 60, 178, 900, 38, true, tone, Paint.Align.LEFT);
             text(c, title(), x - 4, 272, 1080, 88, true, Palette.TEXT, Paint.Align.LEFT);
             String num = s.name.length() > 0 ? s.number : "";
             if (typing && typed.length() > 0) text(c, typed, x, 366, 1080, 48, true, Palette.TEXT, Paint.Align.LEFT);
@@ -636,9 +636,12 @@ final class CallOverlay {
             boolean on = id == B_KEYPAD && keypad;
             int ink = fill != 0 ? 0xFFFFFFFF : Palette.TEXT, base = fill != 0 ? fill : Popup.softFill();
             box(c, r, fill != 0 ? pressed == id ? shade(fill, 0.75f) : base : pressed == id || on ? Palette.alpha(Palette.ACCENT, 0x80) : base, 30);
-            face(42, true, ink);
-            float w = t.measureText(label);
+            label = dev.ccnc.common.Lang.part(label);
+            float size = 42;
+            face(size, true, ink);
             Bitmap ic = art(icon + "_n.png");
+            float w = t.measureText(label), room = r.width() - (ic == null ? 30 : 90);
+            if (w > room) { size *= room / w; w = room; }   // a longer translation
             float x = r.centerX() - (w + (ic == null ? 0 : 60)) / 2f;
             if (ic != null) {
                 p.setColor(0xFF000000);
@@ -647,7 +650,7 @@ final class CallOverlay {
                 p.setColorFilter(null);
                 x += 60;
             }
-            text(c, label, x, r.centerY(), r.width(), 42, true, ink, Paint.Align.LEFT);
+            text(c, label, x, r.centerY(), r.width(), size, true, ink, Paint.Align.LEFT);
             if (done && (id == B_ACCEPT || id == B_DECLINE || id == B_END)) return;       // one tap is enough
             hit.put(id, r);
         }

@@ -97,13 +97,13 @@ final class ScheduleEditor {
         }
         box.addView(row("Repeat", days));
 
-        new Popup(a, "Departure " + (which + 1), null).view(box).buttons(set ? new String[]{"Turn Off", "Save"} : new String[]{"Save"}, new Popup.Pick() {
+        new Popup(a, dev.ccnc.common.Lang.f("Departure {}", which + 1), null).view(box).buttons(set ? new String[]{"Turn Off", "Save"} : new String[]{"Save"}, new Popup.Pick() {
             @Override public void onPick(int i) {
                 boolean off = set && i == 0;
                 d[o + 9] = off ? 0 : 1;
                 if (!off && clash()) {
                     showDeparture(which, set);
-                    Notice.warn(a, "Departure " + (2 - which) + " is already set for this day and time.");
+                    Notice.warn(a, dev.ccnc.common.Lang.f("Departure {} is already set for this day and time.", 2 - which));
                     return;
                 }
                 done.save(d);
@@ -120,7 +120,7 @@ final class ScheduleEditor {
         final TextView on = chip(""), defog = chip("Front Defog"), minus = round("\u2212"), temp = big(""), plus = round("+");
         final Runnable show = new Runnable() { @Override public void run() {
             boolean is = d[c] == 1;
-            on.setText(is ? "On" : "Off");
+            on.setText(dev.ccnc.common.Lang.part(is ? "On" : "Off"));
             select(on, is);
             select(defog, d[c + 3] == 1);
             temp.setText(d[c + 2] == 1 ? (56 + d[c + 1]) + "\u00b0F" : String.format(Locale.US, "%.1f\u00b0C", 14 + d[c + 1] * 0.5f));
@@ -237,7 +237,7 @@ final class ScheduleEditor {
 
     private TextView text(String t, float size, int color, int face) {
         TextView v = new TextView(a);
-        v.setText(t);
+        v.setText(dev.ccnc.common.Lang.part(t));
         v.setTextSize(size);
         v.setTextColor(color);
         v.setTypeface(Fonts.get(a, face));

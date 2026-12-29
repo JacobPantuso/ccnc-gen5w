@@ -183,7 +183,7 @@ final class BluetoothSectionDevices {
                 } catch (Throwable ignored) { }
             }
         }
-        if (hf && au) return phone + ", " + audio;
+        if (hf && au) return dev.ccnc.common.Lang.part(phone) + ", " + dev.ccnc.common.Lang.part(audio);
         if (hf) return phone;
         if (au) return audio;
         return null;
@@ -195,8 +195,8 @@ final class BluetoothSectionDevices {
         final Context x = p.context();
         lastHost = new WeakReference<Host>(p.host());
         ensureProxies(x);
-        final String phone = p.word(5009, "Phone");
-        final String audio = p.word(5008, "Bluetooth Audio");
+        final String phone = dev.ccnc.common.Lang.part(p.word(5009, "Phone"));
+        final String audio = dev.ccnc.common.Lang.part(p.word(5008, "Bluetooth Audio"));
         List<BluetoothDevice> list = new ArrayList<BluetoothDevice>();
         BluetoothAdapter ad = null;
         try {
@@ -221,7 +221,7 @@ final class BluetoothSectionDevices {
             @Override public void build(Page q) {
                 String unit = null;
                 try { unit = adapter.getName(); } catch (Throwable ignored) { }
-                if (unit != null) q.info("Vehicle Name", unit);
+                if (unit != null) q.info("Vehicle Name", dev.ccnc.common.Lang.asIs(unit));
                 q.note("Search for the vehicle name on your phone's Bluetooth menu and confirm the passkey shown.");
                 if (visibleUntil > System.currentTimeMillis())
                     q.info("Visible Until", android.text.format.DateFormat.getTimeFormat(x).format(new java.util.Date(visibleUntil)));
@@ -242,7 +242,7 @@ final class BluetoothSectionDevices {
         }
         for (final BluetoothDevice d : list) {
             final String v = state.get(d);
-            p.drill(name(d), new Fn.Str() { @Override public String get() { return v; } }, new Fn.Build() {
+            p.drill(dev.ccnc.common.Lang.asIs(name(d)), new Fn.Str() { @Override public String get() { return v; } }, new Fn.Build() {
                 @Override public void build(Page q) { devicePage(q, x, d, phone, audio); }
             });
         }
@@ -250,7 +250,7 @@ final class BluetoothSectionDevices {
 
     /** Emulator demo (dev.ccnc.settings.api.Demo): the same pages over two invented phones kept in memory. */
     private static void demoRows(Page p) {
-        final String both = p.word(5009, "Phone") + ", " + p.word(5008, "Bluetooth Audio");
+        final String both = dev.ccnc.common.Lang.part(p.word(5009, "Phone")) + ", " + dev.ccnc.common.Lang.part(p.word(5008, "Bluetooth Audio"));
         p.drill("Add New", null, new Fn.Build() {
             @Override public void build(Page q) {
                 q.info("Vehicle Name", dev.ccnc.settings.api.Demo.getStr("bt.name", "Demo Vehicle"));
@@ -300,7 +300,7 @@ final class BluetoothSectionDevices {
     private static void devicePage(Page q, final Context x, final BluetoothDevice d, String phone, String audio) {
         lastHost = new WeakReference<Host>(q.host());
         final String st = profiles(x, d, phone, audio);
-        q.info(name(d), st != null ? st : "Not Connected");
+        q.info(dev.ccnc.common.Lang.asIs(name(d)), st != null ? st : "Not Connected");
         if (st == null) q.button("Connect", new Fn.Act() {
             @Override public void run(Host h) {
                 if (Boolean.TRUE.equals(btcmCall(x, "IbtcmIsBusy", new Class<?>[0]))) {
@@ -313,7 +313,7 @@ final class BluetoothSectionDevices {
         });
         else q.button("Disconnect", new Fn.Act() {
             @Override public void run(final Host h) {
-                dev.ccnc.settings.api.Ask.confirm(h.activity(), name(d), "Disconnect the Bluetooth Device?", "Disconnect", new Runnable() {
+                dev.ccnc.settings.api.Ask.confirm(h.activity(), dev.ccnc.common.Lang.asIs(name(d)), "Disconnect the Bluetooth Device?", "Disconnect", new Runnable() {
                     @Override public void run() {
                         btcmCall(x, "IbtcmDisconnect", new Class<?>[] { String.class }, d.getAddress());
                         later(h, 2000); later(h, 5000);
@@ -323,7 +323,7 @@ final class BluetoothSectionDevices {
         });
         q.button("Delete", new Fn.Act() {
             @Override public void run(final Host h) {
-                dev.ccnc.settings.api.Ask.confirm(h.activity(), name(d),
+                dev.ccnc.settings.api.Ask.confirm(h.activity(), dev.ccnc.common.Lang.asIs(name(d)),
                         "Deleting a device also deletes its call history and contacts.", "Delete", new Runnable() {
                     @Override public void run() {
                         Object r = btcmCall(x, "IbtcmRemoveDevice", new Class<?>[] { BluetoothDevice.class }, d);

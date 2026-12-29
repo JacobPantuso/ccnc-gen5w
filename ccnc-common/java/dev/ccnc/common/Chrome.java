@@ -150,7 +150,7 @@ public final class Chrome {
      * The entry holds owner and click until cleared: clear it when the page goes (e.g. its view's onDetachedFromWindow).
      */
     public static void action(Activity a, Object owner, String label, boolean on, Runnable click) {
-        synchronized (CENTER) { CENTER.put(a, new Object[]{owner, label, on, click}); }
+        synchronized (CENTER) { CENTER.put(a, new Object[]{owner, Lang.part(label), on, click}); }
         redrawBars(a);
     }
 
@@ -570,7 +570,7 @@ public final class Chrome {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.leftMargin = (int) (16 * dp);
             TextView t = new TextView(a);
-            t.setText(title);
+            t.setText(Lang.part(title));
             t.setTextSize(22f);
             t.setTextColor(Palette.TEXT);
             t.setTypeface(Fonts.get(a, Fonts.SEMIBOLD));

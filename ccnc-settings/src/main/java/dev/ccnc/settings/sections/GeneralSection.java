@@ -139,8 +139,8 @@ public final class GeneralSection extends Section {
             android.os.StatFs s = new android.os.StatFs(dir.getPath());
             long free = (long) s.getAvailableBlocks() * s.getBlockSize(), total = (long) s.getBlockCount() * s.getBlockSize();
             if (total <= 0) return;
-            p.info(title, android.text.format.Formatter.formatFileSize(p.context(), free) + " Available Of "
-                    + android.text.format.Formatter.formatFileSize(p.context(), total));
+            p.info(title, Lang.f("{} Available Of {}", android.text.format.Formatter.formatFileSize(p.context(), free),
+                    android.text.format.Formatter.formatFileSize(p.context(), total)));
         } catch (Throwable ignored) { }
     }
 

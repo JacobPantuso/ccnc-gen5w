@@ -60,12 +60,14 @@ final class WeatherView extends View {
     private float X(float d) { return d * k; }
 
     private void txt(Canvas c, String s, float x, float cy, float w, float size, int color, int face, Paint.Align a) {
+        s = dev.ccnc.common.Lang.part(s);
         if (s == null || s.length() == 0) return;
         text.setTypeface(Fonts.get(getContext(), face));
         text.setTextSize(ts(size));
         text.setColor(color);
         text.setTextAlign(Paint.Align.LEFT);
         String t = s;
+        text.setTextSize(text.getTextSize() * dev.ccnc.common.Lang.squeeze(text.measureText(s), X(w)));
         float sw = text.measureText(s);
         // Text the floor pushes past its box shrinks back toward its plain scaled size to fit; text too long even at that
         // is cut with an ellipsis at the floor size. At 1920 (floor = plain size) only the ellipsis applies, as before.
@@ -107,6 +109,8 @@ final class WeatherView extends View {
         Calendar c = Calendar.getInstance();
         c.clear();
         c.set(Integer.parseInt(t.substring(0, 4)), Integer.parseInt(t.substring(4, 6)) - 1, Integer.parseInt(t.substring(6, 8)));
+        if (dev.ccnc.common.Lang.french() || dev.ccnc.common.Lang.spanish())
+            return dev.ccnc.common.Lang.part(DAYS[c.get(Calendar.DAY_OF_WEEK) - 1]) + " " + c.get(Calendar.DAY_OF_MONTH) + " " + dev.ccnc.common.Lang.part(MONTHS[c.get(Calendar.MONTH)]);
         return DAYS[c.get(Calendar.DAY_OF_WEEK) - 1] + ", " + MONTHS[c.get(Calendar.MONTH)] + " " + c.get(Calendar.DAY_OF_MONTH);
     }
 
@@ -146,7 +150,7 @@ final class WeatherView extends View {
 
         // Location row
         img(c, Art.weather(getContext(), "we_ic_current"), 36, 106, 32, 32);
-        txt(c, data.place, 84, 122, 532, 24, white(), Fonts.SEMIBOLD, Paint.Align.LEFT);
+        txt(c, dev.ccnc.common.Lang.asIs(data.place), 84, 122, 532, 24, white(), Fonts.SEMIBOLD, Paint.Align.LEFT);
         img(c, Art.weather(getContext(), "we_ic_logo_vaisala"), 24 + 1852 - 156 + 4, 101, 147, 42);
 
         if (forecastTab) drawForecast(c); else drawToday(c);

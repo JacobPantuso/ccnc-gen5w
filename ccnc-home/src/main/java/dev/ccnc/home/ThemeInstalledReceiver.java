@@ -14,6 +14,6 @@ import dev.ccnc.common.ThemePacks;
 public final class ThemeInstalledReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         ThemePacks.Pack p = ThemePacks.find(c, i.getStringExtra("pack"));
-        if (p != null && !ThemePacks.USER_FONT.equals(p.id)) Notice.show(c, ThemeVideo.desc(p.name, p.id) + " is installed. Choose it in Screen Theme.");
+        if (p != null && !ThemePacks.USER_FONT.equals(p.id)) Notice.show(c, dev.ccnc.common.Lang.f("{} is installed. Choose it in Screen Theme.", dev.ccnc.common.Lang.asIs(ThemeVideo.desc(p.name, p.id))));
     }
 }

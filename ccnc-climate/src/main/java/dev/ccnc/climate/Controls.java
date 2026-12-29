@@ -20,7 +20,7 @@ final class Controls {
 
     static TextView label(Context c, String text, float sizeSp, int color, int style) {
         TextView t = new TextView(c);
-        t.setText(text);
+        t.setText(dev.ccnc.common.Lang.part(text));
         t.setTextSize(sizeSp);
         t.setTextColor(color);
         t.setTypeface(Fonts.get(c, style));
@@ -117,7 +117,7 @@ final class Controls {
 
         @Override protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
-            c.drawText(kind == Kind.HEAT ? "HEAT" : "VENT", w / 2f, h - Palette.px(getContext(), 2), cap);
+            c.drawText(dev.ccnc.common.Lang.part(kind == Kind.HEAT ? "HEAT" : "VENT"), w / 2f, h - Palette.px(getContext(), 2), cap);
             h -= Palette.px(getContext(), 8);
             float bw = w / 3.4f, gap = (w - 3 * bw) / 2f;
             for (int i = 0; i < 3; i++) {

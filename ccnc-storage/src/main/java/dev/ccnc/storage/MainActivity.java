@@ -126,8 +126,8 @@ public final class MainActivity extends MenuActivity {
         Scan.Area data = last.data();
         if (data != null) p.guide(Bars.ring(this, data));
         for (Scan.Area a : last.areas) {
-            String sub = Scan.size(a.used()) + " of " + Scan.size(a.total) + " Used";
-            p.custom(new Bars.Row(this, a.label, Scan.size(a.free) + " Free", (float) a.used() / a.total, sub, Bars.low(a)),
+            String sub = dev.ccnc.common.Lang.f("{} of {} Used", Scan.size(a.used()), Scan.size(a.total));
+            p.custom(new Bars.Row(this, a.label, dev.ccnc.common.Lang.f("{} Free", Scan.size(a.free)), (float) a.used() / a.total, sub, Bars.low(a)),
                     Bars.Row.height(true));
         }
         if (data != null && Bars.low(data) && last.detailed) p.note("Almost full. Clean Up can free some space.");
@@ -188,10 +188,10 @@ public final class MainActivity extends MenuActivity {
         if (sticks.isEmpty()) { p.note("Insert a USB stick."); return; }
         for (final Usb.Stick k : sticks) {
             if (k.total > 0) {
-                p.custom(new Bars.Row(this, k.label, Scan.size(k.free) + " Free", (float) (k.total - k.free) / k.total,
-                        Scan.size(k.total - k.free) + " of " + Scan.size(k.total) + " Used", false), Bars.Row.height(true));
+                p.custom(new Bars.Row(this, k.label, dev.ccnc.common.Lang.f("{} Free", Scan.size(k.free)), (float) (k.total - k.free) / k.total,
+                        dev.ccnc.common.Lang.f("{} of {} Used", Scan.size(k.total - k.free), Scan.size(k.total)), false), Bars.Row.height(true));
             }
-            p.drill(sticks.size() > 1 ? "Browse " + k.label : "Browse Files", null, folder(new File(k.path)));
+            p.drill(sticks.size() > 1 ? dev.ccnc.common.Lang.f("Browse {}", k.label) : "Browse Files", null, folder(new File(k.path)));
         }
     }
 
@@ -204,12 +204,12 @@ public final class MainActivity extends MenuActivity {
             if (files.length == 0) p.note("Empty folder.");
             for (final Usb.Entry e : files) {
                 if (e.folder) {
-                    p.drill(e.file.getName(), null, folder(e.file));
+                    p.drill(dev.ccnc.common.Lang.asIs(e.file.getName()), null, folder(e.file));
                 } else {
-                    p.value(e.file.getName(), str(e.value), new Fn.Act() { @Override public void run(MenuActivity m) { confirmUsb(e.file); } });
+                    p.value(dev.ccnc.common.Lang.asIs(e.file.getName()), str(e.value), new Fn.Act() { @Override public void run(MenuActivity m) { confirmUsb(e.file); } });
                 }
             }
-            if (Usb.more(dir)) p.note("Showing the first " + MAX_FILES + ".");
+            if (Usb.more(dir)) p.note(dev.ccnc.common.Lang.f("Showing the first {}.", MAX_FILES));
             if (Usb.stickOf(dir) != null) {   // a folder inside the stick, never the stick itself
                 p.button("Delete This Folder", new Fn.Act() { @Override public void run(MenuActivity m) { confirmUsb(dir); } });
             }
@@ -220,8 +220,8 @@ public final class MainActivity extends MenuActivity {
         if (busy || Usb.stickOf(f) == null) return;
         final boolean folder = f.isDirectory();
         new Popup(this, folder ? "Delete Folder?" : "Delete File?", folder
-                ? "\"" + f.getName() + "\" and everything in it can't be brought back."
-                : "\"" + f.getName() + "\" can't be brought back.")
+                ? dev.ccnc.common.Lang.f("\"{}\" and everything in it can't be brought back.", dev.ccnc.common.Lang.asIs(f.getName()))
+                : dev.ccnc.common.Lang.f("\"{}\" can't be brought back.", dev.ccnc.common.Lang.asIs(f.getName())))
                 .options(new String[]{"Delete", "Cancel"}, -1, new Popup.Pick() {
                     @Override public void onPick(int i) { if (i == 0) deleteUsb(f, folder); }
                 }).show();
@@ -234,8 +234,8 @@ public final class MainActivity extends MenuActivity {
             final boolean ok = Usb.delete(getApplicationContext(), f);
             runOnUiThread(new Runnable() { @Override public void run() {
                 busy = false;
-                if (!ok) Notice.warn(MainActivity.this, "Couldn't delete " + f.getName() + ".");
-                else Notice.show(MainActivity.this, "Deleted " + f.getName() + ".");
+                if (!ok) Notice.warn(MainActivity.this, dev.ccnc.common.Lang.f("Couldn't delete {}.", dev.ccnc.common.Lang.asIs(f.getName())));
+                else Notice.show(MainActivity.this, dev.ccnc.common.Lang.f("Deleted {}.", dev.ccnc.common.Lang.asIs(f.getName())));
                 Usb.forget();
                 // Leave the deleted folder's page, only if it's still the one on screen.
                 if (ok && folder && f.equals(shownFolder)) back(); else refresh();
@@ -248,12 +248,12 @@ public final class MainActivity extends MenuActivity {
     private void confirmCache(Scan.App a) {
         List<String> paths = new ArrayList<String>();
         paths.add(Clean.cacheDir(a.pkg));
-        confirm("Clear " + a.label + " Cache?", a.cache, paths);
+        confirm(dev.ccnc.common.Lang.f("Clear {} Cache?", a.label), a.cache, paths);
     }
 
     private void confirm(String title, final long bytes, final List<String> paths) {
         if (busy || scanning) return;
-        new Popup(this, title, String.format(Locale.US, "Frees about %s.", Scan.size(bytes)))
+        new Popup(this, title, dev.ccnc.common.Lang.f("Frees about {}.", Scan.size(bytes)))
                 .options(new String[]{"Delete", "Cancel"}, -1, new Popup.Pick() {
                     @Override public void onPick(int i) { if (i == 0) delete(bytes, paths); }
                 }).show();
@@ -261,14 +261,14 @@ public final class MainActivity extends MenuActivity {
 
     private void delete(final long bytes, final List<String> paths) {
         if (busy || scanning) return;
-        if (demo) { Notice.show(this, "Freed " + Scan.size(bytes) + "."); return; }
+        if (demo) { Notice.show(this, dev.ccnc.common.Lang.f("Freed {}.", Scan.size(bytes))); return; }
         busy = true;
         refresh();
         new Thread(new Runnable() { @Override public void run() {
             final boolean ok = Clean.run(getApplicationContext(), paths);
             runOnUiThread(new Runnable() { @Override public void run() {
                 busy = false;
-                if (ok) Notice.show(MainActivity.this, "Freed about " + Scan.size(bytes) + ".");
+                if (ok) Notice.show(MainActivity.this, dev.ccnc.common.Lang.f("Freed about {}.", Scan.size(bytes)));
                 else Notice.warn(MainActivity.this, "Couldn't delete the files.");
                 scan();
             } });

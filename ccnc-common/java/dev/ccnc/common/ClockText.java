@@ -32,6 +32,7 @@ public final class ClockText {
         now = new Date(ms);
         longDate = null;
         date = Lang.korean() ? new SimpleDateFormat("M월 d일 (E)", l).format(now)
+                : Lang.french() || Lang.spanish() ? new SimpleDateFormat("EEE d MMM", l).format(now)
                 : new SimpleDateFormat("EEE, MMM", l).format(now) + ". " + new SimpleDateFormat("d", l).format(now);
         time = new SimpleDateFormat(h ? "H:mm" : "h:mm", l).format(now);
         ampm = h ? "" : new SimpleDateFormat("a", Locale.US).format(now).toUpperCase(Locale.US);
@@ -39,7 +40,7 @@ public final class ClockText {
 
     /** "Tuesday, December 23" (Korean: "12월 23일 화요일"), after {@link #update}. */
     public String longDate() {
-        if (longDate == null) longDate = new SimpleDateFormat(Lang.korean() ? "M월 d일 EEEE" : "EEEE, MMMM d", locale).format(now);
+        if (longDate == null) longDate = new SimpleDateFormat(Lang.korean() ? "M월 d일 EEEE" : Lang.french() ? "EEEE d MMMM" : Lang.spanish() ? "EEEE d 'de' MMMM" : "EEEE, MMMM d", locale).format(now);
         return longDate;
     }
 }

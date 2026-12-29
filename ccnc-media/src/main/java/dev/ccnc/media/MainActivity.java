@@ -248,7 +248,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             startActivity(i);
         } catch (ActivityNotFoundException e) {
         } catch (SecurityException e) {
-            dev.ccnc.common.Notice.warn(this, src[0] + " can't be opened right now");
+            dev.ccnc.common.Notice.warn(this, dev.ccnc.common.Lang.f("{} can't be opened right now", src[0]));
         }
     }
 
@@ -404,7 +404,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             String[] cs = cur();
             boolean valid = now.valid && has(now.title);
             thumb(cv, cx + pad, top + 44, 192, valid ? now.art : null, cs == null ? null : cs[3], 30);
-            String title = valid ? now.title : (cs == null ? null : cs[0]);
+            String title = valid ? now.title : (cs == null ? null : dev.ccnc.common.Lang.part(cs[0]));
             text(cv, title, cx + pad, top + 310, cw0, ts(50, t), Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
             if (valid) {
                 text(cv, now.artist, cx + pad, top + 360, cw0, ts(32, t), Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
@@ -422,7 +422,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
                 Media.State st = known.get(s[0]);
                 hit[i + 1] = new RectF(x, top, x + tw, top + tw + 150);
                 thumb(cv, x, top, tw, st == null ? null : st.art, s[3], 30);
-                text(cv, s[0], x + in, top + tw + 32 + 30, (tw - 2 * in), ts(30, t), Fonts.SEMIBOLD, ink(0xFFFFFFFF, Palette.TEXT));
+                text(cv, dev.ccnc.common.Lang.part(s[0]), x + in, top + tw + 32 + 30, (tw - 2 * in), ts(30, t), Fonts.SEMIBOLD, ink(0xFFFFFFFF, Palette.TEXT));
                 if (st != null && has(st.title)) {
                     text(cv, st.title, x + in, top + tw + 32 + 38 + 26, (tw - 2 * in), ts(28, t), Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
                     text(cv, st.artist, x + in, top + tw + 32 + 38 + 34 + 8 + 26, (tw - 2 * in), ts(28, t), Fonts.REGULAR, ink(0x80DFEDFE, Palette.SUBTEXT));
@@ -483,7 +483,7 @@ public final class MainActivity extends Activity implements Media.Source.Listene
             // song info, from x 104 to 85 short of the art (1180 wide at 1920)
             float tw = ax - 104 - 85;
             String[] cs = cur();
-            String t = valid ? now.title : (cs == null ? null : cs[0]);
+            String t = valid ? now.title : (cs == null ? null : dev.ccnc.common.Lang.part(cs[0]));
             text(cv, t, 104, 190, tw, 50, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));
             if (valid) {
                 text(cv, now.artist, 104, 250, tw, 32, Fonts.REGULAR, ink(0xFFFFFFFF, Palette.TEXT));

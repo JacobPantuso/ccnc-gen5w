@@ -179,16 +179,16 @@ public final class DataNetworkSection extends Section {
         for (final String ssid : order) {
             final boolean on = ssid.equals(cur);
             final boolean open = ssid.endsWith("Guest");
-            p.drill(ssid, new Fn.Str() {
+            p.drill(dev.ccnc.common.Lang.asIs(ssid), new Fn.Str() {
                 @Override public String get() { return on ? "Connected" : open ? "Open" : "Secured"; }
             }, new Fn.Build() {
                 @Override public void build(Page q) {
-                    q.info(ssid, on ? "Connected" : open ? "Open" : "Secured");
+                    q.info(dev.ccnc.common.Lang.asIs(ssid), on ? "Connected" : open ? "Open" : "Secured");
                     q.info("Signal Strength", (open ? 2 : 4) + " / 4");
                     if (!on) q.button("Connect", new Fn.Act() {
                         @Override public void run(final Host h) {
                             if (open) { dev.ccnc.settings.api.Demo.put("wifi.connected", ssid); h.back(); return; }
-                            Ask.text(h.activity(), ssid, "", true, 63, new Ask.Text() {
+                            Ask.text(h.activity(), dev.ccnc.common.Lang.asIs(ssid), "", true, 63, new Ask.Text() {
                                 @Override public void onText(String pw) { if (pw.length() >= 8) { dev.ccnc.settings.api.Demo.put("wifi.connected", ssid); h.back(); } }
                             });
                         }
@@ -257,7 +257,7 @@ public final class DataNetworkSection extends Section {
             final ScanResult r = nets.get(ssid);
             final WifiConfiguration cf = saved.get(ssid);
             final boolean secure = r != null && r.capabilities != null && (r.capabilities.contains("WPA") || r.capabilities.contains("WEP") || r.capabilities.contains("EAP"));
-            p.drill(ssid, new Fn.Str() {
+            p.drill(dev.ccnc.common.Lang.asIs(ssid), new Fn.Str() {
                 @Override public String get() { return on ? "Connected" : cf != null ? "Saved" : secure ? "Secured" : "Open"; }
             }, new Fn.Build() {
                 @Override public void build(Page q) { networkPage(q, x, w, ssid, r, cf, on, secure); }
@@ -267,7 +267,7 @@ public final class DataNetworkSection extends Section {
 
     private static void networkPage(Page q, final Context x, final WifiManager w, final String ssid, final ScanResult r,
                                     final WifiConfiguration cf, boolean on, final boolean secure) {
-        q.info(ssid, on ? "Connected" : cf != null ? "Saved" : secure ? "Secured" : "Open");
+        q.info(dev.ccnc.common.Lang.asIs(ssid), on ? "Connected" : cf != null ? "Saved" : secure ? "Secured" : "Open");
         if (r != null) q.info("Signal Strength", (WifiManager.calculateSignalLevel(r.level, 5)) + " / 4");
         if (!on) q.button("Connect", new Fn.Act() {
             @Override public void run(final Host h) {
@@ -278,14 +278,14 @@ public final class DataNetworkSection extends Section {
                     dev.ccnc.common.Notice.warn(h.activity(), "This network type is not supported");
                     return;
                 }
-                Ask.text(h.activity(), ssid, "", true, 63, new Ask.Text() {
+                Ask.text(h.activity(), dev.ccnc.common.Lang.asIs(ssid), "", true, 63, new Ask.Text() {
                     @Override public void onText(String pw) { if (pw.length() >= 8) join(w, add(w, ssid, pw), h); }
                 });
             }
         });
         if (cf != null) q.button("Forget", new Fn.Act() {
             @Override public void run(final Host h) {
-                Ask.confirm(h.activity(), ssid, "Forget This Network?", "Forget", new Runnable() {
+                Ask.confirm(h.activity(), dev.ccnc.common.Lang.asIs(ssid), "Forget This Network?", "Forget", new Runnable() {
                     @Override public void run() {
                         try { w.removeNetwork(cf.networkId); w.saveConfiguration(); } catch (Throwable ignored) { }
                         h.back();

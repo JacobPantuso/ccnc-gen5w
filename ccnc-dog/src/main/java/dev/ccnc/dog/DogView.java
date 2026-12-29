@@ -206,7 +206,7 @@ final class DogView extends View {
             button(c, side, "Close", BUTTON, Color.WHITE);
         } else {   // stopped, lost
             text(c, "Please help me,\nI may be too\nhot or cold", 700, 200, 104, Fonts.BOLD, Color.WHITE);
-            text(c, screen.equals("stopped") ? "The climate stopped at " + clock(arg) + "." : "The climate may have stopped.", 700, 560, 44, Fonts.BOLD, Color.WHITE);
+            text(c, screen.equals("stopped") ? dev.ccnc.common.Lang.f("The climate stopped at {}.", clock(arg)) : "The climate may have stopped.", 700, 560, 44, Fonts.BOLD, Color.WHITE);
         }
         c.restore();
         removeCallbacks(tick);
@@ -216,7 +216,7 @@ final class DogView extends View {
     private void startScreen(Canvas c) {
         boolean low = soc >= 0 && soc < Car.MIN_SOC;
         text(c, "Dog Mode", 700, 116, 40, Fonts.BOLD, ACCENT);
-        dev.ccnc.common.Chip.draw(c, dev.ccnc.common.Chip.EXPERIMENTAL, 700 + p.measureText("Dog Mode") + 20, 103, 20, 260, Fonts.get(a, Fonts.SEMIBOLD), ACCENT);
+        dev.ccnc.common.Chip.draw(c, dev.ccnc.common.Chip.EXPERIMENTAL, 700 + p.measureText(dev.ccnc.common.Lang.part("Dog Mode")) + 20, 103, 20, 260, Fonts.get(a, Fonts.SEMIBOLD), ACCENT);
         if (soc >= 0) battery(c, 1744, 104, soc / 2, low ? YELLOW : SOFT);
         text(c, "I’ll wait\nright here", 700, 234, 96, Fonts.BOLD, Color.WHITE);
         text(c, "The climate stays on for me.\nTake your phone and key.", 700, 430, 40, Fonts.REGULAR, SOFT);
@@ -247,15 +247,15 @@ final class DogView extends View {
         text(c, "Dog Mode", 700, 116, 40, Fonts.BOLD, red ? Color.WHITE : ACCENT);
         if (soc >= 0) battery(c, 1250, 116, soc / 2, red ? Color.WHITE : SOFT);
         text(c, back ? "Welcome\nback!" : "Dog Mode\nis off", 700, 234, 96, Fonts.BOLD, Color.WHITE);
-        if (!back) text(c, wrap(arg, 40, 560), 700, 430, 40, Fonts.REGULAR, red ? Color.WHITE : SOFT);
+        if (!back) text(c, wrap(dev.ccnc.common.Lang.part(arg), 40, 560), 700, 430, 40, Fonts.REGULAR, red ? Color.WHITE : SOFT);
         else if (ran < 1) text(c, off < LONG_STOP_S ? "The climate hadn’t started yet." : "The climate didn’t start.", 700, 430, 40,
                 off < LONG_STOP_S ? Fonts.REGULAR : Fonts.BOLD, off < LONG_STOP_S ? SOFT : YELLOW);
         else if (stops > 0) {
             boolean lng = off >= LONG_STOP_S;
-            String time = off < 60 ? Math.max(1, off) + " sec" : Math.round(off / 60f) + " min";
-            text(c, (stops == 1 ? "The climate stopped at\n" + (f.length > 5 ? clock(f[5]) : "") + " for " + time + "." : "The climate stopped\n" + stops + " times, for " + time + " in all."),
+            String time = off < 60 ? dev.ccnc.common.Lang.f("{} sec", Math.max(1, off)) : Math.round(off / 60f) + " min";
+            text(c, (stops == 1 ? dev.ccnc.common.Lang.f("The climate stopped at\n{} for {}.", f.length > 5 ? clock(f[5]) : "", time) : dev.ccnc.common.Lang.f("The climate stopped\n{} times, for {} in all.", stops, time)),
                     700, 430, 40, lng ? Fonts.BOLD : Fonts.REGULAR, lng ? YELLOW : SOFT);
-        } else text(c, "The climate ran until now.\nIt used " + (used < 1 ? "under 1" : used) + "% of the battery.", 700, 430, 40, Fonts.REGULAR, SOFT);
+        } else text(c, dev.ccnc.common.Lang.f("The climate ran until now.\nIt used {}% of the battery.", used < 1 ? "under 1" : used), 700, 430, 40, Fonts.REGULAR, SOFT);
         if (closable()) button(c, start, "Close", red ? Color.WHITE : ACCENT, INK);
         else button(c, start, ending ? "Turning the Climate Off…" : "Switch the Vehicle On to Close", red ? 0xFF6E1B12 : 0xFF1B3540, red ? Color.WHITE : SOFT);
         line(c);
@@ -286,13 +286,26 @@ final class DogView extends View {
     }
 
     private void middle(Canvas c, String s, float x, float y, float size, int font, int color) {
+        s = dev.ccnc.common.Lang.part(s);
         p.setTypeface(Fonts.get(a, font)); p.setTextSize(size); p.setColor(color);
+        size = fit(s, size, 2 * (x - 1330));
         c.drawText(s, x - p.measureText(s) / 2, y, p);
     }
 
     private void text(Canvas c, String s, float x, float y, float size, int font, int color) {
+        s = dev.ccnc.common.Lang.part(s);
         p.setTypeface(Fonts.get(a, font)); p.setTextSize(size); p.setColor(color);
+        size = fit(s, size, (x < 1300 ? 1300 : 1880) - x);
         for (String l : s.split("\n")) { c.drawText(l, x, y, p); y += size * 1.14f; }
+    }
+
+    /** Spanish and French run longer: the size at which the widest line of {@code s} stays within {@code w}, set on the paint. */
+    private float fit(String s, float size, float w) {
+        if (!dev.ccnc.common.Lang.french() && !dev.ccnc.common.Lang.spanish()) return size;
+        float widest = 1;
+        for (String l : s.split("\n")) widest = Math.max(widest, p.measureText(l));
+        if (widest > w) { size *= w / widest; p.setTextSize(size); }
+        return size;
     }
 
     /** The script's reasons vary in length: broken into lines no wider than w. */
@@ -309,6 +322,7 @@ final class DogView extends View {
     private void button(Canvas c, RectF r, String s, int bg, int fg) { button(c, r, s, bg, fg, 38); }
 
     private void button(Canvas c, RectF r, String s, int bg, int fg, float size) {
+        s = dev.ccnc.common.Lang.part(s);
         p.setColor(bg);
         c.drawRoundRect(r, 24, 24, p);
         p.setTypeface(Fonts.get(a, Fonts.BOLD)); p.setTextSize(size); p.setColor(fg);

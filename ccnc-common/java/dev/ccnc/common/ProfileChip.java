@@ -100,7 +100,7 @@ public final class ProfileChip extends View implements Profiles.Listener {
             post(new Runnable() { @Override public void run() {
                 if (seq != loadSeq) return;
                 active = act;
-                label = n;
+                label = Lang.part(Lang.driver(n));
                 photo = p;
                 setVisibility(act >= 0 ? VISIBLE : GONE);
                 requestLayout();

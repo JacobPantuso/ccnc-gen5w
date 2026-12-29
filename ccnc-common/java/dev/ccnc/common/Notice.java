@@ -28,7 +28,7 @@ public final class Notice {
     public static void show(Context c, CharSequence text, int icon) {
         if (c == null || text == null || text.length() == 0) return;
         final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
-        final String t = text.toString();
+        final String t = Lang.part(text.toString());
         try {
             Bundle x = new Bundle();
             x.putString("text", t);

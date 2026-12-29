@@ -71,13 +71,13 @@ public final class StateProvider extends ContentProvider {
             b.putInt("temp_passenger", tenths(s, s.dual ? s.passengerTemp : s.driverTemp));
         }
         if (seats) {
-            put(b, "wheel", s.wheelHeat);
-            b.putInt("seat_heat_driver", s.driverSeatHeat);
-            b.putInt("seat_heat_passenger", s.passengerSeatHeat);
-            b.putInt("seat_heat_rear", Math.max(s.rearLeftHeat, s.rearRightHeat));
-            b.putInt("seat_vent_driver", s.driverSeatVent);
-            b.putInt("seat_vent_passenger", s.passengerSeatVent);
-            b.putInt("seat_vent_rear", Math.max(s.rearLeftVent, s.rearRightVent));
+            if ((s.seatsRead & 8) != 0) put(b, "wheel", s.wheelHeat);
+            if ((s.seatsRead & 1) != 0) b.putInt("seat_heat_driver", s.driverSeatHeat);
+            if ((s.seatsRead & 2) != 0) b.putInt("seat_heat_passenger", s.passengerSeatHeat);
+            if ((s.seatsRead & 4) != 0) b.putInt("seat_heat_rear", Math.max(s.rearLeftHeat, s.rearRightHeat));
+            if ((s.seatsRead & 1) != 0) b.putInt("seat_vent_driver", s.driverSeatVent);
+            if ((s.seatsRead & 2) != 0) b.putInt("seat_vent_passenger", s.passengerSeatVent);
+            if ((s.seatsRead & 4) != 0) b.putInt("seat_vent_rear", Math.max(s.rearLeftVent, s.rearRightVent));
         }
         if (status && seats) {   // the equipment is read with the seats
             Equipment e = Equipment.of(c, s);
@@ -86,9 +86,10 @@ public final class StateProvider extends ContentProvider {
             if (!e.dual) lacks.add("sync");
             if (!s.driverOnlyAvail) lacks.add("driver_only");
             if (!s.heatAvail) lacks.add("heat");
-            if (!e.wheel) lacks.add("wheel");
-            if (!(e.drvHeat || e.astHeat || e.rlHeat || e.rrHeat)) lacks.add("seat_heat");
-            if (!(e.drvVent || e.astVent || e.rlVent || e.rrVent)) lacks.add("seat_vent");
+            boolean seatOpt = e.override != null || s.drvOpt >= 0 || s.astOpt >= 0;   // not answered isn't "none"
+            if (!e.wheel && seatOpt) lacks.add("wheel");
+            if (seatOpt && !(e.drvHeat || e.astHeat || e.rlHeat || e.rrHeat)) lacks.add("seat_heat");
+            if (seatOpt && !(e.drvVent || e.astVent || e.rlVent || e.rrVent)) lacks.add("seat_vent");
             b.putStringArrayList("lacks", lacks);
         }
         return b;

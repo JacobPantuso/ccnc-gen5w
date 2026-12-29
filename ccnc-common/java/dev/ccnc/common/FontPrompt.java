@@ -49,14 +49,14 @@ public final class FontPrompt {
             a.runOnUiThread(new Runnable() { @Override public void run() {
                 if (a.isFinishing()) return;
                 if (diff == null) {
-                    dev.ccnc.common.Notice.warn(a, p.font.name + " can't be used: the head unit can't read its font file.");
+                    dev.ccnc.common.Notice.warn(a, Lang.f("{} can't be used: the head unit can't read its font file.", Lang.asIs(p.font.name)));
                     if (then != null) then.run();
                     return;
                 }
                 final boolean[] used = {false};
-                Popup pop = new Popup(a, "Use " + p.font.name + "?",
-                        (fromTheme ? p.name + " comes with its own font. " : "")
-                                + "Some ccNC screens may look off with it.");
+                Popup pop = new Popup(a, Lang.f("Use {}?", Lang.asIs(p.font.name)),
+                        (fromTheme ? Lang.f("{} comes with its own font. ", Lang.asIs(p.name)) : "")
+                                + Lang.part("Some ccNC screens may look off with it."));
                 LinearLayout cards = new LinearLayout(a);
                 cards.addView(sample(a, pop, "ccNC", base), weight(a, 0));
                 cards.addView(sample(a, pop, p.font.name, mine), weight(a, 12));

@@ -248,8 +248,7 @@ final class Intro {
         TextView title = text("Restart to Finish Updating", 36, FG, bold);
         title.setGravity(Gravity.CENTER);
         col.addView(title);
-        TextView body = text((version == null ? "ccNC is installed." : "ccNC " + version + " is installed.")
-                + " Restart the head unit to finish.", 21, SUB, regular);
+        TextView body = text(dev.ccnc.common.Lang.f("{} Restart the head unit to finish.", version == null ? "ccNC is installed." : dev.ccnc.common.Lang.f("ccNC {} is installed.", version)), 21, SUB, regular);
         body.setGravity(Gravity.CENTER);
         col.addView(body, margins(-2, -2, 0, 18, 0, 0));
         LinearLayout row = new LinearLayout(a);
@@ -281,7 +280,7 @@ final class Intro {
             ui.postDelayed(recheck, 15000);
             return;
         }
-        now.setText("Restarting…");
+        now.setText(dev.ccnc.common.Lang.part("Restarting…"));
         now.setEnabled(false);
         later.setEnabled(false);
         new Thread(new Runnable() { @Override public void run() {
@@ -291,7 +290,7 @@ final class Intro {
                 // Still here: it didn't work. (15 s: a shutdown with sync can take a while.)
                 if (a.isFinishing() || shown == null) return;
                 android.util.Log.w("ccncHome", "restart didn't happen: " + r);
-                now.setText("Restart Now");
+                now.setText(dev.ccnc.common.Lang.part("Restart Now"));
                 now.setEnabled(true);
                 later.setEnabled(true);
                 dev.ccnc.common.Notice.warn(a, "The head unit didn't restart. Turn the car off and on again.");
@@ -302,11 +301,11 @@ final class Intro {
     // ---- Welcome / What's New ----
 
     private void showWelcome(String version) {
-        showDone("Welcome to ccNC", "ccNC " + version + " installed successfully.", "Get Started", version);
+        showDone("Welcome to ccNC", dev.ccnc.common.Lang.f("ccNC {} installed successfully.", version), "Get Started", version);
     }
 
     private void showWhatsNew(String version) {
-        showDone("What's New", "ccNC updated to " + version + " successfully.", "Continue", version);
+        showDone("What's New", dev.ccnc.common.Lang.f("ccNC updated to {} successfully.", version), "Continue", version);
     }
 
     /**
@@ -424,7 +423,7 @@ final class Intro {
 
     private TextView text(String s, float sp, int color, Typeface face) {
         TextView t = new TextView(a);
-        t.setText(s);
+        t.setText(dev.ccnc.common.Lang.part(s));
         t.setTextSize(sp);
         t.setTextColor(color);
         t.setTypeface(face);

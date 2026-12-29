@@ -98,7 +98,7 @@ public final class Keyboard extends Dialog {
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
         TextView t = new TextView(a);
-        t.setText(title == null ? "" : title);
+        t.setText(title == null ? "" : Lang.part(title));
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34 * s);
         t.setTextColor(Palette.TEXT);
         t.setTypeface(Fonts.get(a, Fonts.SEMIBOLD));
@@ -593,11 +593,11 @@ public final class Keyboard extends Dialog {
                     break;
                 case SPACE:
                     small.setColor(Palette.SUBTEXT);
-                    centred(c, k.label, cx, cy, small);
+                    centred(c, Lang.part(k.label), cx, cy, small);
                     break;
                 default:
                     small.setColor(ink);
-                    centred(c, k.label, cx, cy, small);
+                    centred(c, Lang.part(k.label), cx, cy, small);
                     break;
             }
         }

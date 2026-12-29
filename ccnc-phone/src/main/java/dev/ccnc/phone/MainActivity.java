@@ -467,14 +467,14 @@ public final class MainActivity extends Activity {
                 }
             }
             // input line
-            if (digits.length() == 0) text(c, "Enter phone number.", pg, 668 + 16, 77 / 2f, 0);
+            if (digits.length() == 0) text(c, dev.ccnc.common.Lang.part("Enter phone number."), pg, 668 + 16, 77 / 2f, 0);
             else text(c, digits.toString(), pi, 668 + 16, 77 / 2f, iw - 100);
             Pic.ink(getContext(), "co_bg_input_line_n.9.png").draw(c, 668, 77, 668 + iw, 79);
             if (digits.length() >= 2) {
                 Paint pc = tp(28, false, Palette.SUBTEXT); pc.setTextAlign(Paint.Align.RIGHT);
                 text(c, "(" + list.getAdapter().getCount() + ")", pc, 668 + iw - 30 - 60, 77 / 2f, 0);
             } else {
-                text(c, "Recently Called Numbers", ph, 668 + 16, 79 + 30 + 20, 0);
+                text(c, dev.ccnc.common.Lang.part("Recently Called Numbers"), ph, 668 + 16, 79 + 30 + 20, 0);
                 text(c, deviceName, ph, 668 + 16, 79 + 355 + 30, Math.min(538, iw - 32));
             }
             drawInfo(c, infoX());

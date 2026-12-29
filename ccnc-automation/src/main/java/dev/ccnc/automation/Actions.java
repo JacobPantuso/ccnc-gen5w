@@ -94,7 +94,7 @@ final class Actions {
             if (y.equals("play")) return play(c, s.a != 0);
             if (y.equals("volume")) return volume(c, s.a);
             if (y.equals("app")) return app(c, s.s);
-            if (y.equals("notice")) { if (!s.s.trim().isEmpty()) Notice.show(c, s.s.trim()); return new Result(true, null); }
+            if (y.equals("notice")) { if (!s.s.trim().isEmpty()) Notice.show(c, dev.ccnc.common.Lang.asIs(s.s.trim())); return new Result(true, null); }
             if (y.equals("wait")) { SystemClock.sleep(Math.max(1, Math.min(Model.MAX_WAIT, s.a)) * 1000L); return new Result(true, null); }
         } catch (Throwable t) {
             Log.w(Store.TAG, "step " + y, t);

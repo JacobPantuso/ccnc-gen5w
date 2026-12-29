@@ -164,7 +164,7 @@ public final class MainActivity extends Activity implements EvView.Actions {
 
     private TextView text(String t, float size, int color, int face) {
         TextView v = new TextView(this);
-        v.setText(t);
+        v.setText(dev.ccnc.common.Lang.part(t));
         v.setTextSize(size);
         v.setTextColor(color);
         v.setTypeface(Fonts.get(this, face));

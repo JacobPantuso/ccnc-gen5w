@@ -19,7 +19,7 @@ import android.text.TextUtils;
  * playing from any source, its cover, and previous / play / next).
  */
 final class WideCards {
-    static final String MAP = "map", MEDIA = "media";
+    static final String MAP = Slots.MAP, MEDIA = Slots.MEDIA;
     /** What a point on a card is. */
     static final int CARD = 0, LEFT = 1, MIDDLE = 2, RIGHT = 3;
     static final int HOME = LEFT, WORK = RIGHT, PREVIOUS = LEFT, PLAY = MIDDLE, NEXT = RIGHT;
@@ -187,7 +187,7 @@ final class WideCards {
         float y = a.top + 48f * dp;
         y = twoLines(c, mTitle, x, y, avail);
         sub.setTextSize(18f * dp);
-        String second = off ? dev.ccnc.common.Lang.t(mSource.equals("SiriusXM") ? "Radio Off" : mSource + " Off") : mArtist;
+        String second = !off ? mArtist : mSource.equals("SiriusXM") ? dev.ccnc.common.Lang.t("Radio Off") : dev.ccnc.common.Lang.f("{} Off", mSource);
         if (!TextUtils.isEmpty(second)) text(c, second, sub, x, y + 27f * dp, avail);
 
         float by = r.bottom - p - rad;
@@ -228,7 +228,7 @@ final class WideCards {
         title.setTextSize(23f * dp);
         sub.setTextSize(17f * dp);
         float x = r.left + p, avail = right - x, y = r.bottom - p - 6f * dp;
-        String s = heading != null ? "To " + heading : place.isEmpty() ? "" : "Near " + place;
+        String s = heading != null ? dev.ccnc.common.Lang.f("To {}", dev.ccnc.common.Lang.asIs(heading)) : place.isEmpty() ? "" : dev.ccnc.common.Lang.f("Near {}", dev.ccnc.common.Lang.asIs(place));
         if (!s.isEmpty()) { text(c, s, sub, x, y, avail); y -= 26f * dp; }
         text(c, dev.ccnc.common.Lang.t("Map"), title, x, y, avail);
     }

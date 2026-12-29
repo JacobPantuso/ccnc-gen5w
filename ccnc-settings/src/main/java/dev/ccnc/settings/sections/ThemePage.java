@@ -33,7 +33,7 @@ public final class ThemePage {
         final Activity a = h.activity();
         if (p.font != null) {
             page.heading("Font");
-            page.radios(new String[]{"ccNC", p.font.name}, new Fn.Int() {
+            page.radios(new String[]{"ccNC", dev.ccnc.common.Lang.asIs(p.font.name)}, new Fn.Int() {
                 @Override public int get() { return p.id.equals(Fonts.chosen(a)) ? 1 : 0; }
             }, new Fn.SetInt() {
                 @Override public void set(int v) {
@@ -45,7 +45,7 @@ public final class ThemePage {
         }
         if (p.bootVideo != null && p.bootVideo.length() > 0) {
             page.heading("Start-up Video");
-            page.radios(new String[]{"ccNC", p.name + "'s Video"}, new Fn.Int() {
+            page.radios(new String[]{"ccNC", dev.ccnc.common.Lang.f("{}'s Video", dev.ccnc.common.Lang.asIs(p.name))}, new Fn.Int() {
                 // The choice shows at once, while NEMESIS is still putting it in and before the restart.
                 @Override public int get() { return p.id.equals(ThemeVideoPrompt.chosen(a)) ? 1 : 0; }
             }, new Fn.SetInt() {

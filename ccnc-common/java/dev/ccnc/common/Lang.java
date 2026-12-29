@@ -5,8 +5,9 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Korean names for the labels a driver sees most: Home's app tiles and welcome-page cards, and Setup's menus
- * (issue #27). Applied only where text is drawn ({@link #t}), never to the strings ccNC stores or compares, so
+ * What the driver reads, in the unit's language. Spanish and French cover ccNC's screens; their words are in
+ * ccnc-common/lang/words.txt (lang/gen.py writes LangEs and LangFr from it). Korean names the labels a driver sees
+ * most: Home's app tiles and welcome-page cards, and Setup's menus (issue #27). Applied only where text is drawn ({@link #t}), never to the strings ccNC stores or compares, so
  * keys, saved layouts and tab lookups stay English. Any other language, or a word not in the list, is left as is.
  * Wording follows the stock Korean Gen5W screens where they have one.
  */
@@ -56,15 +57,71 @@ public final class Lang {
     /** True when the unit is set to Korean. */
     public static boolean korean() { return "ko".equals(Locale.getDefault().getLanguage()); }
 
-    /** {@code en} as the driver should read it: the Korean name when the unit is in Korean and there is one. */
+    public static boolean french() { return "fr".equals(Locale.getDefault().getLanguage()); }
+
+    public static boolean spanish() { return "es".equals(Locale.getDefault().getLanguage()); }
+
+    /** Marks text that is the driver's own (a profile, a network, a place): {@link #t} takes the mark off and leaves the rest. */
+    private static final char OWN = '\u200e';
+
+    public static String asIs(String s) { return s == null || s.length() == 0 || s.charAt(0) == OWN ? s : OWN + s; }
+
+    /** This language's words; null in English and any language without a list. */
+    private static Map<String, String> words() {
+        String l = Locale.getDefault().getLanguage();
+        return "ko".equals(l) ? KO : "es".equals(l) ? Es.MAP : "fr".equals(l) ? Fr.MAP : null;
+    }
+
+    // Loaded only in that language.
+    private static final class Es { static final Map<String, String> MAP = map(LangEs.WORDS); }
+    private static final class Fr { static final Map<String, String> MAP = map(LangFr.WORDS); }
+
+    private static Map<String, String> map(String[] w) {
+        Map<String, String> m = new HashMap<String, String>(w.length);
+        for (int i = 0; i + 1 < w.length; i += 2) m.put(w[i], w[i + 1]);
+        return m;
+    }
+
+    /** {@code en} as the driver should read it: this language's words for it, or {@code en} itself when there are none. */
     public static String t(String en) {
-        if (en == null || !korean()) return en;
-        String k = KO.get(en);
+        if (en == null || en.length() == 0) return en;
+        if (en.charAt(0) == OWN) return en.substring(1);
+        Map<String, String> m = words();
+        if (m == null) return en;
+        String k = m.get(en);
         if (k != null) return k;
         if (en.endsWith(" (stock)")) {   // "Radio (stock)": the stock app beside the ccNC one
-            String b = KO.get(en.substring(0, en.length() - 8));
-            if (b != null) return b + " (기본)";
+            String b = m.get(en.substring(0, en.length() - 8));
+            if (b != null) return b + (korean() ? " (기본)" : french() ? " (d'origine)" : " (original)");
         }
         return en;
+    }
+
+    /**
+     * What to multiply a text size by so that text {@code w} wide fits {@code max}, down to 0.7. Spanish and French only:
+     * they run longer than the English the screens were laid out for. 1 when it fits, and in any other language.
+     */
+    public static float squeeze(float w, float max) { return w <= max || max <= 0 || !french() && !spanish() ? 1f : Math.max(0.7f, max / w); }
+
+    /** A driver's profile name: the car's default names have a translation, a name the driver chose is left alone ("Violet"). */
+    public static String driver(String name) {
+        return name == null || name.equals("Guest") || name.equals("Driver 1") || name.equals("Driver 2") ? name : asIs(name);
+    }
+
+    /** One part of a longer line. As {@link #t}, but Korean, which only has menu names, keeps the line in one language. */
+    public static String part(String en) { return !korean() ? t(en) : en != null && en.length() > 0 && en.charAt(0) == OWN ? en.substring(1) : en; }
+
+    /** Fills each {} of {@code en} in turn, in the unit's language; an argument that has a translation gets it too. */
+    public static String f(String en, Object... args) {
+        String p = t(en);
+        StringBuilder b = new StringBuilder();
+        int from = 0;
+        for (Object a : args) {
+            int at = p.indexOf("{}", from);
+            if (at < 0) break;
+            b.append(p, from, at).append(part(String.valueOf(a)));
+            from = at + 2;
+        }
+        return b.append(p, from, p.length()).toString();
     }
 }

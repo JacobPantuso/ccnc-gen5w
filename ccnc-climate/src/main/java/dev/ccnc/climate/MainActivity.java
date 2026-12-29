@@ -264,7 +264,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         g.setCornerRadius(Palette.px(this, 18));
         g.setColor(control ? Palette.ACCENT_DIM : Palette.CARD);
         controlPill.setBackground(g);
-        controlPill.setText(control ? "Vehicle control: ON" : "Vehicle control: OFF");
+        controlPill.setText(dev.ccnc.common.Lang.part(control ? "Vehicle control: ON" : "Vehicle control: OFF"));
         controlPill.setTextColor(control ? Palette.TEXT : Palette.SUBTEXT);
     }
 

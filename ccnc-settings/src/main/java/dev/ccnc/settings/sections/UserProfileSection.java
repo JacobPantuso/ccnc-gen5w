@@ -40,9 +40,9 @@ public final class UserProfileSection extends Section {
         c.tab(c.word(1248, "User Profile"), new Fn.Build() {
             @Override public void build(Page p) {
                 p.value(p.word(6010, "Change User"),
-                        new Fn.Str() { @Override public String get() { String n = activeName(x); return n != null ? n : Profiles.name(x, Profiles.active(x)); } },
+                        new Fn.Str() { @Override public String get() { String n = activeName(x); return dev.ccnc.common.Lang.driver(n != null ? n : Profiles.name(x, Profiles.active(x))); } },
                         new Fn.Act() { @Override public void run(Host h) { h.start(component("dev.ccnc.profile", ".MainActivity")); } });
-                final String[] defLabels = {"Last Used", Profiles.name(x, 0), Profiles.name(x, 1), Profiles.name(x, 2)};
+                final String[] defLabels = {"Last Used", dev.ccnc.common.Lang.driver(Profiles.name(x, 0)), dev.ccnc.common.Lang.driver(Profiles.name(x, 1)), dev.ccnc.common.Lang.driver(Profiles.name(x, 2))};
                 final Fn.Int defGet = new Fn.Int() { @Override public int get() { return Profiles.setting(x, "default_profile", -1) + 1; } };
                 final Fn.SetInt defSet = new Fn.SetInt() { @Override public void set(int v) { Profiles.setSetting(x, "default_profile", v - 1); } };
                 p.drill("Default Profile", new Fn.Str() { @Override public String get() {
@@ -63,13 +63,13 @@ public final class UserProfileSection extends Section {
                 p.heading("Photos");
                 for (int i = 0; i < Profiles.COUNT; i++) {
                     final int id = i;
-                    p.value(Profiles.name(x, id), new Fn.Str() { @Override public String get() { return "Change"; } },
+                    p.value(dev.ccnc.common.Lang.driver(Profiles.name(x, id)), new Fn.Str() { @Override public String get() { return "Change"; } },
                             new Fn.Act() { @Override public void run(Host h) { Profiles.pickPhoto(x, id); } });
                 }
                 p.heading("Names");
                 for (int i = 1; i < Profiles.COUNT; i++) {
                     final int id = i;
-                    p.value(Profiles.name(x, id), new Fn.Str() { @Override public String get() { return "Rename"; } },
+                    p.value(dev.ccnc.common.Lang.driver(Profiles.name(x, id)), new Fn.Str() { @Override public String get() { return "Rename"; } },
                             new Fn.Act() { @Override public void run(final Host h) {
                                 Ask.text(h.activity(), "Profile Name", Profiles.name(x, id), false, 20, new Ask.Text() {
                                     @Override public void onText(String v) {

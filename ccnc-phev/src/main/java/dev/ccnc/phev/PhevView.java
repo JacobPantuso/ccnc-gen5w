@@ -207,18 +207,21 @@ final class PhevView extends View {
      * fit, never below its plain scaled size (so at 1920, where tk is k, nothing changes).
      */
     private void txt(Canvas c, String t, float x, float y, float size, float maxW, int color, int face, Paint.Align a) {
+        t = dev.ccnc.common.Lang.part(t);
         p.setTypeface(Fonts.get(getContext(), face));
         p.setTextSize(ts(size));
         if (maxW > 0f && ts(size) > X(size)) {
             float w = p.measureText(t);
             if (w > X(maxW)) p.setTextSize(Math.max(X(size), ts(size) * X(maxW) / w));
         }
+        p.setTextSize(p.getTextSize() * dev.ccnc.common.Lang.squeeze(p.measureText(t), X(maxW)));
         p.setColor(color);
         p.setTextAlign(a);
         c.drawText(t, X(x), X(y), p);
     }
 
     private float width(String t, float size, int face) {
+        t = dev.ccnc.common.Lang.part(t);
         p.setTypeface(Fonts.get(getContext(), face));
         p.setTextSize(ts(size));
         return p.measureText(t) / k;
@@ -274,7 +277,7 @@ final class PhevView extends View {
         if (bits == 0x41) return "Weekends";
         if (bits == 0) return "Once";
         StringBuilder b = new StringBuilder();
-        for (int i = 0; i < 7; i++) if ((bits & 1 << i) != 0) b.append(b.length() > 0 ? " " : "").append(DAY[i]);
+        for (int i = 0; i < 7; i++) if ((bits & 1 << i) != 0) b.append(b.length() > 0 ? " " : "").append(dev.ccnc.common.Lang.part(DAY[i]));
         return b.toString();
     }
 
@@ -297,7 +300,7 @@ final class PhevView extends View {
             }
         }
         if (best == null) return null;
-        return DAY[best.get(Calendar.DAY_OF_WEEK) - 1] + " " + time(best.get(Calendar.HOUR_OF_DAY), best.get(Calendar.MINUTE));
+        return dev.ccnc.common.Lang.part(DAY[best.get(Calendar.DAY_OF_WEEK) - 1]) + " " + time(best.get(Calendar.HOUR_OF_DAY), best.get(Calendar.MINUTE));
     }
 
     private boolean na() { return "na".equals(PhevData.region()); }
@@ -642,7 +645,7 @@ final class PhevView extends View {
             txt(c, "Charging...", x + 104f, cy + 70f, 34f, ink(CHARGE), Fonts.SEMIBOLD, Paint.Align.LEFT);
             txt(c, s.std120 == 1 ? portableName() : stationName(), x + w - 50f, cy + 70f, 30f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
             value(c, s.remCharging < 0 ? "--" : dur(s.remCharging), "", x + 104f, cy + 158f, 64f, normal(), Paint.Align.LEFT);
-            txt(c, s.remCharging >= 0 ? "Charging will be completed in " + dur(s.remCharging) + "." : "Calculating...",
+            txt(c, s.remCharging >= 0 ? dev.ccnc.common.Lang.f("Charging will be completed in {}.", dur(s.remCharging)) : "Calculating...",
                     x + 104f, cy + 198f, 26f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         } else {
             txt(c, "Expected Charging Time", x + 50f, cy + 52f, 30f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
@@ -669,9 +672,9 @@ final class PhevView extends View {
         txt(c, !s.departKnown() ? "--" : s.scheduled() ? "On" : "Off", x + w - 40f, 24f + 58f, 32f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
         String[][] rows = new String[4][];
         for (int i = 0; i < 2; i++) {
-            String v = !s.departKnown() ? "--" : time(s.departHour(i), s.departMin(i)) + "  " + days(s.departDays(i))
-                    + (s.departSet(i) ? "" : "  (Off)");
-            rows[i] = new String[]{"Departure " + (i + 1), v};
+            String v = !s.departKnown() ? "--" : time(s.departHour(i), s.departMin(i)) + "  " + dev.ccnc.common.Lang.part(days(s.departDays(i)))
+                    + (s.departSet(i) ? "" : "  (" + dev.ccnc.common.Lang.part("Off") + ")");
+            rows[i] = new String[]{dev.ccnc.common.Lang.f("Departure {}", i + 1), v};
         }
         String op;
         if (!s.offPeakKnown()) op = "--";
@@ -691,8 +694,8 @@ final class PhevView extends View {
         String ex;
         if (!s.scheduled()) ex = s.departKnown() ? "Set Next Departure time first." : "--";
         else if (!s.schedKnown()) ex = "--";
-        else ex = DAY[s.sched[0]] + " " + time(s.sched[1], Math.min(59, s.sched[5])) + "  ~  "
-                + (s.sched[3] >= 0 && s.sched[3] < 7 ? DAY[s.sched[3]] + " " : "") + time(s.sched[4], Math.min(59, s.sched[2]));
+        else ex = dev.ccnc.common.Lang.part(DAY[s.sched[0]]) + " " + time(s.sched[1], Math.min(59, s.sched[5])) + "  ~  "
+                + (s.sched[3] >= 0 && s.sched[3] < 7 ? dev.ccnc.common.Lang.part(DAY[s.sched[3]]) + " " : "") + time(s.sched[4], Math.min(59, s.sched[2]));
         txt(c, ex, x + w - 40f, ey + 50f, 30f, w - 80f - width("Expected Charging Time", 30f, Fonts.REGULAR) - 24f, normal(), Fonts.SEMIBOLD, Paint.Align.RIGHT);
 
         float x2 = x + w + 30f, w2 = 1850f - x2;
@@ -800,7 +803,7 @@ final class PhevView extends View {
             value(c, t.fuel <= 0 ? "--.-" : String.format(Locale.US, "%.1f", t.fuel), s.fuelUnit(), x + 1420f, ry + 44f, 30f, normal(), Paint.Align.RIGHT);
         }
         if (s.history.size() > n)
-            txt(c, "+ " + (s.history.size() - n) + " more", x + 40f, 96f + 400f, 22f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            txt(c, dev.ccnc.common.Lang.f("+ {} more", s.history.size() - n), x + 40f, 96f + 400f, 22f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         button(c, "Delete History", x + w - 300f, 16f, 300f, T_DELETE); // beside the page switch
     }
 

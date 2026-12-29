@@ -115,7 +115,7 @@ public final class CategoriesActivity extends Activity {
                 float l = mx(side + (i % cols) * (w + gap), w), t = top + (i / cols) * (h + gap);
                 String title = CATS[i][0], sub = null;
                 if (i == 0) {
-                    if (charger != null) { title = charger.name.isEmpty() ? "Charging Station" : charger.name; sub = chargerDist != null ? chargerDist + " · Tap to Go" : "Tap to Go"; }
+                    if (charger != null) { title = charger.name.isEmpty() ? "Charging Station" : dev.ccnc.common.Lang.asIs(charger.name); sub = chargerDist != null ? dev.ccnc.common.Lang.f("{} · Tap to Go", chargerDist) : "Tap to Go"; }
                     else sub = chargerNote != null ? chargerNote : "Nearest One";
                 }
                 int b = box(l, t, w, h, new Runnable() { @Override public void run() { tap(idx); } }, null);

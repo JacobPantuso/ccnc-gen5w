@@ -113,7 +113,7 @@ final class EvConditioning {
                 boolean running = dev.ccnc.settings.ConditioningService.indicator(x) == 1;
                 icon.set(b, colour(b), running);
                 // no reading yet on a fresh open: blank, not Unavailable, while the first answer comes
-                word.setText(b >= 0 ? WORDS[b] : Temp.waiting() ? "" : "Unavailable");
+                word.setText(dev.ccnc.common.Lang.part(b >= 0 ? WORDS[b] : Temp.waiting() ? "" : "Unavailable"));
                 word.setTextColor(colour(b));
                 deg.setText(b < 0 ? "" : c + "\u00B0C");
                 deg.setVisibility(b < 0 ? View.GONE : View.VISIBLE);
@@ -131,7 +131,7 @@ final class EvConditioning {
                     dev.ccnc.common.Notice.warn(x, "This car can't start conditioning.");
                     return;
                 } else if (modeOff(x, u, key)) {
-                    dev.ccnc.common.Notice.warn(x, "Turn on " + dev.ccnc.common.Lang.t(modeTitle) + " first.");
+                    dev.ccnc.common.Notice.warn(x, dev.ccnc.common.Lang.f("Turn on {} first.", dev.ccnc.common.Lang.asIs(dev.ccnc.common.Lang.t(modeTitle))));
                     return;
                 } else if (notReady(x)) {
                     dev.ccnc.common.Notice.warn(x, "Turn the car on first.");

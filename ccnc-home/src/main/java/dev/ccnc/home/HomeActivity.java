@@ -209,7 +209,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
         // Edit-mode chrome: hint + Done pill, top right, hidden until long-press.
         TextView done = new TextView(this);
-        done.setText("Done");
+        done.setText(dev.ccnc.common.Lang.part("Done"));
         done.setTextSize(15f);
         done.setTypeface(bold);
         done.setTextColor(0xFF10161C);
@@ -225,7 +225,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         });
 
         TextView hint = new TextView(this);
-        hint.setText("Drag to Rearrange");
+        hint.setText(dev.ccnc.common.Lang.part("Drag to Rearrange"));
         hint.setTextSize(14f);
         hint.setTypeface(regular);
         editHint = hint;
@@ -256,12 +256,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 long now = android.os.SystemClock.uptimeMillis();
                 if (now - armed > 3000) {       // first tap arms it for 3 s
                     armed = now;
-                    resetBtn.setText("Tap Again to Reset");
-                    resetBtn.postDelayed(new Runnable() { @Override public void run() { resetBtn.setText("Reset Layout"); } }, 3000);
+                    resetBtn.setText(dev.ccnc.common.Lang.part("Tap Again to Reset"));
+                    resetBtn.postDelayed(new Runnable() { @Override public void run() { resetBtn.setText(dev.ccnc.common.Lang.part("Reset Layout")); } }, 3000);
                     return;
                 }
                 armed = 0;
-                resetBtn.setText("Reset Layout");
+                resetBtn.setText(dev.ccnc.common.Lang.part("Reset Layout"));
                 repo.reset();
                 reload();
             }
@@ -275,7 +275,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             @Override public void onClick(View v) {
                 boolean on = !welcomeEnabled();
                 HomePrefs.get(HomeActivity.this).edit().putBoolean("welcome_page", on).apply();
-                welcomeBtn.setText(on ? "Hide Welcome" : "Show Welcome");
+                welcomeBtn.setText(dev.ccnc.common.Lang.part(on ? "Hide Welcome" : "Show Welcome"));
                 builtW = -1;
                 buildPages();
                 pager.post(new Runnable() { @Override public void run() { pager.toPage(landing ? 1 : 0, false); } });
@@ -297,7 +297,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             @Override public void onPagePosition(float p) {
                 indicator.setPosition(p); updateTray(); topBar.setClockAlpha(landing ? p : 1f);
                 if (dragging) onPagerMovedInDrag();
-                updateMap();
+                if (pager.page() != mapPage) { mapPage = pager.page(); updateMap(); }   // not at every step of a swipe: it asks the package manager
             }
         });
         pager.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
@@ -386,6 +386,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         // the welcome card's now-playing reader never started again after Home was left (it showed only the phone).
         resumed = true;
         MapHost.changed = mapChanged;
+        CarPlayFeed.get(this).addListener(routeChanged);
         dev.ccnc.common.StartupHold.run("map", new Runnable() { @Override public void run() { mapReady = true; updateMap(); } });
         if (nowPlaying == null) nowPlaying = new NowPlaying(this, new NowPlaying.Listener() {
             @Override public void onNowPlaying(NowPlaying n) { applyNowPlaying(n); }
@@ -434,6 +435,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         handler.removeCallbacks(dayNightTick);
         if (nowPlaying != null) nowPlaying.stop();
         resumed = false;
+        CarPlayFeed.get(this).removeListener(routeChanged);
         updateMap();   // the surface goes back before another app is in front
         if (cardChooser != null) { cardChooser.dismiss(); cardChooser = null; }
         showExt();
@@ -1058,8 +1060,11 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private WideCards wide;
     private MapPane mapPane;
     private MapPane.Source mapSource;
+    private int mapPage = -1;       // the page updateMap last ran for while swiping
     private boolean mapReady;       // not before the car's start-up screen has gone
     private String mapPlace = "";
+    /** The phone's route started, changed or ended: the Map card's destination. */
+    private final CarPlayFeed.Listener routeChanged = new CarPlayFeed.Listener() { @Override public void changed() { updateMapText(); } };
     private final Runnable mapChanged = new Runnable() { @Override public void run() { updateMap(); } };
 
     private CardView wideCard(String kind) {
@@ -1383,7 +1388,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         entries.add(e);
         repo.saveOrder(entries);
         orderDirty = false;
-        dev.ccnc.common.Notice.show(this, "Shown: " + e.label);
+        dev.ccnc.common.Notice.show(this, dev.ccnc.common.Lang.f("Shown: {}", e.label));
         reload();
     }
 
@@ -1771,14 +1776,14 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
 
         TextView title = new TextView(this);
-        title.setText("Edit Home");
+        title.setText(dev.ccnc.common.Lang.part("Edit Home"));
         title.setTextSize(26f);
         title.setTypeface(bold);
         title.setTextColor(light ? 0xFF16212A : 0xFFFFFFFF);
         panel.addView(title);
 
         TextView body = new TextView(this);
-        body.setText("Hold and drag an app to move it.\nTap \u2212 to hide an app. Tap a hidden app to show it again.");
+        body.setText(dev.ccnc.common.Lang.part("Hold and drag an app to move it.\nTap \u2212 to hide an app. Tap a hidden app to show it again."));
         body.setTextSize(17f);
         body.setTypeface(regular);
         body.setTextColor(light ? 0xFF5B6873 : 0xFFB4BEC6);
@@ -1788,7 +1793,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         panel.addView(body, bl);
 
         TextView ok = new TextView(this);
-        ok.setText("Got it");
+        ok.setText(dev.ccnc.common.Lang.part("Got it"));
         ok.setTextSize(16f);
         ok.setTypeface(bold);
         ok.setTextColor(0xFF10161C);
@@ -1816,7 +1821,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         entries.remove(e);
         repo.saveOrder(entries);
         if (dragging) cancelDrag();
-        dev.ccnc.common.Notice.show(this, "Hidden: " + e.label);
+        dev.ccnc.common.Notice.show(this, dev.ccnc.common.Lang.f("Hidden: {}", e.label));
         if (entries.isEmpty()) exitEditMode();
         reload(); // its card moves to the hidden apps after the others
     }
@@ -1867,7 +1872,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     /** Edit-mode button next to Done: same size, outlined instead of filled. */
     private TextView outlinePill(String text) {
         TextView b = new TextView(this);
-        b.setText(text);
+        b.setText(dev.ccnc.common.Lang.part(text));
         b.setTextSize(15f);
         b.setTypeface(bold);
         b.setGravity(Gravity.CENTER);
@@ -2077,9 +2082,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             startActivity(i);
             overridePendingTransition(0, 0);
         } catch (ActivityNotFoundException ex) {
-            dev.ccnc.common.Notice.warn(this, what + " is not available");
+            dev.ccnc.common.Notice.warn(this, dev.ccnc.common.Lang.f("{} is not available", what));
         } catch (SecurityException ex) {
-            dev.ccnc.common.Notice.warn(this, what + " can't be opened from here");
+            dev.ccnc.common.Notice.warn(this, dev.ccnc.common.Lang.f("{} can't be opened from here", what));
         }
     }
 

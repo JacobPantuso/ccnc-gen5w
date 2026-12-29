@@ -191,7 +191,7 @@ public final class ChooseActivity extends Activity {
         Tab(Context c, String icon, String label, boolean on, final Runnable click) {
             super(c);
             this.icon = icon;
-            this.label = label;
+            this.label = dev.ccnc.common.Lang.part(label);
             this.on = on;
             setClickable(true);
             setSoundEffectsEnabled(false);
@@ -237,7 +237,7 @@ public final class ChooseActivity extends Activity {
         Choice(Context c, String icon, String label, boolean on, final Runnable click) {
             super(c);
             this.icon = icon;
-            this.label = label;
+            this.label = dev.ccnc.common.Lang.part(label);
             this.on = on;
             setClickable(true);
             setSoundEffectsEnabled(false);

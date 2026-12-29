@@ -152,7 +152,7 @@ public final class ThemeProvider extends ContentProvider {
             String r;
             try { r = install ? ThemeVideo.install(c, arg) : ThemeVideo.remove(c); }
             finally { ThemeVideo.done(); }
-            if (r != null) dev.ccnc.common.Notice.warn(c, (install ? "Couldn't install the theme's video: " : "Couldn't remove the theme's video: ") + r);
+            if (r != null) dev.ccnc.common.Notice.warn(c, dev.ccnc.common.Lang.f(install ? "Couldn't install the theme's video: {}" : "Couldn't remove the theme's video: {}", r));
         } }, "ccncThemeVideo").start();
         b.putBoolean("started", true);
         return b;

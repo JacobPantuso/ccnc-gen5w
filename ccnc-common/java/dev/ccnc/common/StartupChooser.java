@@ -187,7 +187,7 @@ public final class StartupChooser {
             if (why == null) {
                 start = Profiles.active(ctx);
                 for (int k = 0; k < 3; k++) {
-                    names[k] = Profiles.name(ctx, k);
+                    names[k] = Lang.driver(Profiles.name(ctx, k));
                     photos[k] = data.photo(ctx, k);
                     preRounds[k] = makeRound(photos[k], roundSize());
                     locked[k] = Profiles.needsPassword(ctx, k);
@@ -558,7 +558,7 @@ public final class StartupChooser {
                 if (WelcomeVideo.playingNow()) countFrom = now;
                 long left = secs * 1000L - (now - countFrom);
                 if (left <= 0) ask(chosen, false);
-                else say("Continuing as " + names[chosen] + " in " + ((left + 999) / 1000) + "s. Tap a profile to choose.");
+                else say(Lang.f("Continuing as {} in {}s. Tap a profile to choose.", names[chosen], (left + 999) / 1000));
             } else if (state == ASKED) {
                 // The car said no (not ready: power, ACC, reverse, ...): stay, and ask again until it says yes.
                 // A tap still continues at once, as Done does.
@@ -595,7 +595,7 @@ public final class StartupChooser {
         askedAt = SystemClock.uptimeMillis();
         state = ASKED;
         waiting = false;
-        say(locked[id] ? "Enter " + names[id] + "'s password on the screen that opens" : "Continuing as " + names[id] + "…");
+        say(locked[id] ? Lang.f("Enter {}'s password on the screen that opens", names[id]) : Lang.f("Continuing as {}…", names[id]));
         Log.i(TAG, "asked the car to continue as profile " + id + (tapped ? " (tap)" : " (countdown)"));
     }
 
@@ -604,7 +604,7 @@ public final class StartupChooser {
     private void say(String s) {
         if (s.equals(said)) return;
         said = s;
-        status.setText(s);
+        status.setText(Lang.part(s));
     }
 
     private final android.content.BroadcastReceiver video = new android.content.BroadcastReceiver() {
@@ -734,7 +734,7 @@ public final class StartupChooser {
 
     private TextView text(String t, float size, int color, int face) {
         TextView v = new TextView(ctx);
-        v.setText(t);
+        v.setText(Lang.part(t));
         v.setTextSize(size);
         v.setTextColor(color);
         v.setTypeface(Fonts.get(ctx, face));
@@ -936,17 +936,17 @@ public final class StartupChooser {
                 float tk = Screen.textK(k);
                 text.setTypeface(Fonts.get(getContext(), on ? Fonts.SEMIBOLD : Fonts.REGULAR));
                 text.setTextSize((on ? 38f : 30f) * tk);
-                float nw = text.measureText(names[i]), room = 228f * k;
+                float nw = text.measureText(Lang.part(names[i])), room = 228f * k;
                 if (tk > k && nw > room) text.setTextSize(Math.max((on ? 38f : 30f) * k, text.getTextSize() * room / nw));
                 text.setColor(on ? Palette.TEXT : Palette.SUBTEXT);
                 text.setAlpha((int) (255 * nameAlpha));
                 text.setTextAlign(Paint.Align.CENTER);
-                c.drawText(names[i], x, y + 170f * k * scale, text);
+                c.drawText(Lang.part(names[i]), x, y + 170f * k * scale, text);
                 if (locked[i]) {
                     text.setTextSize(22f * tk);
                     text.setColor(Palette.SUBTEXT);
                     text.setAlpha((int) (255 * nameAlpha));
-                    c.drawText("Password", x, y + 206f * k * scale, text);
+                    c.drawText(Lang.part("Password"), x, y + 206f * k * scale, text);
                 }
             }
         }

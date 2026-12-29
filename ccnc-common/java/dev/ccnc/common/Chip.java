@@ -16,6 +16,7 @@ public final class Chip {
 
     /** Draws it from x, centred on cy, no wider than {@code max}. UI thread only. */
     public static void draw(Canvas c, String s, float x, float cy, float size, float max, Typeface face, int color) {
+        s = Lang.part(s);
         P.setTypeface(face);
         P.setTextSize(size);
         float w = P.measureText(s) + size * 1.4f;

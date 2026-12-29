@@ -157,9 +157,9 @@ final class VehicleSectionUsm {
     private void refused(int key, int result) {
         String what = labels.get(key);
         final String msg;
-        if (rootMajor < 0 && result == 3) msg = (what != null ? what : "This setting") + " can't be changed on this car.";
+        if (rootMajor < 0 && result == 3) msg = dev.ccnc.common.Lang.f("{} can't be changed on this car.", what != null ? dev.ccnc.common.Lang.asIs(what) : "This setting");
         else if (rootMajor > 0 && result == 7) msg = "Turn the car on to change this setting.";
-        else msg = "Couldn't change " + (what != null ? what : "this setting") + ".";
+        else msg = dev.ccnc.common.Lang.f("Couldn't change {}.", what != null ? dev.ccnc.common.Lang.asIs(what) : "this setting");
         Log.w(TAG, "refused " + key + " result " + result);
         ui.post(new Runnable() { @Override public void run() { dev.ccnc.common.Notice.warn(app, msg); } });
     }

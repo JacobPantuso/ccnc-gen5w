@@ -45,7 +45,7 @@ final class Usb {
                 total = f.getBlockCountLong() * f.getBlockSizeLong();
                 free = f.getAvailableBlocksLong() * f.getBlockSizeLong();
             } catch (Throwable ignored) { }
-            out.add(new Stick(m, out.isEmpty() ? "USB Stick" : "USB Stick " + (out.size() + 1), total, free));
+            out.add(new Stick(m, out.isEmpty() ? "USB Stick" : dev.ccnc.common.Lang.f("USB Stick {}", out.size() + 1), total, free));
         }
         return out;
     }
@@ -147,7 +147,7 @@ final class Usb {
 
     static String date(File f) {
         long t = f.lastModified();
-        return t <= 0 ? null : new SimpleDateFormat("MMM d, yyyy", Locale.US).format(new Date(t));
+        return t <= 0 ? null : (dev.ccnc.common.Lang.french() || dev.ccnc.common.Lang.spanish() ? new SimpleDateFormat("d MMM yyyy", Locale.getDefault()) : new SimpleDateFormat("MMM d, yyyy", Locale.US)).format(new Date(t));
     }
 
     /** Deletes f (a file or a whole folder) on a stick as root. True when it's gone. */

@@ -127,7 +127,7 @@ final class ThemeVideo {
             dir.setExecutable(true, false);
         } catch (Throwable t) {
             Log.w(TAG, "package not built", t);
-            return "The video package couldn't be made (" + t.getMessage() + ").";
+            return dev.ccnc.common.Lang.f("The video package couldn't be made ({}).", t.getMessage());
         }
         boolean update = installed();
         String r = quiet((update ? "install --update " : "install ") + zip.getPath(), 600000);

@@ -32,6 +32,9 @@ final class WheelFollow {
 
     static boolean on() { return on; }
 
+    /** The car or a press has said something, so {@link #on} isn't just its starting value. */
+    static synchronized boolean heardAny() { return reports || pressedAt != 0; }
+
     /** ccNC turned the wheel on or off. {@code ms}: uptime, as in {@link #heard}. */
     static synchronized void pressed(boolean now, long ms) { on = now; pressedAt = ms; }
 

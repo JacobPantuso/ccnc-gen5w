@@ -1,0 +1,1465 @@
+# Home: app tiles, cards and menus
+Phone Projection|Proyección del teléfono|Projection du téléphone
+Phone|Teléfono|Téléphone
+Voice Memo|Notas de voz|Mémos vocaux
+Weather|Clima exterior|Météo
+Setup|Ajustes|Configuration
+Navigation|Navegación|Navigation
+Maps|Mapas|Cartes
+Map|Mapa|Carte
+Radio|Radio|Radio
+Media|Multimedia|Multimédia
+Bluetooth Audio|Audio Bluetooth|Audio Bluetooth
+USB Music|Música USB|Musique USB
+Climate|Clima|Climatisation
+EV|VE|VE
+Electric Vehicle|Vehículo eléctrico|Véhicule électrique
+Plug-in Hybrid|Híbrido enchufable|Hybride rechargeable
+Automation|Automatización|Automatisation
+Storage|Almacenamiento|Stockage
+Camera|Cámara|Caméra
+Dog Mode|Modo mascota|Mode chien
+Profile|Perfil|Profil
+Profiles|Perfiles|Profils
+Sounds of Nature|Sonidos de la naturaleza|Sons de la nature
+HD Radio Data|Datos de HD Radio|Données HD Radio
+N Mode|Modo N|Mode N
+Rear Seat|Asiento trasero|Siège arrière
+Vehicle Settings|Ajustes del vehículo|Réglages du véhicule
+Bluetooth Settings|Ajustes de Bluetooth|Réglages Bluetooth
+Wi-Fi Settings|Ajustes de Wi-Fi|Réglages Wi-Fi
+Display Settings|Ajustes de pantalla|Réglages d'affichage
+Sound Settings|Ajustes de sonido|Réglages du son
+General Settings|Ajustes generales|Réglages généraux
+Screen Theme|Tema de pantalla|Thème d'écran
+Button Settings|Ajustes de botones|Réglages des boutons
+Bluelink Settings|Ajustes de Bluelink|Réglages Bluelink
+Edit Home Icons|Editar iconos de inicio|Modifier les icônes d'accueil
+Maintenance|Mantenimiento|Entretien
+Voice Dialer|Marcación por voz|Numérotation vocale
+Dev Tools|Herramientas de desarrollo|Outils de développement
+MusicStreaming|Música en streaming|Musique en continu
+Music Streaming|Música en streaming|Musique en continu
+Phone & Now Playing|Teléfono y reproducción|Téléphone et lecture en cours
+EV Battery|Batería del VE|Batterie du VE
+Battery|Batería|Batterie
+Left Card|Tarjeta izquierda|Carte de gauche
+Right Card|Tarjeta derecha|Carte de droite
+Dynamic|Dinámica|Dynamique
+Trip|Viaje|Trajet
+Weekly Trips|Viajes de la semana|Trajets de la semaine
+Last 7 Days|Últimos 7 días|7 derniers jours
+Charging|Cargando|En recharge
+Apps|Aplicaciones|Applications
+App|Aplicación|Application
+Choose what this card on the welcome page shows.|Elige qué muestra esta tarjeta en la pantalla de bienvenida.|Choisissez ce que cette carte affiche sur la page d'accueil.
+Not Connected|No conectado|Non connecté
+Updated {}|Actualizado {}|Mis à jour {}
+Drag to Rearrange|Arrastra para reordenar|Glissez pour réorganiser
+Add Widget|Agregar widget|Ajouter un widget
+Reset Layout|Restablecer diseño|Réinitialiser
+Tap Again to Reset|Toca otra vez para restablecer|Touchez encore pour réinitialiser
+Hide Welcome|Ocultar bienvenida|Masquer l'accueil
+Show Welcome|Mostrar bienvenida|Afficher l'accueil
+Tap to Show|Toca para mostrar|Toucher pour afficher
+Not Installed|No instalada|Non installée
+That app isn't installed. Long-press the card to choose another.|Esa aplicación no está instalada. Mantén presionada la tarjeta para elegir otra.|Cette application n'est pas installée. Maintenez la carte pour en choisir une autre.
+Android Auto can't be opened right now|Android Auto no se puede abrir ahora|Impossible d'ouvrir Android Auto pour l'instant
+Connect a phone over Bluetooth to use Bluetooth Audio|Conecta un teléfono por Bluetooth para usar Audio Bluetooth|Connectez un téléphone par Bluetooth pour utiliser Audio Bluetooth
+Phone projection settings|Ajustes de proyección del teléfono|Réglages de projection du téléphone
+Settings|Ajustes|Réglages
+Shown: {}|Visible: {}|Affiché : {}
+Hidden: {}|Oculto: {}|Masqué : {}
+Edit Home|Editar inicio|Modifier l'accueil
+Hold and drag an app to move it.\nTap − to hide an app. Tap a hidden app to show it again.|Mantén presionada una aplicación y arrástrala para moverla.\nToca − para ocultarla. Toca una oculta para mostrarla de nuevo.|Maintenez une application et glissez-la pour la déplacer.\nTouchez − pour la masquer. Touchez une application masquée pour l'afficher.
+Got it|Entendido|Compris
+Auto (Night with Headlights)|Automático (noche con los faros)|Auto (nuit avec les phares)
+Theme|Tema|Thème
+Start-up Video Changed|Video de inicio cambiado|Vidéo de démarrage modifiée
+Restart now to see it the next time you start the car, or it changes at the next restart.|Reinicia ahora para verlo la próxima vez que enciendas el auto, o cambiará en el próximo reinicio.|Redémarrez maintenant pour la voir au prochain démarrage de la voiture, sinon elle changera au prochain redémarrage.
+Later|Más tarde|Plus tard
+Restart Now|Reiniciar ahora|Redémarrer
+Restarting…|Reiniciando…|Redémarrage…
+{} is not available|{} no está disponible|{} n'est pas disponible
+{} can't be opened from here|{} no se puede abrir desde aquí|Impossible d'ouvrir {} d'ici
+Done|Listo|Terminé
+{} didn’t respond.|{} no respondió.|{} n'a pas répondu.
+Not Playing|Sin reproducción|Aucune lecture
+Radio Off|Radio apagada|Radio éteinte
+Range|Autonomía|Autonomie
+Range {}|Autonomía {}|Autonomie {}
+Limit {}%|Límite {}%|Limite {} %
+# Welcome, what's new and restarts
+Restart to Finish Updating|Reinicia para terminar la actualización|Redémarrez pour terminer la mise à jour
+ccNC is installed.|ccNC está instalado.|ccNC est installé.
+ccNC {} is installed.|ccNC {} está instalado.|ccNC {} est installé.
+{} Restart the head unit to finish.|{} Reinicia la pantalla para terminar.|{} Redémarrez le système pour terminer.
+An install is running. Restart once it's done.|Hay una instalación en curso. Reinicia cuando termine.|Une installation est en cours. Redémarrez une fois terminée.
+The head unit didn't restart. Turn the car off and on again.|La pantalla no se reinició. Apaga y enciende el auto.|Le système n'a pas redémarré. Éteignez puis rallumez la voiture.
+Welcome to ccNC|Te damos la bienvenida a ccNC|Bienvenue dans ccNC
+ccNC {} installed successfully.|ccNC {} se instaló correctamente.|ccNC {} a été installé.
+Get Started|Comenzar|Commencer
+What's New|Novedades|Nouveautés
+ccNC updated to {} successfully.|ccNC se actualizó a {}.|ccNC a été mis à jour à la version {}.
+Continue|Continuar|Continuer
+Release Notes|Notas de la versión|Notes de version
+Support the Project|Apoya el proyecto|Soutenir le projet
+Keeps the climate on while parked|Mantiene el clima encendido al estacionar|Garde la climatisation active à l'arrêt
+Charging Screen|Pantalla de carga|Écran de recharge
+Battery, time, and power at a glance|Batería, tiempo y potencia de un vistazo|Batterie, durée et puissance en un coup d'œil
+Redesigned Calling|Llamadas rediseñadas|Appels repensés
+New incoming and in-call screens|Nuevas pantallas de llamada|Nouveaux écrans d'appel
+Improved Automation|Automatización mejorada|Automatisation améliorée
+60+ new actions and live weather|Más de 60 acciones nuevas y clima en vivo|Plus de 60 actions et la météo en direct
+Enhanced Themes|Temas mejorados|Thèmes améliorés
+New color schemes, hooks, and styles|Nuevos colores y estilos|Nouvelles couleurs et nouveaux styles
+Smarter Buttons|Botones más útiles|Boutons plus utiles
+Star shortcuts and a new hold action|Atajos de estrella y al mantener presionado|Raccourcis étoile et appui prolongé
+Faster Climate|Clima más rápido|Climatisation plus rapide
+Quicker popup, more reliable taps|Ventana más rápida, toques más precisos|Fenêtre plus rapide, touches plus fiables
+Auto Daylight Saving|Horario de verano automático|Heure avancée automatique
+Turn it on in Date & Time|Actívalo en Fecha y hora|À activer dans Date et heure
+# Quick Control
+Quick Control|Control rápido|Commandes rapides
+Edit Quick Control|Editar control rápido|Modifier les commandes
+Add Widgets|Agregar widgets|Ajouter des widgets
+Display Off|Apagar pantalla|Éteindre l'écran
+Illumination|Iluminación|Éclairage
+Navigation Guidance|Guía de navegación|Guidage de navigation
+Navigation Beeps/Sounds|Sonidos de navegación|Sons de navigation
+Quiet Mode|Modo silencioso|Mode silencieux
+Now Playing|Reproduciendo|Lecture en cours
+Ambient Light|Luz ambiental|Éclairage d'ambiance
+Ready.|Lista.|Prêt.
+Ready|Lista|Prête
+Unavailable|No disponible|Non disponible
+Not available|No disponible|Non disponible
+Not Available|No disponible|Non disponible
+Conditioning|Acondicionando|Conditionnement
+Queued|En espera|En attente
+Nothing playing|Nada en reproducción|Aucune lecture
+No weather data yet|Aún no hay datos del clima|Pas encore de données météo
+Fan|Ventilador|Ventilateur
+Fan Off|Ventilador apagado|Ventilateur éteint
+Manual|Manual|Manuel
+Dual|Dual|Double
+Polar White|Blanco polar|Blanc polaire
+Moon White|Blanco luna|Blanc lune
+Ice Blue|Azul hielo|Bleu glacier
+Ocean Blue|Azul océano|Bleu océan
+Jade Green|Verde jade|Vert jade
+Orchid Green|Verde orquídea|Vert orchidée
+Freesia Yellow|Amarillo fresia|Jaune freesia
+Sunrise Red|Rojo amanecer|Rouge aurore
+Aurora Purple|Morado aurora|Mauve boréal
+Lightning Violet|Violeta relámpago|Violet éclair
+Custom Color|Color personalizado|Couleur personnalisée
+Request sent to the car.|Solicitud enviada al auto.|Demande envoyée à la voiture.
+Conditioning stopped.|Acondicionamiento detenido.|Conditionnement arrêté.
+Request cancelled.|Solicitud cancelada.|Demande annulée.
+Turn on Battery Conditioning Mode in Setup first.|Primero activa el modo de acondicionamiento de la batería en Ajustes.|Activez d'abord le mode de conditionnement de la batterie dans Configuration.
+Turn the car on first.|Primero enciende el auto.|Démarrez d'abord la voiture.
+This car can't start conditioning.|Este auto no puede iniciar el acondicionamiento.|Cette voiture ne peut pas lancer le conditionnement.
+Conditioning is already on.|El acondicionamiento ya está activado.|Le conditionnement est déjà activé.
+Conditioning is already off.|El acondicionamiento ya está desactivado.|Le conditionnement est déjà désactivé.
+# Calls, volume, valet, low battery and system notices
+Unknown Caller|Número desconocido|Appelant inconnu
+Incoming Call|Llamada entrante|Appel entrant
+Calling|Llamando|Appel en cours
+Call Ended|Llamada finalizada|Appel terminé
+Accept|Contestar|Répondre
+Decline|Rechazar|Refuser
+Use Phone|Usar teléfono|Utiliser le téléphone
+Use Hands-Free|Usar manos libres|Utiliser le mains libres
+Keypad|Teclado|Clavier
+End|Colgar|Raccrocher
+Voice|Voz|Voix
+Ringtone|Tono de llamada|Sonnerie
+Valet Mode|Modo valet|Mode voiturier
+Ends from Bluelink|Se termina desde Bluelink|Se termine depuis Bluelink
+Ends with the Digital Key|Se termina con la llave digital|Se termine avec la clé numérique
+Ends with the Valet PIN|Se termina con el PIN de valet|Se termine avec le NIP voiturier
+Low Battery|Batería baja|Batterie faible
+Find Chargers|Buscar cargadores|Trouver une borne
+Charge soon.|Carga pronto.|Rechargez bientôt.
+OK|Aceptar|OK
+USB Connected|USB conectado|USB connecté
+No Supported Files|Sin archivos compatibles|Aucun fichier compatible
+{} is installed. Choose it in Screen Theme.|{} está instalado. Elígelo en Tema de pantalla.|{} est installé. Choisissez-le dans Thème d'écran.
+This theme has no start-up video.|Este tema no tiene video de inicio.|Ce thème n'a pas de vidéo de démarrage.
+ccNC Voice was uninstalled. Restart to use the car's voice button.|ccNC Voice se desinstaló. Reinicia para usar el botón de voz del auto.|ccNC Voice a été désinstallé. Redémarrez pour utiliser le bouton vocal de la voiture.
+# Shared: start-up, profiles, popups, keyboard, charging
+Good night|Buenas noches|Bonne nuit
+Good morning|Buenos días|Bonjour
+Good afternoon|Buenas tardes|Bon après-midi
+Good evening|Buenas noches|Bonsoir
+Password|Contraseña|Mot de passe
+Starting…|Iniciando…|Démarrage…
+Continuing as {} in {}s. Tap a profile to choose.|Continuando como {} en {} s. Toca un perfil para elegir.|{} dans {} s. Touchez un profil pour choisir.
+Waiting for the car to be ready. Tap a profile to continue now.|Esperando a que el auto esté listo. Toca un perfil para continuar.|En attente de la voiture. Touchez un profil pour continuer.
+Enter {}'s password on the screen that opens|Escribe la contraseña de {} en la pantalla que se abre|Entrez le mot de passe de {} dans l'écran qui s'ouvre
+Continuing as {}…|Continuando como {}…|Profil {}…
+Switching to {}…|Cambiando a {}…|Passage à {}…
+Couldn't switch profiles{}|No se pudo cambiar de perfil{}|Impossible de changer de profil{}
+Profile not changed (password not entered)|Perfil sin cambios (contraseña no ingresada)|Profil inchangé (mot de passe non entré)
+The car didn't switch profiles. Try again.|El auto no cambió de perfil. Inténtalo de nuevo.|La voiture n'a pas changé de profil. Réessayez.
+Tap a profile to continue|Toca un perfil para continuar|Touchez un profil pour continuer
+{}'s Photo|Foto de {}|Photo de {}
+Car's Photo|Foto del auto|Photo de la voiture
+From USB Stick…|Desde memoria USB…|Depuis une clé USB…
+No pictures found. Put a .jpg or .png on a USB stick and plug it in.|No hay imágenes. Pon un .jpg o .png en una memoria USB y conéctala.|Aucune image trouvée. Mettez un .jpg ou .png sur une clé USB et branchez-la.
+Picture from USB Stick|Imagen de memoria USB|Image de la clé USB
+The centre of the picture is used, cut to a circle.|Se usa el centro de la imagen, en forma de círculo.|Le centre de l'image est utilisé, découpé en cercle.
+Photo updated|Foto actualizada|Photo mise à jour
+Couldn't read that picture|No se pudo leer esa imagen|Impossible de lire cette image
+Space|Espacio|Espace
+Search|Buscar|Rechercher
+Charging...|Cargando...|Recharge...
+Remaining Time|Tiempo restante|Temps restant
+Power|Potencia|Puissance
+EXPERIMENTAL|EXPERIMENTAL|EXPÉRIMENTAL
+{} can't be used: the head unit can't read its font file.|{} no se puede usar: la pantalla no puede leer su fuente.|Impossible d'utiliser {} : le système ne peut pas lire sa police.
+Use {}?|¿Usar {}?|Utiliser {}?
+Compared with ccNC's font|Comparada con la fuente de ccNC|Comparée à la police de ccNC
+Use Font|Usar fuente|Utiliser la police
+Taller letters: text may be clipped or crowded.|Letras más altas: el texto puede cortarse.|Lettres plus hautes : le texte peut être coupé.
+Smaller letters: text may be hard to read.|Letras más pequeñas: puede costar leer el texto.|Lettres plus petites : le texte peut être difficile à lire.
+Different line height: text may sit off-centre.|Otra altura de línea: el texto puede quedar descentrado.|Hauteur de ligne différente : le texte peut être décentré.
+Wider: long names and labels may be cut short.|Más ancha: los nombres largos pueden cortarse.|Plus large : les longs noms peuvent être coupés.
+Narrower: text may look sparse.|Más angosta: el texto puede verse espaciado.|Plus étroite : le texte peut sembler clairsemé.
+Uneven digits: the clock and values shift as they change.|Dígitos desiguales: el reloj y los valores se mueven al cambiar.|Chiffres inégaux : l'horloge et les valeurs bougent en changeant.
+ccNC Home|Inicio de ccNC|Accueil ccNC
+Stock Home|Inicio original|Accueil d'origine
+Another App|Otra aplicación|Autre application
+Ask Every Time|Preguntar siempre|Toujours demander
+Use {}'s Start-up Video?|¿Usar el video de inicio de {}?|Utiliser la vidéo de démarrage de {}?
+A restart is needed to finish.|Se necesita reiniciar para terminar.|Un redémarrage est requis pour terminer.
+Use Video|Usar video|Utiliser la vidéo
+Use ccNC's Start-up Video?|¿Usar el video de inicio de ccNC?|Utiliser la vidéo de démarrage de ccNC?
+Use ccNC's Video|Usar el video de ccNC|Utiliser celle de ccNC
+Theme default|Del tema|Selon le thème
+Cancel|Cancelar|Annuler
+Delete|Eliminar|Supprimer
+Close|Cerrar|Fermer
+Yes|Sí|Oui
+No|No|Non
+On|Activado|Activé
+Off|Desactivado|Désactivé
+Auto|Auto|Auto
+Left|Izquierda|Gauche
+Right|Derecha|Droite
+Low|Bajo|Bas
+Medium|Medio|Moyen
+High|Alto|Élevé
+Red|Rojo|Rouge
+Blue|Azul|Bleu
+Teal|Turquesa|Sarcelle
+Green|Verde|Vert
+Gold|Dorado|Or
+Black|Negro|Noir
+White|Blanco|Blanc
+White (Stock)|Blanco (original)|Blanc (d'origine)
+Grey|Gris|Gris
+Silver|Plateado|Argent
+Cyan|Cian|Cyan
+Sky|Celeste|Bleu ciel
+Yellow|Amarillo|Jaune
+Orange|Naranja|Orange
+Pink|Rosa|Rose
+Violet|Violeta|Violet
+Sun|dom|dim
+Mon|lun|lun
+Tue|mar|mar
+Wed|mié|mer
+Thu|jue|jeu
+Fri|vie|ven
+Sat|sáb|sam
+# Setup: hub, menus and General
+Vehicle|Vehículo|Véhicule
+Driver Assistance|Asistencia al conductor|Aide à la conduite
+Drive Mode|Modo de conducción|Mode de conduite
+Cluster|Tablero|Tableau de bord
+Seat|Asiento|Siège
+Lights|Luces|Éclairage
+Door|Puertas|Portes
+Convenience|Comodidad|Commodité
+Display|Pantalla|Affichage
+Sound|Sonido|Son
+General|General|Général
+Appearance|Apariencia|Apparence
+Buttons|Botones|Boutons
+Button|Botón|Bouton
+Voice Recognition|Reconocimiento de voz|Reconnaissance vocale
+Device Connections|Conexiones de dispositivos|Connexions d'appareils
+Data Network|Red de datos|Réseau de données
+User Profile|Perfil de usuario|Profil d'utilisateur
+Date and Time|Fecha y hora|Date et heure
+Date & Time|Fecha y hora|Date et heure
+Language|Idioma|Langue
+Keyboard|Teclado|Clavier
+Units|Unidades|Unités
+Screen Saver|Protector de pantalla|Écran de veille
+ccNC System Changes|Cambios del sistema de ccNC|Modifications système de ccNC
+Home Screen|Pantalla de inicio|Écran d'accueil
+Fonts|Fuentes|Polices
+Font|Fuente|Police
+Concentration|Concentración|Concentration
+Driving|Conducción|Conduite
+More|Más|Plus
+Utils|Utilidades|Utilitaires
+Software Info/Update|Información y actualización|Infos et mise à jour
+Media Options|Opciones multimedia|Options multimédias
+ccNC Setup|Ajustes de ccNC|Configuration ccNC
+{} Available Of {}|{} disponibles de {}|{} disponibles sur {}
+Set Time Automatically|Ajustar hora automáticamente|Régler l'heure automatiquement
+Time Format|Formato de hora|Format de l'heure
+24 Hr|24 h|24 h
+12 Hr|12 h|12 h
+Daylight Saving Time|Horario de verano|Heure avancée
+Automatic Daylight Saving Time|Horario de verano automático|Heure avancée automatique
+Set this yourself, or choose the time zone you're in.|Ajústalo tú o elige tu zona horaria.|Réglez-la vous-même ou choisissez votre fuseau horaire.
+It can't be set automatically yet. Set it yourself.|Aún no se puede ajustar automáticamente. Ajústalo tú.|Le réglage automatique n'est pas encore possible. Réglez-la vous-même.
+Newfoundland|Terranova|Terre-Neuve
+Atlantic|Atlántico|Atlantique
+Eastern|Este|Est
+Central|Centro|Centre
+Mountain|Montaña|Rocheuses
+Pacific|Pacífico|Pacifique
+Alaska|Alaska|Alaska
+Hawaii-Aleutian|Hawái-Aleutianas|Hawaï-Aléoutiennes
+Time Zone|Zona horaria|Fuseau horaire
+Set Date and Time|Ajustar fecha y hora|Régler la date et l'heure
+Year|Año|Année
+Month|Mes|Mois
+Day|Día|Jour
+Hour|Hora|Heure
+Minute|Minuto|Minute
+Apply|Aplicar|Appliquer
+Change|Cambiar|Modifier
+Date and Time Set|Fecha y hora ajustadas|Date et heure réglées
+The unit did not accept the time change|El sistema no aceptó el cambio de hora|Le système n'a pas accepté le changement d'heure
+Distance, Speed Unit|Unidad de distancia y velocidad|Unité de distance et de vitesse
+Temperature Unit|Unidad de temperatura|Unité de température
+EV Economy Unit|Unidad de consumo del VE|Unité de consommation du VE
+Fuel Economy Unit|Unidad de consumo de combustible|Unité de consommation de carburant
+MPG (US Gallon)|MPG (galón de EE. UU.)|MPG (gallon US)
+MPG (UK Gallon)|MPG (galón británico)|MPG (gallon impérial)
+Tire Pressure Unit|Unidad de presión de llantas|Unité de pression des pneus
+Torque|Torque|Couple
+Default Home Screen|Pantalla de inicio predeterminada|Écran d'accueil par défaut
+Choose Home Screen|Elegir pantalla de inicio|Choisir l'écran d'accueil
+Couldn't clear the default home screen.|No se pudo quitar la pantalla de inicio predeterminada.|Impossible d'effacer l'écran d'accueil par défaut.
+# Setup: connections and data
+Bluetooth Connections|Conexiones Bluetooth|Connexions Bluetooth
+Message Notification|Notificación de mensajes|Notification de messages
+Bluetooth System Information|Información de Bluetooth|Informations Bluetooth
+Vehicle Name|Nombre del vehículo|Nom du véhicule
+Bluetooth Address|Dirección Bluetooth|Adresse Bluetooth
+Add New|Agregar nuevo|Ajouter
+Visible Until|Visible hasta|Visible jusqu'à
+Make Vehicle Visible|Hacer visible el vehículo|Rendre le véhicule visible
+Visible for 2 minutes. Pair from your phone now.|Visible durante 2 minutos. Vincúlalo ahora desde tu teléfono.|Visible pendant 2 minutes. Jumelez-le depuis votre téléphone.
+The vehicle couldn't be made visible. Try again, or use the car's own Bluetooth settings.|No se pudo hacer visible el vehículo. Inténtalo de nuevo o usa los ajustes de Bluetooth del auto.|Impossible de rendre le véhicule visible. Réessayez ou utilisez les réglages Bluetooth de la voiture.
+Waiting for the phone|Esperando el teléfono|En attente du téléphone
+Connect|Conectar|Connecter
+Disconnect|Desconectar|Déconnecter
+Connected|Conectado|Connecté
+Disconnected|Desconectado|Déconnecté
+Deleting a device also deletes its call history and contacts.|Al eliminar un dispositivo también se borran su historial de llamadas y sus contactos.|Supprimer un appareil efface aussi son historique d'appels et ses contacts.
+Bluetooth Is Busy|Bluetooth está ocupado|Bluetooth est occupé
+Disconnect the Bluetooth Device?|¿Desconectar el dispositivo Bluetooth?|Déconnecter l'appareil Bluetooth?
+Wi-Fi Hotspot|Zona Wi-Fi|Point d'accès Wi-Fi
+Enable Hotspot|Activar zona Wi-Fi|Activer le point d'accès
+Connected Services|Servicios conectados|Services connectés
+Modem Information|Información del módem|Informations du modem
+Phone Number|Número de teléfono|Numéro de téléphone
+Search for Networks|Buscar redes|Rechercher des réseaux
+Open|Abierta|Ouvert
+Secured|Protegida|Sécurisé
+Saved|Guardada|Enregistré
+Signal Strength|Intensidad de la señal|Force du signal
+Forget|Olvidar|Oublier
+Forget This Network?|¿Olvidar esta red?|Oublier ce réseau?
+This network type is not supported|Este tipo de red no es compatible|Ce type de réseau n'est pas pris en charge
+Frequency Bands|Bandas de frecuencia|Bandes de fréquences
+Android Auto Options|Opciones de Android Auto|Options d'Android Auto
+Enable Android Auto|Activar Android Auto|Activer Android Auto
+Apple CarPlay Options|Opciones de Apple CarPlay|Options d'Apple CarPlay
+Enable Apple CarPlay|Activar Apple CarPlay|Activer Apple CarPlay
+A connected phone will be disconnected.|El teléfono conectado se desconectará.|Le téléphone connecté sera déconnecté.
+# Setup: camera, display, charging and battery
+Display Contents|Contenido en pantalla|Contenu affiché
+Top View Parking Guide Lines|Líneas guía en la vista superior|Lignes de guidage, vue de dessus
+Rear View Parking Guide Lines|Líneas guía en la vista trasera|Lignes de guidage, vue arrière
+Parking Distance Warning|Aviso de distancia al estacionar|Alerte de distance de stationnement
+Display settings return to their defaults.|Los ajustes de pantalla vuelven a sus valores originales.|Les réglages d'affichage reviennent aux valeurs par défaut.
+Automatically Adjust Brightness|Ajustar brillo automáticamente|Régler la luminosité automatiquement
+Use Blue Light Filter|Usar filtro de luz azul|Utiliser le filtre de lumière bleue
+User-Set Time|Horario personalizado|Horaire personnalisé
+Readies the battery for fast charging. Range may be lower while it runs.|Prepara la batería para la carga rápida. La autonomía puede bajar mientras funciona.|Prépare la batterie pour la recharge rapide. L'autonomie peut baisser pendant ce temps.
+Activate|Activar|Activer
+Deactivate|Desactivar|Désactiver
+Turn on {} first.|Primero activa {}.|Activez d'abord {}.
+The battery is warm. The car may not heat it.|La batería está tibia. Es posible que el auto no la caliente.|La batterie est tiède. La voiture pourrait ne pas la chauffer.
+When off, the car never conditions the battery.|Si está desactivado, el auto nunca acondiciona la batería.|Si désactivé, la voiture ne conditionne jamais la batterie.
+The car didn't start conditioning.|El auto no inició el acondicionamiento.|La voiture n'a pas lancé le conditionnement.
+The car didn't confirm conditioning.|El auto no confirmó el acondicionamiento.|La voiture n'a pas confirmé le conditionnement.
+The car didn't accept the request.|El auto no aceptó la solicitud.|La voiture n'a pas accepté la demande.
+Cold|Fría|Froide
+Cool|Fresca|Fraîche
+Normal|Normal|Normale
+Warm|Tibia|Tiède
+Hot|Caliente|Chaude
+Max. % Charge|Carga máxima (%)|Charge maximale (%)
+Charging Current|Corriente de carga|Courant de recharge
+Battery Conditioning Mode|Modo de acondicionamiento de la batería|Mode de conditionnement de la batterie
+Utility Mode|Modo utilitario|Mode utilitaire
+Smart Regeneration System|Sistema de regeneración inteligente|Système de régénération intelligent
+Show Charging Screen on AC (L1/L2)|Pantalla de carga en CA (nivel 1 y 2)|Écran de recharge en CA (niveaux 1 et 2)
+The screen stays on while the car is off and charging.|La pantalla sigue encendida con el auto apagado y cargando.|L'écran reste allumé quand la voiture est éteinte et en recharge.
+Adaptive Ambient Lighting|Luz ambiental adaptable|Éclairage d'ambiance adaptatif
+Ambient lights in the vehicle react to charging conditions.|La luz ambiental responde a la carga.|L'éclairage d'ambiance réagit à la recharge.
+Couldn't change the charge limit.|No se pudo cambiar el límite de carga.|Impossible de changer la limite de charge.
+The car didn't accept the new charge limit.|El auto no aceptó el nuevo límite de carga.|La voiture n'a pas accepté la nouvelle limite de charge.
+Keeps climate and power on while parked.|Mantiene el clima y la energía al estacionar.|Garde la climatisation et l'alimentation à l'arrêt.
+Press the car's Start button to turn off Utility Mode.|Presiona el botón de encendido del auto para salir del modo utilitario.|Appuyez sur le bouton de démarrage pour quitter le mode utilitaire.
+Couldn't turn on Utility Mode.|No se pudo activar el modo utilitario.|Impossible d'activer le mode utilitaire.
+Utility Mode didn't turn on. The car must be on and in Park.|El modo utilitario no se activó. El auto debe estar encendido y en P.|Le mode utilitaire ne s'est pas activé. La voiture doit être en marche et en position P.
+Lock Rear Controls|Bloquear controles traseros|Verrouiller les commandes arrière
+Unlock Rear Controls|Desbloquear controles traseros|Déverrouiller les commandes arrière
+Audio System|Sistema de audio|Système audio
+Map Zoom In/Out|Acercar o alejar el mapa|Zoom de la carte
+Display Control|Control de pantalla|Contrôle de l'affichage
+Couldn't change the head-up display.|No se pudo cambiar el head-up display.|Impossible de modifier l'affichage tête haute.
+This setting|Este ajuste|Ce réglage
+this setting|este ajuste|ce réglage
+{} can't be changed on this car.|{} no se puede cambiar en este auto.|{} : réglage impossible sur cette voiture.
+Turn the car on to change this setting.|Enciende el auto para cambiar este ajuste.|Démarrez la voiture pour modifier ce réglage.
+Couldn't change {}.|No se pudo cambiar {}.|Impossible de modifier {}.
+Set Custom Color|Elegir color personalizado|Choisir une couleur personnalisée
+In Use|En uso|Utilisé
+# Setup: fonts, themes and profiles
+Choose from USB|Elegir desde USB|Choisir depuis une clé USB
+Remove Font|Quitar fuente|Retirer la police
+No fonts found. Put .ttf or .otf files in a \"ccNC Fonts\" folder on a USB stick.|No hay fuentes. Pon archivos .ttf u .otf en una carpeta \"ccNC Fonts\" en una memoria USB.|Aucune police trouvée. Mettez des fichiers .ttf ou .otf dans un dossier \"ccNC Fonts\" sur une clé USB.
+Font from USB|Fuente desde USB|Police depuis une clé USB
+Only use fonts you're licensed to use.|Usa solo fuentes para las que tengas licencia.|N'utilisez que des polices dont vous avez la licence.
+Couldn't add the font: {}|No se pudo agregar la fuente: {}|Impossible d'ajouter la police : {}
+Theme Settings|Ajustes de tema|Réglages du thème
+Start-up Video|Video de inicio|Vidéo de démarrage
+{}'s Video|Video de {}|Vidéo de {}
+The start-up video is still being changed.|El video de inicio aún se está cambiando.|La vidéo de démarrage est encore en cours de modification.
+ccNC's video is in use. To change it, choose a theme with its own video.|Se usa el video de ccNC. Para cambiarlo, elige un tema con video propio.|La vidéo de ccNC est utilisée. Pour la changer, choisissez un thème qui a la sienne.
+Theme Store|Tienda de temas|Boutique de thèmes
+Accent Colour|Color de acento|Couleur d'accent
+Card Style|Estilo de tarjetas|Style des cartes
+Theme A|Tema A|Thème A
+Theme a|Tema A|Thème A
+Theme B|Tema B|Thème B
+Theme C|Tema C|Thème C
+Theme D|Tema D|Thème D
+Theme E|Tema E|Thème E
+Theme F|Tema F|Thème F
+Classic A|Clásico A|Classique A
+Classic a|Clásico A|Classique A
+Classic B|Clásico B|Classique B
+Classic C|Clásico C|Classique C
+Cube|Cubo|Cube
+Scheduled|Programado|Programmé
+Sunrise / Sunset|Amanecer / atardecer|Lever / coucher du soleil
+Link to Drive Mode|Según el modo de conducción|Selon le mode de conduite
+Digital Clock|Reloj digital|Horloge numérique
+Analog Clock|Reloj analógico|Horloge analogique
+Digital Picture Frame|Marco de fotos digital|Cadre photo numérique
+Needs a Newer ccNC Home|Requiere una versión más nueva de ccNC|Nécessite une version plus récente de ccNC
+ccNC Theme Store|Tienda de temas de ccNC|Boutique de thèmes ccNC
+Checking for themes…|Buscando temas…|Recherche de thèmes…
+Connect to Wi-Fi, then check for themes|Conéctate a Wi-Fi y luego busca temas|Connectez-vous au Wi-Fi, puis recherchez des thèmes
+Everything is up to date|Todo está actualizado|Tout est à jour
+Check for Themes|Buscar temas|Rechercher des thèmes
+Update Theme|Actualizar tema|Mettre le thème à jour
+Update All Themes|Actualizar todos los temas|Mettre tous les thèmes à jour
+This theme is no longer in the store|Este tema ya no está en la tienda|Ce thème n'est plus dans la boutique
+Update available: {} → {}|Actualización disponible: {} → {}|Mise à jour disponible : {} → {}
+{} installed, {} available|{} instalada, {} disponible|{} installée, {} disponible
+Installed|Instalado|Installé
+Author|Autor|Auteur
+Version|Versión|Version
+Download Size|Tamaño de descarga|Taille du téléchargement
+Couldn't install|No se pudo instalar|Installation impossible
+Install|Instalar|Installer
+Update|Actualizar|Mettre à jour
+Use This Theme|Usar este tema|Utiliser ce thème
+Off (Wait for a Tap)|Desactivado (esperar un toque)|Désactivé (attendre une touche)
+Change User|Cambiar usuario|Changer d'utilisateur
+Last Used|Último usado|Dernier utilisé
+Default Profile|Perfil predeterminado|Profil par défaut
+On vehicles that support key-profile linking, this follows the profile linked to the key or digital key.|En vehículos que vinculan perfiles con llaves, se usa el perfil de la llave o la llave digital.|Sur les véhicules qui associent profils et clés, le profil suit la clé ou la clé numérique.
+Auto-Advance|Avance automático|Avance automatique
+Photos|Fotos|Photos
+Names|Nombres|Noms
+Rename|Cambiar nombre|Renommer
+Profile Name|Nombre del perfil|Nom du profil
+# Setup: sound
+Premium Sound|Sonido premium|Son haut de gamme
+Dynamic Speed Compensation|Compensación dinámica por velocidad|Compensation dynamique de vitesse
+Start-up Volume Limit|Límite de volumen al encender|Limite de volume au démarrage
+Position|Posición|Position
+Fader|Balance delantero/trasero|Équilibre avant/arrière
+Balance|Balance|Balance
+Tone|Tono|Tonalité
+Treble|Agudos|Aigus
+Midrange|Medios|Médiums
+Bass|Graves|Graves
+Guidance|Guía|Guidage
+Navigation Guidance During Calls|Guía de navegación durante llamadas|Guidage pendant les appels
+Audience|Público|Auditoire
+On Stage|En el escenario|Sur scène
+Natural|Natural|Naturel
+Concert|Concierto|Concert
+Reference|Referencia|Référence
+Live|En vivo|En direct
+Automatic Volume Control|Control automático de volumen|Contrôle automatique du volume
+Speed Dependent Volume Control|Volumen según la velocidad|Volume selon la vitesse
+Strong|Fuerte|Fort
+Soft|Suave|Doux
+Custom|Personalizado|Personnalisé
+Advanced Settings|Ajustes avanzados|Réglages avancés
+Largest Change|Cambio máximo|Changement maximal
+Moderate Change|Cambio moderado|Changement modéré
+Smallest Change|Cambio mínimo|Changement minimal
+Guidance Volumes|Volúmenes de guía|Volumes de guidage
+Navigation Alerts|Alertas de navegación|Alertes de navigation
+Voice Recognition Prompts|Mensajes de reconocimiento de voz|Messages de reconnaissance vocale
+Voice Prompts|Mensajes de voz|Messages vocaux
+Cluster Voice Prompts|Mensajes de voz del tablero|Messages vocaux du tableau de bord
+Alerts|Alertas|Alertes
+Beep|Pitido|Bip
+Voice Type|Tipo de voz|Type de voix
+Voice Type 2|Tipo de voz 2|Type de voix 2
+Voice Type 4|Tipo de voz 4|Type de voix 4
+Weather Information Briefing|Resumen del clima|Bulletin météo
+Virtual Engine Sound System|Sonido virtual del motor|Son de moteur virtuel
+Futuristic|Futurista|Futuriste
+Custom Sound|Sonido personalizado|Son personnalisé
+Acceleration Pedal Response|Respuesta del acelerador|Réponse de l'accélérateur
+Slow|Lenta|Lente
+Fast|Rápida|Rapide
+Personal|Personal|Personnel
+Sporty|Deportivo|Sportif
+High Performance|Alto rendimiento|Haute performance
+Radio Noise|Ruido de la radio|Bruit de la radio
+Original Sound|Sonido original|Son d'origine
+Minimum Noise Reduction|Reducción de ruido mínima|Réduction minimale du bruit
+Max. Noise Reduction|Reducción de ruido máxima|Réduction maximale du bruit
+Warning Volume|Volumen de avisos|Volume des avertissements
+Driving Safety Priority|Prioridad a la seguridad al conducir|Priorité à la sécurité de conduite
+Parking Safety Priority|Prioridad a la seguridad al estacionar|Priorité à la sécurité de stationnement
+Reset Tone|Restablecer tono|Réinitialiser la tonalité
+Bass, midrange and treble return to 0.|Graves, medios y agudos vuelven a 0.|Les graves, médiums et aigus reviennent à 0.
+Reset Position|Restablecer posición|Réinitialiser la position
+Fader and balance return to the centre.|El balance vuelve al centro.|L'équilibre revient au centre.
+Reset|Restablecer|Réinitialiser
+# Setup: ccNC System Changes
+Volume and Popups|Volumen y avisos|Volume et fenêtres
+Start-Up|Inicio|Démarrage
+Saving…|Guardando…|Enregistrement…
+Uninstall ccNC Voice?|¿Desinstalar ccNC Voice?|Désinstaller ccNC Voice?
+Install it again from the NEMESIS Store.|Puedes instalarlo de nuevo desde la tienda NEMESIS.|Vous pourrez le réinstaller depuis la boutique NEMESIS.
+Uninstall|Desinstalar|Désinstaller
+Use ccNC Camera?|¿Usar ccNC Camera?|Utiliser ccNC Camera?
+It replaces the stock camera screen and may not work on every car.|Reemplaza la pantalla de cámara original y puede no funcionar en todos los autos.|Elle remplace l'écran de caméra d'origine et peut ne pas fonctionner sur toutes les voitures.
+Car Colour|Color del auto|Couleur de la voiture
+Restart Required|Reinicio necesario|Redémarrage requis
+You've made changes that require a restart. This takes a few minutes; keep the car on.|Tus cambios requieren un reinicio. Tarda unos minutos; deja el auto encendido.|Vos modifications exigent un redémarrage. Cela prend quelques minutes; laissez la voiture en marche.
+You've made changes that require a restart.|Tus cambios requieren un reinicio.|Vos modifications exigent un redémarrage.
+Your ccNC system changes require a restart. Open Setup to finish.|Los cambios del sistema de ccNC requieren un reinicio. Abre Ajustes para terminar.|Les modifications système de ccNC exigent un redémarrage. Ouvrez Configuration pour terminer.
+Apply Changes|Aplicar cambios|Appliquer
+Applying your changes. Keep the car on.|Aplicando tus cambios. Deja el auto encendido.|Application de vos modifications. Laissez la voiture en marche.
+The changes couldn't be applied: {}|No se pudieron aplicar los cambios: {}|Impossible d'appliquer les modifications : {}
+Takes effect after a restart.|Se aplica después de reiniciar.|Prend effet après un redémarrage.
+Not installed.|No instalado.|Non installé.
+Climate Buttons Open ccNC Climate|Los botones de clima abren ccNC Climate|Les boutons de climatisation ouvrent ccNC Climate
+Turning this off will use the stock Gen5W climate screens.|Al desactivarlo se usan las pantallas de clima originales.|Si désactivé, les écrans de climatisation d'origine sont utilisés.
+Turn this on to open ccNC Climate with the car's climate buttons.|Actívalo para abrir ccNC Climate con los botones de clima.|Activez pour ouvrir ccNC Climate avec les boutons de la voiture.
+NAV, MEDIA, SETUP Open ccNC Apps|NAV, MEDIA y SETUP abren aplicaciones de ccNC|NAV, MEDIA et SETUP ouvrent les applications ccNC
+Turning this off will open the stock Gen5W apps.|Al desactivarlo se abren las aplicaciones originales.|Si désactivé, les applications d'origine s'ouvrent.
+Turn this on to open ccNC Navigation, ccNC Media and ccNC Settings.|Actívalo para abrir la navegación, multimedia y ajustes de ccNC.|Activez pour ouvrir la navigation, le multimédia et les réglages de ccNC.
+Turning this off will uninstall ccNC Voice.|Al desactivarlo se desinstala ccNC Voice.|Si désactivé, ccNC Voice est désinstallé.
+Install ccNC Voice from the NEMESIS Store.|Instala ccNC Voice desde la tienda NEMESIS.|Installez ccNC Voice depuis la boutique NEMESIS.
+ccNC Call Screen|Pantalla de llamadas de ccNC|Écran d'appel ccNC
+Turning this off will use the stock Gen5W call screens.|Al desactivarlo se usan las pantallas de llamada originales.|Si désactivé, les écrans d'appel d'origine sont utilisés.
+Turn this on to use ccNC's call screens for Bluetooth calls.|Actívalo para usar las pantallas de ccNC en llamadas Bluetooth.|Activez pour utiliser les écrans de ccNC lors des appels Bluetooth.
+ccNC Volume Bar|Barra de volumen de ccNC|Barre de volume ccNC
+Turning this off will use the stock Gen5W volume strip.|Al desactivarlo se usa la barra de volumen original.|Si désactivé, la barre de volume d'origine est utilisée.
+Turn this on to use ccNC's volume bar.|Actívalo para usar la barra de volumen de ccNC.|Activez pour utiliser la barre de volume de ccNC.
+Hide Side Popups|Ocultar avisos laterales|Masquer les fenêtres latérales
+Turning this off will show the stock Gen5W popups on the right-hand screen.|Al desactivarlo se muestran los avisos originales a la derecha.|Si désactivé, les fenêtres d'origine s'affichent à droite.
+Turn this on to hide the popups on the right-hand screen.|Actívalo para ocultar los avisos de la derecha.|Activez pour masquer les fenêtres de l'écran de droite.
+ccNC USB Messages|Mensajes USB de ccNC|Messages USB de ccNC
+Turning this off will use the stock \"No supported files\" popup.|Al desactivarlo se usa el aviso original de archivos no compatibles.|Si désactivé, le message d'origine sur les fichiers non compatibles s'affiche.
+Turn this on to use ccNC's popup for USB sticks.|Actívalo para usar el aviso de ccNC para memorias USB.|Activez pour utiliser la fenêtre de ccNC pour les clés USB.
+ccNC Low Battery Popup|Aviso de batería baja de ccNC|Alerte de batterie faible ccNC
+Turning this off will use the stock Gen5W low battery popup.|Al desactivarlo se usa el aviso de batería baja original.|Si désactivé, l'alerte de batterie d'origine est utilisée.
+Turn this on to use ccNC's low battery popup.|Actívalo para usar el aviso de batería baja de ccNC.|Activez pour utiliser l'alerte de batterie de ccNC.
+ccNC Start-Up Profile Chooser|Selector de perfil al iniciar de ccNC|Choix du profil au démarrage ccNC
+Turning this off will use the stock Gen5W start-up screen.|Al desactivarlo se usa la pantalla de inicio original.|Si désactivé, l'écran de démarrage d'origine est utilisé.
+Turn this on to use ccNC's profile chooser.|Actívalo para usar el selector de perfil de ccNC.|Activez pour utiliser le choix de profil de ccNC.
+ccNC Start-Up Video|Video de inicio de ccNC|Vidéo de démarrage ccNC
+Turning this off will play the stock welcome video.|Al desactivarlo se ve el video de bienvenida original.|Si désactivé, la vidéo d'accueil d'origine est lue.
+Turn this on to play ccNC's welcome video.|Actívalo para ver el video de bienvenida de ccNC.|Activez pour lire la vidéo d'accueil de ccNC.
+Stock Camera App Restyle|Nuevo estilo de la cámara original|Nouveau style de la caméra d'origine
+Turning this off will use the stock camera buttons and car pictures.|Al desactivarlo se usan los botones y las imágenes originales.|Si désactivé, les boutons et images d'origine sont utilisés.
+Turn this on to use ccNC's camera buttons and your car colour.|Actívalo para usar los botones de ccNC y el color de tu auto.|Activez pour utiliser les boutons de ccNC et la couleur de votre voiture.
+Turning this off will show the stock camera screen.|Al desactivarlo se muestra la cámara original.|Si désactivé, l'écran de caméra d'origine s'affiche.
+Turn this on to use ccNC Camera in P, R and D.|Actívalo para usar ccNC Camera en P, R y D.|Activez pour utiliser ccNC Camera en P, R et D.
+ccNC Valet Screen|Pantalla de valet de ccNC|Écran voiturier ccNC
+Turning this off will use the stock Valet Mode screen and keypads.|Al desactivarlo se usan la pantalla y los teclados de valet originales.|Si désactivé, l'écran et les claviers voiturier d'origine sont utilisés.
+Turn this on to use ccNC's Valet Mode screen and keypads.|Actívalo para usar la pantalla y los teclados de valet de ccNC.|Activez pour utiliser l'écran et les claviers voiturier de ccNC.
+Live Navigation Map on Home|Mapa de navegación en inicio|Carte de navigation sur l'accueil
+Turning this off will take the car's navigation map off the Map widget.|Al desactivarlo, el widget Mapa deja de mostrar la navegación del auto.|Si désactivé, le widget Carte n'affiche plus la navigation de la voiture.
+Turn this on to show the car's navigation map in the Map widget.|Actívalo para ver el mapa de navegación del auto en el widget Mapa.|Activez pour afficher la carte de navigation de la voiture dans le widget Carte.
+# The car's settings in Automation
+HUD Mode|Modo del HUD|Mode de l'affichage tête haute
+HUD Turn by Turn|Giros en el HUD|Virages sur le HUD
+HUD Media Info|Multimedia en el HUD|Multimédia sur le HUD
+HUD Number Size|Tamaño de números del HUD|Taille des chiffres du HUD
+HUD Speed Color|Color de velocidad del HUD|Couleur de vitesse du HUD
+HUD Sports Display|Vista deportiva del HUD|Affichage sport du HUD
+HUD Rotation|Rotación del HUD|Rotation du HUD
+HUD Brightness|Brillo del HUD|Luminosité du HUD
+HUD Height|Altura del HUD|Hauteur du HUD
+Ambient Light Color|Color de luz ambiental|Couleur de l'éclairage d'ambiance
+Ambient Light by Drive Mode|Luz ambiental según modo|Ambiance selon le mode de conduite
+Dim Ambient Light in the Dark|Atenuar luz ambiental de noche|Atténuer l'ambiance la nuit
+Sync Ambient Light with Speed|Luz ambiental según velocidad|Ambiance selon la vitesse
+Headlight Delay|Apagado retardado de faros|Délai d'extinction des phares
+Cluster Theme|Tema del tablero|Thème du tableau de bord
+Cluster 3D Effect|Efecto 3D del tablero|Effet 3D du tableau de bord
+Cluster Theme by Drive Mode|Tema del tablero según modo|Thème du tableau selon le mode
+Cluster Wiper and Lights Display|Limpiaparabrisas y luces en tablero|Essuie-glaces et feux au tableau
+Welcome Sound|Sonido de bienvenida|Son d'accueil
+Active Sound Design|Diseño de sonido activo|Sonorité active
+Active Noise Control|Control activo de ruido|Contrôle actif du bruit
+Recirculate When Washing Window|Recircular al lavar el parabrisas|Recirculer pendant le lave-glace
+Recirculate in Tunnels|Recircular en túneles|Recirculer dans les tunnels
+Smart Ventilation|Ventilación inteligente|Ventilation intelligente
+Scheduled Ventilation|Ventilación programada|Ventilation programmée
+After-Blow|Secado del evaporador|Séchage de l'évaporateur
+Rear Climate Lock|Bloqueo del clima trasero|Verrouillage climat arrière
+Climate Eco Mode|Modo eco del clima|Mode éco de la climatisation
+Auto Seat Heat and Ventilation|Asientos con clima automático|Sièges climatisés automatiques
+Auto Steering Wheel Heat|Volante calefactado automático|Volant chauffant automatique
+Power Liftgate|Portón eléctrico|Hayon électrique
+Smart Liftgate|Portón inteligente|Hayon intelligent
+Liftgate Opening Height|Altura del portón|Hauteur d'ouverture du hayon
+Liftgate Opening Speed|Velocidad del portón|Vitesse d'ouverture du hayon
+Horn Feedback|Confirmación con claxon|Confirmation par klaxon
+Auto Rear Wiper|Limpiador trasero automático|Essuie-glace arrière auto
+Front Wireless Charging|Carga inalámbrica delantera|Recharge sans fil avant
+Rear Wireless Charging|Carga inalámbrica trasera|Recharge sans fil arrière
+Wireless Charging|Carga inalámbrica|Recharge sans fil
+DC Charge Limit|Límite de carga CC|Limite de charge CC
+AC Charge Limit|Límite de carga CA|Limite de charge CA
+Charging Connector Lock|Bloqueo del conector de carga|Verrouillage du connecteur
+Charging Voice Prompts|Mensajes de voz de carga|Messages vocaux de recharge
+Winter Mode|Modo invierno|Mode hiver
+Navigation Guidance Volume|Volumen de guía|Volume du guidage
+Navigation Alerts Volume|Volumen de alertas de navegación|Volume des alertes de navigation
+Ringtone Volume|Volumen del tono de llamada|Volume de la sonnerie
+Voice Prompts Volume|Volumen de mensajes de voz|Volume des messages vocaux
+Voice Recognition Volume|Volumen del reconocimiento de voz|Volume de la reconnaissance vocale
+Beep Volume|Volumen de pitidos|Volume des bips
+Screen Brightness|Brillo de pantalla|Luminosité de l'écran
+Auto Brightness|Brillo automático|Luminosité automatique
+Turn Off Display|Apagar pantalla|Éteindre l'écran
+Blue Light Filter|Filtro de luz azul|Filtre de lumière bleue
+Blue Light Filter Warmth|Calidez del filtro de luz azul|Chaleur du filtre de lumière bleue
+ccNC Theme|Tema de ccNC|Thème ccNC
+ccNC Accent Color|Color de acento de ccNC|Couleur d'accent ccNC
+Mute Navigation Guidance|Silenciar guía de navegación|Couper le guidage
+Navigation During Calls|Navegación durante llamadas|Navigation pendant les appels
+Navigation Volume Priority|Prioridad de volumen de navegación|Priorité au volume de navigation
+# Automation
+Not while the camera is showing.|No mientras se muestra la cámara.|Pas pendant que la caméra est affichée.
+This car doesn't have that setting.|Este auto no tiene ese ajuste.|Cette voiture n'a pas ce réglage.
+The car must be on.|El auto debe estar encendido.|La voiture doit être en marche.
+The car didn't answer.|El auto no respondió.|La voiture n'a pas répondu.
+The car didn't accept it.|El auto no lo aceptó.|La voiture a refusé.
+That app isn't installed.|Esa aplicación no está instalada.|Cette application n'est pas installée.
+The app didn't answer.|La aplicación no respondió.|L'application n'a pas répondu.
+Setup didn't answer.|Ajustes no respondió.|Configuration n'a pas répondu.
+Navigation didn't answer.|Navegación no respondió.|Navigation n'a pas répondu.
+Climate didn't answer.|Clima no respondió.|Climatisation n'a pas répondu.
+That source isn't available now.|Esa fuente no está disponible ahora.|Cette source n'est pas disponible.
+The source didn't change.|La fuente no cambió.|La source n'a pas changé.
+That screen isn't available.|Esa pantalla no está disponible.|Cet écran n'est pas disponible.
+Couldn't tell if media is playing.|No se pudo saber si hay algo en reproducción.|Impossible de savoir si une lecture est en cours.
+Play / pause didn't work.|Reproducir / pausar no funcionó.|Lecture / pause n'a pas fonctionné.
+No source is playing.|No hay nada en reproducción.|Aucune source en lecture.
+The volume didn't change.|El volumen no cambió.|Le volume n'a pas changé.
+Android Auto isn't connected.|Android Auto no está conectado.|Android Auto n'est pas connecté.
+Android Auto didn't open.|Android Auto no se abrió.|Android Auto ne s'est pas ouvert.
+No app chosen.|No se eligió ninguna aplicación.|Aucune application choisie.
+Apps open only in P.|Las aplicaciones solo se abren en P.|Les applications s'ouvrent seulement en position P.
+That app didn't open.|Esa aplicación no se abrió.|Cette application ne s'est pas ouverte.
+Choose|Elegir|Choisir
+When|Cuando|Quand
+Do|Hacer|Faire
+Run Now|Ejecutar ahora|Exécuter
+Add a step first.|Primero agrega un paso.|Ajoutez d'abord une étape.
+Running “{}”.|Ejecutando “{}”.|Exécution de « {} ».
+Name|Nombre|Nom
+Delete “{}”?|¿Eliminar “{}”?|Supprimer « {} »?
+Time|Hora|Heure
+Days|Días|Jours
+Temperature|Temperatura|Température
+Temperature From|Temperatura desde|Température de
+Changes To|Cambia a|Passe à
+Place|Lugar|Lieu
+Battery Level|Nivel de batería|Niveau de batterie
+Source|Fuente|Source
+Any Profile|Cualquier perfil|N'importe quel profil
+Start|Iniciar|Démarrer
+Right Away|De inmediato|Tout de suite
+Only in P|Solo en P|Seulement en P
+All Profiles|Todos los perfiles|Tous les profils
+Any Time|A cualquier hora|En tout temps
+Only by Day|Solo de día|Seulement le jour
+Only at Night|Solo de noche|Seulement la nuit
+Day or Night|Día o noche|Jour ou nuit
+Add Step|Agregar paso|Ajouter une étape
+Charging Started|Carga iniciada|Recharge commencée
+Audio Source Changes to|La fuente de audio cambia a|La source audio passe à
+Guest|Invitado|Invité
+Driver 1|Conductor 1|Conducteur 1
+Driver 2|Conductor 2|Conducteur 2
+Driver {}|Conductor {}|Conducteur {}
+Profile Chosen|Perfil elegido|Profil choisi
+No saved networks yet.|Aún no hay redes guardadas.|Aucun réseau enregistré.
+No paired phones yet.|Aún no hay teléfonos vinculados.|Aucun téléphone jumelé.
+Above|Por encima de|Au-dessus de
+Below|Por debajo de|En dessous de
+Fan Speed Above|Ventilador por encima de|Ventilateur au-dessus de
+Fan Speed Below|Ventilador por debajo de|Ventilateur en dessous de
+Driver Above|Conductor por encima de|Conducteur au-dessus de
+Driver Below|Conductor por debajo de|Conducteur en dessous de
+Passenger Above|Pasajero por encima de|Passager au-dessus de
+Passenger Below|Pasajero por debajo de|Passager en dessous de
+Outside Above|Exterior por encima de|Extérieur au-dessus de
+Outside Below|Exterior por debajo de|Extérieur en dessous de
+Battery Above|Batería por encima de|Batterie au-dessus de
+Battery Below|Batería por debajo de|Batterie en dessous de
+Range Above|Autonomía por encima de|Autonomie au-dessus de
+Range Below|Autonomía por debajo de|Autonomie en dessous de
+Home|Casa|Domicile
+Work|Trabajo|Travail
+This Spot|Este lugar|Cet endroit
+Saved Spot|Lugar guardado|Endroit enregistré
+The car's position isn't known yet.|Aún no se conoce la posición del auto.|La position de la voiture n'est pas encore connue.
+Name This Spot|Nombra este lugar|Nommer cet endroit
+{} isn't set in ccNC Navigation.|{} no está configurado en la navegación de ccNC.|{} n'est pas défini dans la navigation ccNC.
+Add Step Inside|Agregar paso adentro|Ajouter une étape dedans
+Add Otherwise|Agregar Si no|Ajouter Sinon
+Remove If|Quitar Si|Retirer Si
+Add Step Here|Agregar paso aquí|Ajouter une étape ici
+Remove Otherwise|Quitar Si no|Retirer Sinon
+Add Step After|Agregar paso después|Ajouter une étape après
+Add Step Below|Agregar paso abajo|Ajouter une étape dessous
+Move Up|Mover arriba|Monter
+Move Down|Mover abajo|Descendre
+Remove|Quitar|Retirer
+Remove the If and its steps?|¿Quitar el Si y sus pasos?|Retirer le Si et ses étapes?
+Remove Otherwise and its steps?|¿Quitar Si no y sus pasos?|Retirer Sinon et ses étapes?
+Reading this car's settings…|Leyendo los ajustes del auto…|Lecture des réglages de la voiture…
+On (Auto)|Activado (automático)|Activé (auto)
+Driver|Conductor|Conducteur
+Passenger|Pasajero|Passager
+Both Sides|Ambos lados|Les deux côtés
+Fan Speed|Velocidad del ventilador|Vitesse du ventilateur
+Air Flow|Flujo de aire|Direction de l'air
+Seat Heat|Asiento calefactado|Siège chauffant
+Seat Ventilation|Asiento ventilado|Siège ventilé
+Battery Conditioning|Acondicionamiento de batería|Conditionnement de la batterie
+Stop|Detener|Arrêter
+Play or Pause|Reproducir o pausar|Lecture ou pause
+Play|Reproducir|Lecture
+Pause|Pausar|Pause
+Volume|Volumen|Volume
+Wait|Esperar|Attendre
+Notice|Aviso|Message
+Windows|Ventanas|Vitres
+Close Windows|Cerrar ventanas|Fermer les vitres
+Open Windows|Abrir ventanas|Ouvrir les vitres
+Open a Little|Abrir un poco|Entrouvrir
+Open Halfway|Abrir a la mitad|Ouvrir à moitié
+Open All the Way|Abrir por completo|Ouvrir complètement
+A Little|Un poco|Un peu
+Halfway|A la mitad|À moitié
+All the Way|Por completo|Complètement
+How Far|Cuánto|Ouverture
+From|Desde|De
+To|Hasta|À
+Choose two different times.|Elige dos horas distintas.|Choisissez deux heures différentes.
+Outside Temperature|Temperatura exterior|Température extérieure
+The app no longer offers that.|La aplicación ya no ofrece eso.|L'application n'offre plus cela.
+No apps found.|No se encontraron aplicaciones.|Aucune application trouvée.
+Open an App|Abrir una aplicación|Ouvrir une application
+New Routine|Rutina nueva|Nouvelle routine
+BETA|BETA|BÊTA
+Duplicate|Duplicar|Dupliquer
+{} Copy|{} (copia)|{} (copie)
++{} More|+{} más|+{} de plus
+No Steps Yet|Aún sin pasos|Aucune étape
+Routines don’t run during Dog Mode.|Las rutinas no se ejecutan en Modo mascota.|Les routines ne s'exécutent pas en Mode chien.
+A condition couldn't be read.|No se pudo leer una condición.|Une condition n'a pas pu être lue.
+{} didn't work.|{} no funcionó.|{} n'a pas fonctionné.
+1 step didn't work.|1 paso no funcionó.|1 étape n'a pas fonctionné.
+{} steps didn't work.|{} pasos no funcionaron.|{} étapes n'ont pas fonctionné.
+1 Step Failed|1 paso falló|1 étape échouée
+{} Steps Failed|{} pasos fallaron|{} étapes échouées
+Ran {}|Ejecutada {}|Exécutée {}
+Car|Auto|Voiture
+Time and Weather|Hora y clima|Heure et météo
+Devices|Dispositivos|Appareils
+Car Turned On|Auto encendido|Voiture démarrée
+Car Turned Off|Auto apagado|Voiture éteinte
+Shifted Out of P|Cambio fuera de P|Position P quittée
+Shifted Into P|Cambio a P|Passage en P
+Shifted Into Reverse|Cambio a reversa|Passage en marche arrière
+Driver Seatbelt Engaged|Cinturón del conductor abrochado|Ceinture conducteur bouclée
+Driver Seatbelt Disengaged|Cinturón del conductor desabrochado|Ceinture conducteur débouclée
+Passenger Seatbelt Engaged|Cinturón del pasajero abrochado|Ceinture passager bouclée
+Passenger Seatbelt Disengaged|Cinturón del pasajero desabrochado|Ceinture passager débouclée
+Heat|Calefacción|Chauffage
+Recirculation|Recirculación|Recirculation
+Front Defrost|Desempañador delantero|Dégivrage avant
+Sync|Sync|Synchro
+Driver Only|Solo conductor|Conducteur seul
+Steering Wheel Heat|Volante calefactado|Volant chauffant
+Charging Stopped|Carga detenida|Recharge arrêtée
+Battery Reaches|La batería llega a|La batterie atteint
+Battery Falls Below|La batería baja de|La batterie descend sous
+Range Falls Below|La autonomía baja de|L'autonomie descend sous
+Phone Connected|Teléfono conectado|Téléphone connecté
+Phone Disconnected|Teléfono desconectado|Téléphone déconnecté
+Call Started|Llamada iniciada|Appel commencé
+CarPlay Connected|CarPlay conectado|CarPlay connecté
+CarPlay Disconnected|CarPlay desconectado|CarPlay déconnecté
+Android Auto Connected|Android Auto conectado|Android Auto connecté
+Android Auto Disconnected|Android Auto desconectado|Android Auto déconnecté
+Audio Source Changes|Cambia la fuente de audio|Changement de source audio
+Navigation Started|Navegación iniciada|Navigation commencée
+Arrived at Destination|Llegada al destino|Arrivée à destination
+Time of Day|Hora del día|Heure de la journée
+Night Begins|Comienza la noche|Début de la nuit
+Day Begins|Comienza el día|Début du jour
+Wi-Fi Connected|Wi-Fi conectado|Wi-Fi connecté
+Wi-Fi Disconnected|Wi-Fi desconectado|Wi-Fi déconnecté
+USB Drive Connected|Memoria USB conectada|Clé USB connectée
+Valet Mode On|Modo valet activado|Mode voiturier activé
+Valet Mode Off|Modo valet desactivado|Mode voiturier désactivé
+DC Fast|CC rápida|CC rapide
+AC|CA|CA
+DC|CC|CC
+Rear|Trasero|Arrière
+Network|Red Wi-Fi|Réseau
+Any Charging|Cualquier carga|Toute recharge
+AC Charging|Carga CA|Recharge CA
+DC Fast Charging|Carga rápida CC|Recharge rapide CC
+{} min Later|{} min después|{} min plus tard
+Every Day|Todos los días|Tous les jours
+Every day|Todos los días|Tous les jours
+Weekdays|Entre semana|En semaine
+Weekends|Fines de semana|Fins de semaine
+Seats and Windows|Asientos y ventanas|Sièges et vitres
+Media and Sound|Multimedia y sonido|Multimédia et son
+Head-Up Display|Head-Up Display|Affichage tête haute
+Other|Otros|Autre
+Climate Conditions|Condiciones de clima|Conditions de climatisation
+Conditions|Condiciones|Conditions
+Climate On or Off|Clima encendido o apagado|Climatisation activée ou non
+Close Front Windows|Cerrar ventanas delanteras|Fermer les vitres avant
+Open Front Windows|Abrir ventanas delanteras|Ouvrir les vitres avant
+Show a Notice|Mostrar un aviso|Afficher un message
+Gear|Marcha|Rapport
+Driver Seatbelt|Cinturón del conductor|Ceinture conducteur
+Passenger Seatbelt|Cinturón del pasajero|Ceinture passager
+Phone Call|Llamada telefónica|Appel téléphonique
+Phone call|Llamada telefónica|Appel téléphonique
+Day of the Week|Día de la semana|Jour de la semaine
+Both Front|Ambos delanteros|Les deux à l'avant
+Face|Cara|Visage
+Face and Feet|Cara y pies|Visage et pieds
+Feet|Pies|Pieds
+Feet and Windshield|Pies y parabrisas|Pieds et pare-brise
+Windshield|Parabrisas|Pare-brise
+FM Radio|Radio FM|Radio FM
+AM Radio|Radio AM|Radio AM
+CarPlay Audio|Audio de CarPlay|Audio CarPlay
+Android Auto Audio|Audio de Android Auto|Audio Android Auto
+CarPlay Screen|Pantalla de CarPlay|Écran CarPlay
+Android Auto Screen|Pantalla de Android Auto|Écran Android Auto
+Driver's Window|Ventana del conductor|Vitre du conducteur
+Passenger's Window|Ventana del pasajero|Vitre du passager
+Driver Window|Ventana del conductor|Vitre conducteur
+Passenger Window|Ventana del pasajero|Vitre passager
+Both Front Windows|Ambas ventanas delanteras|Les deux vitres avant
+Front Windows|Ventanas delanteras|Vitres avant
+Climate On (Auto)|Clima encendido (automático)|Climatisation activée (auto)
+Climate Off|Clima apagado|Climatisation éteinte
+Start Battery Conditioning|Iniciar acondicionamiento de batería|Lancer le conditionnement de la batterie
+Stop Battery Conditioning|Detener acondicionamiento de batería|Arrêter le conditionnement de la batterie
+an App|una aplicación|une application
+Open {}|Abrir {}|Ouvrir {}
+Close {}|Cerrar {}|Fermer {}
+Otherwise|Si no|Sinon
+End If|Fin de Si|Fin de Si
+Automatic|Automático|Automatique
+Car Sensor|Sensor del auto|Capteur de la voiture
+Outside|Exterior|Extérieur
+Engaged|Abrochado|Bouclée
+Disengaged|Desabrochado|Débouclée
+If|Si|Si
+# Climate
+This car has no seat heating or ventilation|Este auto no tiene asientos calefactados ni ventilados|Cette voiture n'a pas de sièges chauffants ni ventilés
+Rear Seats|Asientos traseros|Sièges arrière
+Steering Wheel|Volante|Volant
+OFF|APAGADO|ARRÊT
+AUTO|AUTO|AUTO
+HEAT|CALOR|CHAUD
+VENT|VENT.|VENT.
+SYNC|SYNC|SYNC
+DRIVER ONLY|SOLO CONDUCTOR|CONDUCTEUR SEUL
+This car doesn't allow climate control from the head unit|Este auto no permite controlar el clima desde la pantalla|Cette voiture ne permet pas de régler la climatisation à l'écran
+View only: turn on Vehicle control to change settings|Solo vista: activa el control del vehículo para hacer cambios|Affichage seul : activez le contrôle du véhicule pour modifier
+View only: turn on Vehicle control in Climate to change settings|Solo vista: activa el control del vehículo en Clima para hacer cambios|Affichage seul : activez le contrôle du véhicule dans Climatisation pour modifier
+Vehicle control: ON|Control del vehículo: activado|Contrôle du véhicule : activé
+Vehicle control: OFF|Control del vehículo: desactivado|Contrôle du véhicule : désactivé
+Control the car's climate?|¿Controlar el clima del auto?|Contrôler la climatisation de la voiture?
+ccNC Climate will change the car's climate and seat settings when you tap them. Turn it off again from this switch.|ccNC Climate cambiará el clima y los asientos del auto cuando los toques. Puedes desactivarlo con este interruptor.|ccNC Climate modifiera la climatisation et les sièges quand vous les touchez. Désactivez-le avec ce même bouton.
+Turn On|Activar|Activer
+Turn Off|Desactivar|Désactiver
+Screen Control off|Control en pantalla desactivado|Contrôle à l'écran désactivé
+Use Screen Control?|¿Usar el control en pantalla?|Utiliser le contrôle à l'écran?
+This car's climate is normally set with its own buttons. ccNC Climate will send changes anyway.|El clima de este auto se ajusta normalmente con sus botones. ccNC Climate enviará los cambios de todos modos.|La climatisation de cette voiture se règle normalement avec ses boutons. ccNC Climate enverra quand même les changements.
+View Only|Solo vista|Affichage seul
+Seats Only|Solo asientos|Sièges seulement
+Climate is set with the car's buttons. Hold the home icon at the top left to change this.|El clima se ajusta con los botones del auto. Mantén presionado el icono de inicio para cambiar esto.|La climatisation se règle avec les boutons de la voiture. Maintenez l'icône d'accueil pour changer cela.
+Not Now|Ahora no|Pas maintenant
+# Dog Mode
+Starting\nDog Mode|Iniciando\nModo mascota|Démarrage du\nMode chien
+First,\nleave the\nvehicle|Primero,\nsal del\nvehículo|D'abord,\nquittez le\nvéhicule
+Switch it off and get out.\nThen the doors will lock.|Apágalo y sal.\nLuego se cerrarán las puertas.|Éteignez-le et sortez.\nLes portes se verrouilleront.
+You must take both|Debes llevarte ambos|Emportez les deux
+Your Phone|Tu teléfono|Votre téléphone
+Your Key|Tu llave|Votre clé
+Unlock with the key fob\nwhen you’re back.|Abre con la llave\ncuando regreses.|Déverrouillez avec la clé\nà votre retour.
+Locking in|Se cierra en|Verrouillage dans
+Got your phone and key?\nIf not, open a door to stop.|¿Tienes tu teléfono y tu llave?\nSi no, abre una puerta para detener.|Avez-vous téléphone et clé?\nSinon, ouvrez une porte pour arrêter.
+Locking…|Cerrando…|Verrouillage…
+Starting\nthe climate|Encendiendo\nel clima|Démarrage de la\nclimatisation
+Please wait until it’s running.|Espera a que funcione.|Attendez qu'elle fonctionne.
+My human\nwill be\nright back|Mi humano\nya vuelve|Mon humain\nrevient\nbientôt
+Please don’t worry.|No te preocupes.|Ne vous inquiétez pas.
+Climate is\nset to|El clima está\najustado a|Climatisation\nréglée à
+Climate is running\nand is set to|El clima funciona\ny está ajustado a|La climatisation\nest réglée à
+Climate may\nstill be on|El clima puede\nseguir encendido|La climatisation est\npeut-être activée
+Switch the vehicle on, then off.|Enciende y apaga el vehículo.|Démarrez puis éteignez le véhicule.
+Please help me,\nI may be too\nhot or cold|Ayúdame, puedo\ntener mucho\ncalor o frío|Aidez-moi, j'ai\npeut-être trop\nchaud ou froid
+The climate stopped at {}.|El clima se apagó a la(s) {}.|La climatisation s'est arrêtée à {}.
+The climate may have stopped.|El clima pudo haberse apagado.|La climatisation s'est peut-être arrêtée.
+I’ll wait\nright here|Te espero\naquí|Je t'attends\nici
+The climate stays on for me.\nTake your phone and key.|El clima sigue encendido para mí.\nLlévate tu teléfono y tu llave.|La climatisation reste allumée pour moi.\nPrenez votre téléphone et votre clé.
+Turn the Car On to Start|Enciende el auto para iniciar|Démarrez la voiture d'abord
+Gear Not Available|Marcha no disponible|Rapport non disponible
+Shift to P to Start|Cambia a P para iniciar|Passez en P pour démarrer
+Charge to 20% to Start|Carga al 20% para iniciar|Rechargez à 20 % d'abord
+Battery Level Not Available|Nivel de batería no disponible|Niveau de batterie non disponible
+Start Dog Mode|Iniciar Modo mascota|Démarrer le Mode chien
+Welcome\nback!|¡Hola\nde nuevo!|Bon\nretour!
+Dog Mode\nis off|Modo mascota\ndesactivado|Mode chien\ndésactivé
+The climate hadn’t started yet.|El clima aún no se había encendido.|La climatisation n'avait pas encore démarré.
+The climate didn’t start.|El clima no se encendió.|La climatisation n'a pas démarré.
+The climate stopped at\n{} for {}.|El clima se apagó a la(s)\n{} durante {}.|La climatisation s'est arrêtée à\n{} pendant {}.
+The climate stopped\n{} times, for {} in all.|El clima se apagó\n{} veces, {} en total.|La climatisation s'est arrêtée\n{} fois, {} au total.
+under 1|menos de 1|moins de 1
+The climate ran until now.\nIt used {}% of the battery.|El clima funcionó hasta ahora.\nUsó {}% de la batería.|La climatisation a fonctionné jusqu'ici.\nElle a utilisé {} % de la batterie.
+Turning the Climate Off…|Apagando el clima…|Arrêt de la climatisation…
+Switch the Vehicle On to Close|Enciende el vehículo para cerrar|Démarrez le véhicule pour fermer
+Climate ran for|El clima funcionó|Durée de fonctionnement
+Not started|No se encendió|Non démarrée
+Dog Mode couldn’t start. Try again.|No se pudo iniciar Modo mascota. Inténtalo de nuevo.|Impossible de démarrer le Mode chien. Réessayez.
+# EV
+DC Charging|Carga CC|Recharge CC
+Charging Time|Tiempo de carga|Temps de recharge
+None|Ninguna|Aucun
+Next Departure|Próxima salida|Prochain départ
+Off-peak Hours|Horas valle|Heures creuses
+Not set|Sin configurar|Non défini
+Not Set|Sin configurar|Non défini
+to {}%|a {}%|à {} %
+Once|Una vez|Une fois
+Drivetrain|Propulsión|Propulsion
+Electronics|Electrónica|Électronique
+Regeneration|Regeneración|Régénération
+recovered|recuperado|récupéré
+Energy Used|Energía usada|Énergie utilisée
+Battery Care  {} kWh|Cuidado de batería  {} kWh|Entretien batterie  {} kWh
+AC Charger|Cargador CA|Borne CA
+DC Charger|Cargador CC|Borne CC
+Scheduled Charging and Climate|Carga y clima programados|Recharge et climatisation programmées
+Departure {}|Salida {}|Départ {}
+Scheduled Climate|Clima programado|Climatisation programmée
+Only charge off-peak|Cargar solo en horas valle|Heures creuses seulement
+Prioritize off-peak|Priorizar horas valle|Priorité aux heures creuses
+Time to {}%|Tiempo hasta {}%|Temps jusqu'à {} %
+Time Left|Tiempo restante|Temps restant
+Energy Added|Energía agregada|Énergie ajoutée
+Range Added|Autonomía agregada|Autonomie ajoutée
+Range at {}%|Autonomía al {}%|Autonomie à {} %
+Ready at {}|Lista a la(s) {}|Prête à {}
+Couldn't change the schedule.|No se pudo cambiar el horario.|Impossible de modifier l'horaire.
+The car didn't accept the new schedule.|El auto no aceptó el nuevo horario.|La voiture n'a pas accepté le nouvel horaire.
+Shift to P to change schedules.|Cambia a P para modificar horarios.|Passez en P pour modifier les horaires.
+The car isn't ready. Turn it on and try again.|El auto no está listo. Enciéndelo e inténtalo de nuevo.|La voiture n'est pas prête. Démarrez-la et réessayez.
+The stock EV app isn't available|La aplicación de VE original no está disponible|L'application VE d'origine n'est pas disponible
+Choose at least one day.|Elige al menos un día.|Choisissez au moins un jour.
+Repeat|Repetir|Répéter
+Save|Guardar|Enregistrer
+Departure {} is already set for this day and time.|La salida {} ya está configurada para ese día y hora.|Le départ {} est déjà réglé à ce jour et cette heure.
+Front Defog|Desempañador delantero|Désembuage avant
+Climate Before Departure|Clima antes de salir|Climatisation avant le départ
+Defog|Desempañar|Désembuage
+Prioritize|Priorizar|Priorité
+Only Off-peak|Solo horas valle|Heures creuses seules
+Off-peak Charging|Carga en horas valle|Recharge en heures creuses
+Start Time|Hora de inicio|Heure de début
+End Time|Hora de fin|Heure de fin
+The start and end times can't be the same.|El inicio y el fin no pueden ser iguales.|Le début et la fin ne peuvent pas être identiques.
+Min|Mín.|Min
+# Plug-in hybrid
+The stock PHEV app isn't available.|La aplicación PHEV original no está disponible.|L'application PHEV d'origine n'est pas disponible.
+Reset the Fuel Economy Graph?|¿Restablecer el gráfico de consumo?|Réinitialiser le graphique de consommation?
+Delete History?|¿Eliminar historial?|Supprimer l'historique?
+Deletes the drives ccNC recorded. The stock app's history is not changed.|Elimina los viajes que registró ccNC. El historial de la aplicación original no cambia.|Supprime les trajets enregistrés par ccNC. L'historique de l'application d'origine ne change pas.
+Deleted.|Eliminado.|Supprimé.
+Idle Mode|En reposo|Au repos
+Electric Mode|Modo eléctrico|Mode électrique
+Hybrid Mode|Modo híbrido|Mode hybride
+Engine Mode|Modo motor|Mode moteur
+Engine Braking|Freno de motor|Frein moteur
+AC (Station)|CA (estación)|CA (borne)
+AC (Portable)|CA (portátil)|CA (portatif)
+AC Charger 240V|Cargador CA 240 V|Borne CA 240 V
+AC Charger 120V|Cargador CA 120 V|Borne CA 120 V
+Electric Range|Autonomía eléctrica|Autonomie électrique
+Total Range|Autonomía total|Autonomie totale
+Until Fully Charged|Hasta carga completa|Jusqu'à la charge complète
+Schedule|Horario|Horaire
+Average Economy|Consumo promedio|Consommation moyenne
+Ready to drive|Listo para conducir|Prêt à rouler
+Idle|En reposo|Au repos
+No energy is moving|No hay flujo de energía|Aucun flux d'énergie
+Electric|Eléctrico|Électrique
+Battery is driving the wheels|La batería mueve las ruedas|La batterie entraîne les roues
+Hybrid|Híbrido|Hybride
+Engine and motor are driving together|Motor y motor eléctrico juntos|Moteur et moteur électrique ensemble
+Engine|Gasolina|Moteur
+Engine is driving the wheels|El motor mueve las ruedas|Le moteur entraîne les roues
+Engine is charging the battery|El motor carga la batería|Le moteur recharge la batterie
+Regenerating|Regenerando|Régénération
+Slowing down is charging the battery|Al frenar se carga la batería|Le ralentissement recharge la batterie
+Engine is slowing the car|El motor frena el auto|Le moteur ralentit la voiture
+Engine is driving and charging the battery|El motor mueve el auto y carga la batería|Le moteur entraîne et recharge la batterie
+Engine is charging while the motor drives|El motor carga mientras avanza el eléctrico|Le moteur recharge, l'électrique entraîne
+Engine and wheels are charging the battery|El motor y las ruedas cargan la batería|Le moteur et les roues rechargent la batterie
+Motor|Motor eléctrico|Moteur élec.
+Gasoline|Gasolina|Essence
+Charging will be completed in {}.|La carga terminará en {}.|Recharge terminée dans {}.
+Calculating...|Calculando...|Calcul en cours...
+Expected Charging Time|Tiempo de carga estimado|Temps de recharge estimé
+The charging time may vary depending on charging conditions.|El tiempo puede variar según las condiciones de carga.|Le temps peut varier selon les conditions de recharge.
+Maximum|Máxima|Maximum
+Reduced|Reducida|Réduit
+Minimum|Mínima|Minimum
+Scheduled Charging|Carga programada|Recharge programmée
+Prioritize Off-peak|Priorizar horas valle|Priorité heures creuses
+Off-peak Only|Solo horas valle|Heures creuses seules
+Set Next Departure time first.|Primero configura la próxima salida.|Réglez d'abord le prochain départ.
+AC Charging Current|Corriente de carga CA|Courant de recharge CA
+Scheduled Charging will be activated|La carga programada se activará|La recharge programmée s'activera
+based on departure time.|según la hora de salida.|selon l'heure de départ.
+Change in Stock App|Cambiar en la aplicación original|Modifier dans l'application d'origine
+ccNC shows these settings; the stock app changes them.|ccNC muestra estos ajustes; se cambian en la aplicación original.|ccNC affiche ces réglages; l'application d'origine les modifie.
+Fuel Economy|Consumo|Consommation
+History|Historial|Historique
+Average|Promedio|Moyenne
+Hybrid Fuel Economy|Consumo híbrido|Consommation hybride
+Electric Motor Use|Uso del motor eléctrico|Usage du moteur électrique
+Now|Ahora|Maintenant
+No Information|Sin información|Aucune information
+ccNC records a drive when the car switches off while ccNC PHEV is running.|ccNC registra un viaje al apagar el auto con ccNC PHEV en uso.|ccNC enregistre un trajet quand la voiture s'éteint et que ccNC PHEV est ouvert.
+Date|Fecha|Date
+Distance|Distancia|Distance
++ {} more|+ {} más|+ {} de plus
+Delete History|Eliminar historial|Supprimer l'historique
+# Navigation
+Charging Stations|Estaciones de carga|Bornes de recharge
+Charging Station|Estación de carga|Borne de recharge
+Gas Stations|Gasolineras|Stations-service
+Gas Station|Gasolinera|Station-service
+Parking|Estacionamiento|Stationnement
+Restaurants|Restaurantes|Restaurants
+Restaurant|Restaurante|Restaurant
+Coffee|Café|Café
+Hotels|Hoteles|Hôtels
+Hotel|Hotel|Hôtel
+Hospitals|Hospitales|Hôpitaux
+Hospital|Hospital|Hôpital
+Pharmacies|Farmacias|Pharmacies
+Pharmacy|Farmacia|Pharmacie
+Grocery Stores|Supermercados|Épiceries
+Grocery|Supermercado|Épicerie
+Banks & ATMs|Bancos y cajeros|Banques et guichets
+ATM|Cajero automático|Guichet automatique
+Car Wash|Lavado de autos|Lave-auto
+Dealers|Concesionarios|Concessionnaires
+Categories|Categorías|Catégories
+Looking…|Buscando…|Recherche…
+No answer. Tap to try again.|Sin respuesta. Toca para reintentar.|Aucune réponse. Touchez pour réessayer.
+{} · Tap to Go|{} · Toca para ir|{} · Toucher pour y aller
+Tap to Go|Toca para ir|Toucher pour y aller
+Nearest One|El más cercano|Le plus proche
+{} isn't set: hold a place and choose Set as {}|{} sin configurar: mantén presionado un lugar y elige Definir como {}|{} non défini : maintenez un lieu et choisissez Définir comme {}
+Cancel Route|Cancelar ruta|Annuler l'itinéraire
+Current Position|Posición actual|Position actuelle
+Navigation Menu|Menú de navegación|Menu de navigation
+Map Settings|Ajustes del mapa|Réglages de la carte
+These open the navigation app's own screens|Abren las pantallas de la aplicación de navegación|Ouvrent les écrans de l'application de navigation
+Route Cancelled|Ruta cancelada|Itinéraire annulé
+To {}|Hacia {}|Vers {}
+Guidance on|Guía activada|Guidage activé
+Saved Places|Lugares guardados|Lieux enregistrés
+Find the Nearest|Buscar el más cercano|Trouver le plus proche
+Near {}|Cerca de {}|Près de {}
+No recent destinations|Sin destinos recientes|Aucune destination récente
+No favorites|Sin favoritos|Aucun favori
+Go to These Coordinates|Ir a estas coordenadas|Aller à ces coordonnées
+Search the map for “{}”|Buscar “{}” en el mapa|Chercher « {} » sur la carte
+Opens Gen5W NAVI Search|Abre la búsqueda de navegación original|Ouvre la recherche de navigation d'origine
+Hold a place and choose Set as {}|Mantén presionado un lugar y elige Definir como {}|Maintenez un lieu et choisissez Définir comme {}
+This place has no position|Este lugar no tiene posición|Ce lieu n'a pas de position
+Navigate|Navegar|Y aller
+Show on Map|Mostrar en el mapa|Afficher sur la carte
+Clear Home|Borrar Casa|Effacer Domicile
+Clear Work|Borrar Trabajo|Effacer Travail
+Remove from Favorites|Quitar de favoritos|Retirer des favoris
+Add to Favorites|Agregar a favoritos|Ajouter aux favoris
+Set as Home|Definir como Casa|Définir comme Domicile
+Set as Work|Definir como Trabajo|Définir comme Travail
+Remove from Recent|Quitar de recientes|Retirer des récents
+Name, Address or Coordinates|Nombre, dirección o coordenadas|Nom, adresse ou coordonnées
+Results|Resultados|Résultats
+Recent|Recientes|Récents
+Favorites|Favoritos|Favoris
+The navigation app isn't available|La aplicación de navegación no está disponible|L'application de navigation n'est pas disponible
+# Phone, media and radio
+Enter a number|Ingresa un número|Entrez un numéro
+Enter phone number.|Ingresa un número.|Entrez un numéro.
+Recently Called Numbers|Números marcados recientemente|Numéros récents
+The phone didn't accept the call|El teléfono no aceptó la llamada|Le téléphone n'a pas accepté l'appel
+No phone connected|Ningún teléfono conectado|Aucun téléphone connecté
+Media is not available|Multimedia no está disponible|Multimédia non disponible
+{} Off|{} apagado|{} éteint
+SiriusXM isn't available right now|SiriusXM no está disponible ahora|SiriusXM n'est pas disponible pour l'instant
+{} can't be opened right now|{} no se puede abrir ahora|Impossible d'ouvrir {} pour l'instant
+Connect a phone to use Android Auto|Conecta un teléfono para usar Android Auto|Connectez un téléphone pour utiliser Android Auto
+Android Auto can't be opened|Android Auto no se puede abrir|Impossible d'ouvrir Android Auto
+My Music|Mi música|Ma musique
+The radio service didn't accept this app. Use the stock Radio.|El servicio de radio no aceptó esta aplicación. Usa la radio original.|Le service radio a refusé cette application. Utilisez la radio d'origine.
+{} removed from favorites.|{} se quitó de favoritos.|{} retiré des favoris.
+All {} favorites are in use. Remove one first.|Los {} favoritos están en uso. Quita uno primero.|Les {} favoris sont utilisés. Retirez-en un d'abord.
+SiriusXM isn't available on this car.|SiriusXM no está disponible en este auto.|SiriusXM n'est pas disponible sur cette voiture.
+SiriusXM isn't available on this car right now.|SiriusXM no está disponible en este auto ahora.|SiriusXM n'est pas disponible pour l'instant sur cette voiture.
+Channel {}|Canal {}|Canal {}
+Seek|Buscar|Chercher
+Tune|Ajustar|Régler
+No Signal|Sin señal|Aucun signal
+Remove Favorite|Quitar favorito|Retirer le favori
+{} of {} favorites used|{} de {} favoritos usados|{} favoris utilisés sur {}
+Sources|Fuentes|Sources
+No favorites saved yet.|Aún no hay favoritos.|Aucun favori enregistré.
+Connecting to SiriusXM…|Conectando con SiriusXM…|Connexion à SiriusXM…
+Check the SiriusXM antenna.|Revisa la antena de SiriusXM.|Vérifiez l'antenne SiriusXM.
+SiriusXM isn't responding. Try again later.|SiriusXM no responde. Inténtalo más tarde.|SiriusXM ne répond pas. Réessayez plus tard.
+Acquiring signal…|Buscando señal…|Recherche du signal…
+Category {}|Categoría {}|Catégorie {}
+Channels|Canales|Canaux
+Preview|Prueba|Aperçu
+You're listening to the free SiriusXM Preview. Subscribe to hear every channel.|Escuchas la prueba gratuita de SiriusXM. Suscríbete para oír todos los canales.|Vous écoutez l'aperçu gratuit de SiriusXM. Abonnez-vous pour écouter tous les canaux.
+Your radio isn't subscribed to SiriusXM. SiriusXM Preview is on channel 1.|Tu radio no tiene suscripción a SiriusXM. La prueba está en el canal 1.|Votre radio n'est pas abonnée à SiriusXM. L'aperçu est au canal 1.
+This channel isn't part of your subscription.|Este canal no está incluido en tu suscripción.|Ce canal ne fait pas partie de votre abonnement.
+This channel isn't part of your subscription. Call {} to subscribe.|Este canal no está incluido en tu suscripción. Llama al {} para suscribirte.|Ce canal ne fait pas partie de votre abonnement. Appelez le {} pour vous abonner.
+Channel|Canal|Canal
+All Channels|Todos los canales|Tous les canaux
+Not in your subscription|No incluido en tu suscripción|Hors de votre abonnement
+Loading the channel lineup…|Cargando los canales…|Chargement des canaux…
+No such channel.|Ese canal no existe.|Ce canal n'existe pas.
+Go|Ir|Aller
+# Camera
+3 min|3 min|3 min
+Shift to P to see the camera here. Reverse always uses the car's camera screen.|Cambia a P para ver la cámara aquí. En reversa siempre se usa la cámara del auto.|Passez en P pour voir la caméra ici. La marche arrière utilise toujours l'écran de la voiture.
+The camera can't open: the gear can't be read.|La cámara no se puede abrir: no se puede leer la marcha.|Impossible d'ouvrir la caméra : rapport illisible.
+Camera paused.|Cámara en pausa.|Caméra en pause.
+Show Camera|Mostrar cámara|Afficher la caméra
+The camera didn't open.|La cámara no se abrió.|La caméra ne s'est pas ouverte.
+Try Again|Reintentar|Réessayer
+Brightness didn't change.|El brillo no cambió.|La luminosité n'a pas changé.
+ccNC Settings isn't installed.|Los ajustes de ccNC no están instalados.|Les réglages ccNC ne sont pas installés.
+Brightness|Brillo|Luminosité
+Brightness: Night|Brillo: noche|Luminosité : nuit
+Brightness: Daylight|Brillo: día|Luminosité : jour
+Camera Settings|Ajustes de cámara|Réglages de la caméra
+Drag the colour over the car. Drag the dot to resize.|Arrastra el color sobre el auto. Arrastra el punto para cambiar el tamaño.|Glissez la couleur sur la voiture. Glissez le point pour redimensionner.
+# Storage
+Car App|Aplicación del auto|Application de la voiture
+ccNC App|Aplicación de ccNC|Application ccNC
+Added App|Aplicación agregada|Application ajoutée
+Car Apps|Aplicaciones del auto|Applications de la voiture
+ccNC Apps|Aplicaciones de ccNC|Applications ccNC
+Added Apps|Aplicaciones agregadas|Applications ajoutées
+Overview|Resumen|Aperçu général
+Breakdown|Desglose|Répartition
+Clean Up|Limpiar|Nettoyer
+{} of {} Used|{} de {} en uso|{} sur {} utilisés
+{} Free|{} libres|{} libres
+Free|Libre|Libre
+Checking…|Comprobando…|Vérification…
+Check Again|Comprobar de nuevo|Vérifier encore
+Leftover Install Files|Archivos de instalación restantes|Fichiers d'installation restants
+Delete Leftover Install Files?|¿Eliminar archivos de instalación restantes?|Supprimer les fichiers d'installation restants?
+App Caches|Cachés de aplicaciones|Caches des applications
+Clear App Caches?|¿Borrar cachés de aplicaciones?|Vider les caches des applications?
+Browse Files|Explorar archivos|Parcourir les fichiers
+Browse {}|Explorar {}|Parcourir {}
+Delete This Folder|Eliminar esta carpeta|Supprimer ce dossier
+Delete Folder?|¿Eliminar carpeta?|Supprimer le dossier?
+Delete File?|¿Eliminar archivo?|Supprimer le fichier?
+\"{}\" and everything in it can't be brought back.|\"{}\" y todo su contenido no se podrán recuperar.|\"{}\" et tout son contenu ne pourront pas être récupérés.
+\"{}\" can't be brought back.|\"{}\" no se podrá recuperar.|\"{}\" ne pourra pas être récupéré.
+Couldn't delete {}.|No se pudo eliminar {}.|Impossible de supprimer {}.
+Deleted {}.|Se eliminó {}.|{} supprimé.
+Clear {} Cache?|¿Borrar la caché de {}?|Vider le cache de {}?
+Frees about {}.|Libera unos {}.|Libère environ {}.
+Freed {}.|Se liberaron {}.|{} libérés.
+Freed about {}.|Se liberaron unos {}.|Environ {} libérés.
+Couldn't delete the files.|No se pudieron eliminar los archivos.|Impossible de supprimer les fichiers.
+Internal Storage|Almacenamiento interno|Stockage interne
+Cache|Caché|Cache
+Mod Manager|Administrador de mods|Gestionnaire de mods
+ccNC Files|Archivos de ccNC|Fichiers ccNC
+Temporary Files|Archivos temporales|Fichiers temporaires
+Optimized Apps|Aplicaciones optimizadas|Applications optimisées
+Logs|Registros|Journaux
+USB Stick|Memoria USB|Clé USB
+USB Stick {}|Memoria USB {}|Clé USB {}
+# Weather
+Clear|Despejado|Dégagé
+Few Clouds|Algunas nubes|Quelques nuages
+Broken Clouds|Mayormente nublado|Généralement nuageux
+Overcast|Nublado|Couvert
+Cloudy, Clearing Later|Nublado, luego despejado|Nuageux, puis dégagé
+Clear, Cloudy Later|Despejado, luego nublado|Dégagé, puis nuageux
+Showers|Chubascos|Averses
+Rain|Lluvia|Pluie
+Rain, Clear Later|Lluvia, luego despejado|Pluie, puis dégagé
+Snow|Nieve|Neige
+Snow, Clear Later|Nieve, luego despejado|Neige, puis dégagé
+Sleet|Aguanieve|Grésil
+Sleet, Clear Later|Aguanieve, luego despejado|Grésil, puis dégagé
+Thunderstorms|Tormentas eléctricas|Orages
+Misty|Neblina|Brumeux
+Forecast|Pronóstico|Prévisions
+Today|Hoy|Aujourd'hui
+3 Hours Later|En 3 horas|Dans 3 heures
+6 Hours Later|En 6 horas|Dans 6 heures
+# Shared and Setup, second pass
+{} comes with its own font. |{} incluye su propia fuente. |{} a sa propre police. 
+Some ccNC screens may look off with it.|Algunas pantallas de ccNC pueden verse mal.|Certains écrans de ccNC peuvent mal s'afficher.
+Sized close to ccNC's font.|Tamaño similar a la fuente de ccNC.|Taille proche de la police de ccNC.
+Low battery. Charge soon.|Batería baja. Carga pronto.|Batterie faible. Rechargez bientôt.
+{} h {} min|{} h {} min|{} h {} min
+Range --|Autonomía --|Autonomie --
+The video package couldn't be made ({}).|No se pudo crear el paquete de video ({}).|Impossible de créer le paquet vidéo ({}).
+NEMESIS is busy installing. Try again when it's done.|NEMESIS está instalando algo. Inténtalo cuando termine.|NEMESIS effectue une installation. Réessayez ensuite.
+NEMESIS didn't finish in time.|NEMESIS no terminó a tiempo.|NEMESIS n'a pas terminé à temps.
+NEMESIS couldn't do it.|NEMESIS no pudo hacerlo.|NEMESIS n'a pas réussi.
+Couldn't reach the store: {}|No se pudo conectar con la tienda: {}|Impossible de joindre la boutique : {}
+Couldn't install: {}|No se pudo instalar: {}|Installation impossible : {}
+Installed · {}|Instalado · {}|Installé · {}
+by {}|por {}|par {}
+Theme {}|Tema {}|Thème {}
+Day (light)|Día (claro)|Jour (clair)
+Some button functions are not available in ccNC Setup yet.|Algunas funciones de botones aún no están disponibles aquí.|Certaines fonctions des boutons ne sont pas encore offertes ici.
+Live Dynamic|Dinámica en vivo|Dynamique en direct
+Surround|Envolvente|Ambiophonique
+Bass Boost|Refuerzo de graves|Accentuation des graves
+Lounge|Salón|Salon
+Immersion|Inmersión|Immersion
+Imaging|Imagen sonora|Image sonore
+Authentic|Auténtico|Authentique
+# Automation, whole lines
+{} Above {}|{} por encima de {}|{} au-dessus de {}
+{} Below {}|{} por debajo de {}|{} en dessous de {}
+Above {}|Por encima de {}|Au-dessus de {}
+Below {}|Por debajo de {}|En dessous de {}
+Driver Temperature|Temperatura del conductor|Température conducteur
+Passenger Temperature|Temperatura del pasajero|Température passager
+Driver Seat Heat|Asiento calefactado del conductor|Siège chauffant conducteur
+Passenger Seat Heat|Asiento calefactado del pasajero|Siège chauffant passager
+Rear Seat Heat|Asiento trasero calefactado|Siège chauffant arrière
+Driver Seat Ventilation|Asiento ventilado del conductor|Siège ventilé conducteur
+Passenger Seat Ventilation|Asiento ventilado del pasajero|Siège ventilé passager
+Rear Seat Ventilation|Asiento trasero ventilado|Siège ventilé arrière
+{} Turned On|{}: activado|{} : activé
+{} Turned Off|{}: desactivado|{} : désactivé
+Air Flow Changes to {}|El aire cambia a {}|L'air passe à {}
+Arrive at a Place|Llegar a un lugar|Arriver à un lieu
+Leave a Place|Salir de un lugar|Quitter un lieu
+Arrive at {}|Llegada: {}|Arrivée : {}
+Leave {}|Salida: {}|Départ : {}
+Audio Source Changes to {}|La fuente de audio cambia a {}|La source audio passe à {}
+DC Fast Charging Started|Carga rápida CC iniciada|Recharge rapide CC commencée
+AC Charging Started|Carga CA iniciada|Recharge CA commencée
+“{}” Connected|“{}” conectado|« {} » connecté
+“{}” Disconnected|“{}” desconectado|« {} » déconnecté
+{} Chosen|{} elegido|{} choisi
+Any Phone|Cualquier teléfono|Tout téléphone
+Any Network|Cualquier red|Tout réseau
+Temp|Temp.|Temp.
+Seat Vent|Asiento vent.|Siège vent.
+Wheel Heat|Volante calef.|Volant chauff.
+If No CarPlay|Si no hay CarPlay|Si pas CarPlay
+If CarPlay|Si hay CarPlay|Si CarPlay
+If No Android Auto|Si no hay Android Auto|Si pas Android Auto
+If Android Auto|Si hay Android Auto|Si Android Auto
+If No Driver Belt|Si cond. sin cinturón|Si cond. sans ceinture
+If Driver Belt|Si cond. con cinturón|Si cond. avec ceinture
+If No Passenger Belt|Si pas. sin cinturón|Si pass. sans ceinture
+If Passenger Belt|Si pas. con cinturón|Si pass. avec ceinture
+It's Night|es de noche|c'est la nuit
+It's Day|es de día|c'est le jour
+If It's Night|Si es de noche|Si c'est la nuit
+If It's Day|Si es de día|Si c'est le jour
+Air Flow Is {}|el aire va a {}|l'air est à {}
+{} Is On|{}: activado|{} : activé
+{} Is Off|{}: desactivado|{} : désactivé
+{} to {}|{} a {}|{} à {}
+Not Navigating|sin navegación|sans navigation
+Navigating|navegando|navigation en cours
+Not on Wi-Fi|sin Wi-Fi|sans Wi-Fi
+on Wi-Fi|con Wi-Fi|avec Wi-Fi
+Not in P|fuera de P|hors de P
+in P|en P|en P
+Not Charging|sin cargar|sans recharge
+CarPlay Isn't Connected|CarPlay no está conectado|CarPlay n'est pas connecté
+CarPlay Is Connected|CarPlay está conectado|CarPlay est connecté
+Android Auto Isn't Connected|Android Auto no está conectado|Android Auto n'est pas connecté
+Android Auto Is Connected|Android Auto está conectado|Android Auto est connecté
+Not on a Call|sin llamada|sans appel
+on a Call|en una llamada|pendant un appel
+# Smaller apps, second pass
+to {}|a {}|à {}
+to {} (only)|a {} (solo)|à {} (seul)
+minute|minuto|minute
+minutes|minutos|minutes
+hours|horas|heures
+Clear Number|Borrar|Effacer
+Showing the first {}.|Se muestran los primeros {}.|Affichage des {} premiers.
+Checking storage…|Revisando almacenamiento…|Vérification du stockage…
+Almost full. Clean Up can free some space.|Casi lleno. Limpiar puede liberar espacio.|Presque plein. Nettoyer peut libérer de l'espace.
+Insert a USB stick.|Inserta una memoria USB.|Insérez une clé USB.
+This folder can't be opened.|Esta carpeta no se puede abrir.|Impossible d'ouvrir ce dossier.
+The USB stick was removed.|Se retiró la memoria USB.|La clé USB a été retirée.
+Empty folder.|Carpeta vacía.|Dossier vide.
+Available|Disponible|Disponible
+Edit|Editar|Modifier
+Mark All|Marcar todo|Tout sélectionner
+Unmark All|Desmarcar todo|Tout désélectionner
+Voice memos are saved in this system until deleted. Please go to the menu to delete.|Las notas de voz se guardan en este sistema hasta que las elimines. Ve al menú para eliminarlas.|Les mémos vocaux restent dans ce système jusqu'à leur suppression. Allez au menu pour les supprimer.
+There are no saved Voice Memos.|No hay notas de voz guardadas.|Aucun mémo vocal enregistré.
+Jan|ene|janv.
+Feb|feb|févr.
+Mar|mar|mars
+Apr|abr|avr.
+May|may|mai
+Jun|jun|juin
+Jul|jul|juill.
+Aug|ago|août
+Sep|sep|sept.
+Oct|oct|oct.
+Nov|nov|nov.
+Dec|dic|déc.
+# Home and Setup, second pass
+{} trip|{} viaje|{} trajet
+{} trips|{} viajes|{} trajets
+{} left|Quedan {}|Il reste {}
+About {} {}|unos {} {}|environ {} {}
+Fan {}|Ventilador {}|Ventilateur {}
+The app|La app|L'application
+H {}  L {}|Máx. {}  Mín. {}|Max. {}  Min. {}
+{} available|{} disponibles|Disponibles : {}
+{} update|{} actualización|{} mise à jour
+{} updates|{} actualizaciones|{} mises à jour
+{} (installed)|{} (instalada)|{} (installée)
+ccNC Theme Store: {}.|Tienda de temas ccNC: {}.|Boutique de thèmes ccNC : {}.
+{} new theme|{} tema nuevo|{} nouveau thème
+{} new themes|{} temas nuevos|{} nouveaux thèmes
+Didn't work: {}|No funcionó: {}|Échec : {}
+Couldn't install the theme's video: {}|No se pudo instalar el video del tema: {}|Impossible d'installer la vidéo du thème : {}
+Couldn't remove the theme's video: {}|No se pudo quitar el video del tema: {}|Impossible de retirer la vidéo du thème : {}
+{} to {}%|{} para {}%|{} jusqu'à {} %
+{}% battery used|{}% de batería usado|{} % de batterie utilisée
+# Fallbacks
+Turn it off again from this switch.|Vuelve a apagarlo con este interruptor.|Désactivez-le de nouveau avec cet interrupteur.
+Day/Night|Día/noche|Jour/nuit
+That didn't work.|No funcionó.|Échec de l'opération.
+Cancelled.|Cancelado.|Annulé.
+Both|Ambos|Les deux
+The start-up video is already being changed.|El video de inicio ya se está cambiando.|La vidéo de démarrage est déjà en cours de changement.
+Installing the theme's video…|Instalando el video del tema…|Installation de la vidéo du thème…
+Switching to ccNC's video…|Cambiando al video de ccNC…|Passage à la vidéo de ccNC…
+Return to Stock Launcher|Volver al inicio original|Revenir à l'accueil d'origine
+The stock launcher isn't available|El inicio original no está disponible|L'accueil d'origine n'est pas disponible
+System|Sistema|Système
+System Info|Información del sistema|Info système
+Software Version|Versión del software|Version du logiciel
+Firmware Version|Versión del firmware|Version du micrologiciel
+Media File Storage Space|Espacio para archivos multimedia|Espace pour fichiers multimédias
+Blue Light Filter Settings|Ajustes del filtro de luz azul|Réglages du filtre de lumière bleue
+Display Media Change Notifications|Mostrar avisos de cambio de medio|Afficher les avis de changement de média
+Warmer|Más cálido|Plus chaud
+Contrast|Contraste|Contraste
+Sounds|Sonidos|Sons
+Theme/Layout|Tema/diseño|Thème/disposition
+Data/Network|Datos/red|Données/réseau
+Not available on this unit.|No disponible en esta unidad.|Non offert sur cet appareil.
+Search for the vehicle name on your phone's Bluetooth menu and confirm the passkey shown.|Busca el nombre del vehículo en el menú Bluetooth de tu teléfono y confirma la clave que aparece.|Cherchez le nom du véhicule dans le menu Bluetooth de votre téléphone et confirmez la clé affichée.
+No devices have been paired.|No hay dispositivos vinculados.|Aucun appareil jumelé.
+Brightness changes show the next time the camera opens.|El brillo cambia la próxima vez que se abra la cámara.|La luminosité change à la prochaine ouverture de la caméra.
+The hotspot cannot be switched from ccNC Setup right now.|El punto de acceso no se puede cambiar desde aquí en este momento.|Le point d'accès ne peut pas être modifié d'ici pour le moment.
+Couldn't load EV settings. Try again.|No se pudieron cargar los ajustes del VE. Inténtalo de nuevo.|Impossible de charger les réglages du VE. Réessayez.
+System changes can only be turned off on the car.|Los cambios del sistema solo se pueden desactivar en el auto.|Les modifications système se désactivent seulement dans la voiture.
+Themes with their own card pictures or colour keep them.|Los temas con imágenes o color de tarjeta propios los conservan.|Les thèmes qui ont leurs propres images ou couleur de cartes les gardent.
+Start-up Maximum Volume Limit|Límite de volumen al encender|Volume maximal au démarrage
+{} sec|{} s|{} s
+Applying your changes. This takes a few minutes; keep the car on.|Aplicando tus cambios. Esto tarda unos minutos; deja el auto encendido.|Application de vos modifications. Cela prend quelques minutes; laissez la voiture en marche.
+Battery is below 20%.|La batería está por debajo del 20%.|La batterie est sous les 20 %.
+Battery level isn’t available.|El nivel de la batería no está disponible.|Le niveau de la batterie n'est pas disponible.
+The vehicle wasn’t switched off.|No se apagó el vehículo.|Le véhicule n'a pas été éteint.
+The vehicle was switched on.|Se encendió el vehículo.|Le véhicule a été démarré.
+You didn’t leave in time.|No saliste a tiempo.|Vous n'êtes pas sorti à temps.
+The doors couldn’t be locked.|No se pudieron bloquear las puertas.|Les portières n'ont pas pu être verrouillées.
+Software is being installed. Try again later.|Se está instalando software. Inténtalo más tarde.|Installation en cours. Réessayez plus tard.
+Dog Mode was stopped.|Se detuvo el Modo mascota.|Le Mode chien a été arrêté.

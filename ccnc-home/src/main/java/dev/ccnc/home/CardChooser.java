@@ -180,7 +180,7 @@ final class CardChooser extends Dialog {
 
     private TextView text(String s, float size, int color, int face) {
         TextView t = new TextView(a);
-        t.setText(s);
+        t.setText(Lang.part(s));
         t.setTextSize(size);
         t.setTextColor(color);
         t.setTypeface(Fonts.get(a, face));

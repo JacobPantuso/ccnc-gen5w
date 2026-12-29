@@ -130,7 +130,7 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
-    private static String qs(String s) { return s; }
+    private static String qs(String s) { return dev.ccnc.common.Lang.part(s); }
 
     // ---- data ----
     private void reload() {
@@ -452,7 +452,7 @@ public final class MainActivity extends Activity {
 
     private TextView txt(String t, float px, int color, int face, int grav) {
         TextView v = new TextView(this);
-        v.setText(t); v.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+        v.setText(dev.ccnc.common.Lang.part(t)); v.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
         v.setTextColor(color); v.setTypeface(Fonts.get(this, face)); v.setGravity(grav);
         return v;
     }

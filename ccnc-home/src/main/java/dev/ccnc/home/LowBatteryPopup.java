@@ -216,7 +216,7 @@ final class LowBatteryPopup {
     /** "About 38 km left" (the percentage is in the gauge), or "Charge soon." when the car doesn't know the range. */
     static String subtitle(Intent i) {
         String r = range(i);
-        return r != null ? r + " left" : "Charge soon.";
+        return r != null ? dev.ccnc.common.Lang.f("{} left", r) : "Charge soon.";
     }
 
     /**
@@ -232,7 +232,7 @@ final class LowBatteryPopup {
         // 3 = not reported: miles on a US unit (stock's region check: Build.PRODUCT has "_us"), km elsewhere
         boolean mi = unit == 2 || (unit != 1 && String.valueOf(android.os.Build.PRODUCT).split("-")[0].contains("_us"));
         int v = mi ? Math.round(dte * 0.6213592f) : dte;
-        return String.format(Locale.US, "About %d %s", v, mi ? "mi" : "km");
+        return dev.ccnc.common.Lang.f("About {} {}", v, mi ? "mi" : "km");
     }
 
     static boolean hasNavi(Context c) {

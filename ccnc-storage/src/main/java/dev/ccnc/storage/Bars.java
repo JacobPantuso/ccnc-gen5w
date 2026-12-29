@@ -41,7 +41,7 @@ final class Bars {
 
         Row(Context c, String title, String value, float fraction, String sub, boolean warn) {
             super(c);
-            this.title = title; this.value = value; this.sub = sub; this.warn = warn;
+            this.title = dev.ccnc.common.Lang.part(title); this.value = dev.ccnc.common.Lang.part(value); this.sub = dev.ccnc.common.Lang.part(sub); this.warn = warn;
             this.fraction = Math.max(0f, Math.min(1f, fraction));
         }
 
@@ -107,9 +107,9 @@ final class Bars {
         p.setTypeface(Fonts.get(ctx, Fonts.REGULAR));
         p.setTextSize(Look.SUB_PX + 4);
         p.setColor(Look.sub());
-        c.drawText("Free", cx, cy + 60, p);
+        c.drawText(dev.ccnc.common.Lang.part("Free"), cx, cy + 60, p);
         p.setTextSize(Look.SUB_PX);
-        c.drawText(a.label, cx, cy + rad + 70, p);
+        c.drawText(dev.ccnc.common.Lang.part(a.label), cx, cy + rad + 70, p);
         return b;
     }
 }

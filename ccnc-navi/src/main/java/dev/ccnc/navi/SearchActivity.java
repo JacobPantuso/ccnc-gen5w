@@ -224,7 +224,7 @@ public final class SearchActivity extends Activity {
             }
             Row s = new Row();
             s.type = STOCK; s.icon = "navi_search";
-            s.title = "Search the map for “" + q + "”";
+            s.title = dev.ccnc.common.Lang.f("Search the map for “{}”", dev.ccnc.common.Lang.asIs(q));
             s.sub = "Opens Gen5W NAVI Search";
             rows.add(s);
         }
@@ -243,7 +243,7 @@ public final class SearchActivity extends Activity {
     private Row place(Place p, List<Place> favs) {
         Row r = new Row();
         r.type = PLACE; r.place = p; r.icon = "navi_poi";
-        r.title = p.title(); r.sub = p.subtitle();
+        r.title = dev.ccnc.common.Lang.asIs(p.title()); r.sub = dev.ccnc.common.Lang.asIs(p.subtitle());
         for (Place f : favs) if (f.near(p)) { r.favorite = true; break; }
         return r;
     }
@@ -254,7 +254,7 @@ public final class SearchActivity extends Activity {
         r.icon = type == HOME ? "navi_home" : "navi_office";
         String n = type == HOME ? "Home" : "Work";
         r.title = n;
-        r.sub = p != null ? describe(p, n) : "Not set";
+        r.sub = p != null ? dev.ccnc.common.Lang.asIs(describe(p, n)) : "Not set";
         return r;
     }
 
@@ -279,7 +279,7 @@ public final class SearchActivity extends Activity {
             case EMPTY: break;
             default:
                 if (r.place == null) {
-                    dev.ccnc.common.Notice.show(this, "Hold a place and choose Set as " + (r.type == HOME ? "Home" : "Work"));
+                    dev.ccnc.common.Notice.show(this, dev.ccnc.common.Lang.f("Hold a place and choose Set as {}", r.type == HOME ? "Home" : "Work"));
                     return;
                 }
                 route(r.place);
@@ -320,7 +320,7 @@ public final class SearchActivity extends Activity {
             }
         }
         Chrome.beep(this);
-        new Popup(this, p.title(), p.subtitle().isEmpty() ? null : p.subtitle())
+        new Popup(this, dev.ccnc.common.Lang.asIs(p.title()), p.subtitle().isEmpty() ? null : dev.ccnc.common.Lang.asIs(p.subtitle()))
                 .options(labels.toArray(new String[labels.size()]), -1, new Popup.Pick() {
                     @Override public void onPick(int i) { acts.get(i).run(); }
                 }).show();
@@ -347,7 +347,7 @@ public final class SearchActivity extends Activity {
                 String t = query;
                 while (t.length() > 1 && text.measureText(t) > X(maxW - 12)) t = t.substring(1);
                 if (t.length() != query.length()) t = "…" + t.substring(Math.min(1, t.length()));
-                txtMid(c, t, tx, h / 2f, 32, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.LEFT, 0);
+                txtMid(c, dev.ccnc.common.Lang.asIs(t), tx, h / 2f, 32, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.LEFT, 0);
                 float cx = tx + text.measureText(t) / k + 4;
                 fill.setColor(Palette.ACCENT);
                 c.drawRect(X(cx), X(h / 2f - 20), X(cx + 3), X(h / 2f + 20), fill);
@@ -378,7 +378,7 @@ public final class SearchActivity extends Activity {
         private float chip(Canvas c, float x, float h, String label, boolean on, Runnable tap) {
             text.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
             text.setTextSize(T(26));
-            float w = text.measureText(label) / k + 56;
+            float w = text.measureText(dev.ccnc.common.Lang.part(label)) / k + 56;
             int i = box(x, 6, w, h - 12, tap, null);
             card(c, x, 6, w, h - 12, (h - 12) / 2f, isDown(i), on ? Palette.alpha(Palette.ACCENT, 0x66) : Palette.CARD);
             txtMid(c, label, x + w / 2f, h / 2f, 26, Palette.TEXT, Fonts.SEMIBOLD, Paint.Align.CENTER, 0);

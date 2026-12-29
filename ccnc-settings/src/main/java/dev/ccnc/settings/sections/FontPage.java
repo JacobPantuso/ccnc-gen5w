@@ -33,7 +33,7 @@ final class FontPage {
         final Activity a = p.host().activity();
         final ThemePacks.Pack mine = ThemePacks.userFont(a);
         if (mine != null) {
-            p.radios(new String[]{"ccNC", mine.font.name}, new Fn.Int() {
+            p.radios(new String[]{"ccNC", dev.ccnc.common.Lang.asIs(mine.font.name)}, new Fn.Int() {
                 @Override public int get() {
                     String f = Fonts.chosen(a);
                     return f == null ? 0 : ThemePacks.USER_FONT.equals(f) ? 1 : -1;   // -1: the theme's own font
@@ -67,7 +67,7 @@ final class FontPage {
             return;
         }
         String[] names = new String[fonts.size()];
-        for (int i = 0; i < names.length; i++) names[i] = fonts.get(i).name;
+        for (int i = 0; i < names.length; i++) names[i] = dev.ccnc.common.Lang.asIs(fonts.get(i).name);
         new Popup(a, "Font from USB", "Only use fonts you're licensed to use.").options(names, -1, new Popup.Pick() {
             @Override public void onPick(int i) { copy(h, fonts.get(i)); }
         }).show();
@@ -97,7 +97,7 @@ final class FontPage {
             a.runOnUiThread(new Runnable() { @Override public void run() {
                 busy = false;
                 if (a.isFinishing()) return;
-                if (e != null) { dev.ccnc.common.Notice.warn(a, "Couldn't add the font: " + e); return; }
+                if (e != null) { dev.ccnc.common.Notice.warn(a, dev.ccnc.common.Lang.f("Couldn't add the font: {}", e)); return; }
                 if (used) Fonts.refresh(a);
                 h.refresh();
                 ThemePacks.Pack p = ThemePacks.userFont(a);

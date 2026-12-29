@@ -99,7 +99,8 @@ final class Sxm {
         if (s.module == MODULE_ERROR) return "SiriusXM isn't responding. Try again later.";
         if (s.signal == SIGNAL_ACQUIRING) return "Acquiring signal…";
         if (s.current != 0 && s.current != PREVIEW && !s.currentSubscribed)
-            return "This channel isn't part of your subscription" + (s.phone.isEmpty() ? "." : ". Call " + s.phone + " to subscribe.");
+            return s.phone.isEmpty() ? "This channel isn't part of your subscription."
+                    : dev.ccnc.common.Lang.f("This channel isn't part of your subscription. Call {} to subscribe.", s.phone);
         return null;
     }
 }

@@ -162,6 +162,7 @@ final class RadioView extends View {
     }
 
     private void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a, float maxW) {
+        t = dev.ccnc.common.Lang.part(t);
         text.setTypeface(Fonts.get(getContext(), face));
         text.setTextSize(SxmView.ts(size, k, tk));
         text.setColor(color);
@@ -300,9 +301,9 @@ final class RadioView extends View {
         boolean none = s.live && s.signalSeen && s.signal <= 0;
         draw(c, none ? "ra_ic_nosignal" : "ra_ic_signal", x + 170f, 40f, 48f, 48f);
         if (none) txt(c, "No Signal", x + 228f, 74f, 28f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 210f);
-        txt(c, name.isEmpty() ? dialLabel() : name, x + 170f, 146f, 40f, text(), Fonts.SEMIBOLD, Paint.Align.LEFT, 270f);
+        txt(c, name.isEmpty() ? dialLabel() : dev.ccnc.common.Lang.asIs(name), x + 170f, 146f, 40f, text(), Fonts.SEMIBOLD, Paint.Align.LEFT, 270f);
         if (!name.isEmpty()) txt(c, dialLabel(), x + 170f, 186f, 26f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 270f);
-        txt(c, s.text, x, 250f, 28f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 440f);
+        txt(c, dev.ccnc.common.Lang.asIs(s.text), x, 250f, 28f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 440f);
 
         // The favourite button: adds the station playing, or removes it when it already is one.
         final boolean fav = isPreset();
@@ -311,6 +312,6 @@ final class RadioView extends View {
         c.drawRoundRect(f.box, X(48f), X(48f), fill);
         draw(c, fav ? "ra_ic_favorite_on" : "ra_ic_favorite_off", x + 24f, 318f, 60f, 60f);
         txt(c, fav ? "Remove Favorite" : "Add to Favorites", x + 100f, 360f, 30f, text(), Fonts.SEMIBOLD, Paint.Align.LEFT, 320f);
-        if (s.live && u > 0) txt(c, favs.size() + " of " + Favorites.MAX + " favorites used", x + 24f, 440f, 24f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 420f);
+        if (s.live && u > 0) txt(c, dev.ccnc.common.Lang.f("{} of {} favorites used", favs.size(), Favorites.MAX), x + 24f, 440f, 24f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 420f);
     }
 }

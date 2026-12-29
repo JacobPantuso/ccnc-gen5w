@@ -261,11 +261,17 @@ final class ClimateView extends View {
      * it shrinks back to fit, never below its plain scaled size (so at 1920, where tk is k, nothing changes).
      */
     private void label(Canvas c, String t, float cx, float cy, float size, float maxW, int color, int face) {
+        String en = t;
+        t = dev.ccnc.common.Lang.part(t);
         text.setTypeface(Fonts.get(getContext(), face));
         text.setTextSize(size * tk);
         if (maxW > 0f && tk > k) {
             float w = text.measureText(t);
             if (w > maxW * k) text.setTextSize(Math.max(size * k, size * tk * maxW * k / w));
+        }
+        if (maxW > 0f && !t.equals(en)) {   // a longer translation gives up size before it runs into its neighbour
+            float w = text.measureText(t);
+            if (w > maxW * k) text.setTextSize(text.getTextSize() * maxW * k / w);
         }
         text.setColor(color);
         text.setTextAlign(Paint.Align.CENTER);

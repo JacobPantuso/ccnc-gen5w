@@ -18,6 +18,7 @@ import android.widget.TextView;
 import dev.ccnc.common.Art;
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Fonts;
+import dev.ccnc.common.Lang;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.menu.Look;
 
@@ -113,7 +114,7 @@ final class Views {
 
     static TextView text(Context c, String s, float px, int color, int font) {
         TextView t = new TextView(c);
-        t.setText(s);
+        t.setText(Lang.part(s));
         t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px);
         t.setTextColor(color);
         t.setTypeface(Fonts.get(c, font));
@@ -177,7 +178,7 @@ final class Views {
             if (value != null && !value.isEmpty()) {
                 p.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
                 p.setColor(Look.sub());
-                String v = fit(p, value, (right - x) * 0.55f);
+                String v = fit(p, Lang.part(value), (right - x) * 0.55f);
                 vw = p.measureText(v);
                 c.drawText(v, right - vw, h / 2 + 11, p);
                 vw += 28;
@@ -185,7 +186,7 @@ final class Views {
             p.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
             p.setTextSize(32);
             p.setColor(warn ? 0xFFFF6B5E : Look.fg());
-            c.drawText(fit(p, label, right - vw - x), x, h / 2 + 11, p);
+            c.drawText(fit(p, Lang.part(label), right - vw - x), x, h / 2 + 11, p);
             if (divider) { p.setColor(Look.line()); c.drawRect(36, h - 2, w - 36, h, p); }
         }
     }

@@ -147,6 +147,7 @@ final class SideColumn {
     private boolean pressed(Hit h) { return down != null && down.equals(h.box); }
 
     private void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a, float maxW) {
+        t = dev.ccnc.common.Lang.part(t);
         text.setTypeface(Fonts.get(ctx, face));
         text.setTextSize(SxmView.ts(size, k, tk));
         text.setColor(color);
@@ -211,7 +212,7 @@ final class SideColumn {
             else StationArt.tile(c, box, p.isSxm() ? String.valueOf(p.value) : p.name.isEmpty() ? Radio.label(p).split(" ")[0] : p.name,
                     p.isSxm() ? "SXM" : null, ctx, k);
             txt(c, Radio.label(p), 120f, t + 38f, 30f, text(), Fonts.NUMERIC, Paint.Align.LEFT, 270f);
-            txt(c, p.name.isEmpty() ? (p.isSxm() ? "SiriusXM" : p.isAm() ? "AM Radio" : "FM Radio") : p.name, 120f, t + 70f, 24f, sub(),
+            txt(c, p.name.isEmpty() ? (p.isSxm() ? "SiriusXM" : p.isAm() ? "AM Radio" : "FM Radio") : dev.ccnc.common.Lang.asIs(p.name), 120f, t + 70f, 24f, sub(),
                     Fonts.REGULAR, Paint.Align.LEFT, 270f);
             Hit x = hit(400f, t, 88f, ROW - 8f, new Runnable() { @Override public void run() { actions.removeFavorite(p); } });
             if (pressed(x)) { fill.setColor(Palette.PRESS); c.drawRoundRect(x.box, X(42f), X(42f), fill); }

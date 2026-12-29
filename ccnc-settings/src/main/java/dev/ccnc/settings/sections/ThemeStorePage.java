@@ -58,10 +58,10 @@ final class ThemeStorePage {
 
         p.heading("ccNC Theme Store");
         final String status = refreshing ? "Checking for themes\u2026"
-                : error != null ? "Couldn't reach the store: " + error
+                : error != null ? dev.ccnc.common.Lang.f("Couldn't reach the store: {}", error)
                 : fetched == 0 ? "Connect to Wi-Fi, then check for themes"
-                : (fresh + updates == 0 ? "Everything is up to date" : (fresh > 0 ? fresh + " available" : "") + (fresh > 0 && updates > 0 ? " \u00b7 " : "")
-                   + (updates > 0 ? updates + " update" + (updates == 1 ? "" : "s") : ""));
+                : (fresh + updates == 0 ? "Everything is up to date" : (fresh > 0 ? dev.ccnc.common.Lang.f("{} available", fresh) : "") + (fresh > 0 && updates > 0 ? " \u00b7 " : "")
+                   + (updates > 0 ? dev.ccnc.common.Lang.f(updates == 1 ? "{} update" : "{} updates", updates) : ""));
         p.value("Check for Themes", new Fn.Str() { @Override public String get() { return status; } }, new Fn.Act() {
             @Override public void run(Host h) { call(ctx, "store_refresh", null); poll(h, 600); }
         });
@@ -78,7 +78,7 @@ final class ThemeStorePage {
         }
         for (final Theme t : list) {
             if (t.brands.length() > 0 && !t.brands.contains(brand)) continue; // made for the other brand
-            p.drill(t.name, new Fn.Str() { @Override public String get() { return line(t); } }, new Fn.Build() {
+            p.drill(dev.ccnc.common.Lang.asIs(t.name), new Fn.Str() { @Override public String get() { return line(t); } }, new Fn.Build() {
                 @Override public void build(Page q) { detail(ctx, q, t.id); }
             });
         }
@@ -86,10 +86,10 @@ final class ThemeStorePage {
     }
 
     private static String line(Theme t) {
-        if (t.state != null) return t.state.startsWith("error") ? "Couldn't install: " + t.state.substring(7) : cap(t.state) + "\u2026";
-        if (t.installed == null) return "by " + t.author + (t.github != null && t.github.length() > 0 ? " (@" + t.github + ")" : "") + " \u00b7 " + mb(t.size);
-        if (newer(t.version, t.installed)) return "Update available: " + t.installed + " \u2192 " + t.version;
-        return "Installed \u00b7 " + t.version;
+        if (t.state != null) return t.state.startsWith("error") ? dev.ccnc.common.Lang.f("Couldn't install: {}", t.state.substring(7)) : dev.ccnc.common.Lang.f("{}\u2026", cap(t.state));
+        if (t.installed == null) return dev.ccnc.common.Lang.f("by {}", dev.ccnc.common.Lang.asIs(t.author)) + (t.github != null && t.github.length() > 0 ? " (@" + t.github + ")" : "") + " \u00b7 " + mb(t.size);
+        if (newer(t.version, t.installed)) return dev.ccnc.common.Lang.f("Update available: {} \u2192 {}", t.installed, t.version);
+        return dev.ccnc.common.Lang.f("Installed \u00b7 {}", t.version);
     }
 
     private static void detail(final Context ctx, Page q, final String id) {
@@ -99,14 +99,14 @@ final class ThemeStorePage {
         final Theme th = t;
         Bitmap prev = preview(ctx, id);
         if (prev != null) q.guideImage(rounded(prev)); // on the right, beside the details
-        q.value(th.name, new Fn.Str() { @Override public String get() { return th.description; } }, null);
+        q.value(dev.ccnc.common.Lang.asIs(th.name), new Fn.Str() { @Override public String get() { return th.description; } }, null);
         q.value("Author", new Fn.Str() { @Override public String get() {
-            return th.github == null || th.github.length() == 0 ? th.author : th.author + " (@" + th.github + ")"; } }, null);
+            return th.github == null || th.github.length() == 0 ? dev.ccnc.common.Lang.asIs(th.author) : th.author + " (@" + th.github + ")"; } }, null);
         q.value("Version", new Fn.Str() { @Override public String get() {
-            return th.installed == null ? th.version : th.installed.equals(th.version) ? th.version + " (installed)" : th.installed + " installed, " + th.version + " available"; } }, null);
+            return th.installed == null ? th.version : th.installed.equals(th.version) ? dev.ccnc.common.Lang.f("{} (installed)", th.version) : dev.ccnc.common.Lang.f("{} installed, {} available", th.installed, th.version); } }, null);
         q.value("Download Size", new Fn.Str() { @Override public String get() { return mb(th.size); } }, null);
         if (th.state != null) {
-            q.value(th.state.startsWith("error") ? "Couldn't install" : cap(th.state) + "\u2026",
+            q.value(th.state.startsWith("error") ? "Couldn't install" : dev.ccnc.common.Lang.f("{}\u2026", cap(th.state)),
                     new Fn.Str() { @Override public String get() { return th.state.startsWith("error") ? th.state.substring(7) : null; } }, null);
             if (!th.state.startsWith("error")) { poll(q.host(), 500); return; }
         }

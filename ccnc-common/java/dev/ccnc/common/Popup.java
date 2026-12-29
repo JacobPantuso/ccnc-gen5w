@@ -203,7 +203,7 @@ public final class Popup extends Dialog {
     }
 
     /** The subtitle's text now (e.g. a reading that changed while the popup is up). */
-    public void subtitle(String s) { if (sub != null) sub.setText(s); }
+    public void subtitle(String s) { if (sub != null) sub.setText(Lang.part(s)); }
 
     /** Popup panel fill: near-black on dark themes, near-white on light ones (the text is Palette.TEXT), or the theme's own. */
     public static int panelColor() { return Palette.or(Palette.ALERT, Palette.LIGHT ? 0xFAF5F8FA : 0xFA17212C); }
@@ -219,7 +219,7 @@ public final class Popup extends Dialog {
 
     TextView text(String s, float size, int color, int face) {
         TextView t = new TextView(a);
-        t.setText(s);
+        t.setText(Lang.part(s));
         t.setTextSize(size);
         t.setTextColor(color);
         t.setTypeface(Fonts.get(a, face));

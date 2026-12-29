@@ -311,6 +311,9 @@ public final class MainActivity extends Activity implements Host, dev.ccnc.commo
         String shown = dev.ccnc.common.Lang.t(e.label);   // Korean units (#27); e.label stays the key
         TextView t = Skin.text(this, shown, 32, Skin.fg(), true, 40, 4);
         if (lines(t, shown, 232) > 3) t = Skin.text(this, shown, 26, Skin.fg(), true, 30, 4);
+        float word = 0;   // a long word ("Reconnaissance") gets smaller instead of breaking in two
+        for (String w : shown.split("[ \n]")) word = Math.max(word, t.getPaint().measureText(w));
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.getTextSize() * dev.ccnc.common.Lang.squeeze(word, 230));
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(232, -2);
         tl.leftMargin = 30; tl.topMargin = 30;
         c.addView(t, tl);

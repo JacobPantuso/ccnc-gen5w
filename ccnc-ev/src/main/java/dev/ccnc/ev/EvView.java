@@ -226,18 +226,21 @@ final class EvView extends View {
      * fit, never below its plain scaled size (so at 1920, where tk is k, nothing changes).
      */
     private void txt(Canvas c, String t, float x, float y, float size, float maxW, int color, int face, Paint.Align a) {
+        t = dev.ccnc.common.Lang.part(t);
         p.setTypeface(Fonts.get(getContext(), face));
         p.setTextSize(ts(size));
         if (maxW > 0f && ts(size) > X(size)) {
             float w = p.measureText(t);
             if (w > X(maxW)) p.setTextSize(Math.max(X(size), ts(size) * X(maxW) / w));
         }
+        p.setTextSize(p.getTextSize() * dev.ccnc.common.Lang.squeeze(p.measureText(t), X(maxW)));
         p.setColor(color);
         p.setTextAlign(a);
         c.drawText(t, X(x), X(y), p);
     }
 
     private float width(String t, float size, int face) {
+        t = dev.ccnc.common.Lang.part(t);
         p.setTypeface(Fonts.get(getContext(), face));
         p.setTextSize(ts(size));
         return p.measureText(t) / k;
@@ -354,13 +357,13 @@ final class EvView extends View {
         String[][] tiles = new String[3][];
         int n = 0;
         if (chg && s.remMin > 0) tiles[n++] = new String[]{"Charging Time", (s.remMin / 60) + " h " + (s.remMin % 60) + " m", chgTo()};
-        tiles[n++] = new String[]{"Max. % Charge", "AC " + (s.targetSlow < 0 ? "--" : s.targetSlow + "%"), "DC " + (s.targetQuick < 0 ? "--" : s.targetQuick + "%")};
+        tiles[n++] = new String[]{"Max. % Charge", dev.ccnc.common.Lang.part("AC") + " " + (s.targetSlow < 0 ? "--" : s.targetSlow + "%"), dev.ccnc.common.Lang.part("DC") + " " + (s.targetQuick < 0 ? "--" : s.targetQuick + "%")};
         String[] dep = s.depart == null ? new String[]{"--", ""} : nd == null ? new String[]{"None", ""} : nd.split(" ", 2);
         tiles[n++] = new String[]{"Next Departure", dep.length > 1 ? dep[1] : dep[0], dep.length > 1 ? dep[0] : ""};
         if (n < 3) {
             boolean set = s.offPeakKnown() && s.offMode() != 0;
             tiles[n++] = new String[]{"Off-peak Hours", s.offPeak == null ? "--" : set ? time(s.offStartH(), s.offStartM()) : "Not set",
-                    set ? "to " + time(s.offEndH(), s.offEndM()) + (s.offOnly() ? " (only)" : "") : ""};
+                    set ? dev.ccnc.common.Lang.f(s.offOnly() ? "to {} (only)" : "to {}", time(s.offEndH(), s.offEndM())) : ""};
         }
         float tw = (rw - 2 * 24f) / 3f, ty = ry + rh + 24f, th = 500f - ty;
         for (int i = 0; i < 3; i++) {
@@ -373,7 +376,7 @@ final class EvView extends View {
     }
 
     /** "to 90%": the limit of the charger in use, or "" when unknown. */
-    private String chgTo() { int t = s.fast > 0 ? s.targetQuick : s.targetSlow; return t > 0 ? "to " + t + "%" : ""; }
+    private String chgTo() { int t = s.fast > 0 ? s.targetQuick : s.targetSlow; return t > 0 ? dev.ccnc.common.Lang.f("to {}%", t) : ""; }
 
 
     private String time(int h, int m) { return time(getContext(), h, m); }
@@ -395,7 +398,7 @@ final class EvView extends View {
         if (bits == 0x60) return "Weekends";
         if (bits == 0) return "Once";
         StringBuilder b = new StringBuilder();
-        for (int i = 0; i < 7; i++) if ((bits & 1 << i) != 0) b.append(b.length() > 0 ? " " : "").append(DAY[i]);
+        for (int i = 0; i < 7; i++) if ((bits & 1 << i) != 0) b.append(b.length() > 0 ? " " : "").append(dev.ccnc.common.Lang.part(DAY[i]));
         return b.toString();
     }
 
@@ -418,7 +421,7 @@ final class EvView extends View {
             }
         }
         if (best == null) return null;
-        return DAY[day(best)] + " " + time(best.get(java.util.Calendar.HOUR_OF_DAY), best.get(java.util.Calendar.MINUTE));
+        return dev.ccnc.common.Lang.part(DAY[day(best)]) + " " + time(best.get(java.util.Calendar.HOUR_OF_DAY), best.get(java.util.Calendar.MINUTE));
     }
 
     private String offPeakText() {
@@ -429,7 +432,7 @@ final class EvView extends View {
 
     private String limits() {
         String a = s.targetSlow < 0 ? "--" : s.targetSlow + "%", d = s.targetQuick < 0 ? "--" : s.targetQuick + "%";
-        return "AC " + a + "  \u00b7  DC " + d;
+        return dev.ccnc.common.Lang.part("AC") + " " + a + "  \u00b7  " + dev.ccnc.common.Lang.part("DC") + " " + d;
     }
 
     /** Drivetrain, Climate, Electronics (the stock widget's order), Regeneration; battery care is the grey part of the bar. */
@@ -458,7 +461,7 @@ final class EvView extends View {
         txt(c, t, L, 122f, 56f, normal(), Fonts.SEMIBOLD, Paint.Align.LEFT);
         txt(c, "kWh", L + width(t, 56f, Fonts.SEMIBOLD) + 10f, 122f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
         if (s.whBatt > 0) {
-            String b = "Battery Care  " + kwh(s.whBatt) + " kWh";
+            String b = dev.ccnc.common.Lang.f("Battery Care  {} kWh", kwh(s.whBatt));
             txt(c, b, L + W, 122f, 28f, dim(), Fonts.REGULAR, Paint.Align.RIGHT);
         }
 
@@ -581,10 +584,10 @@ final class EvView extends View {
         txt(c, "Scheduled Charging and Climate", x, y + 54f, 30f, ink(HIGHLIGHT), Fonts.SEMIBOLD, Paint.Align.LEFT);
         String[][] rows = new String[4][];
         boolean known = s.depart != null && s.depart.length == 28;
-        for (int i = 0; i < 2; i++) rows[i] = new String[]{"Departure " + (i + 1), !known ? "--" : !s.departSet(i) ? "Off"
-                : time(s.departHour(i), s.departMin(i)) + "  " + days(s.departDays(i)), ""};
+        for (int i = 0; i < 2; i++) rows[i] = new String[]{dev.ccnc.common.Lang.f("Departure {}", i + 1), !known ? "--" : !s.departSet(i) ? "Off"
+                : time(s.departHour(i), s.departMin(i)) + "  " + dev.ccnc.common.Lang.part(days(s.departDays(i))), ""};
         rows[2] = new String[]{"Scheduled Climate", !known ? "--" : !s.climateOn() ? "Off" : (s.climateF()
-                ? (int) s.climateTemp() + "\u00b0F" : String.format(Locale.US, "%.1f\u00b0C", s.climateTemp())) + (s.climateDefrost() ? " + Defog" : ""), ""};
+                ? (int) s.climateTemp() + "\u00b0F" : String.format(Locale.US, "%.1f\u00b0C", s.climateTemp())) + (s.climateDefrost() ? " + " + dev.ccnc.common.Lang.part("Defog") : ""), ""};
         String op = offPeakText();
         rows[3] = new String[]{"Off-peak Hours", s.offPeak == null ? "--" : op,
                 !s.offPeakKnown() || s.offMode() == EvData.OFF_NONE ? "" : s.offOnly() ? "Only charge off-peak" : "Prioritize off-peak"};
@@ -821,7 +824,7 @@ final class EvView extends View {
         // Time to the limit.
         float L = 930f, W = 1857f - L;
         if (s.remMin > 0) {
-            txt(c, lim > 0 ? "Time to " + lim + "%" : "Time Left", L, 100f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
+            txt(c, lim > 0 ? dev.ccnc.common.Lang.f("Time to {}%", lim) : "Time Left", L, 100f, 30f, dim(), Fonts.REGULAR, Paint.Align.LEFT);
             int h = s.remMin / 60, m = s.remMin % 60;
             float x = L;
             if (h > 0) {
@@ -855,8 +858,8 @@ final class EvView extends View {
         java.util.Calendar now = java.util.Calendar.getInstance(), done = (java.util.Calendar) now.clone();
         done.add(java.util.Calendar.MINUTE, Math.max(0, s.remMin));
         String day = done.get(java.util.Calendar.DAY_OF_YEAR) != now.get(java.util.Calendar.DAY_OF_YEAR)
-                ? DAY[day(done)] + " " : "";
-        readyText = "Ready at " + day + time(done.get(java.util.Calendar.HOUR_OF_DAY), done.get(java.util.Calendar.MINUTE));
+                ? dev.ccnc.common.Lang.part(DAY[day(done)]) + " " : "";
+        readyText = dev.ccnc.common.Lang.f("Ready at {}", day + time(done.get(java.util.Calendar.HOUR_OF_DAY), done.get(java.util.Calendar.MINUTE)));
         String[][] tiles = new String[3][];
         int n = 0;
         if (!Float.isNaN(s.chargeKw))
@@ -865,7 +868,7 @@ final class EvView extends View {
             tiles[n++] = new String[]{"Energy Added", String.format(Locale.US, "%.1f", s.addedWh / 1000f), "kWh"};
         if (s.addedDist > 0) tiles[n++] = new String[]{"Range Added", String.valueOf(s.addedDist), u};
         int atLim = s.dteSlow;
-        if (n < 3 && atLim > 0 && lim > 0) tiles[n++] = new String[]{"Range at " + lim + "%", String.valueOf(atLim), u};
+        if (n < 3 && atLim > 0 && lim > 0) tiles[n++] = new String[]{dev.ccnc.common.Lang.f("Range at {}%", lim), String.valueOf(atLim), u};
         liveTiles = tiles;
         liveTileCount = n;
     }

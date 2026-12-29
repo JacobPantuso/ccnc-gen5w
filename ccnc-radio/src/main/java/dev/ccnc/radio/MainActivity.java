@@ -241,10 +241,9 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
         car.execute(new Runnable() { @Override public void run() {
             if (favorites.contains(kind, u)) {
                 favorites.remove(kind, u);
-                toast(String.format(java.util.Locale.US, kind == Radio.KIND_AM ? "%d AM removed from favorites." : "%.1f FM removed from favorites.",
-                        kind == Radio.KIND_AM ? (Object) u : (Object) (u / 100f)));
+                toast(dev.ccnc.common.Lang.f("{} removed from favorites.", kind == Radio.KIND_AM ? u + " AM" : String.format(java.util.Locale.US, "%.1f FM", u / 100f)));
             } else if (favorites.add(kind, u, name) < 0) {
-                toast("All " + Favorites.MAX + " favorites are in use. Remove one first.");
+                toast(dev.ccnc.common.Lang.f("All {} favorites are in use. Remove one first.", Favorites.MAX));
             }
             android.util.Log.i(HkmcBackend.TAG, "favourite " + kind + ":" + u + " -> " + favorites.contains(kind, u) + " (" + favorites.count() + ")");
             refreshFavorites();
@@ -352,8 +351,8 @@ public final class MainActivity extends Activity implements Radio.Listener, Radi
         final int ch = s.current;
         final String name = s.name;
         car.execute(new Runnable() { @Override public void run() {
-            if (favorites.contains(Radio.KIND_SXM, ch)) { favorites.remove(Radio.KIND_SXM, ch); toast("Channel " + ch + " removed from favorites."); }
-            else if (favorites.add(Radio.KIND_SXM, ch, name) < 0) toast("All " + Favorites.MAX + " favorites are in use. Remove one first.");
+            if (favorites.contains(Radio.KIND_SXM, ch)) { favorites.remove(Radio.KIND_SXM, ch); toast(dev.ccnc.common.Lang.f("{} removed from favorites.", dev.ccnc.common.Lang.f("Channel {}", ch))); }
+            else if (favorites.add(Radio.KIND_SXM, ch, name) < 0) toast(dev.ccnc.common.Lang.f("All {} favorites are in use. Remove one first.", Favorites.MAX));
             refreshFavorites();
         } });
     }

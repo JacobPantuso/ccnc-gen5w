@@ -130,7 +130,7 @@ public final class MainActivity extends Activity implements Profiles.Listener {
             final Bitmap[] p = new Bitmap[3];
             final boolean[] l = new boolean[3];
             for (int i = 0; i < 3; i++) {
-                n[i] = Profiles.name(MainActivity.this, i);
+                n[i] = dev.ccnc.common.Lang.driver(Profiles.name(MainActivity.this, i));
                 p[i] = ProfileStore.photo(MainActivity.this, i);
                 l[i] = Profiles.needsPassword(MainActivity.this, i);
             }
@@ -161,11 +161,11 @@ public final class MainActivity extends Activity implements Profiles.Listener {
         Chrome.beep(this);
         pending = id;
         pendingSince = SystemClock.uptimeMillis();
-        status.setText(locked[id] ? "Enter " + names[id] + "'s password on the screen that opens" : "Switching to " + names[id] + "…");
+        status.setText(locked[id] ? dev.ccnc.common.Lang.f("Enter {}'s password on the screen that opens", names[id]) : dev.ccnc.common.Lang.f("Switching to {}…", names[id]));
         cards.startSpin();
         Profiles.switchTo(this, id, new Profiles.Done() {
             @Override public void onDone(boolean ok, String message) {
-                if (!ok) fail("Couldn't switch profiles" + (message != null ? ": " + message : ""));
+                if (!ok) fail(dev.ccnc.common.Lang.f("Couldn't switch profiles{}", message != null ? ": " + message : ""));
             }
         });
         // The car doesn't always signal the change (the profile observer can fire before getUserType() moves, or not
@@ -203,7 +203,7 @@ public final class MainActivity extends Activity implements Profiles.Listener {
         // Last Used (or a default with a password): the profile the car is on, which follows the key on cars with key-profile linking.
         countdownId = def >= 0 && !locked[def] ? def : keyProfile >= 0 ? keyProfile : active;
         int secs = ProfileStore.autoAdvance(this);
-        if (secs < 0) { countdownMs = 0; status.setText("Tap a profile to continue"); cards.invalidate(); return; }
+        if (secs < 0) { countdownMs = 0; status.setText(dev.ccnc.common.Lang.part("Tap a profile to continue")); cards.invalidate(); return; }
         countdownMs = Math.max(1, secs) * 1000L;
         countdownStart = SystemClock.uptimeMillis();
         cards.startSpin();
@@ -216,7 +216,7 @@ public final class MainActivity extends Activity implements Profiles.Listener {
         if (countdownId < 0 || countdownMs <= 0) return;
         long left = countdownMs - (SystemClock.uptimeMillis() - countdownStart);
         if (left <= 0) { int id = countdownId; countdownId = -1; switchTo(id); return; }
-        status.setText("Continuing as " + names[countdownId] + " in " + ((left + 999) / 1000) + "s. Tap a profile to choose.");
+        status.setText(dev.ccnc.common.Lang.f("Continuing as {} in {}s. Tap a profile to choose.", names[countdownId], (left + 999) / 1000));
         cards.invalidate();
         ui.postDelayed(countdownTick, 50);
     }
@@ -240,7 +240,7 @@ public final class MainActivity extends Activity implements Profiles.Listener {
         for (int i = 1; i <= ProfileStore.AVATARS; i++) pics[i] = ProfileStore.avatar(this, i);
         String cur = ProfileStore.photoChoice(this, id);
         int sel = cur.startsWith("avatar:") ? parse(cur.substring(7)) : -1;
-        Popup pp = new Popup(this, Profiles.name(this, id) + "'s Photo", null);
+        Popup pp = new Popup(this, dev.ccnc.common.Lang.f("{}'s Photo", dev.ccnc.common.Lang.driver(Profiles.name(this, id))), null);
         if (finishAfter) pp.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override public void onDismiss(android.content.DialogInterface d) { if (!usbOpen) finish(); }
         });
@@ -314,7 +314,7 @@ public final class MainActivity extends Activity implements Profiles.Listener {
 
     private TextView text(String t, float size, int color, int face) {
         TextView v = new TextView(this);
-        v.setText(t);
+        v.setText(dev.ccnc.common.Lang.part(t));
         v.setTextSize(size);
         v.setTextColor(color);
         v.setTypeface(Fonts.get(this, face));
@@ -424,15 +424,16 @@ public final class MainActivity extends Activity implements Profiles.Listener {
                 float tk = Screen.textK(k);
                 text.setTypeface(Fonts.get(getContext(), on ? Fonts.SEMIBOLD : Fonts.REGULAR));
                 text.setTextSize((on ? 38f : 30f) * tk);
-                float nw = text.measureText(names[i]), room = 228f * k;
+                float nw = text.measureText(dev.ccnc.common.Lang.part(names[i])), room = 228f * k;
                 if (tk > k && nw > room) text.setTextSize(Math.max((on ? 38f : 30f) * k, text.getTextSize() * room / nw));
+                text.setTextSize(text.getTextSize() * dev.ccnc.common.Lang.squeeze(text.measureText(dev.ccnc.common.Lang.part(names[i])), 190f * k));
                 text.setColor(on ? Palette.TEXT : Palette.SUBTEXT);
                 text.setTextAlign(Paint.Align.CENTER);
-                c.drawText(names[i], x, my + 170f * k, text);
+                c.drawText(dev.ccnc.common.Lang.part(names[i]), x, my + 170f * k, text);
                 if (locked[i]) {
                     text.setTextSize(22f * tk);
                     text.setColor(Palette.SUBTEXT);
-                    c.drawText("Password", x, my + 206f * k, text);
+                    c.drawText(dev.ccnc.common.Lang.part("Password"), x, my + 206f * k, text);
                 }
             }
         }

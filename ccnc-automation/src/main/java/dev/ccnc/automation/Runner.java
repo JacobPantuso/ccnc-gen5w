@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import dev.ccnc.common.Lang;
 import dev.ccnc.common.Notice;
 import dev.ccnc.common.NowPlayingArt;
 import dev.ccnc.common.Profiles;
@@ -96,8 +97,8 @@ public final class Runner extends Service {
         int failed = Store.misc(c).getInt("failed_" + id, 0);
         java.text.DateFormat f = android.text.format.DateFormat.getTimeFormat(c);
         boolean today = android.text.format.DateUtils.isToday(at);
-        String when = today ? f.format(new java.util.Date(at)) : android.text.format.DateFormat.format(dev.ccnc.common.Lang.korean() ? "M월 d일" : "MMM d", at).toString();
-        return "Ran " + when + (failed > 0 ? " · " + failed + (failed == 1 ? " Step Failed" : " Steps Failed") : "");
+        String when = today ? f.format(new java.util.Date(at)) : android.text.format.DateFormat.format(Lang.korean() ? "M월 d일" : Lang.french() || Lang.spanish() ? "d MMM" : "MMM d", at).toString();
+        return Lang.f("Ran {}", when) + (failed > 0 ? " · " + (failed == 1 ? Lang.part("1 Step Failed") : Lang.f("{} Steps Failed", failed)) : "");
     }
 
     // ---- the service ----
@@ -1035,7 +1036,7 @@ public final class Runner extends Service {
                         Boolean b = Actions.test(c, s);
                         if (b == null) {
                             failed++;
-                            if (what == null) what = "A condition couldn't be read.";
+                            if (what == null) what = Lang.part("A condition couldn't be read.");
                             Log.i(Store.TAG, "  " + Text.step(s) + ": failed: couldn't be read");
                         }
                         else { v = b ? 1 : 0; Log.i(Store.TAG, "  " + Text.step(s) + ": " + b); }
@@ -1056,15 +1057,15 @@ public final class Runner extends Service {
                         // the driver's own text in it. Only our own reasons: a spoken reply or exception is logged only.
                         String label = Text.step(s);
                         what = label.length() <= 32 && label.indexOf('\u00b7') < 0 && label.indexOf('\u201c') < 0
-                                ? label + " didn't work." : "1 step didn't work.";
-                        why = res.quiet || res.why.isEmpty() ? "" : " " + res.why;
+                                ? Lang.f("{} didn't work.", label) : Lang.part("1 step didn't work.");
+                        why = res.quiet || res.why.isEmpty() ? "" : " " + Lang.part(res.why);
                     }
                 }
             }
             Store.misc(c).edit().putLong("ran_" + r.id, System.currentTimeMillis()).putInt("failed_" + r.id, failed).apply();
             // "Leave Home: Open Apple CarPlay didn't work. Apps open only in P." / "Leave Home: 2 steps didn't work. ..."
             if (failed == 1) Notice.warn(c, r.title() + ": " + what + why);
-            else if (failed > 1) Notice.warn(c, r.title() + ": " + failed + " steps didn't work." + why);
+            else if (failed > 1) Notice.warn(c, r.title() + ": " + Lang.f("{} steps didn't work.", failed) + why);
             h.post(new Runnable() { @Override public void run() { running.remove(r.id); } });
             main.post(new Runnable() { @Override public void run() { MainActivity.refreshAll(); } });
         } }, "ccncAutoRun").start();

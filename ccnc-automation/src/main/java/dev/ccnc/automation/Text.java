@@ -1,8 +1,13 @@
 package dev.ccnc.automation;
 
+import dev.ccnc.common.Lang;
+
 import java.util.Locale;
 
-/** What the screens say about triggers and steps, and the pickers' lists. Labels are Title Case. */
+/**
+ * What the screens say about triggers and steps, and the pickers' lists. Labels are Title Case. The tables are in English
+ * and translated where they are drawn; whole lines (trigger, step, brief, condition...) come in the unit's language.
+ */
 final class Text {
     private Text() {}
 
@@ -93,27 +98,28 @@ final class Text {
 
     /** The whole trigger in one line: "Battery Reaches 80%", "“Pixel 8” Connected". */
     static String trigger(Model.Trigger t) {
-        String base = triggerName(t);
+        String base = Lang.part(triggerName(t));
         String y = t.type;
         if (y.equals("time")) return clock(t.a) + " " + days(t.b);
-        if (y.equals("hv_flow")) return "Air Flow Changes to " + airflow(t.a);
-        if (y.equals("hv_fan")) return "Fan Speed" + way(t.a) + t.b;
-        if (y.equals("hv_temp")) return tempSide(t.label) + " Temperature" + way(t.a) + degrees(t.b);
-        if (Hvac.is(y)) return climate(y, t.b) + (t.a == 1 ? " Turned On" : " Turned Off");
-        if (y.equals("outside")) return outside(t.label) + (t.a == 1 ? " Above " : " Below ") + degrees(t.b * 10);
-        if (y.equals("place")) return (t.a == 1 ? "Arrive at " : "Leave ") + place(t);
+        if (y.equals("hv_flow")) return Lang.f("Air Flow Changes to {}", airflow(t.a));
+        if (y.equals("hv_fan")) return way("Fan Speed", t.a == 1, String.valueOf(t.b));
+        if (y.equals("hv_temp")) return way(tempSide(t.label) + " Temperature", t.a == 1, degrees(t.b));
+        if (Hvac.is(y)) return Lang.f(t.a == 1 ? "{} Turned On" : "{} Turned Off", climate(y, t.b));
+        if (y.equals("outside")) return way(outside(t.label), t.a == 1, degrees(t.b * 10));
+        if (y.equals("place")) return Lang.f(t.a == 1 ? "Arrive at {}" : "Leave {}", place(t));
         if (y.equals("soc")) return base + " " + t.b + "%";
         if (y.equals("range")) return base + " " + t.b + " " + rangeUnit();
-        if (y.equals("source")) return "Audio Source Changes to " + sourceName(t.a);
-        if (y.equals("charge") && t.a == 1 && t.b != 0) return (t.b == 2 ? "DC Fast" : "AC") + " Charging Started";
+        if (y.equals("source")) return Lang.f("Audio Source Changes to {}", sourceName(t.a));
+        if (y.equals("charge") && t.a == 1 && t.b != 0) return Lang.part(t.b == 2 ? "DC Fast Charging Started" : "AC Charging Started");
         String named = t.label == null ? "" : t.label.trim();
-        if (y.equals("bt") && !named.isEmpty()) return "“" + named + "” " + (t.a == 1 ? "Connected" : "Disconnected");
-        if (y.equals("profile") && t.b > 0 && !named.isEmpty()) return named + " Chosen";
+        if (y.equals("bt") && !named.isEmpty()) return Lang.f(t.a == 1 ? "“{}” Connected" : "“{}” Disconnected", Lang.asIs(named));
+        if (y.equals("profile") && t.b > 0 && !named.isEmpty()) return Lang.f("{} Chosen", Lang.driver(named));
         if (device(y) != null && !named.isEmpty()) return base + " · “" + named + "”";
         return base;
     }
 
-    private static String way(int above) { return above == 1 ? " Above " : " Below "; }
+    /** "Fan Speed Above 4". */
+    private static String way(String what, boolean above, String value) { return Lang.f(above ? "{} Above {}" : "{} Below {}", what, value); }
 
     static String airflow(int a) { return AIRFLOW[a >= 1 && a < AIRFLOW.length ? a : 1]; }
 
@@ -125,16 +131,28 @@ final class Text {
     /** A climate switch by its key: "Auto", "Passenger Seat Heat". */
     static String climate(String key, int seat) {
         for (Object[] x : TRIGGERS) if (x[1].equals(key))
-            return (Hvac.seat(key) ? SEAT_NAMES[Math.max(0, Math.min(2, seat))] + " " : "") + x[3];
-        return "Climate";
+            return Lang.part((Hvac.seat(key) ? SEAT_NAMES[Math.max(0, Math.min(2, seat))] + " " : "") + x[3]);
+        return Lang.part("Climate");
+    }
+
+    /** A climate switch without its seat: "Seat Heat". */
+    static String climateName(String key) {
+        for (Object[] x : TRIGGERS) if (x[1].equals(key)) return Lang.part((String) x[3]);
+        return Lang.part("Climate");
+    }
+
+    /** An on / off step's name: "Front Defrost". */
+    static String stepName(String type) {
+        for (Object[][] g : STEPS) for (Object[] x : g) if (x[0].equals(type)) return Lang.part((String) x[3]);
+        return type;
     }
 
     /** A climate trigger's value, beside its name: "On", "Above 4", "Rear Off", "Passenger Above 22°", "Feet". */
     static String climateValue(Model.Trigger t) {
         if (t.type.equals("hv_flow")) return airflow(t.a);
-        if (t.type.equals("hv_fan")) return way(t.a).trim() + " " + t.b;
-        if (t.type.equals("hv_temp")) return tempSide(t.label) + way(t.a) + degrees(t.b);
-        return (Hvac.seat(t.type) ? SEAT_NAMES[Math.max(0, Math.min(2, t.b))] + " " : "") + onOff(t.a);
+        if (t.type.equals("hv_fan")) return Lang.f(t.a == 1 ? "Above {}" : "Below {}", t.b);
+        if (t.type.equals("hv_temp")) return way(tempSide(t.label), t.a == 1, degrees(t.b));
+        return Hvac.seat(t.type) ? pair(SEAT_NAMES[Math.max(0, Math.min(2, t.b))], onOff(t.a)) : Lang.part(onOff(t.a));
     }
 
     /** Triggers that can be for one phone or network: what the row is called, or null. */
@@ -147,7 +165,7 @@ final class Text {
     /** "Any Phone" / "Any Network" when no device is named. */
     static String deviceValue(Model.Trigger t) {
         String n = t.label == null ? "" : t.label.trim();
-        return n.isEmpty() ? "Any " + device(t.type) : n;
+        return n.isEmpty() ? Lang.part("Any " + device(t.type)) : Lang.asIs(n);
     }
 
     /** A Wi-Fi name as Android gives it ("\"Home\"", "<unknown ssid>"): the plain name, or "". */
@@ -165,12 +183,12 @@ final class Text {
     static final String[] CHARGE_KINDS = {"Any Charging", "AC Charging", "DC Fast Charging"};
 
     /** The trigger's detail line: the delay, if any. */
-    static String delay(int min) { return min <= 0 ? "Right Away" : min + " min Later"; }
+    static String delay(int min) { return min <= 0 ? Lang.part("Right Away") : Lang.f("{} min Later", min); }
 
     static String place(Model.Trigger t) {
         if (t.b == 0) return "Home";
         if (t.b == 1) return "Work";
-        return t.label == null || t.label.trim().isEmpty() ? "Saved Spot" : t.label.trim();
+        return t.label == null || t.label.trim().isEmpty() ? "Saved Spot" : Lang.asIs(t.label.trim());
     }
 
     static String icon(Model.Trigger t) {
@@ -191,11 +209,11 @@ final class Text {
 
     static String days(int mask) {
         mask &= 0x7f;
-        if (mask == 0x7f || mask == 0) return "Every Day";
-        if (mask == 0x3e) return "Weekdays";
-        if (mask == 0x41) return "Weekends";
+        if (mask == 0x7f || mask == 0) return Lang.part("Every Day");
+        if (mask == 0x3e) return Lang.part("Weekdays");
+        if (mask == 0x41) return Lang.part("Weekends");
         StringBuilder b = new StringBuilder();
-        for (int i = 1; i <= 7; i++) { int d = i % 7; if ((mask & (1 << d)) != 0) b.append(b.length() == 0 ? "" : " ").append(DAY[d]); }
+        for (int i = 1; i <= 7; i++) { int d = i % 7; if ((mask & (1 << d)) != 0) b.append(b.length() == 0 ? "" : " ").append(Lang.part(DAY[d])); }
         return b.toString();
     }
 
@@ -310,6 +328,16 @@ final class Text {
 
     static String onOff(int a) { return a != 0 ? "On" : "Off"; }
 
+    /** "Rear Off": each word in the unit's language. */
+    private static String pair(String a, String b) { return Lang.part(a) + " " + Lang.part(b); }
+
+    /** "Seat Heat · Driver · High": each part in the unit's language. */
+    private static String dots(String... parts) {
+        StringBuilder b = new StringBuilder();
+        for (String p : parts) if (!p.isEmpty()) b.append(b.length() == 0 ? "" : " · ").append(Lang.part(p));
+        return b.toString();
+    }
+
     static final String[] WINDOW_SIDES = {"driver", "passenger", "both"};
     static final String[] WINDOW_NAMES = {"Driver's Window", "Passenger's Window", "Both Front Windows"};
 
@@ -321,38 +349,37 @@ final class Text {
     /** One line for a step: "Seat Heat · Driver · High". */
     static String step(Model.Step x) {
         String y = x.type;
-        if (y.equals("climate")) return x.a != 0 ? "Climate On (Auto)" : "Climate Off";
-        if (y.equals("temp")) return "Temperature " + degrees(x.a) + " · " + (x.s.equals("both") ? "Both Sides" : sideName(x.s));
-        if (y.equals("fan")) return "Fan Speed " + x.a;
-        if (y.equals("ac")) return "A/C " + onOff(x.a);
-        if (y.equals("auto")) return "Auto " + onOff(x.a);
-        if (y.equals("heat_mode")) return "Heat " + onOff(x.a);
-        if (y.equals("recirc")) return "Recirculation " + onOff(x.a);
+        if (y.equals("climate")) return Lang.part(x.a != 0 ? "Climate On (Auto)" : "Climate Off");
+        if (y.equals("temp")) return dots(pair("Temperature", degrees(x.a)), x.s.equals("both") ? "Both Sides" : sideName(x.s));
+        if (y.equals("fan")) return pair("Fan Speed", String.valueOf(x.a));
+        if (y.equals("ac")) return pair("A/C", onOff(x.a));
+        if (y.equals("auto")) return pair("Auto", onOff(x.a));
+        if (y.equals("heat_mode")) return pair("Heat", onOff(x.a));
+        if (y.equals("recirc")) return pair("Recirculation", onOff(x.a));
         if (y.equals("window")) {
             int c = Windows.cmd(x.a);
-            return (c == Windows.UP ? "Close " : "Open ") + windowName(x.s) + (c == Windows.QUARTER ? " · A Little" : c == Windows.HALF ? " · Halfway" : "");
+            return dots(Lang.f(c == Windows.UP ? "Close {}" : "Open {}", windowName(x.s)), c == Windows.QUARTER ? "A Little" : c == Windows.HALF ? "Halfway" : "");
         }
-        if (y.equals("airflow")) return "Air Flow · " + airflow(x.a);
-        if (y.equals("defrost")) return "Front Defrost " + onOff(x.a);
-        if (y.equals("sync")) return "Sync " + onOff(x.a);
-        if (y.equals("driver_only")) return "Driver Only " + onOff(x.a);
+        if (y.equals("airflow")) return dots("Air Flow", airflow(x.a));
+        if (y.equals("defrost")) return pair("Front Defrost", onOff(x.a));
+        if (y.equals("sync")) return pair("Sync", onOff(x.a));
+        if (y.equals("driver_only")) return pair("Driver Only", onOff(x.a));
         if (y.equals("seat_heat") || y.equals("seat_vent"))
-            return (y.equals("seat_heat") ? "Seat Heat" : "Seat Ventilation") + " · " + sideName(x.s) + " · " + LEVELS[Math.max(0, Math.min(3, x.a))];
-        if (y.equals("wheel")) return "Steering Wheel Heat " + onOff(x.a);
+            return dots(y.equals("seat_heat") ? "Seat Heat" : "Seat Ventilation", sideName(x.s), LEVELS[Math.max(0, Math.min(3, x.a))]);
+        if (y.equals("wheel")) return pair("Steering Wheel Heat", onOff(x.a));
         if (y.equals("set") || y.equals("ext")) {
-            String v = CarSettings.value(x);
-            return CarSettings.label(x) + (v.isEmpty() ? "" : " · " + v);
+            return dots(CarSettings.label(x), CarSettings.value(x));
         }
-        if (y.equals("battery")) return x.a != 0 ? "Start Battery Conditioning" : "Stop Battery Conditioning";
-        if (y.equals("source")) return "Source · " + sourceName(x.a);
-        if (y.equals("play")) return x.a != 0 ? "Play" : "Pause";
-        if (y.equals("volume")) return "Volume " + x.a;
-        if (y.equals("app")) return "Open " + (x.t.isEmpty() ? "an App" : x.t);
-        if (y.equals("notice")) return x.s.isEmpty() ? "Show a Notice" : "Notice · “" + x.s + "”";
-        if (y.equals("wait")) return "Wait " + duration(x.a);
+        if (y.equals("battery")) return Lang.part(x.a != 0 ? "Start Battery Conditioning" : "Stop Battery Conditioning");
+        if (y.equals("source")) return dots("Source", sourceName(x.a));
+        if (y.equals("play")) return Lang.part(x.a != 0 ? "Play" : "Pause");
+        if (y.equals("volume")) return pair("Volume", String.valueOf(x.a));
+        if (y.equals("app")) return Lang.f("Open {}", x.t.isEmpty() ? "an App" : Lang.asIs(Lang.t(x.t)));
+        if (y.equals("notice")) return x.s.isEmpty() ? Lang.part("Show a Notice") : Lang.part("Notice") + " · “" + x.s + "”";
+        if (y.equals("wait")) return pair("Wait", duration(x.a));
         if (y.equals("if")) return condition(x);
-        if (y.equals("else")) return "Otherwise";
-        if (y.equals("end")) return "End If";
+        if (y.equals("else")) return Lang.part("Otherwise");
+        if (y.equals("end")) return Lang.part("End If");
         return y;
     }
 
@@ -362,29 +389,29 @@ final class Text {
      */
     static String brief(Model.Step x) {
         String y = x.type;
-        if (y.equals("temp")) return "Temp " + degrees(x.a) + " · " + (x.s.equals("both") ? "Both Sides" : sideName(x.s));
+        if (y.equals("temp")) return dots(pair("Temp", degrees(x.a)), x.s.equals("both") ? "Both Sides" : sideName(x.s));
         if (y.equals("seat_heat") || y.equals("seat_vent"))
-            return (y.equals("seat_heat") ? "Seat Heat " : "Seat Vent ") + LEVELS[Math.max(0, Math.min(3, x.a))] + " · " + sideName(x.s).replace("Both Front", "Both");
-        if (y.equals("wheel")) return "Wheel Heat " + onOff(x.a);
+            return dots(pair(y.equals("seat_heat") ? "Seat Heat" : "Seat Vent", LEVELS[Math.max(0, Math.min(3, x.a))]), x.s.equals("both") ? "Both" : sideName(x.s));
+        if (y.equals("wheel")) return pair("Wheel Heat", onOff(x.a));
         if (y.equals("window")) {
             int c = Windows.cmd(x.a);
             String which = x.s.equals("driver") ? "Driver Window" : x.s.equals("passenger") ? "Passenger Window" : "Front Windows";
-            if (c == Windows.UP) return "Close " + which;
-            if (c == Windows.DOWN) return "Open " + which;
-            return "Open " + (c == Windows.QUARTER ? "a Little" : "Halfway") + " · " + which;
+            if (c == Windows.UP) return Lang.f("Close {}", which);
+            if (c == Windows.DOWN) return Lang.f("Open {}", which);
+            return dots(c == Windows.QUARTER ? "Open a Little" : "Open Halfway", which);
         }
         if (y.equals("set") || y.equals("ext")) {
-            String l = CarSettings.label(x), v = CarSettings.value(x);
+            String l = Lang.part(CarSettings.label(x)), v = Lang.part(CarSettings.value(x));
             return v.isEmpty() ? l : l.length() + v.length() < 22 ? l + " " + v : v + " · " + l;
         }
-        if (y.equals("battery")) return "Battery Conditioning " + onOff(x.a);
+        if (y.equals("battery")) return pair("Battery Conditioning", onOff(x.a));
         if (y.equals("if")) {
             boolean not = x.s.startsWith("!");
             String k = not ? x.s.substring(1) : x.s;
-            if (k.equals("carplay")) return not ? "If No CarPlay" : "If CarPlay";
-            if (k.equals("aa")) return not ? "If No Android Auto" : "If Android Auto";
-            if (k.equals("belt_driver")) return not ? "If No Driver Belt" : "If Driver Belt";
-            if (k.equals("belt_passenger")) return not ? "If No Passenger Belt" : "If Passenger Belt";
+            if (k.equals("carplay")) return Lang.part(not ? "If No CarPlay" : "If CarPlay");
+            if (k.equals("aa")) return Lang.part(not ? "If No Android Auto" : "If Android Auto");
+            if (k.equals("belt_driver")) return Lang.part(not ? "If No Driver Belt" : "If Driver Belt");
+            if (k.equals("belt_passenger")) return Lang.part(not ? "If No Passenger Belt" : "If Passenger Belt");
         }
         return step(x);
     }
@@ -401,38 +428,44 @@ final class Text {
 
     /** An If step's line. A condition key with "!" in front is its opposite. */
     static String condition(Model.Step x) {
+        String p = phrase(x);
+        return p.isEmpty() ? Lang.part("If") : Lang.part("If") + " " + p;
+    }
+
+    /** What an If asks, without the "If": "in P", "Fan Speed Above 4". */
+    private static String phrase(Model.Step x) {
         boolean not = x.s.startsWith("!");
         String k = not ? x.s.substring(1) : x.s;
-        if (k.equals("night")) return "If It's Night";
-        if (k.startsWith("hv_fan")) return "If Fan Speed" + way(k.endsWith("_above") ? 1 : 0) + x.a;
-        if (k.startsWith("hv_temp")) return "If " + tempSide(x.t) + " Temperature" + way(k.endsWith("_above") ? 1 : 0) + degrees(x.a);
-        if (k.equals("hv_flow")) return "If Air Flow Is " + airflow(x.a);
-        if (Hvac.is(k)) return "If " + climate(k, x.a) + (not ? " Is Off" : " Is On");
-        if (k.equals("day")) return "If It's Day";
-        if (k.equals("above") || k.equals("below")) return "If " + outside(x.t) + (k.equals("below") ? " Below " : " Above ") + degrees(x.a);
-        if (k.equals("soc_above")) return "If Battery Above " + x.a + "%";
-        if (k.equals("soc_below")) return "If Battery Below " + x.a + "%";
-        if (k.equals("range_above")) return "If Range Above " + x.a + " " + rangeUnit();
-        if (k.equals("range_below")) return "If Range Below " + x.a + " " + rangeUnit();
-        if (k.equals("time")) return "If " + clock(x.a / 1440) + " to " + clock(x.a % 1440);
-        if (k.equals("days")) return "If " + days(x.a);
-        if (k.equals("navi")) return not ? "If Not Navigating" : "If Navigating";
-        if (k.equals("wifi")) return not ? "If Not on Wi-Fi" : "If on Wi-Fi";
-        if (k.equals("parked")) return not ? "If Not in P" : "If in P";
-        if (k.equals("belt_driver")) return "If Driver Seatbelt " + (not ? "Disengaged" : "Engaged");
-        if (k.equals("belt_passenger")) return "If Passenger Seatbelt " + (not ? "Disengaged" : "Engaged");
-        if (k.equals("charging")) return not ? "If Not Charging" : "If Charging";
-        if (k.equals("carplay")) return not ? "If CarPlay Isn't Connected" : "If CarPlay Is Connected";
-        if (k.equals("aa")) return not ? "If Android Auto Isn't Connected" : "If Android Auto Is Connected";
-        if (k.equals("call")) return not ? "If Not on a Call" : "If on a Call";
-        if (k.startsWith("ext/")) return "If " + (not ? CarSettings.value(x) : CarSettings.label(x));
-        return "If";
+        if (k.equals("night")) return Lang.part("It's Night");
+        if (k.startsWith("hv_fan")) return way("Fan Speed", k.endsWith("_above"), String.valueOf(x.a));
+        if (k.startsWith("hv_temp")) return way(tempSide(x.t) + " Temperature", k.endsWith("_above"), degrees(x.a));
+        if (k.equals("hv_flow")) return Lang.f("Air Flow Is {}", airflow(x.a));
+        if (Hvac.is(k)) return Lang.f(not ? "{} Is Off" : "{} Is On", climate(k, x.a));
+        if (k.equals("day")) return Lang.part("It's Day");
+        if (k.equals("above") || k.equals("below")) return way(outside(x.t), k.equals("above"), degrees(x.a));
+        if (k.equals("soc_above")) return way("Battery", true, x.a + "%");
+        if (k.equals("soc_below")) return way("Battery", false, x.a + "%");
+        if (k.equals("range_above")) return way("Range", true, x.a + " " + rangeUnit());
+        if (k.equals("range_below")) return way("Range", false, x.a + " " + rangeUnit());
+        if (k.equals("time")) return Lang.f("{} to {}", clock(x.a / 1440), clock(x.a % 1440));
+        if (k.equals("days")) return days(x.a);
+        if (k.equals("navi")) return Lang.part(not ? "Not Navigating" : "Navigating");
+        if (k.equals("wifi")) return Lang.part(not ? "Not on Wi-Fi" : "on Wi-Fi");
+        if (k.equals("parked")) return Lang.part(not ? "Not in P" : "in P");
+        if (k.equals("belt_driver")) return Lang.part(not ? "Driver Seatbelt Disengaged" : "Driver Seatbelt Engaged");
+        if (k.equals("belt_passenger")) return Lang.part(not ? "Passenger Seatbelt Disengaged" : "Passenger Seatbelt Engaged");
+        if (k.equals("charging")) return Lang.part(not ? "Not Charging" : "Charging");
+        if (k.equals("carplay")) return Lang.part(not ? "CarPlay Isn't Connected" : "CarPlay Is Connected");
+        if (k.equals("aa")) return Lang.part(not ? "Android Auto Isn't Connected" : "Android Auto Is Connected");
+        if (k.equals("call")) return Lang.part(not ? "Not on a Call" : "on a Call");
+        if (k.startsWith("ext/")) return Lang.part(not ? CarSettings.value(x) : CarSettings.label(x));
+        return "";
     }
 
     /** The two ways an on / off condition can be asked, for its picker: {yes, no}. */
     static String[] conditionChoices(String k) {
         Model.Step yes = new Model.Step("if", 0, k), no = new Model.Step("if", 0, "!" + k);
-        return new String[]{cap(condition(yes).substring(3)), cap(condition(no).substring(3))};
+        return new String[]{cap(phrase(yes)), cap(phrase(no))};
     }
 
     private static String cap(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }

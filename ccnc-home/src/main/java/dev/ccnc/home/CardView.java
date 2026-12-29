@@ -331,13 +331,14 @@ final class CardView extends View {
         title.setTextSize(Math.min(21f * dp, w * 0.115f) * (hasGear() ? 0.9f : 1f));
         sub.setTextSize(Math.min(15f * dp, w * 0.085f) * (hasGear() ? 0.92f : 1f));
         float titleY = h * 0.74f; // same line on every card; the subtitle and gear sit below it
-        fit(title, entry.label, avail);
+        String name = dev.ccnc.common.Lang.part(entry.label);
+        fit(title, name, avail);
         // Kia style: the name starts at the top of its panel, and a second line goes below the first.
-        if (kia && title.measureText(entry.label) > avail) titleY += title.getTextSize() * 0.75f;
-        drawWrapped(c, entry.label, title, pad, titleY, avail, 2);
+        if (kia && title.measureText(name) > avail) titleY += title.getTextSize() * 0.75f;
+        drawWrapped(c, name, title, pad, titleY, avail, 2);
 
         if (!TextUtils.isEmpty(entry.subtitle)) {
-            String[] lines = entry.subtitle.split("\n");
+            String[] lines = words(entry.subtitle).split("\n");
             float y = h * (lift ? 0.80f : 0.855f);
             for (String line : lines) {
                 float subSize = sub.getTextSize();
@@ -427,11 +428,11 @@ final class CardView extends View {
         hint.setTextSize(Math.min(15f * dp, w * 0.085f));
         hint.setColor(eye.getColor());
         hint.setTypeface(title.getTypeface());
-        String s = "Tap to Show";
+        String s = dev.ccnc.common.Lang.part("Tap to Show");
         c.drawText(s, cx - hint.measureText(s) / 2f, h * 0.93f, hint);
         if (entry.widget != null) {   // a card: its name at the top, as its preview may show something else (Dynamic)
             hint.setTextSize(Math.min(19f * dp, w * 0.1f));
-            String n = TextUtils.ellipsize(entry.label, hint, w - 24f * dp, TextUtils.TruncateAt.END).toString();
+            String n = TextUtils.ellipsize(dev.ccnc.common.Lang.part(entry.label), hint, w - 24f * dp, TextUtils.TruncateAt.END).toString();
             c.drawText(n, cx - hint.measureText(n) / 2f, h * 0.12f, hint);
         }
     }
@@ -569,12 +570,13 @@ final class CardView extends View {
         sub.setColor(t.subtitle);
         float ty = top + hh / 2f + (TextUtils.isEmpty(e.subtitle) && !e.experimental() ? title.getTextSize() * 0.35f : -2f * dp);
         float ts = title.getTextSize();
-        fit(title, e.label, avail);
-        c.drawText(TextUtils.ellipsize(e.label, title, avail, TextUtils.TruncateAt.END).toString(), tx, ty, title);
+        String name = dev.ccnc.common.Lang.part(e.label);
+        fit(title, name, avail);
+        c.drawText(TextUtils.ellipsize(name, title, avail, TextUtils.TruncateAt.END).toString(), tx, ty, title);
         title.setTextSize(ts);
         if (e.experimental()) experimental(c, tx, ty + 17f * dp, 10.5f * dp, avail, t, false);
         if (!TextUtils.isEmpty(e.subtitle)) {
-            String line = e.subtitle.split("\n")[0];
+            String line = words(e.subtitle).split("\n")[0];
             float ss = sub.getTextSize();
             fit(sub, line, avail);
             c.drawText(TextUtils.ellipsize(line, sub, avail, TextUtils.TruncateAt.END).toString(), tx, ty + sub.getTextSize() * 1.5f, sub);
@@ -585,6 +587,14 @@ final class CardView extends View {
             pr.setColor(t.press);
             box(c, b, r, dp, pr);
         }
+    }
+
+    /** A subtitle in the unit's language, line by line; the date of "Updated ..." stays as it is. */
+    private static String words(String s) {
+        if (s.startsWith("Updated ")) return dev.ccnc.common.Lang.f("Updated {}", s.substring(8));
+        StringBuilder b = new StringBuilder();
+        for (String l : s.split("\n")) b.append(b.length() > 0 ? "\n" : "").append(dev.ccnc.common.Lang.part(l));
+        return b.toString();
     }
 
     /** Shrinks the paint (to 72% at most) so {@code text} fits on one line; wraps/ellipsizes after that. */

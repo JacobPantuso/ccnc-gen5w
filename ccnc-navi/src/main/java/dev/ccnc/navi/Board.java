@@ -167,11 +167,13 @@ abstract class Board extends View {
 
     /** Text at a baseline (design px), ellipsized to maxW when > 0. */
     protected void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a, float maxW) {
+        t = dev.ccnc.common.Lang.part(t);
         if (t == null || t.isEmpty()) return;
         text.setTypeface(Fonts.get(getContext(), face));
         text.setTextSize(T(size));
         text.setColor(color);
         text.setTextAlign(a);
+        text.setTextSize(text.getTextSize() * dev.ccnc.common.Lang.squeeze(text.measureText(t), X(maxW)));
         if (maxW > 0 && text.measureText(t) > X(maxW)) {
             // Text the floor pushes past its box shrinks back toward its plain scaled size to fit; text too long even at
             // that is cut with an ellipsis at the floor size. At 1920 (floor = plain size) only the ellipsis applies.
@@ -184,6 +186,7 @@ abstract class Board extends View {
 
     /** Text vertically centred on cy. */
     protected void txtMid(Canvas c, String t, float x, float cy, float size, int color, int face, Paint.Align a, float maxW) {
+        t = dev.ccnc.common.Lang.part(t);
         text.setTypeface(Fonts.get(getContext(), face));
         text.setTextSize(T(size));
         Paint.FontMetrics m = text.getFontMetrics();

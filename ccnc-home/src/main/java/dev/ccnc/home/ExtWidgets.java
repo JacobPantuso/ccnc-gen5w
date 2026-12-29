@@ -187,7 +187,7 @@ final class ExtWidgets {
             final boolean ok = Extensions.tap(ctx, key, button, TAP_MS);
             ui.post(new Runnable() { @Override public void run() {
                 o.tapping = false;
-                if (!ok) { Extensions.Item x = item(ctx, key); Notice.warn(ctx, (x == null ? "The app" : x.app) + " didn\u2019t respond."); }
+                if (!ok) { Extensions.Item x = item(ctx, key); Notice.warn(ctx, dev.ccnc.common.Lang.f("{} didn\u2019t respond.", x == null ? "The app" : dev.ccnc.common.Lang.asIs(x.app))); }
                 changed(key);
                 if (inView().contains(key)) { o.readAt = 0; soon(o); }
             } });

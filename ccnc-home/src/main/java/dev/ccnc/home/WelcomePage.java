@@ -136,7 +136,7 @@ final class WelcomePage extends View {
     void setPhone(Drawable logo, Bitmap art, String title, String line, String name) {
         phoneLogo = logo;
         phoneArt = art;
-        phoneTitle = nz(title);
+        phoneTitle = dev.ccnc.common.Lang.part(nz(title));
         phoneLine = nz(line);
         phoneName = name;
         changed();
@@ -299,6 +299,7 @@ final class WelcomePage extends View {
         int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         String g = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
         String who = driver != null ? driver : owner(phoneName);
+        g = dev.ccnc.common.Lang.part(g);
         if (who != null) g += ", " + who;
         greet.setTextSize(30f * dp);
         fit(greet, g, leftW);
@@ -354,7 +355,7 @@ final class WelcomePage extends View {
         c.drawText(dv, b.left + pad, bigBaseline(b, pad, icon), big);
         sub.setTextSize(18f * dp);
         if (tripDist >= 0) line(c, duration(tripMin), b.left + pad, b.bottom - pad - 26f * dp, avail);
-        if (tripSocUsed >= 0) line(c, tripSocUsed + "% battery used", b.left + pad, b.bottom - pad, avail);
+        if (tripSocUsed >= 0) line(c, dev.ccnc.common.Lang.f("{}% battery used", tripSocUsed), b.left + pad, b.bottom - pad, avail);
     }
 
     /** The last 7 days: a bar per day (today in the accent colour) where the icon goes, the distance, trips and battery. */
@@ -381,8 +382,8 @@ final class WelcomePage extends View {
         fit(big, dv, avail);
         c.drawText(dv, b.left + pad, bigBaseline(b, pad, icon), big);
         sub.setTextSize(18f * dp);
-        if (s != null && s.known) line(c, s.trips == 1 ? "1 trip" : s.trips + " trips", b.left + pad, b.bottom - pad - 26f * dp, avail);
-        if (s != null && s.used > 0) line(c, s.used + "% battery used", b.left + pad, b.bottom - pad, avail);
+        if (s != null && s.known) line(c, dev.ccnc.common.Lang.f(s.trips == 1 ? "{} trip" : "{} trips", s.trips), b.left + pad, b.bottom - pad - 26f * dp, avail);
+        if (s != null && s.used > 0) line(c, dev.ccnc.common.Lang.f("{}% battery used", s.used), b.left + pad, b.bottom - pad, avail);
     }
 
     /** "1 h 05 min", "12 min", "--". */
@@ -414,7 +415,7 @@ final class WelcomePage extends View {
         fit(big, tv, avail);
         c.drawText(tv, b.left + pad, bigBaseline(b, pad, icon), big);
         sub.setTextSize(18f * dp);
-        if (!condition.isEmpty()) line(c, condition, b.left + pad, b.bottom - pad - 26f * dp, avail);
+        if (!condition.isEmpty()) line(c, dev.ccnc.common.Lang.part(condition), b.left + pad, b.bottom - pad - 26f * dp, avail);
         if (!place.isEmpty()) line(c, place, b.left + pad, b.bottom - pad, avail);
     }
 
@@ -447,8 +448,8 @@ final class WelcomePage extends View {
         }
         sub.setTextSize(18f * dp);
         String bottom;
-        if (chg) bottom = evRemMin > 0 ? duration(evRemMin) + (evLimit > 0 ? " to " + evLimit + "%" : " left") : evLimit > 0 ? "Limit " + evLimit + "%" : "Charging";
-        else bottom = evRange < 0 ? "Range --" : "Range " + evRange + (evKm ? " km" : " mi");
+        if (chg) bottom = evRemMin > 0 ? evLimit > 0 ? dev.ccnc.common.Lang.f("{} to {}%", duration(evRemMin), evLimit) : dev.ccnc.common.Lang.f("{} left", duration(evRemMin)) : evLimit > 0 ? dev.ccnc.common.Lang.f("Limit {}%", evLimit) : dev.ccnc.common.Lang.part("Charging");
+        else bottom = evRange < 0 ? dev.ccnc.common.Lang.part("Range --") : dev.ccnc.common.Lang.f("Range {}", evRange + (evKm ? " km" : " mi"));
         line(c, bottom, b.left + pad, b.bottom - pad, avail);
     }
 
@@ -465,7 +466,7 @@ final class WelcomePage extends View {
             c.drawBitmap(ic, null, tmp, bmp);
         }
         title.setTextSize(22f * dp);
-        String name = it != null ? it.label : dev.ccnc.common.Extensions.installed(getContext(), key) ? "" : "Not Installed";
+        String name = it != null ? it.label : dev.ccnc.common.Extensions.installed(getContext(), key) ? "" : dev.ccnc.common.Lang.part("Not Installed");
         fit(title, name, avail);
         c.drawText(TextUtils.ellipsize(name, title, avail, TextUtils.TruncateAt.END).toString(), b.left + pad, b.top + pad + icon + 34f * dp, title);
         big.setTextSize(64f * dp);
@@ -523,7 +524,7 @@ final class WelcomePage extends View {
             appIcon[i].draw(c);
         }
         title.setTextSize(26f * dp);
-        String l = appLabel[i].isEmpty() ? "App" : appLabel[i];
+        String l = dev.ccnc.common.Lang.part(appLabel[i].isEmpty() ? "App" : appLabel[i]);
         fit(title, l, avail);
         if (kia) {   // the name at the left, at the top of its panel, as on the app cards
             c.drawText(TextUtils.ellipsize(l, title, avail, TextUtils.TruncateAt.END).toString(), b.left + pad, b.top + b.height() * 0.74f, title);

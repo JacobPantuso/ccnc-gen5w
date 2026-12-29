@@ -6,6 +6,9 @@ package dev.ccnc.home;
  * column counted over all pages: page * per + column. Plain Java (test/SlotsTest).
  */
 final class Slots {
+    /** The two-column cards (WideCards). Named here so the app list needs no drawing code. */
+    static final String MAP = "map", MEDIA = "media";
+
     final int per;
     private final int[] cell, span;
 

@@ -317,7 +317,7 @@ final class CamScreen extends ContextWrapper {
         rearOff = 0;
         setUnseen(!early && drawOnly && svm.gear() == Svm.PARKED);
         if (clear != null) clear.onResume();
-        brightTitle.setText(DayNight.night() ? "Brightness: Night" : "Brightness: Daylight");
+        brightTitle.setText(dev.ccnc.common.Lang.part(DayNight.night() ? "Brightness: Night" : "Brightness: Daylight"));
         IntentFilter f = new IntentFilter("com.hkmc.intent.action.AVM_ON");
         f.addAction("com.hkmc.intent.action.CAMERA_APP_START");
         f.addAction("com.hkmc.intent.action.REVERSE_OFF");
@@ -622,8 +622,8 @@ final class CamScreen extends ContextWrapper {
         }
         statusIcon.setImageBitmap(CamButton.art(this, error ? "cam_ic_error" : "cam_bg_img_setting"));
         statusIcon.setLayoutParams(new LinearLayout.LayoutParams(error ? 105 : 226, error ? 105 : 254));
-        statusText.setText(text);
-        statusButton.setText(button == null ? "" : button);
+        statusText.setText(dev.ccnc.common.Lang.part(text));
+        statusButton.setText(button == null ? "" : dev.ccnc.common.Lang.part(button));
         statusButton.setVisibility(button == null ? View.GONE : View.VISIBLE);
         status.setVisibility(View.VISIBLE);
         refresh();
@@ -1222,7 +1222,7 @@ final class CamScreen extends ContextWrapper {
 
     private TextView text(String s, int px, int color) {
         TextView t = new TextView(this);
-        t.setText(s);
+        t.setText(dev.ccnc.common.Lang.part(s));
         t.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
         t.setTextColor(color);
         t.setTypeface(Fonts.get(this, Fonts.REGULAR));

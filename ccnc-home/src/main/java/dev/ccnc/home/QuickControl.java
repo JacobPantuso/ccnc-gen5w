@@ -713,13 +713,13 @@ final class QuickControl {
             c.clipRect(addArea());
             for (String w : all) {
                 if (used(w) || w.equals(dragW) || !offered(w)) continue;
-                float tw = textPaint(24).measureText("+  " + title(w)) / k + 40;   // sized for the text scale
+                float tw = textPaint(24).measureText("+  " + dev.ccnc.common.Lang.part(title(w))) / k + 40;   // sized for the text scale
                 // On the 8" screen a chip that would run past the panel at the text scale keeps the 1920 design's size.
-                if (tk() > k && x + addScroll + tw > PX + PW - 20) { text.setTextSize(24 * k); tw = text.measureText("+  " + title(w)) / k + 40; }
+                if (tk() > k && x + addScroll + tw > PX + PW - 20) { text.setTextSize(24 * k); tw = text.measureText("+  " + dev.ccnc.common.Lang.part(title(w))) / k + 40; }
                 RectF b = box(x, y + 2, tw, 48);
                 fill.setColor(ctlFill());
                 c.drawRoundRect(b, 24 * k, 24 * k, fill);
-                label(c, "+  " + title(w), b.centerX(), b.centerY() + 9 * k, 24, ink(), Paint.Align.CENTER, b.width() - 40 * k);
+                label(c, "+  " + dev.ccnc.common.Lang.part(title(w)), b.centerX(), b.centerY() + 9 * k, 24, ink(), Paint.Align.CENTER, b.width() - 40 * k);
                 addBoxes.add(b); addIds.add(w);
                 x += tw + 14;
             }
@@ -793,7 +793,7 @@ final class QuickControl {
                         c.drawCircle(b.centerX(), b.centerY(), r, fill);
                     }
                     if (i == activeProfile) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(3 * k); c.drawCircle(b.centerX(), b.centerY(), r + 3 * k, stroke); }
-                    label(c, TextUtils.ellipsize(profileNames[i], textPaint(24), t.width() / 3f - 10 * k, TextUtils.TruncateAt.END).toString(),
+                    label(c, dev.ccnc.common.Lang.asIs(TextUtils.ellipsize(dev.ccnc.common.Lang.part(dev.ccnc.common.Lang.driver(profileNames[i])), textPaint(24), t.width() / 3f - 10 * k, TextUtils.TruncateAt.END).toString()),
                             b.centerX(), b.bottom + 34 * k, 24, i == activeProfile ? ink() : Palette.SUBTEXT, Paint.Align.CENTER);
                 }
             } else if (W_DAYNIGHT.equals(w)) {
@@ -815,7 +815,7 @@ final class QuickControl {
         // buttons, or its lines and bar) ----
 
         private String cut(String s, float size, float avail) {
-            return TextUtils.ellipsize(s, textPaint(size), Math.max(10, avail), TextUtils.TruncateAt.END).toString();
+            return dev.ccnc.common.Lang.asIs(TextUtils.ellipsize(s, textPaint(size), Math.max(10, avail), TextUtils.TruncateAt.END).toString());   // another app's words
         }
 
         private void extWidget(Canvas c, String w, RectF t, int r) {
@@ -823,7 +823,7 @@ final class QuickControl {
             ExtWidgets x = ExtWidgets.get(ctx);
             dev.ccnc.common.Extensions.State s = x.state(w);
             boolean busy = x.busy(w);
-            String value = s != null ? s.value : x.failed(w) ? "Unavailable" : "";
+            String value = s != null ? s.value : x.failed(w) ? dev.ccnc.common.Lang.part("Unavailable") : "";
             if (s != null && s.on) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(3 * k); c.drawRoundRect(t, 12 * k, 12 * k, stroke); }
             float y = r == 1 ? t.centerY() + 9 * k : t.top + 50 * k;
             int col = s != null && s.on && !busy ? ink() : Palette.SUBTEXT;
@@ -879,7 +879,7 @@ final class QuickControl {
             int st = q == null ? QuickBattery.WAITING : q.shown(), cel = q == null ? QuickBattery.UNKNOWN_C : q.celsius;
             int band = cel == QuickBattery.UNKNOWN_C ? -1 : dev.ccnc.common.PackTemp.band(cel);
             int col = dev.ccnc.common.PackTemp.colour(band, Palette.SUBTEXT);
-            String temp = band < 0 ? "--" : dev.ccnc.common.PackTemp.WORDS[band] + "  " + cel + "\u00B0C";
+            String temp = band < 0 ? "--" : dev.ccnc.common.Lang.part(dev.ccnc.common.PackTemp.WORDS[band]) + "  " + cel + "\u00B0C";
             label(c, temp, t.right - 22 * k, t.top + 50 * k, 24, col, Paint.Align.RIGHT, t.width() * 0.4f - 22 * k);
             if (st == QuickBattery.ACTIVE) { stroke.setColor(Palette.ACCENT); stroke.setStrokeWidth(3 * k); c.drawRoundRect(t, 12 * k, 12 * k, stroke); }
             RectF b = btn(t);
@@ -915,7 +915,7 @@ final class QuickControl {
             QuickAmbient a = ambient;
             List<QuickAmbient.Option> opts = a == null ? null : a.options;
             QuickAmbient.Option cur = a == null ? null : a.current();
-            String name = cur != null ? cur.text : a != null && a.read && opts.isEmpty() ? "Not available" : "--";
+            String name = dev.ccnc.common.Lang.part(cur != null ? cur.text : a != null && a.read && opts.isEmpty() ? "Not available" : "--");
             if (r == 1) {
                 float sx = t.right - 44 * k;
                 if (cur != null) swatch(c, sx, t.centerY(), 17 * k, cur.swatch, false);
@@ -940,7 +940,7 @@ final class QuickControl {
                 float sr = Math.max(4 * k, Math.min(15 * k, b.height() / 2f - 7 * k));
                 swatch(c, b.left + 10 * k + sr, b.centerY(), sr, o.swatch, false);
                 float tx = b.left + 22 * k + 2 * sr;
-                label(c, TextUtils.ellipsize(o.text, textPaint(22), b.right - 12 * k - tx, TextUtils.TruncateAt.END).toString(),
+                label(c, TextUtils.ellipsize(dev.ccnc.common.Lang.part(o.text), textPaint(22), b.right - 12 * k - tx, TextUtils.TruncateAt.END).toString(),
                         tx, b.centerY() + 8 * k, 22, on ? Palette.on(Palette.ACCENT) : ink(), Paint.Align.LEFT);
             }
         }
@@ -994,7 +994,7 @@ final class QuickControl {
         private void mediaWidget(Canvas c, RectF t, int r) {
             float k = k();
             boolean has = np != null && np.valid && np.title != null;
-            String ti = has ? np.title : "Nothing playing";
+            String ti = has ? np.title : dev.ccnc.common.Lang.part("Nothing playing");
             String ar = has && np.artist != null ? np.artist : "";
             Bitmap art = has ? np.art : null;
             RectF a;
@@ -1011,8 +1011,8 @@ final class QuickControl {
             }
             cover(c, art, a);
             float ts = r == 4 ? 28 : r == 2 ? 26 : 24, as = r == 1 ? 20 : 22;
-            label(c, TextUtils.ellipsize(ti, textPaint(ts), Math.max(10, avail), TextUtils.TruncateAt.END).toString(), x, ty, ts, has ? ink() : Palette.SUBTEXT, Paint.Align.LEFT);
-            if (!ar.isEmpty()) label(c, TextUtils.ellipsize(ar, textPaint(as), Math.max(10, avail), TextUtils.TruncateAt.END).toString(),
+            label(c, dev.ccnc.common.Lang.asIs(TextUtils.ellipsize(ti, textPaint(ts), Math.max(10, avail), TextUtils.TruncateAt.END).toString()), x, ty, ts, has ? ink() : Palette.SUBTEXT, Paint.Align.LEFT);
+            if (!ar.isEmpty()) label(c, dev.ccnc.common.Lang.asIs(TextUtils.ellipsize(ar, textPaint(as), Math.max(10, avail), TextUtils.TruncateAt.END).toString()),
                     x, ty + (r == 1 ? 26 : 34) * k, as, Palette.SUBTEXT, Paint.Align.LEFT);
             if (r == 4 && np != null && np.duration > 0 && np.position >= 0) {   // progress
                 RectF bar = new RectF(t.left + 18 * k, t.top + 284 * k, t.right - 18 * k, t.top + 290 * k);
@@ -1077,11 +1077,11 @@ final class QuickControl {
             }
             float avail = t.right - 22 * k - x;
             label(c, w.temp(w.tempC), x, t.top + 92 * k, 52, ink(), Paint.Align.LEFT, avail);
-            label(c, TextUtils.ellipsize(w.condition, textPaint(24), avail, TextUtils.TruncateAt.END).toString(), x, t.top + 130 * k, 24, ink(), Paint.Align.LEFT);
-            label(c, TextUtils.ellipsize(w.place, textPaint(22), avail, TextUtils.TruncateAt.END).toString(), x, t.top + 162 * k, 22, Palette.SUBTEXT, Paint.Align.LEFT);
+            label(c, TextUtils.ellipsize(dev.ccnc.common.Lang.part(w.condition), textPaint(24), avail, TextUtils.TruncateAt.END).toString(), x, t.top + 130 * k, 24, ink(), Paint.Align.LEFT);
+            label(c, dev.ccnc.common.Lang.asIs(TextUtils.ellipsize(w.place, textPaint(22), avail, TextUtils.TruncateAt.END).toString()), x, t.top + 162 * k, 22, Palette.SUBTEXT, Paint.Align.LEFT);
             if (!w.days.isEmpty()) {   // today's high / low, top right
                 WeatherFeed.Day d = w.days.get(0);
-                if (!Double.isNaN(d.maxC)) label(c, "H " + deg(w, d.maxC) + "  L " + deg(w, d.minC), t.right - 22 * k, t.top + 50 * k, 22, Palette.SUBTEXT, Paint.Align.RIGHT, t.width() * 0.4f - 22 * k);
+                if (!Double.isNaN(d.maxC)) label(c, dev.ccnc.common.Lang.f("H {}  L {}", deg(w, d.maxC), deg(w, d.minC)), t.right - 22 * k, t.top + 50 * k, 22, Palette.SUBTEXT, Paint.Align.RIGHT, t.width() * 0.4f - 22 * k);
             }
             if (r < 4) return;
             fill.setColor(Palette.DIVIDER);
@@ -1125,7 +1125,7 @@ final class QuickControl {
             float k = k();
             QuickClimate q = climate;
             if (q == null || !q.known) { fanIcon(c, t.right - 44 * k, t.centerY(), 14 * k); return; }
-            String status = !q.power ? "Off" : q.auto ? "Auto" : q.fan > 0 ? "Fan " + q.fan : "On";
+            String status = !q.power ? "Off" : q.auto ? "Auto" : q.fan > 0 ? dev.ccnc.common.Lang.f("Fan {}", q.fan) : "On";
             if (r == 1) {
                 String txt = q.power ? q.text(true) + "   " + q.text(false) : "Off";
                 label(c, txt, t.right - 22 * k, t.centerY() + 10 * k, 28, q.power ? ink() : Palette.SUBTEXT, Paint.Align.RIGHT, t.width() * 0.5f - 22 * k);
@@ -1144,7 +1144,7 @@ final class QuickControl {
             if (!big) return;
             // Large: what the climate is doing, as three read-only chips along the bottom
             String[] chips = {q.power ? (q.auto ? "Auto" : "Manual") : "Off",
-                    q.power ? (q.fan > 0 ? "Fan " + q.fan : "Fan Off") : "Fan Off",
+                    q.power ? (q.fan > 0 ? dev.ccnc.common.Lang.f("Fan {}", q.fan) : "Fan Off") : "Fan Off",
                     q.driverOnly ? "Driver Only" : q.synced ? "Sync" : "Dual"};
             boolean[] on = {q.power && q.auto, q.power && q.fan > 0, q.driverOnly || q.synced};
             float gap = 12 * k, cw = (t.width() - 44 * k - 2 * gap) / 3f, cy = t.bottom - 86 * k;
@@ -1236,11 +1236,13 @@ final class QuickControl {
          * {@code max} view px. On the 10.25" screen both scales are 1, so it is drawn exactly at its design size.
          */
         private void label(Canvas c, String s, float x, float y, float size, int col, Paint.Align a, float max) {
+            s = dev.ccnc.common.Lang.part(s);
             text.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
             text.setTextSize(size * tk());
-            if (max < Float.MAX_VALUE && tk() > k()) {
+            if (max < Float.MAX_VALUE) {
                 float w = text.measureText(s);
-                if (w > max) text.setTextSize(Math.max(size * k(), size * tk() * max / w));
+                if (w > max && tk() > k()) text.setTextSize(Math.max(size * k(), size * tk() * max / w));
+                text.setTextSize(text.getTextSize() * dev.ccnc.common.Lang.squeeze(text.measureText(s), max));
             }
             text.setColor(col);
             text.setTextAlign(a);

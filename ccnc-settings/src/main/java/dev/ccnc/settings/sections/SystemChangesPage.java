@@ -46,7 +46,7 @@ public final class SystemChangesPage {
         }
         open = true;
         if (applying) p.note("Applying your changes. This takes a few minutes; keep the car on.");
-        if (problem != null) p.note("Didn't work: " + problem);
+        if (problem != null) p.note(dev.ccnc.common.Lang.f("Didn't work: {}", problem));
 
         final String mounts = SystemChanges.mounts();
         // Camera: one or the other. With ccNC Camera on, the stock camera app's restyle only shows if ccNC Camera
@@ -182,7 +182,7 @@ public final class SystemChangesPage {
             UI.post(new Runnable() { @Override public void run() {
                 h.refresh();
                 if (r == null) askRestart(h);
-                else dev.ccnc.common.Notice.warn(x, "The changes couldn't be applied: " + problem);
+                else dev.ccnc.common.Notice.warn(x, dev.ccnc.common.Lang.f("The changes couldn't be applied: {}", problem));
             } });
         } }, "ccncApply").start();
     }

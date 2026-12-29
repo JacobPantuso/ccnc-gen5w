@@ -120,7 +120,7 @@ final class DatcSource implements Climate.Source {
     boolean heard() { return statusSeen && tempsSeen && state.equipRead; }
 
     /** What of the reading has come in since start: the climate's status, its setpoints, the seats and equipment. */
-    boolean hasStatus() { return statusSeen; }
+    boolean hasStatus() { return statusSeen && lastStatus.length >= 61; }   // a shorter one isn't decoded
     boolean hasTemps() { return tempsSeen; }
     boolean hasSeats() { return seatsSeen; }
 
@@ -153,6 +153,7 @@ final class DatcSource implements Climate.Source {
         state.passengerSeatHeat = Usm.heatLevel(usm.ast); state.passengerSeatVent = Usm.ventLevel(usm.ast);
         state.rearLeftHeat = Usm.heatLevel(usm.rl); state.rearLeftVent = Usm.ventLevel(usm.rl);
         state.rearRightHeat = Usm.heatLevel(usm.rr); state.rearRightVent = Usm.ventLevel(usm.rr);
+        state.seatsRead = (usm.drv >= 0 ? 1 : 0) | (usm.ast >= 0 ? 2 : 0) | (usm.rl >= 0 && usm.rr >= 0 ? 4 : 0) | (usm.wheelKnown() ? 8 : 0);
         state.wheelAvail = usm.wheelAvailable(); state.wheelHeat = usm.wheelOn();
         state.drvOpt = usm.drvOpt; state.astOpt = usm.astOpt; state.rlOpt = usm.rlOpt; state.rrOpt = usm.rrOpt;
         state.swOpt = usm.swOpt; state.swInf = usm.swInf;

@@ -348,6 +348,9 @@ final class Usm {
     /** On when IndStep2 == 1 (stock mU()); where USM doesn't report it, as the BCM or ccNC's last press left it. */
     boolean wheelOn() { return swStep2 >= 0 ? swStep2 == 1 : WheelFollow.on(); }
 
+    /** Whether {@link #wheelOn} is something the car or ccNC's own press said, not a read that failed. */
+    boolean wheelKnown() { return swStep2 >= 0 || vrWheel() && WheelFollow.heardAny(); }
+
     /** The wheel is told "on" or "off" rather than pressed, so asking for what it already is changes nothing. */
     boolean wheelByLevel() { return vrWheel(); }
 

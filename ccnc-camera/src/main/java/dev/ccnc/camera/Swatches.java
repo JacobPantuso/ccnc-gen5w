@@ -63,7 +63,7 @@ final class Swatches extends View {
                 c.drawCircle(cx, cy, r, p);
             }
             t.setColor(i == selected ? Palette.TEXT : Palette.SUBTEXT);
-            c.drawText(names[i], cx, cy + r + 24 * dp, t);
+            c.drawText(dev.ccnc.common.Lang.part(names[i]), cx, cy + r + 24 * dp, t);
         }
     }
 

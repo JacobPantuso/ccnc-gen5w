@@ -123,7 +123,10 @@ public final class ThemeSection extends Section {
     }
 
     /** {id, name} of every theme to choose: built-in ones, then installed packs for this brand ("Name \u00b7 by Author"). */
-    static java.util.List<String[]> themes(Context ctx) {
+    static java.util.List<String[]> themes(Context ctx) { return themes(ctx, false); }
+
+    /** {@code plain}: names to save (a routine's step), without translation or Lang's mark. */
+    static java.util.List<String[]> themes(Context ctx, boolean plain) {
         java.util.List<String[]> l = new java.util.ArrayList<String[]>();
         l.add(new String[]{"auto", "Auto (Night with Headlights)"});
         for (dev.ccnc.common.Themes.T t : dev.ccnc.common.Themes.ALL) {
@@ -132,7 +135,7 @@ public final class ThemeSection extends Section {
         }
         for (dev.ccnc.common.ThemePacks.Pack p : dev.ccnc.common.ThemePacks.all(ctx)) {
             if (!p.fits(ctx)) continue;
-            l.add(new String[]{p.theme.id, p.name + (p.author.length() > 0 ? " \u00b7 by " + p.author : "")});
+            l.add(new String[]{p.theme.id, plain ? p.name + (p.author.length() > 0 ? " \u00b7 by " + p.author : "") : dev.ccnc.common.Lang.asIs(p.name + (p.author.length() > 0 ? " \u00b7 " + dev.ccnc.common.Lang.f("by {}", dev.ccnc.common.Lang.asIs(p.author)) : ""))});
         }
         return l;
     }

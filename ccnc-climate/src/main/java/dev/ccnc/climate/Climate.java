@@ -160,6 +160,8 @@ final class Climate {
          */
         int autoStep;
         boolean autoLevels;
+        /** What the last read answered: 1 driver, 2 passenger, 4 both rear seats, 8 wheel. A failed read shows as off, so routines ask this first. */
+        int seatsRead = 15;
         /** One-shot: AUTO was tapped while on, so the car goes to its next AUTO level. Not a setting; never compared. */
         boolean autoCycle;
         /** Driver Only (DatcStatus DriverOnly), and whether this car has it (the stock screen's rule). */

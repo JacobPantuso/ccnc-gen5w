@@ -22,6 +22,7 @@ import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Extensions;
 import dev.ccnc.common.Fonts;
+import dev.ccnc.common.Lang;
 import dev.ccnc.common.Notice;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Themes;
@@ -83,7 +84,7 @@ public final class EditorActivity extends Activity {
             if (r.steps.isEmpty()) { Notice.show(EditorActivity.this, "Add a step first."); return; }
             save();
             Runner.runNow(EditorActivity.this, r.id);
-            Notice.show(EditorActivity.this, "Running “" + r.title() + "”.");
+            Notice.show(EditorActivity.this, Lang.f("Running “{}”.", Lang.asIs(r.title())));
         } });
         fill();
         readSettings();
@@ -151,7 +152,7 @@ public final class EditorActivity extends Activity {
     }
 
     private void askDelete() {
-        new dev.ccnc.common.Popup(this, "Delete “" + r.title() + "”?", null).buttons(new String[]{"Cancel", "Delete"},
+        new dev.ccnc.common.Popup(this, Lang.f("Delete “{}”?", Lang.asIs(r.title())), null).buttons(new String[]{"Cancel", "Delete"},
                 new dev.ccnc.common.Popup.Pick() { @Override public void onPick(int k) {
                     if (k == 1) { Store.remove(EditorActivity.this, Store.listOf(r, profile), r.id); finish(); }
                 } }).show();
@@ -242,7 +243,7 @@ public final class EditorActivity extends Activity {
             c.drawRoundRect(rr, 20, 20, f);
             t.setColor(0xFFFF6B5E);
             Paint.FontMetrics fm = t.getFontMetrics();
-            c.drawText("Delete", w / 2, h / 2 - (fm.ascent + fm.descent) / 2, t);
+            c.drawText(Lang.part("Delete"), w / 2, h / 2 - (fm.ascent + fm.descent) / 2, t);
         }
     }
 
@@ -296,7 +297,7 @@ public final class EditorActivity extends Activity {
         } else if (Text.device(t.type) != null) {
             row(when, null, Text.device(t.type), Text.deviceValue(t), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
         } else if (t.type.equals("profile") && r.all) {
-            row(when, null, "Profile", t.b <= 0 || t.label.trim().isEmpty() ? "Any Profile" : t.label.trim(), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
+            row(when, null, "Profile", t.b <= 0 || t.label.trim().isEmpty() ? "Any Profile" : Lang.driver(t.label.trim()), new View.OnClickListener() { @Override public void onClick(View v) { pickValue(); } });
         }
         row(when, null, "Start", Text.delay(t.delay), new View.OnClickListener() { @Override public void onClick(View v) {
             Pick.number(EditorActivity.this, "Start", 0, Model.MAX_DELAY, 1, t.delay, new Views.Stepper.Show() {
@@ -449,7 +450,9 @@ public final class EditorActivity extends Activity {
                 try { n = dev.ccnc.common.Profiles.name(this, p); } catch (Throwable e) { /* the default name */ }
                 names[p + 1] = n == null || n.trim().isEmpty() ? (p == 0 ? "Guest" : "Driver " + p) : n.trim();
             }
-            Pick.options(this, "Profile Chosen", names, Math.max(0, Math.min(names.length - 1, t.b)), new Pick.Int() { @Override public void set(int i) {
+            String[] shown = new String[names.length];
+            for (int p = 0; p < names.length; p++) shown[p] = p == 0 ? names[0] : Lang.driver(names[p]);
+            Pick.options(this, "Profile Chosen", shown, Math.max(0, Math.min(names.length - 1, t.b)), new Pick.Int() { @Override public void set(int i) {
                 t.b = i; t.label = i == 0 ? "" : names[i]; changed();
             } });
         } else if (Text.device(y) != null) {
@@ -473,7 +476,9 @@ public final class EditorActivity extends Activity {
             add(names, cur);
             if (names.size() == 1) Notice.show(this, y.equals("wifi") ? "No saved networks yet." : "No paired phones yet.");
             int sel = cur.isEmpty() ? 0 : names.indexOf(cur);
-            Pick.options(this, Text.device(y), names.toArray(new String[0]), sel, new Pick.Int() { @Override public void set(int i) {
+            final String[] shown = names.toArray(new String[0]);
+            for (int i = 1; i < shown.length; i++) shown[i] = Lang.asIs(shown[i]);   // the driver's own networks and phones
+            Pick.options(this, Text.device(y), shown, sel, new Pick.Int() { @Override public void set(int i) {
                 t.label = i == 0 ? "" : names.get(i); changed();
             } });
         }
@@ -489,7 +494,7 @@ public final class EditorActivity extends Activity {
 
     /** The value of a climate trigger or condition, in a trigger's terms (Hvac): on or off, above or below, which seat. */
     private void pickClimate(final String key, final int a, final int b, final String side, final Climate done) {
-        final String name = Text.climate(key, 0).replace("Driver Seat", "Seat");
+        final String name = Text.climateName(key);
         if (key.equals("hv_flow")) {
             Pick.options(this, name, java.util.Arrays.copyOfRange(Text.AIRFLOW, 1, Text.AIRFLOW.length), Math.max(0, a - 1), new Pick.Int() { @Override public void set(int i) { done.set(i + 1, 0, ""); } });
         } else if (key.equals("hv_fan")) {
@@ -542,7 +547,7 @@ public final class EditorActivity extends Activity {
         new Thread(new Runnable() { @Override public void run() {
             double[][] hw = Runner.navPlaces(getApplicationContext());
             if (hw == null) return;   // Navigation didn't answer: nothing to say for sure
-            if (hw[which] == null) Notice.warn(EditorActivity.this, (which == 0 ? "Home" : "Work") + " isn't set in ccNC Navigation.");
+            if (hw[which] == null) Notice.warn(EditorActivity.this, Lang.f("{} isn't set in ccNC Navigation.", which == 0 ? "Home" : "Work"));
         } }, "ccncAutoPlace").start();
     }
 
@@ -680,7 +685,7 @@ public final class EditorActivity extends Activity {
         final String[] onOff = {"On", "Off"};
         if (y.equals("climate")) Pick.options(this, "Climate", new String[]{"On (Auto)", "Off"}, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
         else if (y.equals("auto") || y.equals("heat_mode") || y.equals("recirc") || y.equals("ac") || y.equals("defrost") || y.equals("sync") || y.equals("driver_only") || y.equals("wheel"))
-            Pick.options(this, Text.step(new Model.Step(y, 1, "")).replace(" On", ""), onOff, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
+            Pick.options(this, Text.stepName(y), onOff, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
         else if (y.equals("temp")) {
             final String[] sides = {"Driver", "Passenger", "Both Sides"};
             final String[] keys = {"driver", "passenger", "both"};
@@ -828,7 +833,7 @@ public final class EditorActivity extends Activity {
         int sel = -1;
         for (int i = 0; i < labels.length; i++) {
             Apps.App x = apps.get(i);
-            labels[i] = x.label;
+            labels[i] = Lang.asIs(Lang.t(x.label));   // the step keeps the English name, so it follows the unit's language
             // a step saved before this list kept only the package
             if (x.key.equals(s.s) || (sel < 0 && x.pkg().equals(s.s))) sel = i;
         }

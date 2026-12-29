@@ -242,7 +242,7 @@ public final class VolumeOsdService extends Service {
 
     /** Poll thread: shows the bar. unlessVoice: not if Voice's broadcast was still waiting on the main thread. */
     private void post(final int st, final int v, final boolean mute, final boolean unlessVoice) {
-        final String name = label(st);
+        final String name = dev.ccnc.common.Lang.part(label(st));
         h.post(new Runnable() { @Override public void run() {
             if (unlessVoice && voiceOn(st)) return;
             view.label = name; view.muted = mute; show(v);
@@ -520,7 +520,7 @@ public final class VolumeOsdService extends Service {
             mp.setTypeface(tf); mp.setTextSize(32); mp.setColor(0xFFFFFFFF);
         }
 
-        void set(String t, String m) { title = t; msg = m; since = System.currentTimeMillis(); invalidate(); }
+        void set(String t, String m) { title = dev.ccnc.common.Lang.part(t); msg = m; since = System.currentTimeMillis(); invalidate(); }
 
         @Override protected void onDraw(Canvas cv) {
             tp.setColor(look.text); mp.setColor(look.text);

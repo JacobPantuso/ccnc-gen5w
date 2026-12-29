@@ -147,7 +147,7 @@ public final class Skin {
     /** HText: px size, colour, SemiBold or Regular, fixed line height (lineHeightMode FixedHeight), max lines. */
     public static TextView text(Context c, String s, int px, int color, boolean semibold, int lineH, int maxLines) {
         TextView v = new TextView(c);
-        v.setText(s);
+        v.setText(dev.ccnc.common.Lang.part(s));
         v.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
         v.setTextColor(color);
         v.setTypeface(Fonts.get(c, semibold ? Fonts.SEMIBOLD : Fonts.REGULAR));

@@ -23,6 +23,7 @@ import dev.ccnc.common.Art;
 import dev.ccnc.common.Bg;
 import dev.ccnc.common.Chrome;
 import dev.ccnc.common.Fonts;
+import dev.ccnc.common.Lang;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Popup;
 import dev.ccnc.common.Profiles;
@@ -121,7 +122,7 @@ public final class MainActivity extends Activity {
             p.setTextSize(17f);
         }
         @Override protected void onMeasure(int w, int h) {
-            setMeasuredDimension((int) Math.ceil(p.measureText("BETA") + PAD * 2 + 2), getDefaultSize(0, h));
+            setMeasuredDimension((int) Math.ceil(p.measureText(Lang.part("BETA")) + PAD * 2 + 2), getDefaultSize(0, h));
         }
         @Override protected void onDraw(Canvas c) {
             float cy = getHeight() / 2f;
@@ -133,7 +134,7 @@ public final class MainActivity extends Activity {
             p.setStyle(Paint.Style.FILL);
             p.setColor(Palette.ACCENT);
             Paint.FontMetrics fm = p.getFontMetrics();
-            c.drawText("BETA", PAD + 1, cy - (fm.ascent + fm.descent) / 2, p);
+            c.drawText(Lang.part("BETA"), PAD + 1, cy - (fm.ascent + fm.descent) / 2, p);
         }
     }
 
@@ -154,9 +155,9 @@ public final class MainActivity extends Activity {
     void edit(long id) { startActivity(new Intent(this, EditorActivity.class).putExtra("id", id).putExtra("profile", profile)); }
 
     private void menu(final Model.Routine r) {
-        new Popup(this, r.title(), null).options(new String[]{"Run Now", "Duplicate", "Delete"}, -1, new Popup.Pick() {
+        new Popup(this, Lang.asIs(r.title()), null).options(new String[]{"Run Now", "Duplicate", "Delete"}, -1, new Popup.Pick() {
             @Override public void onPick(int i) {
-                if (i == 0) { Runner.runNow(MainActivity.this, r.id); dev.ccnc.common.Notice.show(MainActivity.this, "Running “" + r.title() + "”."); }
+                if (i == 0) { Runner.runNow(MainActivity.this, r.id); dev.ccnc.common.Notice.show(MainActivity.this, Lang.f("Running “{}”.", Lang.asIs(r.title()))); }
                 else if (i == 1) {
                     Model.Routine c = r.copy();
                     c.id = 0;
@@ -164,7 +165,7 @@ public final class MainActivity extends Activity {
                     Store.put(MainActivity.this, Store.listOf(c, profile), c);
                     fill();
                 } else if (i == 2) {
-                    new Popup(MainActivity.this, "Delete “" + r.title() + "”?", null).buttons(new String[]{"Cancel", "Delete"}, new Popup.Pick() {
+                    new Popup(MainActivity.this, Lang.f("Delete “{}”?", Lang.asIs(r.title())), null).buttons(new String[]{"Cancel", "Delete"}, new Popup.Pick() {
                         @Override public void onPick(int k) { if (k == 1) { Store.remove(MainActivity.this, Store.listOf(r, profile), r.id); fill(); } }
                     }).show();
                 }
@@ -282,7 +283,7 @@ public final class MainActivity extends Activity {
                 int left = lines.size() - shown;
                 if (left > 1 && y + 44 > h - 76) {   // no room for the rest: say how many more
                     p.setColor(Palette.alpha(Look.sub(), (int) (255 * a)));
-                    c.drawText("+" + left + " More", x, y, p);
+                    c.drawText(Lang.f("+{} More", left), x, y, p);
                     break;
                 }
                 p.setColor(Palette.alpha(Look.sub(), (int) (255 * a)));
@@ -292,9 +293,9 @@ public final class MainActivity extends Activity {
                 y += 44;
                 shown++;
             }
-            if (r.steps.isEmpty()) { p.setColor(Look.sub()); c.drawText("No Steps Yet", x, y, p); }
+            if (r.steps.isEmpty()) { p.setColor(Look.sub()); c.drawText(Lang.part("No Steps Yet"), x, y, p); }
             String ran = Runner.lastRun(getContext(), r.id);
-            if (r.all) ran = ran == null ? "All Profiles" : "All Profiles · " + ran;
+            if (r.all) ran = ran == null ? Lang.part("All Profiles") : Lang.part("All Profiles") + " · " + ran;
             if (ran != null) {
                 p.setTextSize(24);
                 p.setColor(Look.sub());
@@ -334,7 +335,7 @@ public final class MainActivity extends Activity {
             p.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD));
             p.setTextSize(34);
             p.setColor(Look.fg());
-            String t = "New Routine";
+            String t = Lang.part("New Routine");
             c.drawText(t, cx - p.measureText(t) / 2, cy + 100, p);
         }
     }

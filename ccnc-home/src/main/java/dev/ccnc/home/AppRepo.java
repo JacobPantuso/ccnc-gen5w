@@ -100,8 +100,8 @@ final class AppRepo {
             e.subtitle = r[2].replace("\\n", "\n");
             out.add(e);
         }
-        for (String k : new String[]{WideCards.MAP, WideCards.MEDIA}) {
-            Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + k), k.equals(WideCards.MAP) ? "Map" : "Media", Icons.Kind.APP, null);
+        for (String k : new String[]{Slots.MAP, Slots.MEDIA}) {
+            Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + k), k.equals(Slots.MAP) ? "Map" : "Media", Icons.Kind.APP, null);
             e.widget = k;
             out.add(e);
         }
@@ -275,7 +275,7 @@ final class AppRepo {
     /** The welcome page's cards, for the app pages too, and the two-column ones only they have (WideCards): hidden until the owner adds one (Add Widget in edit mode). */
     static final String[][] CARDS = {
             {"dynamic", "Dynamic"}, {"weather", "Weather"}, {"phone", "Phone & Now Playing"}, {"ev", "EV Battery"}, {"trip", "Trip"},
-            {"week", "Weekly Trips"}, {WideCards.MAP, "Map"}, {WideCards.MEDIA, "Media"}};
+            {"week", "Weekly Trips"}, {Slots.MAP, "Map"}, {Slots.MEDIA, "Media"}};
 
     static String cardKey(String kind) { return "dev.ccnc.home/card." + kind; }
 

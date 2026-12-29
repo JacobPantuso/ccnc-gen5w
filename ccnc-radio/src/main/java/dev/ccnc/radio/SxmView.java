@@ -99,6 +99,7 @@ final class SxmView extends View {
      * floor size. At 1920 (floor = plain size) only the ellipsis applies, as before.
      */
     static String fit(Paint p, String t, float maxPx, float basePx) {
+        p.setTextSize(p.getTextSize() * dev.ccnc.common.Lang.squeeze(p.measureText(t), maxPx));
         float w = p.measureText(t);
         if (w <= maxPx) return t;
         float size = p.getTextSize();
@@ -143,6 +144,7 @@ final class SxmView extends View {
     }
 
     private void txt(Canvas c, String t, float x, float y, float size, int color, int face, Paint.Align a, float maxW) {
+        t = dev.ccnc.common.Lang.part(t);
         if (t == null) return;
         text.setTypeface(Fonts.get(getContext(), face));
         text.setTextSize(ts(size, k, tk));
@@ -262,13 +264,13 @@ final class SxmView extends View {
 
         float x = 840f;
         boolean preview = s.current == Sxm.PREVIEW;
-        String line = s.current > 0 ? "Channel " + s.current : "SiriusXM";
+        String line = s.current > 0 ? dev.ccnc.common.Lang.f("Channel {}", s.current) : "SiriusXM";
         if (!s.categoryName.isEmpty() && !preview) line += "  ·  " + s.categoryName;
         txt(c, line, x, 156f, 28f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 1040f);
-        String name = !s.name.isEmpty() ? s.name : preview ? "SiriusXM Preview" : s.current > 0 ? "Channel " + s.current : "";
+        String name = !s.name.isEmpty() ? dev.ccnc.common.Lang.asIs(s.name) : preview ? "SiriusXM Preview" : s.current > 0 ? dev.ccnc.common.Lang.f("Channel {}", s.current) : "";
         txt(c, name, x, 216f, 52f, text(), Fonts.SEMIBOLD, Paint.Align.LEFT, 1040f);
-        txt(c, s.artist, x, 272f, 34f, text(), Fonts.REGULAR, Paint.Align.LEFT, 1040f);
-        txt(c, s.title, x, 314f, 30f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 1040f);
+        txt(c, dev.ccnc.common.Lang.asIs(s.artist), x, 272f, 34f, text(), Fonts.REGULAR, Paint.Align.LEFT, 1040f);
+        txt(c, dev.ccnc.common.Lang.asIs(s.title), x, 314f, 30f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 1040f);
 
         String problem = Sxm.problem(s);
         if (problem == null && preview && s.subscription == 0) problem = "You're listening to the free SiriusXM Preview. Subscribe to hear every channel.";
@@ -332,10 +334,10 @@ final class SxmView extends View {
             c.drawRoundRect(h.box, X(12f), X(12f), fill);
             artOrTile(c, new RectF(X(932f), X(t + 8f), X(1004f), X(t + 80f)), ch.number, ch.name);
             txt(c, String.valueOf(ch.number), 1030f, t + 42f, 30f, text(), Fonts.NUMERIC_SEMIBOLD, Paint.Align.LEFT, 90f);
-            txt(c, ch.name, 1110f, t + 42f, 30f, text(), Fonts.SEMIBOLD, Paint.Align.LEFT, 640f);
+            txt(c, dev.ccnc.common.Lang.asIs(ch.name), 1110f, t + 42f, 30f, text(), Fonts.SEMIBOLD, Paint.Align.LEFT, 640f);
             String song = ch.artist.isEmpty() ? ch.title : ch.title.isEmpty() ? ch.artist : ch.artist + " – " + ch.title;
-            if (!ch.subscribed && ch.number != Sxm.PREVIEW) song = "Not in your subscription";
-            txt(c, song, 1030f, t + 76f, 24f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 820f);
+            boolean out = !ch.subscribed && ch.number != Sxm.PREVIEW;
+            txt(c, out ? "Not in your subscription" : dev.ccnc.common.Lang.asIs(song), 1030f, t + 76f, 24f, sub(), Fonts.REGULAR, Paint.Align.LEFT, 820f);
             if (actions.isFavoriteSxm(ch.number)) draw(c, "ra_ic_favorite_on", 1820f, t + 22f, 44f, 44f);
         }
         c.restore();
@@ -366,7 +368,7 @@ final class SxmView extends View {
             fill.setColor(pressed(h) ? Palette.PRESS : go && !dim ? Palette.ACCENT_DIM : card());
             c.drawRoundRect(h.box, X(20f), X(20f), fill);
             boolean digit = key.length() == 1;
-            txt(c, key, l + 92f, t + (digit ? 60f : 55f), digit ? 44f : 30f, dim ? sub() : text(),
+            txt(c, key.equals("Clear") ? "Clear Number" : key, l + 92f, t + (digit ? 60f : 55f), digit ? 44f : 30f, dim ? sub() : text(),
                     digit ? Fonts.NUMERIC_SEMIBOLD : Fonts.SEMIBOLD, Paint.Align.CENTER, 170f);
         }
     }

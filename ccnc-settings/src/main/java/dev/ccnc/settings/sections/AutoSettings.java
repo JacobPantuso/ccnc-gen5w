@@ -233,7 +233,7 @@ final class AutoSettings {
         }
         if (id.equals("theme:ccnc")) {
             Item x = new Item(id, DISPLAY, "ccNC Theme", OPTIONS).now(ThemeSection.homeString(c, "theme", "nebula").hashCode());
-            for (String[] t : ThemeSection.themes(c)) x.option(t[0].hashCode(), t[1]);
+            for (String[] t : ThemeSection.themes(c, true)) x.option(t[0].hashCode(), t[1]);
             return x;
         }
         if (id.equals("theme:accent")) {

@@ -25,7 +25,7 @@ final class StoreNews {
     /** Null when there is nothing to say. */
     String message() {
         if (themes + updates == 0) return null;
-        return "ccNC Theme Store: " + (themes > 0 ? themes + " new theme" + (themes == 1 ? "" : "s") : "")
-                + (themes > 0 && updates > 0 ? ", " : "") + (updates > 0 ? updates + " update" + (updates == 1 ? "" : "s") : "") + ".";
+        return dev.ccnc.common.Lang.f("ccNC Theme Store: {}.", (themes > 0 ? dev.ccnc.common.Lang.f(themes == 1 ? "{} new theme" : "{} new themes", themes) : "")
+                + (themes > 0 && updates > 0 ? ", " : "") + (updates > 0 ? dev.ccnc.common.Lang.f(updates == 1 ? "{} update" : "{} updates", updates) : ""));
     }
 }

@@ -77,7 +77,7 @@ final class ValetView extends FrameLayout {
                 return;
             } catch (RuntimeException ignored) { }
         }
-        dev.ccnc.common.Notice.warn(getContext(), label + " is not available");
+        dev.ccnc.common.Notice.warn(getContext(), dev.ccnc.common.Lang.f("{} is not available", label));
     }
 
     private final class Face extends View {
@@ -136,9 +136,9 @@ final class ValetView extends FrameLayout {
 
             float tx = bx + bs + px(28);
             title.setColor(t.title);
-            c.drawText("Valet Mode", tx, by + px(40), title);
+            c.drawText(dev.ccnc.common.Lang.part("Valet Mode"), tx, by + px(40), title);
             sub.setColor(t.subtitle);
-            c.drawText(endsWith(), tx, by + px(80), sub);
+            c.drawText(dev.ccnc.common.Lang.part(endsWith()), tx, by + px(80), sub);
 
             // Tiles.
             float r = px(28);
@@ -152,7 +152,11 @@ final class ValetView extends FrameLayout {
                 Icons.Kind k = (Icons.Kind) TILES[i][1];
                 Icons.draw(c, k, b.centerX(), b.top + b.height() * 0.42f, b.width() * 0.38f, Icons.color(k));
                 label.setColor(t.title);
-                c.drawText((String) TILES[i][0], b.centerX(), b.bottom - b.height() * 0.14f, label);
+                String name = dev.ccnc.common.Lang.part((String) TILES[i][0]);
+                float w = label.measureText(name), size = label.getTextSize();
+                if (w > b.width() * 0.88f) label.setTextSize(size * b.width() * 0.88f / w);
+                c.drawText(name, b.centerX(), b.bottom - b.height() * 0.14f, label);
+                label.setTextSize(size);
             }
         }
 

@@ -33,7 +33,7 @@ public final class ChargePage {
     private final RectF track = new RectF(), done = new RectF();
     private final Path bolt = new Path();
     private final boolean ko = Lang.korean();
-    private final String charging = ko ? "충전 중..." : "Charging...";
+    private final String charging = ko ? "충전 중..." : Lang.part("Charging...");
 
     private int ink = Color.WHITE, soft = 0xFF8FA3AD, trackColor = 0xFF14202A;
     private Charge now = new Charge();
@@ -128,9 +128,9 @@ public final class ChargePage {
         limitX = M + (w - 2 * M) * now.limit / 100f;
         limitW = mark.measureText(limit);
         tiles = 0;
-        if (now.minutes > 0) tile(ko ? "남은 시간" : "Remaining Time", Charge.time(now.minutes, ko));
-        if (now.range > 0) tile(ko ? "주행 가능 거리" : "Range", now.range + (now.miles ? " mi" : " km"));
-        if (now.kw > 0) tile(ko ? "충전 출력" : "Power", Charge.power(now.kw));
+        if (now.minutes > 0) tile(ko ? "남은 시간" : Lang.part("Remaining Time"), Charge.time(now.minutes, ko));
+        if (now.range > 0) tile(ko ? "주행 가능 거리" : Lang.part("Range"), now.range + (now.miles ? " mi" : " km"));
+        if (now.kw > 0) tile(ko ? "충전 출력" : Lang.part("Power"), Charge.power(now.kw));
         for (int i = 0; i < tiles; i++) tileX[i] = M + i * (w - 2 * M) / 3;
     }
 
