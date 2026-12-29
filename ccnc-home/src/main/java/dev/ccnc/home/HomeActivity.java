@@ -696,13 +696,13 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                     range = r > 0 && r <= 0x3fe ? r : -1;   // over 1022 isn't a reading
                 }
                 unit = ((Number) g.invoke(m, 0xc)).intValue();
-                // Charging as ccNC EV reads it: FAST_CHARGING 0x28 or STD_CHA 0x1c; time left 0x15 (min); the limit
-                // for that kind of charging, TARGET_SOC_QUICK 0x23 / _SLOW 0x22 (0.5 % steps).
+                // Charging: FAST_CHARGING 0x28 is 1 (255 = not reported, always so on a plug-in hybrid) or STD_CHA 0x1c;
+                // time left 0x15 (min); the limit for that kind of charging, TARGET_SOC_QUICK 0x23 / _SLOW 0x22 (0.5 % steps).
                 int fast = ((Number) g.invoke(m, 0x28)).intValue(), std = ((Number) g.invoke(m, 0x1c)).intValue();
-                charging = fast > 0 || std > 0;
+                charging = fast == 1 || std > 0;
                 if (charging) {
                     remMin = ((Number) g.invoke(m, 0x15)).intValue();
-                    int lim = ((Number) g.invoke(m, fast > 0 ? 0x23 : 0x22)).intValue();
+                    int lim = ((Number) g.invoke(m, fast == 1 ? 0x23 : 0x22)).intValue();
                     limit = lim > 0 && lim <= 200 ? lim / 2 : -1;
                     if (remMin > 6000) remMin = -1;
                 }
