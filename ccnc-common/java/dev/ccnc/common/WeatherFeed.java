@@ -12,6 +12,10 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The head unit's telematics weather, in full (current conditions, humidity, wind, rain chance,
@@ -25,6 +29,9 @@ import java.util.Locale;
  * The current temperature is the car's own outside sensor ({@link CarTemp}) whenever it has a reading, so it is
  * there with no data connection: it replaces the weather service's value, and with no weather report after
  * {@link #CAR_ONLY_MS} a report with only the temperature is sent. A change of the sensor sends the report again.
+ * <p>
+ * The update is read on a worker (it asks the telematics provider for the unit and the stock launcher for its texts);
+ * reports come on the UI thread.
  */
 public final class WeatherFeed {
 
@@ -70,9 +77,18 @@ public final class WeatherFeed {
     /** with no weather report this long after start(), the car's temperature alone is sent */
     private static final long CAR_ONLY_MS = 3000;
 
+    /** One thread for every feed, so reports stay in order; ends when idle. */
+    private static final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
+            new LinkedBlockingQueue<Runnable>(), new ThreadFactory() {
+                @Override public Thread newThread(Runnable r) { return new Thread(r, "ccncWeather"); }
+            });
+    static { worker.allowCoreThreadTimeOut(true); }
+
     private final Context ctx;
     private final Listener listener;
     private boolean registered;
+    /** Goes up on stop(): a report still being read then is dropped. */
+    private volatile int run;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     /** the last report sent (weather, or the car's temperature alone), sent again when the car's reading changes */
     private Report last;
@@ -88,9 +104,14 @@ public final class WeatherFeed {
     private final Runnable carOnly = new Runnable() { @Override public void run() {
         waited = true;
         if (!registered || last != null || Double.isNaN(CarTemp.now())) return;
-        Report r = new Report();
-        r.fahrenheit = useFahrenheit();
-        withCar(r);
+        final int mine = run;
+        worker.execute(new Runnable() { @Override public void run() {
+            final Report r = new Report();
+            r.fahrenheit = useFahrenheit();
+            main.post(new Runnable() { @Override public void run() {
+                if (mine == run && last == null) withCar(r);   // else the weather came first
+            } });
+        } });
     } };
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -126,6 +147,7 @@ public final class WeatherFeed {
         if (registered) {
             try { ctx.unregisterReceiver(receiver); } catch (IllegalArgumentException ignored) {}
             registered = false;
+            run++;
             car.stop();
             main.removeCallbacks(carOnly);
             last = null;
@@ -133,14 +155,30 @@ public final class WeatherFeed {
         }
     }
 
-    private void handle(Intent i) {
+    private void handle(final Intent i) {
+        final int mine = run;
+        worker.execute(new Runnable() { @Override public void run() {
+            final Report r = read(i);
+            if (r != null) main.post(new Runnable() { @Override public void run() { if (mine == run) report(r); } });
+        } });
+    }
+
+    private void report(Report r) {
+        main.removeCallbacks(carOnly);
+        if (!Double.isNaN(CarTemp.now())) { withCar(r); return; }
+        last = r;
+        listener.onReport(r);
+    }
+
+    /** The update's report, null when it has none. On the worker. */
+    private Report read(Intent i) {
         try {
             i.setExtrasClassLoader(ctx.getClassLoader());
             ArrayList<?> list = i.getParcelableArrayListExtra(EXTRA_LIST);
-            if (list == null || list.isEmpty()) return;
+            if (list == null || list.isEmpty()) return null;
             Object info = first(call(list.get(0), "getmReadAndSaveWeatherInfoList"));
             Object present = info == null ? null : first(call(info, "getmReadAndSavePresentWeatherInfoList"));
-            if (present == null) return;
+            if (present == null) return null;
             Report r = new Report();
             r.fahrenheit = useFahrenheit();
             r.tempC = r.weatherC = valid(num(present, "getValue"));
@@ -167,12 +205,10 @@ public final class WeatherFeed {
             }
             Log.i(TAG, "report: " + r.place + " " + r.condition + " " + r.tempC + "C hum=" + r.humidity
                     + " wind=" + r.windSpeed + " rain=" + r.rain + " days=" + r.days.size());
-            main.removeCallbacks(carOnly);
-            if (!Double.isNaN(CarTemp.now())) { withCar(r); return; }
-            last = r;
-            listener.onReport(r);
+            return r;
         } catch (Throwable t) {
             Log.w(TAG, "could not read weather update", t);
+            return null;
         }
     }
 
@@ -191,11 +227,17 @@ public final class WeatherFeed {
         return f != null ? f : Locale.US.getCountry().equals(Locale.getDefault().getCountry());
     }
 
+    // Kept once found (worker only): asked for the current condition and again for every forecast day.
+    private static Resources stock;
+    private static Boolean newGui;
+
     private String conditionText(int code) {
         if (code < 1 || code > CODES) return "";
         try {
-            Resources r = ctx.createPackageContext(STOCK_LAUNCHER, 0).getResources();
-            int[] bases = newGui() ? new int[]{STRINGS_NEW_GUI, STRINGS_CLASSIC} : new int[]{STRINGS_CLASSIC, STRINGS_NEW_GUI};
+            if (stock == null) stock = ctx.createPackageContext(STOCK_LAUNCHER, 0).getResources();
+            if (newGui == null) newGui = newGui();
+            Resources r = stock;
+            int[] bases = newGui ? new int[]{STRINGS_NEW_GUI, STRINGS_CLASSIC} : new int[]{STRINGS_CLASSIC, STRINGS_NEW_GUI};
             for (int base : bases) {
                 int id = base + code - 1;
                 try {
