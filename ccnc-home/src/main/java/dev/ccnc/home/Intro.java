@@ -53,6 +53,9 @@ final class Intro {
     static final int[] BG = {0xFF05070A, 0xFF0B1118, 0xFF101922, 0xFF06090C};
 
     private static long laterAt;   // per process: Home is recreated on a profile change, the wait isn't
+    /** The checks' file reads and /proc scan, one at a time: never on the main thread, which draws Home. */
+    private static final java.util.concurrent.ExecutorService work = java.util.concurrent.Executors.newSingleThreadExecutor(
+            new java.util.concurrent.ThreadFactory() { @Override public Thread newThread(Runnable r) { return new Thread(r, "ccncIntro"); } });
 
     private final Activity a;
     private final FrameLayout root;
@@ -62,6 +65,7 @@ final class Intro {
     private FrameLayout shown;
     private Runnable back;
     private boolean active;   // Home is resumed
+    private int checks;       // the newest check's number: an older one's answer is dropped. Main thread.
     private final Runnable recheck = new Runnable() { @Override public void run() { if (active) check(); } };
 
     Intro(Activity a, FrameLayout root, Typeface bold, Typeface regular) {
@@ -81,7 +85,7 @@ final class Intro {
         return installed.equals(seen) ? NONE : WHATS_NEW;
     }
 
-    /** Home resumed: shows what {@link #decide} says, unless a screen is already up. Main thread. */
+    /** Home resumed: shows what {@link #decide} says once it's read, unless a screen is already up. Main thread. */
     void resume() {
         active = true;
         check();
@@ -89,6 +93,7 @@ final class Intro {
 
     void pause() {
         active = false;
+        checks++;   // an answer still on its way comes too late
         ui.removeCallbacks(recheck);
     }
 
@@ -100,19 +105,29 @@ final class Intro {
         close();
     }
 
+    /** Reads the state on {@link #work}; {@link #show} gets it, unless Home was left or a newer check began. */
     private void check() {
         ui.removeCallbacks(recheck);
         if (shown != null || a.isFinishing()) return;
+        final int n = ++checks;
+        work.execute(new Runnable() { @Override public void run() {
+            final String installed = installedVersion();
+            final boolean busy = busy(), restart = restartPending(), fresh = freshInstall();
+            ui.post(new Runnable() { @Override public void run() {
+                if (n == checks && active && shown == null && !a.isFinishing()) show(installed, busy, restart, fresh);
+            } });
+        } });
+    }
+
+    /** What {@link #check} read, on the main thread: the screen to show, or when to look again. */
+    private void show(String installed, boolean busy, boolean restart, boolean fresh) {
         SharedPreferences p = prefs();
         long left = laterAt == 0 ? 0 : laterAt + NAG_MS - SystemClock.elapsedRealtime();
-        String installed = installedVersion();
-        boolean busy = busy();
         // While NEMESIS still has the restart to ask for, look again shortly (its Later doesn't resume Home if
         // another app is in front).
         if (busy) ui.postDelayed(recheck, 15000);
-        boolean restart = restartPending();
         if (!busy && restart && left > 0) ui.postDelayed(recheck, left + 1000);   // Later's wait, also after Home was left
-        int kind = decide(busy, restart, left, p.getBoolean("welcome_done", false), freshInstall(), installed,
+        int kind = decide(busy, restart, left, p.getBoolean("welcome_done", false), fresh, installed,
                 p.getString("seen_version", null));
         android.util.Log.i("ccncHome", "intro: " + kind + " (installed " + installed + ", seen " + p.getString("seen_version", null) + ")");
         if (kind == RESTART) showRestart(installed);
@@ -163,6 +178,7 @@ final class Intro {
      * An install is running or NEMESIS will ask for its restart: ccNC's scripts (busy, install-unfinished), any queued
      * or running NEMESIS job, NEMESIS's restart request, or a NEMESIS install / uninstall / update / wipe run
      * directly (adb, the Manager's own update), which has no job file. A restart now would cut it off.
+     * Not on the main thread: with no install running it reads every process's command line.
      */
     static boolean busy() {
         if (new File(INSTALLING).exists() || new File(NEMESIS_REBOOT).exists()) return true;
@@ -275,16 +291,20 @@ final class Intro {
     }
 
     private void restartNow(final TextView now, final TextView later) {
-        if (busy()) {   // an install started since this screen came up: NEMESIS asks when it's done
-            dev.ccnc.common.Notice.warn(a, "An install is running. Restart once it's done.");
-            close();
-            ui.postDelayed(recheck, 15000);
-            return;
-        }
+        final View screen = shown;
         now.setText("Restarting…");
         now.setEnabled(false);
         later.setEnabled(false);
         new Thread(new Runnable() { @Override public void run() {
+            if (busy()) {   // an install started since this screen came up: NEMESIS asks when it's done
+                ui.post(new Runnable() { @Override public void run() {
+                    if (a.isFinishing() || shown != screen) return;   // left meanwhile (Back, Valet Mode)
+                    dev.ccnc.common.Notice.warn(a, "An install is running. Restart once it's done.");
+                    close();
+                    ui.postDelayed(recheck, 15000);
+                } });
+                return;
+            }
             // As the developer menu's Reboot: init restarts the unit. sync first, so nothing just written is lost.
             final String r = dev.ccnc.common.DevMenu.root("sync; setprop sys.powerctl reboot", 15000);
             ui.postDelayed(new Runnable() { @Override public void run() {
