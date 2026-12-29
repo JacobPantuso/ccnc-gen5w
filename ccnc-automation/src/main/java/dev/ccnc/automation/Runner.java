@@ -559,6 +559,9 @@ public final class Runner extends Service {
         // battery and range only while the EV system is awake (READY or charging): asleep it can read 0
         boolean awake = ready == 1 || charging == 1;
         int soc = awake ? Signals.soc(c) : -1, range = awake ? Signals.range(c) : -1;
+        // 0 or above 1022 isn't a range (a PHEV that's off says 0, then 1023): the last one stays, so the next is compared
+        // with a real one
+        if (awake && (range <= 0 || range > 1022)) range = value[RANGE];
         int src = Signals.source(c);
         boolean audio = false;
         for (int m : SOURCES) if (m == src) audio = true;   // a call, standby or a screen mode isn't a source change
