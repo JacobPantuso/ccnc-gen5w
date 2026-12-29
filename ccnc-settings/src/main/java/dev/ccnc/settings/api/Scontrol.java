@@ -7,6 +7,7 @@ import android.content.IntentFilter;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.util.HashMap;
@@ -56,7 +57,9 @@ public final class Scontrol {
     private final Map<Integer, Integer> vals = new ConcurrentHashMap<Integer, Integer>();
     private final Map<Integer, Integer> mins = new ConcurrentHashMap<Integer, Integer>();
     private final Map<Integer, Integer> maxs = new ConcurrentHashMap<Integer, Integer>();
+    /** When each key was last asked for (elapsedRealtime: the clock can be set back); AGAIN = ask again now. */
     private final Map<Integer, Long> asked = new ConcurrentHashMap<Integer, Long>();
+    private static final long ASK_MS = 5000, AGAIN = -ASK_MS;
     private volatile long lastAnswer;
     private volatile Host host;
     private final Runnable refresh = new Runnable() {
@@ -90,7 +93,7 @@ public final class Scontrol {
             if (key < 0 || !asked.containsKey(key)) return;
             if (SET_RES.equals(i.getAction())) {
                 // Re-read what the car really has now (a refused change then shows the old value again).
-                asked.put(key, 0L);
+                asked.put(key, AGAIN);
                 ask(key);
                 return;
             }
@@ -98,7 +101,7 @@ public final class Scontrol {
             int v = i.hasExtra("statusValue") ? i.getIntExtra("statusValue", -1) : -1;
             if (i.hasExtra("minValue")) mins.put(key, i.getIntExtra("minValue", 0));
             if (i.hasExtra("maxValue")) maxs.put(key, i.getIntExtra("maxValue", 0));
-            lastAnswer = System.currentTimeMillis();
+            lastAnswer = SystemClock.elapsedRealtime();
             Integer old = vals.put(key, v);
             if (old == null || old != v) { ui.removeCallbacks(refresh); ui.postDelayed(refresh, 150); }
         } catch (Throwable ignored) { }
@@ -109,14 +112,14 @@ public final class Scontrol {
 
     private void ask(int key) {
         if (Demo.on()) { // emulator demo: the answer comes from the in-memory car
-            asked.put(key, System.currentTimeMillis());
+            asked.put(key, SystemClock.elapsedRealtime());
             vals.put(key, Demo.sc(type, key));
             if (Demo.scIsLevel(type, key)) { mins.put(key, 0); maxs.put(key, 45); }
             return;
         }
         Long t = asked.get(key);
-        long now = System.currentTimeMillis();
-        if (t != null && now - t < 5000) return;
+        long now = SystemClock.elapsedRealtime();
+        if (t != null && now - t < ASK_MS) return;
         asked.put(key, now);
         try {
             Intent i = new Intent(GET_REQ).putExtra("type", type).putExtra("keyID", key);
@@ -130,10 +133,10 @@ public final class Scontrol {
 
     /** First open: wait (max ms) until the stock app has answered and gone quiet for 250 ms. */
     public void await(int ms) {
-        long start = System.currentTimeMillis();
-        while (System.currentTimeMillis() - start < ms) {
+        long start = SystemClock.elapsedRealtime();
+        while (SystemClock.elapsedRealtime() - start < ms) {
             long la = lastAnswer;
-            if (la > 0 && System.currentTimeMillis() - la > 250) break;
+            if (la > 0 && SystemClock.elapsedRealtime() - la > 250) break;
             try { Thread.sleep(40); } catch (InterruptedException e) { break; }
         }
     }
@@ -153,7 +156,7 @@ public final class Scontrol {
     public void set(int key, int status) {
         if (Demo.on()) { Demo.scSet(type, key, status); vals.put(key, status); return; }
         try {
-            asked.put(key, System.currentTimeMillis());
+            asked.put(key, SystemClock.elapsedRealtime());
             Intent i = new Intent(SET_REQ).putExtra("type", type).putExtra("keyID", key).putExtra("statusValue", status);
             if (pkg != null) i.setPackage(pkg);
             app.sendBroadcast(i);
@@ -161,7 +164,7 @@ public final class Scontrol {
             Log.i(TAG, "set type " + type + " key " + key + " = " + status);
             // Stock apps that don't send SET_RES: read back anyway.
             final int k = key;
-            ui.postDelayed(new Runnable() { @Override public void run() { asked.put(k, 0L); ask(k); } }, 700);
+            ui.postDelayed(new Runnable() { @Override public void run() { asked.put(k, AGAIN); ask(k); } }, 700);
         } catch (Throwable t) { Log.w(TAG, "set: " + t); }
     }
 

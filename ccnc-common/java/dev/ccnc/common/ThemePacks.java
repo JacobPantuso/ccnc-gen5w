@@ -67,13 +67,13 @@ public final class ThemePacks {
     }
 
     private static List<Pack> cached = new ArrayList<Pack>();
-    private static long cachedAt;
+    private static long cachedAt;   // elapsedRealtime (the clock can be set back); 0 = never read
     /** Same json -> same Pack instance, so the Palette doesn't see a "new" theme on every read. */
     private static final Map<String, Pack> byJson = new HashMap<String, Pack>();
 
     /** Installed packs (re-read at most every 3 s). */
     public static synchronized List<Pack> all(Context c) {
-        if (System.currentTimeMillis() - cachedAt < 3000) return cached;
+        if (cachedAt != 0 && android.os.SystemClock.elapsedRealtime() - cachedAt < 3000) return cached;
         List<Pack> out = new ArrayList<Pack>();
         Cursor cur = null;
         try {
@@ -94,7 +94,7 @@ public final class ThemePacks {
             if (cur != null) cur.close();
         }
         cached = out;
-        cachedAt = System.currentTimeMillis();
+        cachedAt = android.os.SystemClock.elapsedRealtime();
         return out;
     }
 

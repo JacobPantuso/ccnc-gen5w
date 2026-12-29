@@ -371,7 +371,7 @@ public final class VolumeOsdService extends Service {
 
     private void startTopOsd() {
         top = new TopView(this);
-        startedAt = System.currentTimeMillis();
+        startedAt = SystemClock.elapsedRealtime();
         np = new NowPlaying(this, new NowPlaying.Listener() {
             @Override public void onNowPlaying(NowPlaying n) { onTrack(n); }
         });
@@ -408,7 +408,7 @@ public final class VolumeOsdService extends Service {
         boolean first = lastTrackKey == null;
         boolean changed = !key.equals(lastTrackKey);
         lastTrackKey = key;
-        if (first || System.currentTimeMillis() - startedAt < 5000) return;
+        if (first || SystemClock.elapsedRealtime() - startedAt < 5000) return;
         if (changed) {
             // Title, artist and cover come as separate updates: wait for the rest of this track's info.
             h.removeCallbacks(trackShow);

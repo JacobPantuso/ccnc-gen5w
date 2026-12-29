@@ -44,7 +44,7 @@ final class Usm {
                     int a = data.readInt(), b = data.readInt(), c = data.readInt(), d = data.readInt();
                     String n = code == L_FRONT ? "front" : code == L_REAR ? "rear" : "swrc";
                     Log.i(TAG, "event " + n + " [" + a + "," + b + "," + c + "," + d + "]");
-                    boolean own = System.currentTimeMillis() - lastWrite < 2500;
+                    boolean own = android.os.SystemClock.elapsedRealtime() - lastWrite < 2500;
                     if (!own && events != null) events.onSeatEvent(n);
                     return true;
                 }
@@ -158,7 +158,7 @@ final class Usm {
         try {
             d.writeInterfaceToken(IFACE);
             d.writeInt(v);
-            lastWrite = System.currentTimeMillis();
+            lastWrite = android.os.SystemClock.elapsedRealtime();
             svc.transact(code, d, r, 0);
             r.readException();
             Log.i(TAG, "SENT usm 0x" + Integer.toHexString(code) + "(" + v + ")");
@@ -317,7 +317,7 @@ final class Usm {
             IBinder b = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, name);
             if (b == null) { Log.w(TAG, "vr service " + name + " missing: wheel by USM press"); return false; }
             Object vr = Class.forName("com.hkmc.vr.IVRService$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
-            lastWrite = System.currentTimeMillis();
+            lastWrite = android.os.SystemClock.elapsedRealtime();
             vr.getClass().getMethod("set_StrgWhlHeated_Cmd_AVN", int.class).invoke(vr, v);
             Log.i(TAG, "SENT vr set_StrgWhlHeated_Cmd_AVN(" + v + ")");
             return true;

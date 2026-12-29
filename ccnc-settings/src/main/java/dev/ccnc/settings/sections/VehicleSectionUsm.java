@@ -130,8 +130,8 @@ final class VehicleSectionUsm {
                 Log.w(TAG, "set res " + key + " result " + r + (at == null ? " (not ours)" : ""));
                 int[] w = writing.get(key);
                 if (w != null && !superseded) w[0] = r;
-                else if (at != null && !superseded && r != 0 && System.currentTimeMillis() - at[0] < 30000)
-                    refusedWait.put(key, new long[] {System.currentTimeMillis(), at[1], r});
+                else if (at != null && !superseded && r != 0 && android.os.SystemClock.elapsedRealtime() - at[0] < 30000)
+                    refusedWait.put(key, new long[] {android.os.SystemClock.elapsedRealtime(), at[1], r});
                 asked.remove(key); ask(key); return;
             }
             if (!i.hasExtra("statusValue")) return;
@@ -141,7 +141,7 @@ final class VehicleSectionUsm {
             Log.w(TAG, "res " + key + "=" + v + (i.hasExtra("maxValue") ? " (" + mins.get(key) + ".." + maxs.get(key) + ")" : ""));
             // a refused change that still landed (the stock app checks after 1-2 s; some take longer) says nothing
             long[] rw = refusedWait.remove(key);
-            if (rw != null && System.currentTimeMillis() - rw[0] < 30000) {
+            if (rw != null && android.os.SystemClock.elapsedRealtime() - rw[0] < 30000) {
                 if (v != rw[1]) refused(key, (int) rw[2]); else Log.w(TAG, "set " + key + " landed after result " + rw[2]);
             }
             lastAnswer = android.os.SystemClock.elapsedRealtime();
@@ -221,7 +221,7 @@ final class VehicleSectionUsm {
     private void ask(int key) {
         if (dev.ccnc.settings.api.Demo.on()) return; // emulator demo: values are seeded with the demo tree
         Long t = asked.get(key);
-        long now = System.currentTimeMillis();
+        long now = android.os.SystemClock.elapsedRealtime();
         if (t != null && now - t < 10000) return;
         asked.put(key, now);
         try {
@@ -239,7 +239,7 @@ final class VehicleSectionUsm {
             return;
         }
         try {
-            pending.put(key, new long[] {System.currentTimeMillis(), status});
+            pending.put(key, new long[] {android.os.SystemClock.elapsedRealtime(), status});
             refusedWait.remove(key);
             Log.w(TAG, "set " + key + "=" + status + " (" + pkg + ")");
             Integer type = types.get(key);
@@ -302,7 +302,7 @@ final class VehicleSectionUsm {
             }
             return menus;
         }
-        if (menus != null && System.currentTimeMillis() - menusAt < 10000) return menus;
+        if (menus != null && android.os.SystemClock.elapsedRealtime() - menusAt < 10000) return menus;
         List<Node> out = new ArrayList<Node>();
         Map<Integer, Node> byKey = new HashMap<Integer, Node>();
         List<Node> all = new ArrayList<Node>();
@@ -385,7 +385,7 @@ final class VehicleSectionUsm {
         sortKids(out);
         Log.w(TAG, "items " + byKey.size() + " menus " + out.size() + " (" + pkg + ")");
         menus = out;
-        menusAt = System.currentTimeMillis();
+        menusAt = android.os.SystemClock.elapsedRealtime();
         return out;
     }
 
@@ -478,7 +478,7 @@ final class VehicleSectionUsm {
     /** Static boolean check of the stock app (cls under com.android.vehiclesettings.util); null if it can't run. */
     private Boolean call(String cls, String m, boolean withCtx) {
         String id = cls + "." + m;
-        if (System.currentTimeMillis() - checksAt > 10000) { checks.clear(); checksAt = System.currentTimeMillis(); }
+        if (android.os.SystemClock.elapsedRealtime() - checksAt > 10000) { checks.clear(); checksAt = android.os.SystemClock.elapsedRealtime(); }
         if (checks.containsKey(id)) return checks.get(id);
         Boolean r = null;
         try {

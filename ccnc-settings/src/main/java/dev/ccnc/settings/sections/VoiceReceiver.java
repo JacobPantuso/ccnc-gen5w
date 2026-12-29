@@ -102,8 +102,8 @@ public final class VoiceReceiver extends BroadcastReceiver {
     private static VehicleSectionUsm usm(Context c) {
         VehicleSectionUsm u = VehicleSectionUsm.ev(c);
         u.menus();   // a fresh process: the table first, or the stock app's answer for the switch isn't taken (no key type yet)
-        long end = System.currentTimeMillis() + 1500;
-        while (u.value(EvConditioning.KEY) < 0 && System.currentTimeMillis() < end) {
+        long end = android.os.SystemClock.elapsedRealtime() + 1500;
+        while (u.value(EvConditioning.KEY) < 0 && android.os.SystemClock.elapsedRealtime() < end) {
             try { Thread.sleep(300); } catch (InterruptedException e) { break; }
         }
         return u;

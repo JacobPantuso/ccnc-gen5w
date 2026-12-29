@@ -269,7 +269,7 @@ final class EvConditioning {
      */
     static final class Temp {
         private static volatile int celsius = UNKNOWN;
-        private static volatile long at, since;
+        private static volatile long at, since;   // elapsedRealtime: the clock can be set back
         private static Object cluster, listener;
         private static Runnable watcher;
         private static final Handler UI = new Handler(Looper.getMainLooper());
@@ -280,11 +280,11 @@ final class EvConditioning {
                 String v = Car.prop("debug.ccnc.batttemp");
                 try { return v.length() > 0 ? Integer.parseInt(v.trim()) : 25; } catch (Throwable t) { return UNKNOWN; }
             }
-            return System.currentTimeMillis() - at < 60000 ? celsius : UNKNOWN;
+            return SystemClock.elapsedRealtime() - at < 60000 ? celsius : UNKNOWN;
         }
 
         /** True for the first 6 s after the page opened with no reading: the first answer may still come. */
-        static boolean waiting() { return !Demo.on() && System.currentTimeMillis() - since < 6000; }
+        static boolean waiting() { return !Demo.on() && SystemClock.elapsedRealtime() - since < 6000; }
 
         /** Keeps the temperature coming for 30 s with no page open: ccNC Home's widget asks every few seconds
          *  (VoiceReceiver, ev.condition_status). Asks the car at most every 9 s, as the page does. */
@@ -302,7 +302,7 @@ final class EvConditioning {
                         if (cluster == null) cluster = Bridge.cluster(c.getApplicationContext());
                         if (listener == null) listener = Bridge.listen(cluster);
                     } catch (Throwable t) { Log.w(TAG, "ev: no NavigationCluster: " + t); }
-                    if (fresh && watcher == null) since = System.currentTimeMillis();
+                    if (fresh && watcher == null) since = SystemClock.elapsedRealtime();
                     if (fresh || SystemClock.elapsedRealtime() - asked >= 9000) request();
                 }
             } });
@@ -327,7 +327,7 @@ final class EvConditioning {
         static synchronized void start(Context c, Runnable w) {
             watcher = w;
             if (Demo.on()) return;
-            since = System.currentTimeMillis();
+            since = SystemClock.elapsedRealtime();
             try {
                 if (cluster == null) cluster = Bridge.cluster(c.getApplicationContext());
                 if (listener == null) listener = Bridge.listen(cluster);
@@ -352,12 +352,12 @@ final class EvConditioning {
         static void answer(int[] d) {
             if (d == null || d.length < 2) return;
             int c = decode(d[1]);
-            boolean changed = c != celsius || System.currentTimeMillis() - at >= 60000;
+            boolean changed = c != celsius || SystemClock.elapsedRealtime() - at >= 60000;
             if (changed) Log.i(TAG, "ev: XEV_MIN_BATT_TEMP raw " + d[1] + " = " + (c == UNKNOWN ? "?" : c + " C")
                     + (d.length > 5 ? ", VCU_BATT_COND_IND_STA " + d[5] : ""));
             if (c == UNKNOWN) return;
             celsius = c;
-            at = System.currentTimeMillis();
+            at = SystemClock.elapsedRealtime();
             if (changed) UI.post(new Runnable() { @Override public void run() {
                 Runnable r;
                 synchronized (Temp.class) { r = watcher; }

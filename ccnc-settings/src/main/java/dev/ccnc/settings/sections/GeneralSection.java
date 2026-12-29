@@ -232,7 +232,7 @@ public final class GeneralSection extends Section {
     // ---- manual date / time (stock DateTimePickerPref -> util.at.d -> TimePolicyManager) -------------
 
     private static final java.util.Calendar PENDING = java.util.Calendar.getInstance();
-    private static long pendingAt;
+    private static long pendingAt;   // elapsedRealtime (this page changes the clock); 0 = none
 
     private static void manualTime(Page p, final Context x) {
         p.drill("Set Date and Time", new Fn.Str() {
@@ -242,8 +242,8 @@ public final class GeneralSection extends Section {
         }, new Fn.Build() {
             @Override public void build(Page q) {
                 // Start from the current clock; keep the edited value while the page is being used (2 minutes).
-                if (System.currentTimeMillis() - pendingAt > 120000) { PENDING.setTimeZone(TimeZone.getDefault()); PENDING.setTimeInMillis(System.currentTimeMillis()); }
-                pendingAt = System.currentTimeMillis();
+                if (pendingAt == 0 || android.os.SystemClock.elapsedRealtime() - pendingAt > 120000) { PENDING.setTimeZone(TimeZone.getDefault()); PENDING.setTimeInMillis(System.currentTimeMillis()); }
+                pendingAt = android.os.SystemClock.elapsedRealtime();
                 field(q, "Year", java.util.Calendar.YEAR, 2020, 2049, 0);
                 field(q, "Month", java.util.Calendar.MONTH, 0, 11, 1);
                 field(q, "Day", java.util.Calendar.DAY_OF_MONTH, 1, PENDING.getActualMaximum(java.util.Calendar.DAY_OF_MONTH), 0);
@@ -271,7 +271,7 @@ public final class GeneralSection extends Section {
         for (int i = 0; i < labels.length; i++) { int v = min + i + shown; labels[i] = (f == java.util.Calendar.MINUTE && v < 10 ? "0" : "") + v; }
         q.choice(title, labels,
                 new Fn.Int() { @Override public int get() { return PENDING.get(f) - min; } },
-                new Fn.SetInt() { @Override public void set(int i) { PENDING.set(f, min + i); pendingAt = System.currentTimeMillis(); } });
+                new Fn.SetInt() { @Override public void set(int i) { PENDING.set(f, min + i); pendingAt = android.os.SystemClock.elapsedRealtime(); } });
     }
 
     // ---- Language (stock LocalePicker) ----------------------------------------------------------------

@@ -176,10 +176,10 @@ public final class QuickCar {
         synchronized (lock) { vol.remove(key); }
         c.sendBroadcast(new Intent("com.mobis.intent.action.SCONTROL_GET_REQ").setPackage(SND_PKG)
                 .putExtra("type", SND_TYPE).putExtra("keyID", key));
-        long until = System.currentTimeMillis() + 600;
+        long until = android.os.SystemClock.elapsedRealtime() + 600;
         synchronized (lock) {
-            while (!vol.containsKey(key) && System.currentTimeMillis() < until) {
-                try { lock.wait(Math.max(1, until - System.currentTimeMillis())); } catch (InterruptedException e) { break; }
+            while (!vol.containsKey(key) && android.os.SystemClock.elapsedRealtime() < until) {
+                try { lock.wait(Math.max(1, until - android.os.SystemClock.elapsedRealtime())); } catch (InterruptedException e) { break; }
             }
             Integer v = vol.get(key);
             return v == null ? -1 : v;
