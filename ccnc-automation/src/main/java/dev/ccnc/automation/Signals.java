@@ -15,7 +15,7 @@ import dev.ccnc.common.QuickCar;
  * What the car reports, read the way the other ccNC apps read it (all by reflection on the unit's framework):
  *   gear P        com.hkmc.pgs.PgsManager.getGearPStatus()                    (ccNC Camera's Svm)
  *   READY         com.hkmc.hev.HEVManager.getHEVStatus(HEVFlag.EV_RDY)        (ccNC Setup's battery conditioning)
- *   charging      getHEVStatus(0x28 fast) or (0x1c standard) above 0         (ccNC EV's EvData.charging)
+ *   charging      getHEVStatus(0x28 fast) is 1 or (0x1c standard) above 0; fast is always 255, not reported, on a PHEV
  *   projection    ModeManager.getAvailableMediaModes(): 0x73 CarPlay, 0x74 Android Auto (dev.ccnc.common.CarMedia)
  *   seatbelts     tm_hscan_service (ITM_HSCANService) getDrvStBltSwSta() / getAsstStBltSwSta(): 1 engaged. It answers 0
  *                 with the ignition off, so that is asked first: com.hkmc.micom.bcm (IBCMService) getIGNStatus()
@@ -97,7 +97,7 @@ final class Signals {
         init(c);
         int f = hev(FAST_CHARGING), s = hev(STD_CHARGING);
         if (f < 0 && s < 0) return UNKNOWN;
-        return f > 0 || s > 0 ? 1 : 0;
+        return f == 1 || s > 0 ? 1 : 0;
     }
 
     /** 0 not charging, 1 AC, 2 DC fast, -1 unknown. */
@@ -106,7 +106,14 @@ final class Signals {
         init(c);
         int f = hev(FAST_CHARGING), s = hev(STD_CHARGING);
         if (f < 0 && s < 0) return UNKNOWN;
-        return f > 0 ? 2 : s > 0 ? 1 : 0;
+        return f == 1 ? 2 : s > 0 ? 1 : 0;
+    }
+
+    /** A plug-in hybrid: fast charging is 255, not reported. Its READY is too, so nothing says when it's awake. */
+    static boolean phev(Context c) {
+        if (!onCar(c)) return false;
+        init(c);
+        return hev(FAST_CHARGING) == 255;
     }
 
     /** Battery %, as the cluster shows it (the half percent dropped), or -1 (ccNC EV's EvData reads it the same way). */
