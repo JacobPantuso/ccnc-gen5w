@@ -6,7 +6,7 @@ LivePatch steps (NEMESIS mounts patched copies at boot; nothing is written to /s
 | step | target | tool | on a firmware it doesn't fit |
 |---|---|---|---|
 | patch.1 volume | /system/framework/automotive-service.odex | `bin/lp-ccnc volume` (volume strip + the system's boot AV-off OSD) | left stock (exit 10) |
-| patch.2 sideosd | /system/app/RightScreenHome.odex | `bin/lp-ccnc sideosd` (canShowSSOsd(), canShowSSOsd(ZZZ), WithoutVR(), WithDispOff()) | left stock |
+| patch.2 sideosd | /system/app/RightScreenHome.odex | `bin/lp-ccnc sideosd` (canShowSSOsd(), canShowSSOsd(ZZZ), WithoutVR(), WithDispOff(); the drive mode popup becomes a broadcast and ccNC Home draws its own, `DriveModePopup`) | left stock |
 | patch.3 climate | /system/app/HKMC_Climate.odex | `bin/lp-ccnc climate` | left stock |
 | patch.4 welcome | /system/app/WelcomeGoodbye.apk | `bin/lp-welcome` (Kia/Hyundai video by brand; only welcome_hyundai*/welcome_kia* entries) | left as it is |
 | patch.6 usbfiles | /system/app/HKMC_USBMusic.odex | `bin/lp-ccnc usbfiles` ("No supported files" dialog off; ccNC Home shows the message) | left stock |

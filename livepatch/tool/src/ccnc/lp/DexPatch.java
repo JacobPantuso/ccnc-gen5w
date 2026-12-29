@@ -16,6 +16,7 @@
  *            canShowSSOsd(ZZZ)Z (also the binder stub's), canShowSSOsdWithoutVR()Z or canShowSSOsdWithDispOff()Z
  *            -> "const/4 v0, 0; return v0". (ZZZ) has to go too: track-change popups ask through it. The
  *            system's own AV off OSD that this causes at boot is removed by the volume step.
+ *            Also hands the drive mode popup to ccNC Home (see driveMode() below).
  *   climate  every launch site under Lcom/hkmc/telematics/service/apps/climate/ of the shape
  *              new-instance vA, Intent; invoke-direct {vA}, Intent.<init>()V;
  *              const-string vB, "<pkg>"; const-string vC, "<pkg>.activities.(NewClimateControl|SeatHeatVentPopup)";
@@ -232,7 +233,8 @@ public final class DexPatch {
         if (!plain) throw new Fail("sideosd: no canShowSSOsd()Z in this file");
         int view = avOffView(write);   // 1 already, 0 patched/patchable, -1 not on this build (left as it is)
         int phone = avOffPhone(write);  // same values
-        int done = view == 0 || phone == 0 ? -1 : 0;
+        int drive = driveMode(write);   // same values
+        int done = view == 0 || phone == 0 || drive == 0 ? -1 : 0;
         for (int[] m : ms) {
             int insns = m[2] + 16;
             if (u2(insns) == 0x0012 && u2(insns + 2) == 0x000f) { done++; continue; }
@@ -241,6 +243,7 @@ public final class DexPatch {
         }
         if (view < 0) say("sideosd: no right-screen AV off view call found on this build; left as it is");
         if (phone < 0) say("sideosd: no CarPlay / Android Auto AV off popup call found on this build; left as it is");
+        if (drive < 0) say("sideosd: the drive mode popup has another shape on this build; left as it is");
         return done == ms.size() ? DONE : PATCHABLE;
     }
 
@@ -328,6 +331,109 @@ public final class DexPatch {
         if (write) { p2(at, 0); p2(at + 2, 0); p2(at + 4, 0); }
         say("sideosd: " + where + " CarPlay / Android Auto AV off popup -> " + (write ? "skipped" : "patchable"));
         return 0;
+    }
+
+    /** The drive mode popup's broadcast: its action (the stock class's log tag) and extras, all strings the file already has. */
+    static final String DM_ACTION = "SplitScreenViewDriveMode", DM_IMG = "mDriveModeImg", DM_TYPE = "mModeType";
+    /** Code units of the log line the hand-over takes the room of. */
+    static final int DM_ROOM = 86;
+
+    /*
+     * The drive mode popup (SplitScreenViewDriveMode.onDriveModeStatusUpdate). The vehicle settings app decides when it
+     * shows (the driver's own alert setting, emergencies, reverse, screen off) and sends the mode; this method copies
+     * it into fields, logs them all in one long line, and shows the popup when mIsOsdDisplay is 20:
+     *     const-string v0, TAG; ... "mModeTitle " ... invoke-static {v0, v3}, Log.d                      (86 units)
+     *     iget v0, this, mIsOsdDisplay; const/16 v3, 20; if-ne v0, v3, +12; invoke this.show(); end: iput-boolean v2, ...; goto return
+     * The log line's room becomes
+     *     if (mIsOsdDisplay == 20) { mContext.sendBroadcast(new Intent(DM_ACTION).putExtra(DM_IMG, status.mDriveModeImg)
+     *             .putExtra(DM_TYPE, mModeType)); goto end; }
+     * and ccNC Home's DriveModePopup answers it. Every other value takes stock's path. The field reads are copied from the
+     * method itself. The calls sit where the odex's GC register maps have no line, or one that fits: cvRun checks that.
+     * Returns 1 if already done, 0 if patched (or patchable), -1 if the shape isn't there.
+     */
+    int driveMode(boolean write) {
+        int sTag = stringIdx(DM_ACTION), sImg = stringIdx(DM_IMG), sType = stringIdx(DM_TYPE), sTitle = stringIdx("mModeTitle ");
+        int sSee = stringIdx("onDriveModeStatusUpdate == status.mDriveModeImg "), sDraw = stringIdx("drawable"), sLogType = stringIdx(" mModeType ");
+        int tI = typeIdx("Landroid/content/Intent;"), mInit = methodIdx("Landroid/content/Intent;", "<init>", "(Ljava/lang/String;)V");
+        int mPut = methodIdx("Landroid/content/Intent;", "putExtra", "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;");
+        int mSend = methodIdx("Landroid/content/Context;", "sendBroadcast", "(Landroid/content/Intent;)V");
+        for (int i : new int[] {sTag, sImg, sType, sTitle, sSee, sDraw, sLogType, tI, mInit, mPut, mSend}) if (i < 0 || i > 0xffff) return -1;
+        int cls = -1;
+        int[] m = null;
+        for (int c = 0; c < cdefN; c++) {
+            if (!typeName(u4(cdefOff + c * 32)).startsWith("Lcom/mobis/splitscreen/right/")) continue;
+            for (int[] x : methods(c)) {
+                if (x[2] == 0 || !protoStr(x[0]).equals("(Lcom/hkmc/splitaidl/DriveModeSplitStatus;)V") || !refsString(x, sSee)) continue;
+                if (m != null) return -1;
+                m = x; cls = c;
+            }
+        }
+        if (m == null || u2(m[2]) != 8 || u2(m[2] + 2) != 2 || u2(m[2] + 6) != 0) return -1;   // this = v6, status = v7
+        int at = m[2] + 16, n = u4(m[2] + 12), end = -1, img = -1, ctx = -1;
+        if (u2(at) != 0x1112 || u2(at + 2) != 0x0212) return -1;                               // v1 = 1, v2 = 0 all through
+        for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+            int w = u2(at + 2 * pc);
+            if ((w == 0x60f2 || w == 0x6052) && pc + 13 < n && u2(at + 2 * pc + 4) == 0x0313 && u2(at + 2 * pc + 6) == 20
+                    && u2(at + 2 * pc + 8) == 0x3033 && u2(at + 2 * pc + 10) == 12) { if (end >= 0) return -1; end = pc; }
+            int[] cs = constString(at, pc, n);
+            if (cs == null) continue;
+            if (cs[1] == sSee) img = pc + cs[2] + 4;                                              // append, move-result, then the read
+            if (cs[1] == sDraw) ctx = pc + cs[2];
+        }
+        int s = end - DM_ROOM;
+        if (s < 0 || img < 0 || ctx < 0 || !dmGet(at, img, 4, 7) || !dmGet(at, ctx, 5, 6)) return -1;
+        int go = u2(at + 2 * end + 12), out = end + 9, put = u2(at + 2 * out);                    // {this}.show(); iput-boolean v2, this
+        if (go != 0x10f8 && go != 0x106e || u2(at + 2 * end + 16) != 6 || put != 0x62f5 && put != 0x625c) return -1;
+        // the way out must be the method's return: the units after it look the same but lead back up to the hand-over
+        int back = out + 2 + (short) u2(at + 2 * out + 6);
+        if (u2(at + 2 * out + 4) != 0x0029 || back < 0 || back >= n || u2(at + 2 * back) != 0x000e) return -1;
+        int type = s + 25;
+        boolean stock = u2(at + 2 * s) == 0x001a && u2(at + 2 * s + 2) == sTag && u2(at + 2 * (s + 7)) == 0x041a && u2(at + 2 * (s + 7) + 2) == sTitle
+                && u2(at + 2 * (s + 19)) == 0x041a && u2(at + 2 * (s + 19) + 2) == sLogType && dmGet(at, type, 4, 6)
+                && u2(at + 2 * (end - 3)) == 0x2071 && u2(at + 2 * (end - 1)) == 0x0030;
+        int typeOp = stock ? u2(at + 2 * type) : u2(at + 2 * (s + 24)), typeF = stock ? u2(at + 2 * type + 2) : u2(at + 2 * (s + 24) + 2);
+        if (!stock && !dmGet(at, s + 24, 4, 6)) return -1;
+        int[] nu = new int[DM_ROOM], code = {
+                u2(at + 2 * end), u2(at + 2 * end + 2), 0x0313, 20,                               // v0 = mIsOsdDisplay; v3 = 20
+                0x0412, 0x3033, DM_ROOM - 2 - 5, 0,                                               // v4 = null; if (v0 != v3) goto the last two units
+                0x0022, tI, 0x031a, sTag, 0x2070, mInit, 0x0030,                                  // v0 = new Intent(DM_ACTION)
+                0x031a, sImg, u2(at + 2 * img), u2(at + 2 * img + 2), 0x306e, mPut, 0x0430,       // v0.putExtra(DM_IMG, status.mDriveModeImg)
+                0x031a, sType, typeOp, typeF, 0x306e, mPut, 0x0430,                               // v0.putExtra(DM_TYPE, mModeType)
+                u2(at + 2 * ctx) & 0xf0ff | 0x0300, u2(at + 2 * ctx + 2), 0x206e, mSend, 0x0003,  // mContext.sendBroadcast(v0)
+                (out - s - 34 & 0xff) << 8 | 0x28};                                               // goto end
+        System.arraycopy(code, 0, nu, 0, code.length);                                            // the rest: nops
+        nu[DM_ROOM - 2] = 0x0012; nu[DM_ROOM - 1] = 0x0312;                                       // v0 = v3 = null, as stock's check's map line has them
+        boolean done = true;
+        for (int i = 0; i < nu.length; i++) if (u2(at + 2 * (s + i)) != nu[i]) done = false;
+        if (done) return 1;
+        if (!stock || !dmGcFits(cls, m, nu, s, end)) return -1;
+        if (write) for (int i = 0; i < nu.length; i++) p2(at + 2 * (s + i), nu[i]);
+        say("sideosd: drive mode popup -> " + (write ? "broadcast for ccNC Home" : "patchable"));
+        return 0;
+    }
+
+    /** iget-object[-quick] vReg, vObj at unit pc. */
+    private boolean dmGet(int at, int pc, int reg, int obj) {
+        int w = u2(at + 2 * pc);
+        return (w == (0xf4 | reg << 8 | obj << 12) || w == (0x54 | reg << 8 | obj << 12));
+    }
+
+    /** The GC register maps fit code nu at unit s of method m: no line calls a number a reference, none misses the new intent. */
+    private boolean dmGcFits(int c, int[] m, int[] nu, int s, int end) {
+        java.util.Map<Integer, Integer> map = cvMap(c, m);
+        int[] code = new int[u4(m[2] + 12)], st = new int[16];
+        for (int i = 0; i < code.length; i++) code[i] = u2(m[2] + 16 + 2 * i);
+        System.arraycopy(nu, 0, code, s, nu.length);
+        for (int r = 0; r < 8; r++) cvSet(st, r, r > 5 ? K_REF : K_UNK, 0);
+        cvSet(st, 1, K_INT | K_KNOWN, 1);
+        cvSet(st, 2, K_NUL | K_KNOWN, 0);
+        List<String> bad = new ArrayList<String>();
+        // iget-object unquickened (0x54) reads like 0xf4 for the check
+        for (int i = s; i < end; i++) if ((code[i] & 0xff) == 0x54 && code[i] >> 12 >= 6) code[i] = code[i] & 0xff00 | 0xf4;
+        for (int i : new int[] {s, end}) if ((code[i] & 0xff) == 0x52) code[i] = code[i] & 0xff00 | 0xf2;
+        cvRun(code, s, end + 2, st, map, bad, new ArrayList<Object[]>(), m);
+        for (String b : bad) say("sideosd: drive mode popup: GC map " + b);
+        return bad.isEmpty();
     }
 
     static final String CLIMATE_PKG = "com.hkmc.telematics.service.apps.climate";

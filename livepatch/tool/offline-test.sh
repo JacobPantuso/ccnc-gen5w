@@ -11,8 +11,8 @@ RSH=${CCNC_STOCK:-$G/ccnc-sideosd/files}/RightScreenHome.stock.odex
 CLI=${CCNC_STOCK:-$G/ccnc-climatebtn/files}/HKMC_Climate.stock.odex
 UNIT=${CCNC_UNIT:-$G/../offline/unit/system}   # a unit image kept next to this repository
 # Outputs on 250818: volume and climate have run on the car (ccnc.gen5w 2.0.2); sideosd adds the right-screen AV off view skip (2.0.3)
-# and the CarPlay / Android Auto AV off popup skip (2.1.2.1). Those last bytes ran on a car on 2026-12-27; 2.0.3 - 2.1.2.1 test builds ran 3d2a5482c8beda0f39af8f0f1065d237.
-GOLD_VOL=601edc082cfe33c541e6f1dac452cef3 GOLD_RSH=aa5a9707b0a9045ffdcff874c474fbee GOLD_CLI=ceb68dcc555cfe2aa7c8e0bc32870e90   # climate with the seat key as a broadcast: not on a car yet
+# and the CarPlay / Android Auto AV off popup skip (2.1.2.1). Those bytes (aa5a9707b0a9045ffdcff874c474fbee) ran on a car on 2026-12-27; the drive mode popup hand-over (2.1.2.2) hasn't yet; 2.0.3 - 2.1.2.1 test builds ran 3d2a5482c8beda0f39af8f0f1065d237.
+GOLD_VOL=601edc082cfe33c541e6f1dac452cef3 GOLD_RSH=56180d40a7613c77389b6b5640c386fe GOLD_CLI=ceb68dcc555cfe2aa7c8e0bc32870e90   # climate with the seat key as a broadcast: not on a car yet
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 J="java -cp ${CCNC_LP_CLASSES:-out/classes} ccnc.lp.DexPatch"   # CCNC_LP_CLASSES: classes compiled elsewhere (checks without a build)
 fail=0
@@ -36,6 +36,9 @@ if [ -f "$VOL" ] && [ -f "$RSH" ] && [ -f "$CLI" ]; then
 import sys, struct, zlib, hashlib
 a, b = [bytearray(open(f, 'rb').read()) for f in sys.argv[1:3]]
 i = 0x7a08c
+# and the drive mode popup's log line, 86 units, back as in stock
+j = next(k for k in range(0, len(a) - 172, 2) if a[k:k+172] != b[k:k+172] and a[k:k+2] == b'\x1a\x00' and b[k:k+2] == b'\xf2\x60')
+b[j:j+172] = a[j:j+172]
 assert a[i-4:i] == b'\x13\x00\xb8\x0b' and b[i:i+6] == bytes(6)   # const/16 v0, 3000; then the call
 b[i:i+6] = a[i:i+6]
 o, n = struct.unpack('<II', b[8:16])
@@ -44,6 +47,29 @@ open(sys.argv[3], 'wb').write(b)
 PY
   [ "$(md5f $T/rsh203.odex)" = 3d2a5482c8beda0f39af8f0f1065d237 ] && [ "$(run sideosd $T/rsh203.odex $T/rshup.odex)" = 0 ] && [ "$(md5f $T/rshup.odex)" = $GOLD_RSH ] \
     && ok "sideosd upgrades 2.0.3's output to the same bytes" || bad "sideosd upgrade from 2.0.3 ($(cat $T/log))"
+  # 1a1. the drive mode popup's hand-over ends the method: its goto leads to iput, goto/16, return-void (never back up to itself)
+  python3 - "$RSH" $T/sideosd.odex <<'PY' && ok "sideosd drive mode hand-over returns" || bad "sideosd drive mode hand-over doesn't return"
+import sys, struct
+a, b = [open(f, 'rb').read() for f in sys.argv[1:3]]
+j = next(k for k in range(0, len(a) - 172, 2) if a[k:k+172] != b[k:k+172] and a[k:k+2] == b'\x1a\x00' and b[k:k+2] == b'\xf2\x60')
+u = lambda i: struct.unpack_from('<H', b, j + 2 * i)[0]
+s = lambda i: struct.unpack_from('<h', b, j + 2 * i)[0]
+g = next(i for i in range(30, 86) if u(i) & 0xff == 0x28 and u(i - 3) == 0x206e)   # the goto after sendBroadcast
+t = g + (u(g) >> 8)
+sys.exit(not (t > 86 and u(t) == 0x62f5 and u(t + 2) == 0x0029 and u(t + 2 + s(t + 3)) == 0x000e))
+PY
+  # 1a2. the same from 2.1.2.1's output (everything but the drive mode popup)
+  python3 - "$RSH" $T/sideosd.odex $T/rsh2121.odex <<'PY'
+import sys, struct, zlib
+a, b = [bytearray(open(f, 'rb').read()) for f in sys.argv[1:3]]
+j = next(k for k in range(0, len(a) - 172, 2) if a[k:k+172] != b[k:k+172] and a[k:k+2] == b'\x1a\x00' and b[k:k+2] == b'\xf2\x60')
+b[j:j+172] = a[j:j+172]
+o, n = struct.unpack('<II', b[8:16])
+b[o+8:o+12] = struct.pack('<I', zlib.adler32(bytes(b[o+12:o+n])) & 0xffffffff)
+open(sys.argv[3], 'wb').write(b)
+PY
+  [ "$(md5f $T/rsh2121.odex)" = aa5a9707b0a9045ffdcff874c474fbee ] && [ "$(run sideosd $T/rsh2121.odex $T/rshup.odex)" = 0 ] && [ "$(md5f $T/rshup.odex)" = $GOLD_RSH ] \
+    && ok "sideosd upgrades 2.1.2.1's output to the same bytes" || bad "sideosd upgrade from 2.1.2.1 ($(cat $T/log))"
   # 2. wrong file for the mode: exit 1 (doesn't fit), nothing written
   [ "$(run volume $RSH $T/x)" = 1 ] && [ ! -e $T/x ] && ok "volume refuses RightScreenHome (1)" || bad "volume wrong file"
   [ "$(run climate $VOL $T/x)" = 1 ] && [ ! -e $T/x ] && ok "climate refuses automotive-service (1)" || bad "climate wrong file"

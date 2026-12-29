@@ -160,6 +160,12 @@
                 <action android:name="Lcom/hkmc/daudio/app/ev3/service/popup/LowBatteryActivity;" />
             </intent-filter>
         </receiver>
+        <!-- ccNC's drive mode popup (DriveModePopup): the LivePatch step "sideosd" turns the stock right-hand popup into this broadcast. -->
+        <receiver android:name=".DriveModePopup$Receiver" android:exported="true">
+            <intent-filter>
+                <action android:name="SplitScreenViewDriveMode" />
+            </intent-filter>
+        </receiver>
         <!-- Emulator test of the bottom notice popup (climate, USB debugging, seat memory); ignored unless the build is debuggable (ClimateNotice.Test). -->
         <receiver android:name=".ClimateNotice$Test" android:exported="true" />
         <!-- Finishes an uninstall of ccNC for Gen5W after the restart (UninstallCleanup). -->

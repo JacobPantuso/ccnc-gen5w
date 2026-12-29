@@ -278,6 +278,15 @@ Sat|sáb|sam
 Vehicle|Vehículo|Véhicule
 Driver Assistance|Asistencia al conductor|Aide à la conduite
 Drive Mode|Modo de conducción|Mode de conduite
+Terrain Mode|Modo de terreno|Mode terrain
+Eco|Eco|Éco
+Sport|Sport|Sport
+Sport+|Sport+|Sport+
+Smart|Smart|Smart
+Mud|Barro|Boue
+Sand|Arena|Sable
+N|N|N
+GT|GT|GT
 Cluster|Tablero|Tableau de bord
 Seat|Asiento|Siège
 Lights|Luces|Éclairage
