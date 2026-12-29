@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 
 import dev.ccnc.common.DevMenu;
 
@@ -97,31 +98,66 @@ final class Usb {
         Entry(File f, boolean folder, String value) { this.file = f; this.folder = folder; this.value = value; }
     }
 
-    /** Folder listings already read, by path, and the folders that had more than the rows kept. */
-    private static final java.util.Map<String, Entry[]> SEEN = new java.util.HashMap<String, Entry[]>();
-    private static final java.util.Set<String> MORE = new java.util.HashSet<String>();
+    /** Stands for the USB menu's first page, the sticks themselves, where a folder is expected. */
+    static final File STICKS = new File("/storage");
 
-    /** Forget the listings (after a delete, or when the USB menu is opened again). */
-    static void forget() { SEEN.clear(); MORE.clear(); }
+    /** Everything one USB page shows, so drawing it never asks the stick. */
+    static final class Listing {
+        /** The mounted sticks (only for {@link #STICKS}). */
+        List<Stick> sticks;
+        /** The folder's rows; null when it can't be read or isn't on a mounted stick. */
+        Entry[] files;
+        /** The folder had more than the rows kept; it's inside a stick (so it can be deleted); it's there at all. */
+        boolean more, inside, exists = true;
 
-    static boolean more(File dir) { return MORE.contains(dir.getAbsolutePath()); }
+        /** These rows without f, which was just deleted. */
+        Listing without(File f) {
+            if (files == null) return this;
+            List<Entry> keep = new ArrayList<Entry>();
+            for (Entry e : files) if (!e.file.equals(f)) keep.add(e);
+            Listing l = new Listing();
+            l.files = keep.toArray(new Entry[keep.size()]);
+            l.more = more; l.inside = inside;
+            return l;
+        }
+    }
 
     /**
-     * Folders first, then files, each A to Z; at most max rows. Null when the folder can't be read or isn't on a
-     * mounted stick. Each entry is asked the stick once (folder or file); sizes and dates only for the rows kept.
+     * Reads one USB page: slow, or stuck for good on a bad stick, so never on the screen's thread. had: this
+     * folder's rows when already read, which are given back while the folder is still there. Null as soon as asker
+     * is emptied (nobody waits for it any more).
      */
-    static Entry[] list(File dir, int max) {
-        String key = dir.getAbsolutePath();
-        if (stickOf(dir) == null && !mounts().contains(key)) return null;
-        Entry[] cached = SEEN.get(key);
-        if (cached != null && dir.isDirectory()) return cached;
+    static Listing read(File dir, int max, Listing had, AtomicReference<?> asker) {
+        if (asker.get() == null) return null;
+        Listing l = new Listing();
+        try {
+            if (dir.equals(STICKS)) { l.sticks = sticks(); return l; }
+            l.inside = stickOf(dir) != null;
+            if (l.inside || mounts().contains(dir.getAbsolutePath())) {
+                if (had != null && dir.isDirectory()) return had;
+                if (!list(dir, max, l, asker)) return null;
+            }
+            if (l.files == null) l.exists = dir.exists();
+        } catch (Throwable t) {
+            l.files = null;
+        }
+        return l;
+    }
+
+    /**
+     * Folders first, then files, each A to Z; at most max rows. l.files stays null when the folder can't be read.
+     * Each entry is asked the stick once (folder or file); sizes and dates only for the rows kept. False when
+     * nobody waits for it any more.
+     */
+    private static boolean list(File dir, int max, Listing l, AtomicReference<?> asker) {
         String[] names = dir.list();
-        if (names == null) return null;
+        if (names == null) return true;
         final int n = names.length;
         final String[] lower = new String[n];
         final boolean[] isDir = new boolean[n];
         Integer[] order = new Integer[n];
         for (int i = 0; i < n; i++) {
+            if (asker.get() == null) return false;
             lower[i] = names[i].toLowerCase(Locale.US);
             isDir[i] = new File(dir, names[i]).isDirectory();
             order[i] = i;
@@ -135,14 +171,15 @@ final class Usb {
         int k = Math.min(n, max);
         Entry[] out = new Entry[k];
         for (int j = 0; j < k; j++) {
+            if (asker.get() == null) return false;
             File f = new File(dir, names[order[j]]);
             String v = null;
             if (!isDir[order[j]]) { String d = date(f); v = dev.ccnc.storage.Scan.size(f.length()) + (d == null ? "" : " · " + d); }
             out[j] = new Entry(f, isDir[order[j]], v);
         }
-        SEEN.put(key, out);
-        if (n > max) MORE.add(key); else MORE.remove(key);
-        return out;
+        l.files = out;
+        l.more = n > max;
+        return true;
     }
 
     static String date(File f) {

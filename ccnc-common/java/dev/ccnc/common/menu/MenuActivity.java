@@ -160,6 +160,9 @@ public abstract class MenuActivity extends Activity {
     /** Rebuilds the current page, keeping its scroll position (getters are read again). */
     public void refresh() { render(false); }
 
+    /** How far the list is scrolled, px; while a page is being rebuilt, still where it was before. */
+    protected int scrollY() { return listScroll == null ? 0 : listScroll.getScrollY(); }
+
     /** Leaves the current sub-page, like Back. */
     public void back() { if (!depthPages.isEmpty()) onBackPressed(); }
 
