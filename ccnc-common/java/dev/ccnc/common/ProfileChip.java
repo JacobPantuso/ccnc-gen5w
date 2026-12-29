@@ -2,6 +2,7 @@ package dev.ccnc.common;
 
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
@@ -16,24 +17,37 @@ import android.view.View;
 /**
  * The profile chip at the top left of every ccNC top bar, like stock Gen5W and ccNC: the active profile's photo
  * and name. Tap: ccNC Profile (switch profile, photos, default profile). Follows profile changes made anywhere.
+ * The photo is this app's copy (ProfileCache); ccNC Profile, whose process may have to start, is asked only when that
+ * isn't current.
  */
-public final class ProfileChip extends View implements Profiles.Listener {
+public final class ProfileChip extends View {
     private final Activity a;
     private final float dp;
     private final Paint name = new Paint(Paint.ANTI_ALIAS_FLAG), img = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG),
             ring = new Paint(Paint.ANTI_ALIAS_FLAG), hi = new Paint(Paint.ANTI_ALIAS_FLAG), fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF r = new RectF();
-    private Object watch;
-    private int active = -1;
+    private boolean shown;     // its window can be seen
     private String label = "";
     private Bitmap photo;
-    private int loadSeq;
+    private volatile int loadSeq;
+    /** One thread for the car's profile and the copy, one for ccNC Profile (it may be slow to answer); both end when idle. */
+    private static final java.util.concurrent.Executor reads = worker("ccncProfileChip"), asks = worker("ccncProfilePhoto");
+    /** One watch for the process, from the first chip shown on: a change behind another app must not be missed. */
+    private static Object watch;
     /** Every chip attached in this process: redrawn from fresh photos once ProfileCache's copy is brought up to date. */
     private static final java.util.List<ProfileChip> live = new java.util.concurrent.CopyOnWriteArrayList<ProfileChip>();
     private final Runnable chipShown = new Runnable() { @Override public void run() { invalidate(); } };
 
-    /** Main thread: every chip reads the profile again (ProfileCache.refresh() has just finished). */
-    public static void reloadAll() { for (ProfileChip c : live) c.onProfilesChanged(); }
+    /** Main thread: every chip that can be seen reads the profile again (ProfileCache.refresh() has just finished). */
+    public static void reloadAll() { for (ProfileChip c : live) if (c.shown) c.read(); }
+
+    private static java.util.concurrent.Executor worker(final String name) {
+        java.util.concurrent.ThreadPoolExecutor e = new java.util.concurrent.ThreadPoolExecutor(1, 1, 30, java.util.concurrent.TimeUnit.SECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<Runnable>(),
+                new java.util.concurrent.ThreadFactory() { @Override public Thread newThread(Runnable r) { return new Thread(r, name); } });
+        e.allowCoreThreadTimeOut(true);
+        return e;
+    }
 
     public ProfileChip(Activity activity) {
         super(activity);
@@ -76,37 +90,54 @@ public final class ProfileChip extends View implements Profiles.Listener {
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         boolean on = visibility == VISIBLE;
-        if (on == (watch != null)) return;
-        if (on) { watch = Profiles.watch(a, this); onProfilesChanged(); }
-        else { Profiles.unwatch(a, watch); watch = null; }
+        if (on == shown) return;
+        shown = on;
+        if (!on) return;
+        if (watch == null) watch = Profiles.watch(a.getApplicationContext(), new Profiles.Listener() {
+            @Override public void onProfilesChanged() { ProfileCache.changed(); reloadAll(); }
+        });
+        read();
     }
 
     @Override protected void onDetachedFromWindow() {
-        if (watch != null) Profiles.unwatch(a, watch);
-        watch = null;
+        shown = false;
         live.remove(this);
         StartupChooser.unwatchChip(chipShown);
         super.onDetachedFromWindow();
     }
 
-    /** Re-reads off the UI thread (binder + provider calls), then redraws. */
-    @Override public void onProfilesChanged() {
+    /**
+     * Re-reads off the UI thread (binder + provider calls), then redraws: with the copy of the photo at once, and again
+     * if ccNC Profile had to be asked for a newer one.
+     */
+    private void read() {
+        final Context app = a.getApplicationContext();
         final int seq = ++loadSeq;
         final boolean held = StartupHold.holding();   // at start-up: this app's copy (ProfileCache), ccNC Profile isn't woken
-        new Thread(new Runnable() { @Override public void run() {
-            final int act = Profiles.active(a);
-            final String n = act >= 0 ? Profiles.name(a, act) : "";
-            final Bitmap p = act >= 0 ? (held ? ProfileCache.photo(a, act, false) : Profiles.photo(a, act)) : null;
-            post(new Runnable() { @Override public void run() {
+        reads.execute(new Runnable() { @Override public void run() {
+            if (seq != loadSeq) return;   // several changes at once: only the last is read
+            final int act = Profiles.active(app);
+            final String n = act >= 0 ? Profiles.name(app, act) : "";
+            Bitmap p = ProfileCache.copy(app, act);
+            boolean ask = act >= 0 && (held ? p == null : !ProfileCache.current(act));
+            if (p != null || !ask) show(seq, act, n, p);
+            if (ask) asks.execute(new Runnable() { @Override public void run() {
                 if (seq != loadSeq) return;
-                active = act;
-                label = n;
-                photo = p;
-                setVisibility(act >= 0 ? VISIBLE : GONE);
-                requestLayout();
-                invalidate();
+                if (!ProfileCache.current(act)) ProfileCache.photo(app, act, true);   // else another chip just asked
+                show(seq, act, n, ProfileCache.copy(app, act));
             } });
-        } }, "ccncProfileChip").start();
+        } });
+    }
+
+    private void show(final int seq, final int act, final String n, final Bitmap p) {
+        post(new Runnable() { @Override public void run() {
+            if (seq != loadSeq) return;
+            label = n;
+            photo = p;
+            setVisibility(act >= 0 ? VISIBLE : GONE);
+            requestLayout();
+            invalidate();
+        } });
     }
 
     @Override public void setPressed(boolean p) { super.setPressed(p); invalidate(); }
