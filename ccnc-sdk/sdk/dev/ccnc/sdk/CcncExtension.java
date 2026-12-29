@@ -9,6 +9,12 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Parcel;
+import android.os.RemoteException;
+import android.view.Surface;
+import java.util.HashMap;
+import java.util.Map;
 import android.util.Log;
 
 import java.util.ArrayList;
@@ -33,6 +39,102 @@ import java.util.List;
 public abstract class CcncExtension extends ContentProvider {
     private static final String TAG = "CcncExtension";
     private static final int API = 1;
+    private static final int SURFACE_API = 2;
+    private static final String SURFACE_TOKEN = "dev.ccnc.surface";
+    private final Map<String, LiveSurface> live = new HashMap<String, LiveSurface>();
+
+    /** A temporary destination owned by the extension. Render off the Binder thread.
+     * Call ready(true) after the first frame, ready(false) when the image should be hidden.
+     * Do not release surface yourself; it is released after onSurfaceDetached returns. */
+    public final class LiveSurface {
+        public final String id;
+        public final Surface surface;
+        public final int width, height;
+        private final IBinder host;
+        private final Binder lease = new Binder();
+        private volatile boolean closed;
+        private boolean visible;
+        private final IBinder.DeathRecipient death = new IBinder.DeathRecipient() {
+            @Override public void binderDied() {
+                synchronized (live) { if (live.get(id) == LiveSurface.this) closeSurface(LiveSurface.this); }
+            }
+        };
+        private LiveSurface(String id, Surface surface, int width, int height, IBinder host) {
+            this.id = id; this.surface = surface; this.width = width; this.height = height; this.host = host;
+        }
+        public boolean isClosed() { return closed; }
+        public synchronized void ready(boolean visible) {
+            if (closed || this.visible == visible) return;
+            Parcel p = Parcel.obtain();
+            try {
+                p.writeInterfaceToken(SURFACE_TOKEN);
+                p.writeInt(visible ? 1 : 0);
+                if (host.transact(IBinder.FIRST_CALL_TRANSACTION, p, null, IBinder.FLAG_ONEWAY))
+                    this.visible = visible;
+            } catch (RemoteException ignored) { }
+            finally { p.recycle(); }
+        }
+    }
+
+    /** Return true if the renderer accepted this surface. The default rejects it. */
+    protected boolean onSurfaceAttached(LiveSurface target) { return false; }
+    /** Stop using the target synchronously; the SDK releases its Surface after this returns. */
+    protected void onSurfaceDetached(LiveSurface target) { }
+
+    private void closeSurface(LiveSurface target) {
+        synchronized (target) {
+            if (target.closed) return;
+            target.ready(false);
+            target.closed = true;
+        }
+        if (live.get(target.id) == target) live.remove(target.id);
+        try { target.host.unlinkToDeath(target.death, 0); } catch (RuntimeException ignored) { }
+        try { onSurfaceDetached(target); }
+        catch (RuntimeException e) { Log.w(TAG, "surface detach", e); }
+        finally { target.surface.release(); }
+    }
+
+    private Bundle surfaceCall(String method, String id, Bundle extras) {
+        Bundle out = new Bundle();
+        out.putInt("api", SURFACE_API);
+        out.putBoolean("ok", false);
+        if (extras == null || id == null || extras.getInt("api") != SURFACE_API) return out;
+        IBinder host = extras.getBinder("host");
+        synchronized (live) {
+            LiveSurface previous = live.get(id);
+            if ("ccnc.surface.detach".equals(method)) {
+                if (previous != null && previous.host.equals(host)) closeSurface(previous);
+                out.putBoolean("ok", true);
+                return out;
+            }
+            Surface surface = extras.getParcelable("surface");
+            int w = extras.getInt("width"), h = extras.getInt("height");
+            if (surface == null) return out;
+            // Only accept declared live widgets, and bound the amount of work a bad host can request.
+            Catalog catalog = new Catalog();
+            boolean declared = false;
+            try {
+                onList(catalog);
+                for (Bundle b : catalog.items)
+                    if ("widget".equals(b.getString("type")) && id.equals(b.getString("id")) && b.getBoolean("live")) declared = true;
+            } catch (RuntimeException e) { surface.release(); throw e; }
+            if (!declared || host == null || !surface.isValid() || w < 1 || h < 1 || w > 4096 || h > 2160) {
+                surface.release(); return out;
+            }
+            if (previous != null) closeSurface(previous);
+            LiveSurface next = new LiveSurface(id, surface, w, h, host);
+            try { host.linkToDeath(next.death, 0); }
+            catch (RemoteException e) { surface.release(); return out; }
+            live.put(id, next);
+            try {
+                if (onSurfaceAttached(next)) {
+                    out.putBoolean("ok", true);
+                    out.putBinder("lease", next.lease);
+                } else closeSurface(next);
+            } catch (RuntimeException e) { closeSurface(next); throw e; }
+            return out;
+        }
+    }
 
     // ---- what you implement ----
 
@@ -87,8 +189,21 @@ public abstract class CcncExtension extends ContentProvider {
         public Catalog widget(String id, String name) { return widget(id, name, true, true); }
 
         public Catalog widget(String id, String name, boolean home, boolean quickControl) {
+            return widget(id, name, home, quickControl, 1, 1);
+        }
+
+        /** A regular widget with an optional preferred width on the app pages (1-4 slots). */
+        public Catalog widget(String id, String name, boolean home, boolean quickControl, int minSpan, int preferredSpan) {
             Bundle b = add("widget", id, name);
             b.putBoolean("home", home); b.putBoolean("quick", quickControl);
+            b.putInt("min_span", minSpan); b.putInt("preferred_span", preferredSpan);
+            return this;
+        }
+
+        /** Live surface widgets are Home-only. Supply onWidget as the fallback on old hosts or while waiting. */
+        public Catalog liveWidget(String id, String name, int minSpan, int preferredSpan) {
+            widget(id, name, true, false, minSpan, preferredSpan);
+            items.get(items.size() - 1).putBoolean("live", true);
             return this;
         }
 
@@ -160,10 +275,13 @@ public abstract class CcncExtension extends ContentProvider {
     @Override public final Bundle call(String method, String arg, Bundle extras) {
         if (method == null || !method.startsWith("ccnc.")) return null;
         if (!fromCcnc()) throw new SecurityException("only ccNC may call this");
+        boolean surface = "ccnc.surface.attach".equals(method) || "ccnc.surface.detach".equals(method);
+        if (surface && !fromHome()) throw new SecurityException("only ccNC Home may supply a surface");
         long identity = Binder.clearCallingIdentity();   // your code runs as your app, not as ccNC
         Bundle out = new Bundle();
         out.putInt("api", API);
         try {
+            if (surface) return surfaceCall(method, arg, extras);
             if (method.equals("ccnc.list")) {
                 Catalog c = new Catalog();
                 onList(c);
@@ -181,6 +299,14 @@ public abstract class CcncExtension extends ContentProvider {
             Log.e(TAG, method + " " + arg, e);
             return null;
         } finally { Binder.restoreCallingIdentity(identity); }
+    }
+
+    private boolean fromHome() {
+        int uid = Binder.getCallingUid();
+        if (uid == android.os.Process.myUid()) return true;
+        String[] pkgs = getContext().getPackageManager().getPackagesForUid(uid);
+        if (pkgs != null) for (String p : pkgs) if ("dev.ccnc.home".equals(p)) return true;
+        return false;
     }
 
     /** ccNC Home, ccNC Automation or your own app. */

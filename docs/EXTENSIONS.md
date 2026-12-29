@@ -82,6 +82,63 @@ ccNC reads a widget when it comes into view and after `widgetChanged`, at most o
 tries again after 5, 15 and 60 seconds. It isn't read while nobody
 can see it.
 
+### Larger widgets and expandable app cards
+
+Home keeps the driver's card order and each card's chosen width per profile. In edit mode, tap the arrows
+on a widget to choose its width (one to four card slots, depending on screen size); neighboring cards
+reflow to the next page when necessary. The arrows on a compatible app tile offer its built-in widgets
+or the Home widgets declared by that app. Collapse an expanded app to restore the original tile in place.
+Resizing ordinary cards changes their available space, not the content contract: dedicated richer layouts and
+size-dependent widget data are outside this change. A widget can also be added independently with Add Widget. On the welcome page, long-press a card and
+choose a Both Cards variant to fill the combined area; selecting an ordinary card restores the split layout.
+
+The optional overload `widget(id, name, home, quickControl, minSpan, preferredSpan)` declares a minimum
+and preferred width for app pages (1–4). Existing widgets default to one slot. On narrow screens the
+available columns cap both values. The driver can choose a different supported width. The existing
+Quick Control renderer is unchanged.
+
+### Live surface widgets (Home only)
+
+Use `liveWidget(id, name, minSpan, preferredSpan)` for a map or other continuously rendered picture.
+The app owns the producer; ccNC owns the Android `TextureView` inside its Home window. No frames are
+sent through the normal one-second widget update mechanism. The existing `onWidget` response is the
+fallback until a picture is ready and on older ccNC hosts.
+
+```java
+@Override protected void onList(Catalog c) {
+    c.liveWidget("map", "Navigation", 2, 3);
+}
+
+@Override protected Widget onWidget(String id) {
+    return new Widget().value("Waiting for Map").onTap();
+}
+
+@Override protected boolean onSurfaceAttached(LiveSurface target) {
+    // Start your renderer asynchronously with target.surface, target.width and target.height.
+    // Once a frame is posted, call target.ready(true); on loss of video call target.ready(false).
+    return renderer.attach(target);
+}
+
+@Override protected void onSurfaceDetached(LiveSurface target) {
+    renderer.detach(target); // stop using this target before returning
+}
+```
+
+Only the displayed, settled Home page gets surfaces; edit mode, leaving Home, or losing window focus
+releases them. A resize creates a replacement target. If the same widget appears twice on one page,
+only the first instance receives the live surface; others show the fallback. Across pages, the same
+widget ID retains its own state. Keep the decoder independent of the surface, and never reconnect the
+phone merely because the driver moved to a different page. Render on a worker thread, not in the Binder
+callback. The SDK owns the supplied Surface and releases it after the detach callback. Do not draw
+into a detached Surface or retain a reference to it. The renderer should stop promptly on detachment.
+The SDK observes host process death; the host observes provider process death and retries with a delay.
+
+The sample Garage app includes a **Live Demo** widget which renders an animated dot at about 15 FPS
+without a phone or a decoder. Install it and test adding, dragging, resizing, merging welcome cards,
+switching pages, rotating/resizing the display, leaving and returning to Home, and killing/restarting
+the sample process. Check that a swipe beginning over the video still changes pages, that disconnected
+video falls back, and on the car that the camera and other factory overlays take precedence.
+
 ## Actions
 
 | Method | The driver chooses | `onAction` gets |
@@ -109,7 +166,7 @@ seconds. After that ccNC counts it as failed and doesn't try again, as you may s
 ## Privacy and safety
 
 - `CcncExtension` answers only ccNC Home, ccNC Automation and your own app.
-- ccNC sends your app only the id, the button and the chosen value: nothing about the car, the phone or the driver.
+- ccNC sends your app only the id, the button and the chosen value (or a live surface, its dimensions and a lifetime Binder): nothing about the car, the phone or the driver.
 - An app can fire only its own triggers: ccNC Automation gets the sender from Android, not from the message. More than 20 events in
   10 seconds are dropped.
 - Your app runs in its own process. If it crashes or hangs, ccNC carries on.
@@ -117,15 +174,24 @@ seconds. After that ccNC counts it as failed and doesn't try again, as you may s
 ## Without the Java file
 
 For other languages, implement the provider's `call(method, arg, extras)` yourself. All extras are in plain Bundles, and `extras`
-always has `api` (int, now 1). Check the caller as `CcncExtension.fromCcnc` does.
+always has `api` (int, 1 for existing calls and 2 for optional surface calls). Check the caller as `CcncExtension.fromCcnc` does.
 
 | Method | `arg` | `extras` | Answer |
 |---|---|---|---|
-| `ccnc.list` | | | `items`: ArrayList of Bundles with `type` (`widget`, `action`, `condition`, `trigger`), `id`, `label`; widgets `home`, `quick` (boolean); conditions `not`; actions `kind` (0 switch, 1 choice, 2 level, 3 none), `values` (int[]), `names` (String[]), `min`, `max`, `step`, `start`, `unit` |
+| `ccnc.list` | | | `items`: ArrayList of Bundles with `type` (`widget`, `action`, `condition`, `trigger`), `id`, `label`; widgets `home`, `quick`, optional `live` (boolean), `min_span`, `preferred_span` (int, defaults 1); conditions `not`; actions `kind` (0 switch, 1 choice, 2 level, 3 none), `values` (int[]), `names` (String[]), `min`, `max`, `step`, `start`, `unit` |
 | `ccnc.widget` | id | | `value`, `line1`, `line2`, `icon` (Bitmap), `progress` (int), `on`, `tap` (boolean), `button_ids`, `buttons` (String[]), `button_on` (boolean[]) |
+| `ccnc.surface.attach` | id | `host` (IBinder), `surface` (Surface), `width`, `height` (int) | `ok` (boolean), `lease` (IBinder from provider process) |
+| `ccnc.surface.detach` | id | `host` (same IBinder) | `ok` (boolean) |
 | `ccnc.tap` | id | `button` or none | `ok` (boolean) |
 | `ccnc.run` | id | `value` (int) | `ok` (boolean), `why` (logged only) |
 | `ccnc.check` | id | | `state` (boolean), left out when unknown |
+
+For surface calls, accept only ccNC Home (not Automation), verify the widget declared `live`, and retain at most one
+target per ID. Detach only the matching host Binder, link to its death, and release the previous surface before
+accepting a replacement. To signal visibility, call `host.transact(IBinder.FIRST_CALL_TRANSACTION, parcel, null,
+IBinder.FLAG_ONEWAY)` with interface token `dev.ccnc.surface` followed by an int (1 ready, 0 hidden). Return a
+Binder owned by the provider as `lease`; ccNC uses its death notification. The app is responsible for its own renderer
+and for the contents of that surface. Calls that are not part of this optional surface protocol remain API v1.
 
 Widget changes: `ContentResolver.notifyChange` on `content://<authority>/widget/<id>`. Triggers: `call("fire", id)` on
 `content://dev.ccnc.automation.events`; use an unstable provider client, so your app doesn't stop if Automation does.

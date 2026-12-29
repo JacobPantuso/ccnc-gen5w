@@ -79,15 +79,18 @@ final class CardChooser extends Dialog {
         float cw = welcome.cardWidth() > 0 ? welcome.cardWidth() : 330 * dp, ch = welcome.cardHeight() > 0 ? welcome.cardHeight() : 470 * dp;
         int screenH = a.getResources().getDisplayMetrics().heightPixels;
         final float scale = Math.min(1f, Math.min(px(200), screenH * 0.3f) / ch);   // leaves room for the apps row
-        int tw = Math.round(cw * scale), th = Math.round(ch * scale);
+        int th = Math.round(ch * scale);
         LinearLayout row = new LinearLayout(a);
         row.setPadding(0, px(16), 0, px(4));
         final List<View> ext = new java.util.ArrayList<View>();   // other apps' widgets: read while the chooser is open
         List<String> extKeys = new java.util.ArrayList<String>();
         for (final String[] cd : cards) {
             final String key = cd[0];
-            final String kind = key.equals("dynamic") ? welcome.previewDynamic(slot) : key;
-            final float fcw = cw, fch = ch;
+            final boolean wide = key.startsWith("wide:");
+            final String raw = wide ? key.substring(5) : key;
+            final String kind = raw.equals("dynamic") ? welcome.previewDynamic(slot) : raw;
+            final float fcw = wide ? cw * 2 + 18f * dp : cw, fch = ch;
+            final int previewW = Math.round(fcw * scale);
             View preview = new View(a) {
                 private final RectF r = new RectF();
                 @Override protected void onDraw(Canvas c) {
@@ -98,18 +101,18 @@ final class CardChooser extends Dialog {
                     c.restore();
                 }
             };
-            if (key.startsWith("ext/")) { ext.add(preview); extKeys.add(key); }
+            if (raw.startsWith("ext/")) { ext.add(preview); extKeys.add(raw); }
             LinearLayout cell = new LinearLayout(a);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
             cell.setPadding(px(6), px(6), px(6), px(6));
             cell.setBackgroundDrawable(ring(key.equals(selected)));
-            cell.addView(preview, new LinearLayout.LayoutParams(tw, th));
+            cell.addView(preview, new LinearLayout.LayoutParams(previewW, th));
             TextView name = text(cd[1], 15, Palette.TEXT, key.equals(selected) ? Fonts.SEMIBOLD : Fonts.REGULAR);
             name.setPadding(0, px(8), 0, px(2));
             name.setGravity(Gravity.CENTER);
             name.setMaxLines(2);
-            cell.addView(name, new LinearLayout.LayoutParams(tw, -2));
+            cell.addView(name, new LinearLayout.LayoutParams(previewW, -2));
             cell.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
                 Chrome.beep(a); dismiss(); pick.onPick(key);
             } });
