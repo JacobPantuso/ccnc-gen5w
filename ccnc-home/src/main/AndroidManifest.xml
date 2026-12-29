@@ -59,6 +59,8 @@
             android:exported="true" />
 
         <service android:name=".VolumeOsdService" android:exported="false" />
+        <!-- The phone's map for the Map card (MAP-HOST.md): bound by the CarPlay app; each call checks for a system caller. -->
+        <service android:name=".MapHost" android:exported="true" />
 
         <activity
             android:name=".HomeActivity"

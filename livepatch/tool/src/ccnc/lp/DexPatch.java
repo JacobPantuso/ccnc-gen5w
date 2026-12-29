@@ -52,6 +52,8 @@
  *            becomes nops (ccNC's popup is an overlay over CarPlay).
  *   callpopup the stock phone app's incoming-call popup (HKMC_BtPhoneContacts.odex, InCallAlert) one window type lower:
  *            still above every app, but under ccNC's call screen. See callpopup() below.
+ *   navimap  the stock navigation (HKMC_Navi_ExSL.odex) also draws its home-widget map while ccNC Home is in front, for
+ *            ccNC Home's Map card. See navimap() below.
  *   voicekey the stock voice app (HKMC_VoiceHandler.odex) no longer answers the steering wheel voice button
  *            (KEYCODE_SHORTCUT_PTT 264): ccNC Home opens ccNC Voice instead. See voicekey() below.
  *   camview  the stock camera app's surround-view screen (HKMC_RearCamera.odex, AvmMode) stays hidden in P, R and D
@@ -101,7 +103,7 @@ public final class DexPatch {
                 System.exit(d.run(a[1], false));
             }
             if (a.length != 3) {
-                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|callpopup|voicekey|camview> <in> <out> | check <mode> <in>");
+                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|callpopup|navimap|voicekey|camview> <in> <out> | check <mode> <in>");
                 System.exit(2);
             }
             Apk[] apk = new Apk[1];
@@ -138,6 +140,7 @@ public final class DexPatch {
         if (mode.equals("usbfiles")) return usbfiles(write);
         if (mode.equals("lowbattery")) return lowbattery(write);
         if (mode.equals("callpopup")) return callpopup(write);
+        if (mode.equals("navimap")) return navimap(write);
         if (mode.equals("voicekey")) return voicekey(write);
         if (mode.equals("camview")) return camview(write);
         throw new Fail("unknown mode " + mode);
@@ -416,6 +419,66 @@ public final class DexPatch {
         if (write) p2(site, POPUP_LOW);
         say("callpopup: InCallAlert window type " + POPUP_STOCK + (write ? " -> " + POPUP_LOW : " patchable"));
         return PATCHABLE;
+    }
+
+    /** What navimap leaves in the room of the launcher2 comparison: the front activity's class name is this long. */
+    static final String HOME_CLASS = "dev.ccnc.home.HomeActivity";
+
+    /*
+     * The stock navigation draws a live map into the stock home screen's widget (InterfaceService.surfaceCreatedEx), but
+     * its render thread only swaps those buffers while the activity in front has one of four class names. That check is a
+     * private ()Z method of com/mnsoft/navi:
+     *     name = <front activity's class>; if (name == null) return true;
+     *     if (name.equals("...launcher3.view.Launcher") || name.equals(EV) || name.equals(N mode)
+     *         || name.equals("com.android.launcher2.view.Launcher")) return true;
+     *     return <the last activity was a popup>(context);
+     * The launcher2 comparison (no Gen5W home screen has that name any more: bin/lp-ccnc checks for Launcher_WP3, whose
+     * activity is launcher3's) becomes "name.length() == 26", ccNC Home's class name. The dex holds no string that names
+     * ccNC, and one can't be added; another app's activity with a name that long passes too, which only matters while a
+     * home screen has handed over a surface, and both homes take theirs back when they leave the front.
+     *
+     * Eight code units in place, every other check as in stock. The branch back stays at its address and there every
+     * register holds the same kind of value as in stock (v1 a number, v2 the previous comparison's string), so the
+     * odex's GC register maps stay right; the moved call has no map line.
+     */
+    int navimap(boolean write) {
+        String[] names = {"com.android.launcher3.view.Launcher", "com.hkmc.daudio.app.ev.MainActivity",
+                "com.hkmc.app.nmode.ui.NMode_MainActivity", "com.android.launcher2.view.Launcher"};
+        int[] ids = new int[4];
+        for (int i = 0; i < 4; i++) if ((ids[i] = stringIdx(names[i])) < 0) throw new Fail("navimap: not the stock navigation this step knows");
+        int eq = methodIdx("Ljava/lang/String;", "equals", "(Ljava/lang/Object;)Z"), len = methodIdx("Ljava/lang/String;", "length", "()I");
+        if (eq < 0 || len < 0) throw new Fail("navimap: no String.equals / length");
+        int[] neu = {0x106e, len, 0x0001, 0x010a, 0x01d8, (-HOME_CLASS.length() & 0xff) << 8 | 0x01, 0x0138, 0xffe1};
+        int site = -1, state = 0;
+        for (int c = 0; c < cdefN; c++) {
+            if (!typeName(u4(cdefOff + c * 32)).startsWith("Lcom/mnsoft/navi/")) continue;
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !protoStr(m[0]).equals("()Z") || !refsString(m, ids[2])) continue;
+                int at = m[2] + 16, n = u4(m[2] + 12);
+                // const/4 v0, 1; context; name (v1); if-nez v1; return v0; then three comparisons, each back to that return
+                boolean fits = n == 56 && u2(m[2]) == 4 && u2(m[2] + 2) == 1 && u2(m[2] + 6) == 0 && u2(at) == 0x1012
+                        && u2(at + 16) == 0x010c && u2(at + 18) == 0x0139 && u2(at + 20) == 3 && u2(at + 22) == 0x000f;
+                for (int i = 0; fits && i < 3; i++) fits = compares(at, 12 + 8 * i, ids[i], eq, 0x020a, 0x0239);
+                if (!fits) throw new Fail("navimap: another code shape");
+                boolean stock = compares(at, 36, ids[3], eq, 0x010a, 0x0139), done = true;
+                for (int i = 0; i < 8; i++) if (u2(at + 2 * (36 + i)) != neu[i]) done = false;
+                if (!stock && !done) throw new Fail("navimap: another last comparison");
+                if (site >= 0) throw new Fail("navimap: two front-activity checks");
+                site = at + 2 * 36; state = done ? DONE : PATCHABLE;
+            }
+        }
+        if (site < 0) throw new Fail("navimap: no front-activity check");
+        if (state == DONE) return DONE;
+        if (write) for (int i = 0; i < 8; i++) p2(site + 2 * i, neu[i]);
+        say("navimap: the widget map's front-activity check " + (write ? "also takes ccNC Home" : "patchable"));
+        return PATCHABLE;
+    }
+
+    /** const-string v2, str; invoke-virtual {v1, v2}, equals; move-result; if-nez back to code unit 11. */
+    private boolean compares(int at, int pc, int str, int eq, int moveResult, int ifNez) {
+        int o = at + 2 * pc;
+        return u2(o) == 0x021a && u2(o + 2) == str && u2(o + 4) == 0x206e && u2(o + 6) == eq && u2(o + 8) == 0x0021
+                && u2(o + 10) == moveResult && u2(o + 12) == ifNez && (short) u2(o + 14) == 11 - (pc + 6);
     }
 
     static final int PTT = 0x108, PTT_REAR = 0x120, PTT_GONE = 0x7fff0108;

@@ -90,6 +90,23 @@ else
   skip "HKMC_BtPhoneContacts.odex of 250818 not found: callpopup tests"
 fi
 
+# 3a3. navimap (the stock navigation's widget map with ccNC Home in front), on CEEV.CAN 250818's HKMC_Navi_ExSL.odex: seven
+# code units plus the dex checksum. GOLD_NM has NOT run on a car yet. $CCNC_NAVI_VARIANTS = the file from other builds.
+NAV=${CCNC_NAVI:-$HOME/Documents/GEN5W/nemesis-dev/inputs/offline-unit/system/app/app/HKMC_Navi_ExSL.odex}
+STOCK_NM=fe8bc4d3f88f450f5fd1b52a60a602bc GOLD_NM=c3e4c971608a4e110beb6cd56c81fd45
+if [ -f "$NAV" ] && [ "$(md5f "$NAV")" = $STOCK_NM ]; then
+  [ "$(run navimap "$NAV" $T/nm.odex)" = 0 ] && [ "$(md5f $T/nm.odex)" = $GOLD_NM ] && ok "navimap output = expected bytes" || bad "navimap output ($(cat $T/log))"
+  [ "$(run navimap $T/nm.odex $T/nm.2)" = 10 ] && [ ! -e $T/nm.2 ] && ok "navimap re-run exits 10" || bad "navimap re-run"
+  for f in ${CCNC_NAVI_VARIANTS:-$HOME/Documents/GEN5W/car-data/stock-firmware/*/app/HKMC_Navi_ExSL.odex}; do
+    [ -f "$f" ] || continue
+    [ "$(run navimap "$f" $T/nmv)" = 0 ] && [ "$(run check navimap $T/nmv)" = 10 ] && [ "$(cmp -l "$f" $T/nmv | wc -l | tr -d ' ')" -le 20 ] \
+      && ok "navimap fits $(basename "$(dirname "$(dirname "$f")")")" || bad "navimap on $f ($(tail -1 $T/log))"
+    rm -f $T/nmv
+  done
+else
+  skip "HKMC_Navi_ExSL.odex of 250818 not found: navimap tests"
+fi
+
 # 3b. voicekey (the stock voice app stops answering the steering wheel voice button), on CEEV.CAN 250818's
 # HKMC_VoiceHandler.odex: only the key handler's sparse-switch payload changes (0x108 out, 0x7fff0108 last, same target),
 # plus the dex checksum. GOLD_VK has NOT run on a car yet.
@@ -376,9 +393,9 @@ if [ -d "$UNIT" ]; then
   for f in "$UNIT"/app/app/*.odex "$UNIT"/priv-app/priv-app/*.odex; do
     [ -f "$f" ] || continue
     b=$(basename "$f" .odex)
-    for m in volume sideosd climate consent usbfiles lowbattery callpopup camview; do
+    for m in volume sideosd climate consent usbfiles lowbattery callpopup navimap camview; do
       r=$(run $m "$f" $T/y); rm -f $T/y
-      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|callpopup:HKMC_BtPhoneContacts:0|callpopup:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
+      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|callpopup:HKMC_BtPhoneContacts:0|callpopup:*:1|navimap:HKMC_Navi_ExSL:0|navimap:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
     done
     n=$((n+1))
   done

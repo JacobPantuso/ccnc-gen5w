@@ -112,6 +112,15 @@ tool=bin/lp-ccnc
 args=callpopup
 optional=1
 
+; The stock navigation draws its home-widget map for ccNC Home's Map card too: the check of the activity in front takes
+; ccNC Home as well (one comparison in HKMC_Navi_ExSL.odex). Guidance, voice and the full map are untouched.
+[patch.12]
+target=/system/app/HKMC_Navi_ExSL.odex
+engine=exec
+tool=bin/lp-ccnc
+args=navimap
+optional=1
+
 ; (patch.11, camview, left out since 2.1.1.2: ccNC Camera is a window over the stock camera screen (CamWindow), and
 ; stock's camera app runs untouched. A car that had the patch gets the stock HKMC_RearCamera.odex back at the restart.)
 

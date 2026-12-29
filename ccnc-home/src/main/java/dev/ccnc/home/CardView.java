@@ -20,6 +20,8 @@ final class CardView extends View {
         void onOpen(AppRepo.Entry e);
         void onGear(AppRepo.Entry e);
         void onEdit(AppRepo.Entry e, CardView v);
+        /** A tap on a two-column card (WideCards), at that point of it. */
+        void onWide(AppRepo.Entry e, CardView v, float x, float y);
     }
 
     final AppRepo.Entry entry;
@@ -80,7 +82,8 @@ final class CardView extends View {
                 if (CardView.this.entry.stackBack != null) {
                     // A stack is two half-height cards: the touch lands on the top or the bottom one.
                     CardView.this.listener.onOpen(downY > getHeight() / 2f ? CardView.this.entry.stackBack : CardView.this.entry);
-                } else if (gearDown && inGear(downX, downY)) CardView.this.listener.onGear(CardView.this.entry);
+                } else if (WideCards.is(CardView.this.entry.widget)) CardView.this.listener.onWide(CardView.this.entry, CardView.this, downX, downY);
+                else if (gearDown && inGear(downX, downY)) CardView.this.listener.onGear(CardView.this.entry);
                 else CardView.this.listener.onOpen(CardView.this.entry);
             }
         });
@@ -212,9 +215,15 @@ final class CardView extends View {
         return super.onTouchEvent(ev);
     }
 
+    /** The live picture over this card (MapPane): it draws the pressed look too. */
+    View over;
+    float downX() { return downX; }
+    float downY() { return downY; }
+
     @Override protected void drawableStateChanged() {
         super.drawableStateChanged();
         invalidate();
+        if (over != null) over.invalidate();
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {

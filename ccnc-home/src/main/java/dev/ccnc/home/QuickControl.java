@@ -50,6 +50,17 @@ final class QuickControl {
     static final String TAG = "ccncQuick";
     private static QuickControl sInstance;
 
+    /** Previous (0), play / pause (1) or next (2) on the source whose feed is {@code action}. Off the UI thread. */
+    static void mediaKey(Context ctx, String action, int which) {
+        if (which == 1 && action.contains("dipoaudio") && dev.ccnc.common.CarMedia.carPlayPlayPause(ctx)) return;
+        if (which != 1) { if (dev.ccnc.common.CarMedia.seek(ctx, which == 2)) return; }
+        else if (dev.ccnc.common.CarMedia.currentMode(ctx) == dev.ccnc.common.CarMedia.MODE_BLUETOOTH && dev.ccnc.common.CarMedia.btPlayPause(ctx)) return;
+        android.media.AudioManager am = (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        int code = which == 0 ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : which == 2 ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
     /** Adds the top-edge swipe strip (main thread, once per process). */
     static void install(Context c) {
         if (sInstance != null) return;
@@ -1652,16 +1663,8 @@ final class QuickControl {
                 invalidate();
                 ui.postDelayed(new Runnable() { @Override public void run() { invalidate(); } }, 2600);
             }
-            final boolean carPlay = np != null && np.action != null && np.action.contains("dipoaudio");
-            send(new Runnable() { @Override public void run() {
-                if (which == 1 && carPlay && dev.ccnc.common.CarMedia.carPlayPlayPause(ctx)) return;
-                if (which != 1) { if (dev.ccnc.common.CarMedia.seek(ctx, which == 2)) return; }
-                else if (dev.ccnc.common.CarMedia.currentMode(ctx) == dev.ccnc.common.CarMedia.MODE_BLUETOOTH && dev.ccnc.common.CarMedia.btPlayPause(ctx)) return;
-                android.media.AudioManager am = (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-                int code = which == 0 ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : which == 2 ? KeyEvent.KEYCODE_MEDIA_NEXT : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
-                am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
-                am.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
-            } });
+            final String action = np == null || np.action == null ? "" : np.action;
+            send(new Runnable() { @Override public void run() { mediaKey(ctx, action, which); } });
         }
 
         /** Day (the light theme) and back to this profile's dark theme. */

@@ -42,7 +42,7 @@ final class AppRepo {
         Intent broadcast;
         /** A hidden app, shown greyed with a crossed-out eye after the other apps in edit mode; a tap shows it again. */
         boolean hiddenApp;
-        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week", or another app's widget by its key); null for an app. */
+        /** A welcome-page card on the app pages ("dynamic", "weather", "phone", "ev", "trip", "week", "map", "media", or another app's widget by its key); null for an app. */
         String widget;
 
         Entry(ComponentName component, String label, Icons.Kind kind, Drawable appIcon) {
@@ -98,6 +98,11 @@ final class AppRepo {
             Entry e = new Entry(cn, r[1], classify(r[0], "", r[1]), null);
             e.icon(ctx, e.kind == Icons.Kind.PROJECTION ? "pp" : Curated.iconFor(e.kind));
             e.subtitle = r[2].replace("\\n", "\n");
+            out.add(e);
+        }
+        for (String k : new String[]{WideCards.MAP, WideCards.MEDIA}) {
+            Entry e = new Entry(new ComponentName("dev.ccnc.home", "card." + k), k.equals(WideCards.MAP) ? "Map" : "Media", Icons.Kind.APP, null);
+            e.widget = k;
             out.add(e);
         }
         return out;
@@ -267,10 +272,10 @@ final class AppRepo {
         out.add(e);
     }
 
-    /** The welcome page's cards, for the app pages too: hidden until the owner adds one (Add Widget in edit mode). */
+    /** The welcome page's cards, for the app pages too, and the two-column ones only they have (WideCards): hidden until the owner adds one (Add Widget in edit mode). */
     static final String[][] CARDS = {
             {"dynamic", "Dynamic"}, {"weather", "Weather"}, {"phone", "Phone & Now Playing"}, {"ev", "EV Battery"}, {"trip", "Trip"},
-            {"week", "Weekly Trips"}};
+            {"week", "Weekly Trips"}, {WideCards.MAP, "Map"}, {WideCards.MEDIA, "Media"}};
 
     static String cardKey(String kind) { return "dev.ccnc.home/card." + kind; }
 

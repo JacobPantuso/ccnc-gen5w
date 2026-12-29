@@ -166,13 +166,15 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         });
         loadFonts();
         welcome = new WelcomePage(this, bold, regular, this);
+        wide = new WideCards(this, bold, regular);
         // The welcome page's cards on the app pages: drawn by the welcome page, redrawn with its data.
         welcome.onData = new Runnable() { @Override public void run() {
             for (CardView v : cardByKey.values()) if (v.entry.widget != null) v.invalidate();
         } };
         CardView.widgets = new CardView.WidgetDrawer() {
             @Override public void draw(android.graphics.Canvas c, android.graphics.RectF r, CardView v, boolean down) {
-                welcome.drawCard(c, r, widgetShown(v.entry), -1, down);
+                if (WideCards.is(v.entry.widget)) wide.draw(c, r, v.entry.widget, down ? wide.hit(v.entry.widget, r, v.downX(), v.downY()) : -1);
+                else welcome.drawCard(c, r, widgetShown(v.entry), -1, down);
             }
         };
         loadSlots();
@@ -295,6 +297,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             @Override public void onPagePosition(float p) {
                 indicator.setPosition(p); updateTray(); topBar.setClockAlpha(landing ? p : 1f);
                 if (dragging) onPagerMovedInDrag();
+                updateMap();
             }
         });
         pager.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
@@ -382,6 +385,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         // resumed first: StartupHold.run runs the work at once when nothing is held, and with resumed still false
         // the welcome card's now-playing reader never started again after Home was left (it showed only the phone).
         resumed = true;
+        MapHost.changed = mapChanged;
+        dev.ccnc.common.StartupHold.run("map", new Runnable() { @Override public void run() { mapReady = true; updateMap(); } });
         if (nowPlaying == null) nowPlaying = new NowPlaying(this, new NowPlaying.Listener() {
             @Override public void onNowPlaying(NowPlaying n) { applyNowPlaying(n); }
         });
@@ -429,6 +434,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         handler.removeCallbacks(dayNightTick);
         if (nowPlaying != null) nowPlaying.stop();
         resumed = false;
+        updateMap();   // the surface goes back before another app is in front
         if (cardChooser != null) { cardChooser.dismiss(); cardChooser = null; }
         showExt();
         intro.pause();
@@ -437,6 +443,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     @Override protected void onDestroy() {
         if (valet != null) valet.stop();
+        if (MapHost.changed == mapChanged) MapHost.changed = null;
         closeWidgetPopup();
         try { unregisterReceiver(popupActive); } catch (Throwable ignored) { }
         evHandler.removeCallbacksAndMessages(null);
@@ -504,6 +511,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (icon == null) icon = dev.ccnc.common.Art.icon(this, "weather"); // no condition yet: the app icon
         else icon = dev.ccnc.common.Art.ink(icon); // light themes: white line art in dark ink, like the Weather app
         welcome.setWeather(icon, d[0], d[1], d[2]);
+        mapPlace = d[2];
+        updateMapText();
     }
 
     /**
@@ -541,6 +550,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         boolean show = n.valid && n.title != null && n.fromPhone();
         welcome.setNowPlaying(show ? n.title : null, show ? n.artist : null, show ? n.art : null, n.playing());
         streamingCard(n);
+        if (wide.setMedia(n)) redrawWide(WideCards.MEDIA);
     }
 
     /** The music streaming app's own card names the Melon or Genie song under its label. */
@@ -793,18 +803,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     }
 
     private void onPhoneTapped() {
-        // The connected projection, whether or not its card is on the pages: hiding the CarPlay / Android Auto card
-        // keeps the welcome page's phone button working (it looked only at the shown cards).
-        java.util.List<AppRepo.Entry> all = new java.util.ArrayList<AppRepo.Entry>(entries);
-        if (hiddenEntries != null) all.addAll(hiddenEntries);
-        for (AppRepo.Entry e : all) {
-            String pkg = e.component.getPackageName();
-            if ((proj.carplay && Projection.CARPLAY_PKG.equals(pkg))
-                    || (proj.androidAuto && Projection.ANDROID_AUTO_PKG.equals(pkg))) {
-                onOpen(e);
-                return;
-            }
-        }
+        if (openProjection()) return;
         // Playing from the phone over Bluetooth (the card shows the track): open ccNC Media.
         if (nowPlaying != null && nowPlaying.valid && nowPlaying.title != null && nowPlaying.fromPhone() && hasMediaApp()) {
             launch(new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName("dev.ccnc.media", "dev.ccnc.media.MainActivity"))
@@ -814,9 +813,24 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         onGear(null);
     }
 
-    private boolean hasMediaApp() {
-        try { getPackageManager().getPackageInfo("dev.ccnc.media", 0); return true; } catch (PackageManager.NameNotFoundException x) { return false; }
+    /** Opens the connected CarPlay or Android Auto; false when there is none. */
+    private boolean openProjection() {
+        // The connected projection, whether or not its card is on the pages: hiding the CarPlay / Android Auto card
+        // keeps the welcome page's phone button working (it looked only at the shown cards).
+        java.util.List<AppRepo.Entry> all = new java.util.ArrayList<AppRepo.Entry>(entries);
+        if (hiddenEntries != null) all.addAll(hiddenEntries);
+        for (AppRepo.Entry e : all) {
+            String pkg = e.component.getPackageName();
+            if ((proj.carplay && Projection.CARPLAY_PKG.equals(pkg))
+                    || (proj.androidAuto && Projection.ANDROID_AUTO_PKG.equals(pkg))) {
+                onOpen(e);
+                return true;
+            }
+        }
+        return false;
     }
+
+    private boolean hasMediaApp() { return installed("dev.ccnc.media"); }
 
     private void setWeatherSubtitle(String subtitle) {
         if (subtitle == null) return;
@@ -876,7 +890,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             CardView card = new CardView(this, entries.get(idx), bold, regular, this);
             card.setTag(entries.get(idx).key());
             card.setEditMode(editing);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.MATCH_PARENT);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(widthOf(entries.get(idx)), ViewGroup.LayoutParams.MATCH_PARENT);
             lp.leftMargin = slotLeft(idx);
             cardLayer.addView(card, lp);
             cardByKey.put(entries.get(idx).key(), card);
@@ -892,6 +906,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             cardLayer.addView(card, lp);
             hiddenCards.add(card);
         }
+        addMapPane();
         strip.addView(cardLayer, new LinearLayout.LayoutParams(cardPages * w, ViewGroup.LayoutParams.MATCH_PARENT));
         indicator.setCount(pages);
         updateTray();
@@ -905,15 +920,27 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         }
         final int target = Math.min(keepPage, pages - 1);
         pager.post(new Runnable() {
-            @Override public void run() { pager.toPage(target, false); indicator.setPosition(target); }
+            @Override public void run() { pager.toPage(target, false); indicator.setPosition(target); updateMap(); }
         });
     }
 
     /** Left edge of list slot {@code idx} on the card layer. */
     private int slotLeft(int idx) {
-        int per = Math.max(1, cardsPerPage);
-        return (idx / per) * builtW + cardSide + (idx % per) * cardStep;
+        Slots s = slots();
+        return s.page(idx) * builtW + cardSide + s.column(idx) * cardStep;
     }
+
+    /** Where the cards go, the hidden apps' after the others. */
+    private Slots slots() { return new Slots(spans(), cardsPerPage); }
+
+    private int[] spans() {
+        int n = entries.size();
+        int[] span = new int[n + hiddenEntries.size()];
+        for (int i = 0; i < span.length; i++) span[i] = i < n ? WideCards.span(entries.get(i)) : 1;
+        return span;
+    }
+
+    private int widthOf(AppRepo.Entry e) { return cardW + (WideCards.span(e) - 1) * cardStep; }
 
     /**
      * Moves every card to the slot its place in {@link #entries} gives it, without rebuilding anything. A card
@@ -935,6 +962,15 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             c.setTranslationX(c.getTranslationX() + delta);
             c.animate().translationX(0f).setDuration(200).setInterpolator(EASE).start();
         }
+        // Wide cards can shift the ones after them by more than a place, the hidden apps' included.
+        for (int i = 0; i < hiddenCards.size(); i++) {
+            CardView c = hiddenCards.get(i);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) c.getLayoutParams();
+            int left = slotLeft(entries.size() + i);
+            if (lp.leftMargin == left) continue;
+            lp.leftMargin = left;
+            if (c.getWidth() > 0) c.offsetLeftAndRight(left - c.getLeft()); else c.requestLayout();
+        }
         if (dragging && !dragNeedsAnchor) pinDragCard();
     }
 
@@ -947,12 +983,12 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private String widgetShown(AppRepo.Entry e) {
         if (!"dynamic".equals(e.widget)) return e.widget;
         java.util.Set<String> others = new java.util.HashSet<String>();
-        int idx = entries.indexOf(e), per = Math.max(1, cardsPerPage);
+        int idx = entries.indexOf(e);
         if (idx >= 0) {
-            int from = idx / per * per, to = Math.min(entries.size(), from + per);
-            for (int i = from; i < to; i++) {
+            Slots s = slots();
+            for (int i = 0; i < entries.size(); i++) {
                 String w = entries.get(i).widget;
-                if (w != null && i != idx) others.add(w);
+                if (w != null && i != idx && s.page(i) == s.page(idx)) others.add(w.equals(WideCards.MEDIA) ? "phone" : w);
             }
         }
         return welcome.dynamic(others);
@@ -1015,6 +1051,121 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0);
         super.dispatchTouchEvent(cancel);
         cancel.recycle();
+    }
+
+    // ---- the two-column cards (WideCards): Map with its live picture (MapPane), and Media ----
+
+    private WideCards wide;
+    private MapPane mapPane;
+    private MapPane.Source mapSource;
+    private boolean mapReady;       // not before the car's start-up screen has gone
+    private String mapPlace = "";
+    private final Runnable mapChanged = new Runnable() { @Override public void run() { updateMap(); } };
+
+    private CardView wideCard(String kind) {
+        for (CardView v : cardByKey.values()) if (kind.equals(v.entry.widget)) return v;
+        return null;
+    }
+
+    private void redrawWide(String kind) {
+        CardView v = wideCard(kind);
+        if (v == null) return;
+        v.invalidate();
+        if (v.over != null) v.over.invalidate();
+    }
+
+    /** Puts the live picture's view over the Map card (or takes it away with the card). */
+    private void addMapPane() {
+        if (mapPane != null) {
+            mapPane.set(mapSource, false);
+            if (mapPane.getParent() != null) ((ViewGroup) mapPane.getParent()).removeView(mapPane);
+            mapPane = null;
+        }
+        final CardView v = wideCard(WideCards.MAP);
+        if (v == null || cardLayer == null) return;
+        mapPane = new MapPane(this, new MapPane.Overlay() {
+            @Override public void draw(android.graphics.Canvas c, android.graphics.RectF r) {
+                wide.overMap(c, r, v.isPressed() ? wide.hit(WideCards.MAP, r, v.downX(), v.downY()) : -1);
+            }
+        });
+        v.over = mapPane;
+        FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) v.getLayoutParams();
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(at.width, at.height);
+        lp.leftMargin = at.leftMargin;
+        cardLayer.addView(mapPane, lp);
+    }
+
+    /**
+     * Whose map the card shows and whether it runs: only with Home in front, its page fully on screen, no cards being
+     * moved and nothing private over it. The phone's map first, then the car's own navigation.
+     */
+    private void updateMap() {
+        if (mapPane == null) return;
+        boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;   // off the car: a stand-in renderer, no phone
+        android.os.IBinder sink = (proj.carplay || debug) && MapHost.link.usable() ? (android.os.IBinder) MapHost.link.sink() : null;
+        if (sink != null) {
+            if (!(mapSource instanceof MapHost.Source) || ((MapHost.Source) mapSource).sink != sink)
+                mapSource = new MapHost.Source(sink, debug);
+        } else if (StockMap.available(this)) {
+            if (!(mapSource instanceof StockMap)) mapSource = new StockMap(this, mapChanged);
+        } else mapSource = null;
+        int at = indexOfKey(AppRepo.cardKey(WideCards.MAP));
+        boolean here = at >= 0 && builtW > 0 && pager.page() == slots().page(at) + (landing ? 1 : 0);
+        mapPane.set(mapSource, resumed && mapReady && !editing && valetView == null && here);
+        updateMapText();
+    }
+
+    private void updateMapText() {
+        if (wide == null) return;
+        boolean phoneMap = mapSource instanceof MapHost.Source;
+        CarPlayFeed.Route r = phoneMap ? CarPlayFeed.get(this).route() : null;
+        String to = r != null && r.state > 0 && r.state != 2 && r.destination != null && !r.destination.isEmpty() ? r.destination : null;
+        // Home and Work start a route in the car's navigation: not under the phone's map, which wouldn't show it.
+        if (wide.setMap(mapPlace, to, !phoneMap && (demo || StockMap.installed(this) && installed("dev.ccnc.navi")))) redrawWide(WideCards.MAP);
+    }
+
+    private boolean installed(String pkg) {
+        try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (PackageManager.NameNotFoundException x) { return false; }
+    }
+
+    @Override public void onWide(AppRepo.Entry e, CardView v, float x, float y) {
+        int hit = wide.hit(e.widget, new android.graphics.RectF(0, 0, v.getWidth(), v.getHeight()), x, y);
+        if (e.widget.equals(WideCards.MEDIA)) {
+            if (hit != WideCards.CARD) { mediaKey(hit); return; }
+            if (hasMediaApp()) launch(new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName("dev.ccnc.media", "dev.ccnc.media.MainActivity"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Media");
+            else dev.ccnc.common.Notice.warn(this, "Media is not available");
+            return;
+        }
+        if (hit != WideCards.CARD) { routeTo(hit == WideCards.HOME); return; }
+        if (mapSource instanceof MapHost.Source && openProjection()) return;
+        launch(new Intent(Intent.ACTION_MAIN).setComponent(new ComponentName(StockMap.PKG, StockMap.PKG + ".NaviApp"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "Navigation");
+    }
+
+    /** Home or Work as saved in ccNC Navigation, which starts the route and answers with what to say. */
+    private void routeTo(boolean home) {
+        sendOrderedBroadcast(new Intent("dev.ccnc.action.VOICE_COMMAND").setPackage("dev.ccnc.navi").putExtra("cmd", home ? "nav.home" : "nav.work"),
+                null, new BroadcastReceiver() {
+                    @Override public void onReceive(Context c, Intent i) {
+                        String say = getResultData();
+                        if (say == null || say.isEmpty()) return;
+                        if (getResultCode() == 1) dev.ccnc.common.Notice.show(HomeActivity.this, say);
+                        else dev.ccnc.common.Notice.warn(HomeActivity.this, say);
+                    }
+                }, handler, 0, null, null);
+    }
+
+    /** Previous, play / pause or next on whatever is playing, as Quick Control does it. */
+    private void mediaKey(final int which) {
+        if (which == WideCards.PLAY) {
+            wide.playTapped();
+            redrawWide(WideCards.MEDIA);
+            evHandler.postDelayed(new Runnable() { @Override public void run() { redrawWide(WideCards.MEDIA); } }, 2600);
+        }
+        final String action = nowPlaying == null ? "" : nowPlaying.action;
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() { QuickControl.mediaKey(app, action, which - WideCards.PREVIOUS); } }, "ccncMediaKey").start();
     }
 
     // ---- edit mode & drag-to-rearrange ----
@@ -1170,9 +1321,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     /** Pages of cards: the apps, plus the hidden ones while editing. */
     private int cardPages() {
-        int per = Math.max(1, cardsPerPage);
-        int n = entries.size() + (editing ? hiddenEntries.size() : 0);
-        return Math.max(1, (n + per - 1) / per);
+        return slots().pages(entries.size() + (editing ? hiddenEntries.size() : 0));
     }
 
     /**
@@ -1215,7 +1364,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
                 unhideEntry(list.get(i));
                 pager.post(new Runnable() { @Override public void run() {
                     int at = indexOfKey(key);
-                    if (at >= 0) pager.toPage(at / Math.max(1, cardsPerPage) + (landing ? 1 : 0), true);
+                    if (at >= 0) pager.toPage(slots().page(at) + (landing ? 1 : 0), true);
                 } });
             }
         });
@@ -1242,8 +1391,9 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private void moveToPage(String key, int page) {
         int from = indexOfKey(key);
         if (from < 0) return;
-        int per = Math.max(1, cardsPerPage), n = entries.size();
-        int to = Math.max(0, Math.min(Math.min((page + 1) * per, n) - 1, n - 1));
+        Slots s = slots();
+        int to = entries.size() - 1;
+        while (to > 0 && s.page(to) > page) to--;
         if (to != from) moveEntry(from, to);
     }
 
@@ -1251,11 +1401,13 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         entries.add(to, entries.remove(from));
         orderDirty = true;
         relayoutCards();
+        if (cardLayer.getLayoutParams().width != cardPages() * builtW) applyHiddenCards();   // a wide card can add or free a page
     }
 
     private void enterEditMode() {
         if (editing) return;
         editing = true;
+        updateMap();   // the live map is off while cards are moved
         // Swipe between pages while editing; cards are picked up with press and hold. No page numbers.
         if (tray != null) tray.setVisibility(View.GONE);
         // Drop the grid and give edit controls a dedicated toolbar row.
@@ -1294,6 +1446,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         if (guide != null) root.removeView(guide);
         repo.saveOrder(entries);
         orderDirty = false;
+        addMapPane();
+        updateMap();
     }
 
     /** The dragged look: on top, lit, slightly larger. On its own GPU layer so moving it never redraws it. */
@@ -1371,7 +1525,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         // Edge: the finger near it, or a quarter of the card pushed past it. Held there, the page flips.
         float x = rawX - loc[0], w = pager.getWidth();
         float cl = x - grabDX;   // the card's left edge on screen (pinDragCard keeps the grab point under the finger)
-        float cr = cl + cardW;
+        float cr = cl + dragCard.getWidth();
         int edge = x > w - px(72) || cr > w + cardW * 0.25f ? 1 : x < px(72) || cl < -cardW * 0.25f ? -1 : 0;
         setEdge(edge);
         if (pagerSettled()) retarget(); // mid-flip the slots are flying past: decided when the page lands
@@ -1386,14 +1540,26 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
      */
     private void retarget() {
         int cur = indexOfKey(dragKey), n = entries.size(), per = Math.max(1, cardsPerPage);
+        Slots s = slots();
         int page = pager.page() - (landing ? 1 : 0);
         if (cur < 0 || page < 0 || dragCard == null) return;
         int left = ((FrameLayout.LayoutParams) dragCard.getLayoutParams()).leftMargin;
-        float xr = left + dragCard.getTranslationX() + cardW / 2f - page * builtW - cardSide;
+        float xr = left + dragCard.getTranslationX() + (cur < 0 ? cardW : widthOf(entries.get(cur))) / 2f - page * builtW - cardSide;
         int col = (int) Math.floor((xr + (cardStep - cardW) / 2f) / cardStep);
         col = Math.max(0, Math.min(per - 1, col));
-        int slot = page * per + col;
-        float f = (xr - col * cardStep) / Math.max(1, cardW); // 0..1 across the slot
+        int cell = page * per + col, slot = s.at(cell);
+        dragMiddle = page * per + xr / Math.max(1, cardStep);
+        if (slot < 0 && s.next(cell) < n) {
+            // Columns left empty before a wide card on the next page: in front of that card.
+            clearAim();
+            clearPending();
+            int to = s.next(cell);
+            if (to > cur) to--;
+            if (to != cur) moveIfCloser(cur, to);
+            return;
+        }
+        if (slot < 0) slot = n;
+        float f = slot >= n ? 0f : (xr - s.column(slot) * cardStep) / Math.max(1, widthOf(entries.get(slot))); // 0..1 across the card
         if (slot >= n) {
             // The empty space after the last card: go to the end.
             clearAim();
@@ -1408,7 +1574,8 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             clearPending();
             return;
         }
-        if (entries.get(cur).stackBack == null && entries.get(slot).stackBack == null) {
+        boolean wideOne = WideCards.span(entries.get(cur)) > 1 || WideCards.span(entries.get(slot)) > 1;
+        if (!wideOne && entries.get(cur).stackBack == null && entries.get(slot).stackBack == null) {
             if (f >= 0.30f && f <= 0.70f) {
                 clearPending();
                 if (aimIndex != slot) {
@@ -1434,7 +1601,19 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         }
         clearAim();
         clearPending();
-        moveEntry(cur, slot);
+        if (wideOne) moveIfCloser(cur, slot); else moveEntry(cur, slot);
+    }
+
+    private float dragMiddle;   // the held card's middle, in columns over all the card pages
+
+    /**
+     * With cards of two widths a swap can leave the held card over the same neighbour, which would swap them straight
+     * back: it only happens when the held card's new place is nearer to where it is held than its old one.
+     */
+    private void moveIfCloser(int from, int to) {
+        int[] span = spans();
+        float was = new Slots(span, cardsPerPage).middle(from), will = new Slots(Slots.moved(span, from, to), cardsPerPage).middle(to);
+        if (Math.abs(dragMiddle - will) < Math.abs(dragMiddle - was) - 0.05f) moveEntry(from, to);
     }
 
     private int pendingSlot = -1;       // slot a short dwell on its near edge will reorder into, or -1
@@ -1872,6 +2051,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             if (valetView != null) {
                 root.removeView(valetView);
                 valetView = null;
+                updateMap();
                 if (resumed) intro.resume();   // a Restart / What's New held back while valet was on
             }
             return;
@@ -1889,6 +2069,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         }
         valetView.bringToFront();
         valetView.setMode(m);
+        updateMap();
     }
 
     private void launch(Intent i, String what) {
