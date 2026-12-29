@@ -5,14 +5,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 
 /**
  * Follows the unit's own now-playing feed ("com.hkmc.&lt;source&gt;.widgetupdate", the same one the stock
  * home widget reads) so the Media card can show the track and its cover. A source with nothing to
  * report sends valid_media=false and placeholder text; that is treated as "no track".
  */
-final class NowPlaying {
+final class NowPlaying implements dev.ccnc.common.CarMedia.FeedListener {
 
     interface Listener { void onNowPlaying(NowPlaying n); }
 
@@ -53,7 +52,7 @@ final class NowPlaying {
     private boolean on;
 
     private final BroadcastReceiver rx = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { handle(i); }
+        @Override public void onReceive(Context c, Intent i) { dev.ccnc.common.CarMedia.readFeed(ctx, i, 2, NowPlaying.this); }
     };
 
     NowPlaying(Context ctx, Listener l) { this.ctx = ctx.getApplicationContext(); this.listener = l; }
@@ -73,8 +72,12 @@ final class NowPlaying {
         try { ctx.unregisterReceiver(rx); } catch (Throwable ignored) {}
     }
 
-    private void handle(Intent i) {
-        if (!dev.ccnc.common.CarMedia.isCurrentSource(ctx, i.getAction())) return;   // a source that isn't playing
+    /** Still being read at stop(): the track is kept, the listener isn't told (it may be gone). */
+    private void tell() { if (on) listener.onNowPlaying(this); }
+
+    @Override public void onSourceGone(String gone) {}   // never asked here
+
+    @Override public void onFeed(Intent i, Bitmap cover) {
         if (!i.getAction().equals(action)) { action = i.getAction(); title = null; artist = null; art = null; valid = false; logoKey = null; }
         live = action.contains("radio");
         if (live) { radio(i); return; }
@@ -94,14 +97,7 @@ final class NowPlaying {
                 // Apple appends the audio format to the artist ("Artist • Lossless").
                 artist = clean(a == null ? null : a.replaceAll("\\s*[\u2022\u00B7]\\s*(Hi-Res Lossless|Lossless|Dolby Atmos|Spatial Audio)\\s*$", ""));
             }
-            byte[] b = i.getByteArrayExtra("artwork_raw_image");
-            if (b != null && b.length > 0) {
-                try {
-                    BitmapFactory.Options o = new BitmapFactory.Options();
-                    o.inSampleSize = 2;
-                    art = BitmapFactory.decodeByteArray(b, 0, b.length, o);
-                } catch (Throwable ignored) {}
-            }
+            if (dev.ccnc.common.CarMedia.hasCover(i)) art = cover;
         }
         Object pos = i.getExtras() == null ? null : i.getExtras().get("audio_current_time");
         Object tot = i.getExtras() == null ? null : i.getExtras().get("audio_total_time");
@@ -116,7 +112,7 @@ final class NowPlaying {
             if (ps != lastPlaystate) { lastPlaystate = ps; android.util.Log.i("ccncNowPlaying", action + " playstate " + ps); }
         }
         fetchArt();
-        listener.onNowPlaying(this);
+        tell();
         // no feed arrives once paused: tell the listener again when "playing" runs out
         ui.removeCallbacks(recheck);
         ui.postDelayed(recheck, 2100);
@@ -132,10 +128,10 @@ final class NowPlaying {
         String[] rt = dev.ccnc.common.CarMedia.radioText(i);
         String t = rt == null ? null : rt[0], a = rt == null || rt[1].isEmpty() ? null : rt[1];
         if (i.hasExtra("radio_sound_off")) soundOff = i.getBooleanExtra("radio_sound_off", false);
-        if (t == null) { listener.onNowPlaying(this); return; }   // a status update with no station: keep what's shown
+        if (t == null) { tell(); return; }   // a status update with no station: keep what's shown
         if (!t.equals(title)) art = null;
         title = t; artist = a; valid = true;
-        listener.onNowPlaying(this);
+        tell();
         ui.removeCallbacks(recheck);
         final String key = dev.ccnc.common.CarMedia.logoKey(i), shown = t;
         long nowMs = android.os.SystemClock.uptimeMillis();

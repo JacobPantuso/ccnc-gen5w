@@ -135,8 +135,8 @@ public final class CarMedia {
         }
     }
 
-    private static int cachedMode = -1;
-    private static long cachedAt;
+    private static volatile int cachedMode = -1;
+    private static volatile long cachedAt;   // sourceChanged() comes from other threads
 
     /**
      * Whether a now-playing feed ({@code com.hkmc.*.widgetupdate}) is from the source that has the audio. A source
@@ -144,6 +144,7 @@ public final class CarMedia {
      * otherwise take over the now-playing chip. Radio, SiriusXM and Bluetooth feeds count only while that source
      * plays; while one of those plays, the other feeds don't count. Anything else (CarPlay, Android Auto, USB) is
      * accepted unless radio or Bluetooth plays. True when the mode service can't be read. Cached for a second.
+     * Blocks (it asks the car): off the UI thread, see {@link #readFeed}.
      */
     public static boolean isCurrentSource(Context ctx, String action) {
         if (action == null) return true;
@@ -170,6 +171,83 @@ public final class CarMedia {
 
     /** Forget the cached source (call when the source changes). */
     public static void sourceChanged() { cachedAt = 0; }
+
+    /** What {@link #readFeed} and {@link #checkSource} found, on the UI thread and in the order they were called. */
+    public interface FeedListener {
+        /** An update from the source that has the audio; {@code cover} is its artwork (null: none, or unreadable). */
+        void onFeed(Intent feed, android.graphics.Bitmap cover);
+        /** The source of {@code action} no longer has the audio. */
+        void onSourceGone(String action);
+    }
+
+    /**
+     * The now-playing updates' own thread, made at the first one. One for all of them, so a tick can't overtake the
+     * title or cover sent before it; not IO, where a slow answer would hold up the transport keys. With a Looper, as
+     * the UI thread had: the mode manager may be created here.
+     */
+    private static final class Feeds {
+        static final android.os.Handler WORK, UI = new android.os.Handler(android.os.Looper.getMainLooper());
+        static {
+            android.os.HandlerThread t = new android.os.HandlerThread("ccncFeed");
+            t.start();
+            WORK = new android.os.Handler(t.getLooper());
+        }
+    }
+
+    /**
+     * Reads a now-playing update off the UI thread: whether its source has the audio ({@link #isCurrentSource}, other
+     * updates are dropped) and its cover, at 1/{@code sample} size. {@code to} is held weakly, so a car that doesn't
+     * answer never keeps a closed screen: the caller holds it itself.
+     */
+    public static void readFeed(Context ctx, final Intent i, final int sample, FeedListener to) {
+        final Context c = app(ctx);
+        final java.lang.ref.WeakReference<FeedListener> ref = new java.lang.ref.WeakReference<FeedListener>(to);
+        Feeds.WORK.post(new Runnable() { @Override public void run() {
+            if (ref.get() == null) return;
+            final android.graphics.Bitmap b;
+            try {
+                if (!isCurrentSource(c, i.getAction())) return;
+                b = cover(i, sample);
+            } catch (Throwable t) { Log.w(TAG, "feed", t); return; }
+            Feeds.UI.post(new Runnable() { @Override public void run() {
+                FeedListener l = ref.get();
+                if (l != null) l.onFeed(i, b);
+            } });
+        } });
+    }
+
+    /** Asks, after the updates already being read, whether {@code action}'s source still has the audio. */
+    public static void checkSource(Context ctx, final String action, FeedListener to) {
+        final Context c = app(ctx);
+        final java.lang.ref.WeakReference<FeedListener> ref = new java.lang.ref.WeakReference<FeedListener>(to);
+        Feeds.WORK.post(new Runnable() { @Override public void run() {
+            if (ref.get() == null || isCurrentSource(c, action)) return;
+            Feeds.UI.post(new Runnable() { @Override public void run() {
+                FeedListener l = ref.get();
+                if (l != null) l.onSourceGone(action);
+            } });
+        } });
+    }
+
+    private static Context app(Context c) { return c.getApplicationContext() != null ? c.getApplicationContext() : c; }
+
+    /** The update's cover; not for radio or valid_media=false, whose artwork nobody shows. */
+    private static android.graphics.Bitmap cover(Intent i, int sample) {
+        if (i.getAction().contains("radio") || !i.getBooleanExtra("valid_media", true)) return null;
+        byte[] b = i.getByteArrayExtra("artwork_raw_image");
+        if (b == null || b.length == 0) return null;
+        try {
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inSampleSize = sample;
+            return android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o);
+        } catch (Throwable t) { return null; }
+    }
+
+    /** The update brings a cover of its own (readable or not). */
+    public static boolean hasCover(Intent i) {
+        byte[] b = i.getByteArrayExtra("artwork_raw_image");
+        return b != null && b.length > 0;
+    }
 
     /**
      * Radio and SiriusXM feeds have no track title: {title, subtitle} for the station, or null when this update

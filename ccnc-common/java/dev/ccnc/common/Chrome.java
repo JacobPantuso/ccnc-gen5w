@@ -216,7 +216,7 @@ public final class Chrome {
      * the title and the artist; tapping it opens the media app. Sizes are ccNC's 1920 x 720 pixels:
      * widths follow the screen's width, text and icons keep to the text floor, heights stay 90.
      */
-    private static final class BottomBars extends View {
+    private static final class BottomBars extends View implements CarMedia.FeedListener {
         static final int H = 90;
         static final float PILL_L = 330f, PILL_R = 472f, RAD = 20f;
         private static final String[] ACTIONS = {"com.hkmc.audio.usb.widgetupdate", "com.hkmc.audio.btaudio.widgetupdate",
@@ -229,7 +229,8 @@ public final class Chrome {
         private final boolean nowPlaying;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG), bar = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
         private final Bitmap back, home;
         private String title = "", artist = "", action = "";
@@ -246,7 +247,7 @@ public final class Chrome {
         private float npL() { return rhd ? 0f : getWidth() - npW(); }
 
         private final android.content.BroadcastReceiver rx = new android.content.BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) { onFeed(i); }
+            @Override public void onReceive(Context c, Intent i) { CarMedia.readFeed(c, i, 4, BottomBars.this); }
         };
 
         BottomBars(Activity a, boolean nowPlaying) {
@@ -262,8 +263,24 @@ public final class Chrome {
             setClickable(true);
         }
 
-        private void onFeed(Intent i) {
-            if (!CarMedia.isCurrentSource(getContext(), i.getAction())) return;   // a source that isn't playing
+        /** The feed ticks about twice a second for the position alone: then only the progress line is redrawn. */
+        @Override public void onFeed(Intent i, Bitmap cover) {
+            String act = action, t = title, by = artist;
+            Bitmap b = art;
+            long p = pos, d = dur;
+            read(i, cover);
+            if (!act.equals(action) || !t.equals(title) || !by.equals(artist) || b != art || d > 0 != dur > 0
+                    || drawnTheme != Palette.VERSION) invalidate();
+            else if (dur > 0 && (p != pos || d != dur)) invalidate((int) npL() + 89, 0, (int) (npL() + npW()) + 1, 6);   // a pixel spare for its soft edges
+        }
+
+        @Override public void onSourceGone(String gone) {
+            if (!gone.equals(action)) return;
+            action = ""; title = ""; artist = ""; art = null; pos = 0; dur = 0; logoKey = null;
+            invalidate();
+        }
+
+        private void read(Intent i, Bitmap cover) {
             if (!i.getAction().equals(action)) { action = i.getAction(); title = ""; artist = ""; art = null; pos = 0; dur = 0; logoKey = null; }
             if (action.contains("radio")) {   // radio / SiriusXM: the station, no cover or progress
                 String[] t = CarMedia.radioText(i);
@@ -284,7 +301,6 @@ public final class Chrome {
                             } });
                         } }, "ccncLogo").start();
                     }
-                    invalidate();
                 }
                 return;
             }
@@ -303,17 +319,9 @@ public final class Chrome {
                 }
                 if (i.hasExtra("audio_total_time")) { long t = i.getLongExtra("audio_total_time", 0); secs = seconds(t); dur = secs ? t * 1000 : t; }
                 if (i.hasExtra("audio_current_time")) { long t = i.getLongExtra("audio_current_time", 0); pos = secs ? t * 1000 : t; }
-                byte[] b = i.getByteArrayExtra("artwork_raw_image");
-                if (b != null && b.length > 0) {
-                    try {
-                        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-                        o.inSampleSize = 4;
-                        art = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o);
-                    } catch (Throwable ignored) {}
-                }
+                if (CarMedia.hasCover(i)) art = cover;
             }
             fetchArt();
-            invalidate();
         }
 
         private String artTried, logoKey;
@@ -358,10 +366,7 @@ public final class Chrome {
             listening = on;
             artTried = null;
             if (!on) { try { getContext().unregisterReceiver(rx); } catch (Throwable ignored) {} return; }
-            if (!action.isEmpty() && !CarMedia.isCurrentSource(getContext(), action)) {   // another source took over meanwhile
-                action = ""; title = ""; artist = ""; art = null; pos = 0; dur = 0; logoKey = null;
-                invalidate();
-            }
+            if (!action.isEmpty()) CarMedia.checkSource(getContext(), action, this);   // another source took over meanwhile?
             try {
                 android.content.IntentFilter f = new android.content.IntentFilter();
                 for (String act : ACTIONS) f.addAction(act);
@@ -434,9 +439,25 @@ public final class Chrome {
             c.drawRoundRect(r, RAD, RAD, line);
         }
 
+        // Kept from one draw to the next: made again for another size, cover, title or artist. Colours are the theme's as it draws.
+        private int drawnTheme = -1;
+        private final Path clip = new Path();
+        private android.graphics.BitmapShader cover;
+        private Bitmap coverOf;
+        private String titleOf, titleCut, artistOf, artistCut;
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            r.set(npL(), 1f, npL() + npW(), h - 1f);
+            clip.rewind();
+            clip.addRoundRect(r, RAD, RAD, Path.Direction.CW);
+            coverOf = null; titleOf = null; artistOf = null;
+        }
+
         // Drawn in screen pixels: x positions inside the pills follow the width scale k, icon and text sizes the
         // text scale t, and everything vertical keeps ccNC's 90 px row (the bar is 90 px high on both units).
         @Override protected void onDraw(Canvas c) {
+            drawnTheme = Palette.VERSION;
             float k = scale(), t = textK(), hh = getHeight();
             // Back and home.
             float nl = navL();
@@ -468,14 +489,20 @@ public final class Chrome {
                 pill(c, l, l + pw, down == 2);
                 // Cover (or the media icon on a plain tile), 90 x 90, rounded.
                 r.set(l, 0f, l + 90f, 90f);
+                if (art != coverOf) {
+                    coverOf = art;
+                    cover = null;   // not kept for a track without one
+                    if (art != null) {
+                        cover = new android.graphics.BitmapShader(art, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
+                        android.graphics.Matrix m = new android.graphics.Matrix();
+                        float sc = Math.max(90f / art.getWidth(), 90f / art.getHeight());
+                        m.setScale(sc, sc);
+                        m.postTranslate(l + (90f - art.getWidth() * sc) / 2f, (90f - art.getHeight() * sc) / 2f);
+                        cover.setLocalMatrix(m);
+                    }
+                }
                 if (art != null) {
-                    android.graphics.BitmapShader sh = new android.graphics.BitmapShader(art, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP);
-                    android.graphics.Matrix m = new android.graphics.Matrix();
-                    float sc = Math.max(90f / art.getWidth(), 90f / art.getHeight());
-                    m.setScale(sc, sc);
-                    m.postTranslate(l + (90f - art.getWidth() * sc) / 2f, (90f - art.getHeight() * sc) / 2f);
-                    sh.setLocalMatrix(m);
-                    bmp.setShader(sh);
+                    bmp.setShader(cover);
                     c.drawRoundRect(r, RAD, RAD, bmp);
                     bmp.setShader(null);
                 } else {
@@ -489,9 +516,6 @@ public final class Chrome {
                 if (dur > 0) {
                     // Clipped to the card's rounded outline so the line follows its top-right corner.
                     c.save();
-                    android.graphics.Path clip = new android.graphics.Path();
-                    r.set(l, 1f, l + pw, hh - 1f);
-                    clip.addRoundRect(r, RAD, RAD, android.graphics.Path.Direction.CW);
                     c.clipPath(clip);
                     bar.setColor(Palette.alpha(Palette.TEXT, 0x33));
                     r.set(tx, 1f, l + pw, 5f);
@@ -507,11 +531,18 @@ public final class Chrome {
                     tp.setColor(Palette.TEXT);
                     float avail = tw - 28f * t;
                     boolean two = !artist.isEmpty();
-                    String s = android.text.TextUtils.ellipsize(title, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString();
-                    c.drawText(s, tx + 18f * t, two ? 40f : 54f, tp);
+                    if (!title.equals(titleOf)) {
+                        titleOf = title;
+                        titleCut = android.text.TextUtils.ellipsize(title, tp, avail, android.text.TextUtils.TruncateAt.END).toString();
+                    }
+                    c.drawText(titleCut, tx + 18f * t, two ? 40f : 54f, tp);
                     if (two) {
                         tp.setColor(Palette.SUBTEXT);
-                        c.drawText(android.text.TextUtils.ellipsize(artist, new android.text.TextPaint(tp), avail, android.text.TextUtils.TruncateAt.END).toString(), tx + 18f * t, 76f, tp);
+                        if (!artist.equals(artistOf)) {
+                            artistOf = artist;
+                            artistCut = android.text.TextUtils.ellipsize(artist, tp, avail, android.text.TextUtils.TruncateAt.END).toString();
+                        }
+                        c.drawText(artistCut, tx + 18f * t, 76f, tp);
                     }
                 }
             }
