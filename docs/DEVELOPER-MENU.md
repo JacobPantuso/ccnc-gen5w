@@ -27,6 +27,7 @@ Status and Compatibility list these. Unless the table says otherwise, each one c
 | Start-Up Chooser | ccNC Start-Up Profile Chooser | ccNC's start-up profile screen |
 | Startup Video | ccNC Start-Up Video | ccNC's welcome video |
 | USB Messages | ccNC USB Messages | ccNC's popup for a USB stick without music or video, instead of the stock "No supported files" |
+| Navigation Map on Home | Live Navigation Map on Home | The Map widget on Home shows the stock navigation's live map |
 | Low Battery Popup | ccNC Low Battery Popup | ccNC's low-battery popup instead of the EV app's own (and ccNC's notice instead of its short low-battery bar) |
 
 **NAV, MEDIA, SETUP Open ccNC Apps** is also in ccNC System Changes; it takes effect at once and isn't listed here.
