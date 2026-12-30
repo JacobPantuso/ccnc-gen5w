@@ -28,15 +28,66 @@ final class GeneralStock {
     private static final String PKG = "com.android.generalsettings";
     private static GeneralStock inst;
 
-    // Obfuscated stock names, resolved from the CAR's build (/tmp/ugset/d_GeneralSettings, GeneralSettings.zm()).
+    // Stock names that are the same on every build read (US V011 and V016, Kia US V016, Korea V039).
     static final String AG = PKG + ".util.ag", UTILS = PKG + ".util.Utils", UNITS = PKG + ".util.i";
-    static final String GPS_CHECK = "yd";      // ClockSettingPref.m(): GPS time supported
-    static final String DST_CHECK = "ye";      // ClockSettingPref.er(): keep summer_time (not CN/KR/IN/...)
-    static final String LANG_CHECK = "wA";     // Language tab
-    static final String SYSINFO_CHECK = "wC";  // System Info tab
-    static final String MEDIA_CHECK = "wh";    // Media Options tab
-    static final String RESET_CHECK = "wf";    // Reset tab
-    static final String MEDIA_NOTI = PKG + ".dv";  // Settings.System media_notification (H = get, i = set)
+
+    /**
+     * Stock names that move from build to build (yd, ye and yf have all been the GPS check), so they are found by shape.
+     * util.ag has six static checks with consecutive names: the first is "GPS time supported" (ClockSettingPref.m), the
+     * second "keep summer_time" (ClockSettingPref.er). How far they moved from yd is how far Utils' names moved too, on
+     * every build read. Further than any of those, or another shape: all null, and nothing is called by name.
+     */
+    static final class Names {
+        String gps, dst;                 // util.ag
+        String lang, sysInfo;            // util.Utils: the Language and System Info tabs
+        String media, mediaSet;          // class with H(Context) = get media_notification, and its (Context, int) setter
+
+        static Names of(ClassLoader cl) {
+            Names n = new Names();
+            int by = -1;
+            try {
+                java.util.List<String> l = new java.util.ArrayList<String>();
+                for (Method m : cl.loadClass(AG).getDeclaredMethods()) if (check(m)) l.add(m.getName());
+                java.util.Collections.sort(l);   // (reflection gives no order to rely on)
+                boolean row = l.size() == 6;
+                for (int i = 0; row && i < 6; i++)
+                    row = l.get(i).length() == 2 && l.get(i).charAt(0) == l.get(0).charAt(0) && l.get(i).charAt(1) == l.get(0).charAt(1) + i;
+                if (row && l.get(0).charAt(0) == 'y') by = l.get(0).charAt(1) - 'd';
+                if (by >= 0 && by <= 2) {
+                    n.gps = l.get(0); n.dst = l.get(1);
+                    n.lang = tab(cl, "w" + (char) ('A' + by));
+                    n.sysInfo = tab(cl, "w" + (char) ('C' + by));
+                }
+            } catch (Throwable t) { Log.w(TAG, "stock clock checks", t); }
+            if (by < 0 || by > 2) return n;
+            // Two other settings have a class just like this one: only by the name it has on the builds read.
+            String[] k = by == 0 ? new String[] {"dv", "i"} : new String[] {"dx", "j"};
+            try {
+                Class<?> c = cl.loadClass(PKG + "." + k[0]);
+                if (c.getDeclaredMethod("H", Context.class).getReturnType() == int.class
+                        && c.getDeclaredMethod("t", int.class, Context.class).getReturnType() == int.class
+                        && c.getDeclaredMethod(k[1], Context.class, int.class).getReturnType() == void.class) {
+                    n.media = c.getName(); n.mediaSet = k[1];
+                }
+            } catch (Throwable t) { Log.w(TAG, "stock media options", t); }
+            return n;
+        }
+
+        private static boolean check(Method m) {
+            return java.lang.reflect.Modifier.isStatic(m.getModifiers()) && m.getReturnType() == boolean.class
+                    && m.getParameterTypes().length == 0;
+        }
+
+        private static String tab(ClassLoader cl, String name) {
+            try { return check(cl.loadClass(UTILS).getDeclaredMethod(name)) ? name : null; } catch (Throwable t) { return null; }
+        }
+
+        @Override public String toString() {
+            return "gps=" + gps + " dst=" + dst + " lang=" + lang + " sysInfo=" + sysInfo + " media=" + media;
+        }
+    }
+
+    private Names names = new Names();
 
     private final Context sc;      // stock package context (null: stock app not readable)
     private final ClassLoader cl;
@@ -70,11 +121,13 @@ final class GeneralStock {
         }
         inst = new GeneralStock(sc);
         if (inst.cl != null) {
-            StringBuilder b = new StringBuilder("General stock checks:");
-            String[][] ck = { {AG, GPS_CHECK}, {AG, DST_CHECK}, {UTILS, LANG_CHECK}, {UTILS, SYSINFO_CHECK},
-                    {UTILS, MEDIA_CHECK}, {UTILS, RESET_CHECK}, {UNITS, "fU"}, {UNITS, "fz"}, {UNITS, "fy"} };
+            inst.names = Names.of(inst.cl);
+            StringBuilder b = new StringBuilder("General stock checks: " + inst.names);
+            b.append("; gps=").append(inst.gpsTime()).append(" dst=").append(inst.dstUsed()).append(" lang=").append(inst.languageTab())
+                    .append(" sysInfo=").append(inst.systemInfoTab()).append(" media=").append(inst.mediaTab());
+            String[][] ck = { {UNITS, "fU"}, {UNITS, "fz"}, {UNITS, "fy"} };
             for (String[] k : ck) b.append(' ').append(k[1]).append('=').append(inst.boolOr(k[0], k[1], false));
-            b.append(" gd=").append(inst.unitsGd()).append(" model=").append(modelName()).append(" mediaNoti=").append(inst.intCall(MEDIA_NOTI, "H"));
+            b.append(" gd=").append(inst.unitsGd()).append(" model=").append(modelName()).append(" mediaNoti=").append(inst.mediaNoti());
             Log.i(TAG, b.toString());
         }
         return inst;
@@ -98,6 +151,49 @@ final class GeneralStock {
         catch (Throwable t) { Log.w(TAG, "stock check " + cls + "." + name, t); return def; }
     }
 
+    // ---- what this car has ----
+
+    /** Set Time Automatically. Not found on this build: what the stock check goes by, for a Gen5W. */
+    boolean gpsTime() {
+        if (names.gps != null || cl == null) return bool(AG, names.gps);
+        try {
+            if ("rtc".equalsIgnoreCase(String.valueOf(sdefine("getTimeResource")))) return false;
+            if ("true".equals(prop("ro.product.opt.gpstimeset")) || "1".equals(prop("ro.product.opt.gpstimeset"))) {
+                Class<?> k = Class.forName("com.hkmc.misc.MiscManager");
+                Object misc = k.getConstructor(Context.class).newInstance(sc);
+                return !Integer.valueOf(1).equals(k.getMethod("getRTCGPSState").invoke(misc));
+            }
+        } catch (Throwable t) { Log.w(TAG, "gps time", t); }
+        return true;
+    }
+
+    /** Daylight Saving Time: not in China, Korea, India or Japan (and, by the stock check, parts of South-East Asia). */
+    boolean dstUsed() {
+        if (names.dst != null || cl == null) return bool(AG, names.dst);
+        try {
+            for (String s : new String[] {"isChina", "isKorea", "isIndia", "isJP"}) if (Boolean.TRUE.equals(sdefine(s))) return false;
+        } catch (Throwable t) { Log.w(TAG, "dst used", t); }
+        return true;
+    }
+
+    boolean languageTab() { return names.lang == null || boolOr(UTILS, names.lang, true); }
+    boolean systemInfoTab() { return names.sysInfo == null || boolOr(UTILS, names.sysInfo, true); }
+
+    /** Media Options: stock's Utils.isSupportMinimumStep(20). */
+    boolean mediaTab() {
+        if (dev.ccnc.settings.api.Demo.on()) return true;
+        if (names.media == null) return false;
+        try { return (Boolean) call(UTILS, "isSupportMinimumStep", new Class<?>[] { int.class }, 20); }
+        catch (Throwable t) { Log.w(TAG, "media options", t); return false; }
+    }
+
+    int mediaNoti() { return names.media == null && !dev.ccnc.settings.api.Demo.on() ? -1 : intCall(names.media, "H"); }
+    void setMediaNoti(int v) { intSet(names.media, names.mediaSet, v); }
+
+    private static Object sdefine(String name) throws Throwable {
+        return Class.forName("com.hkmc.ssearch.SDefine").getMethod(name).invoke(null);
+    }
+
     private boolean clockRead(String name) throws Throwable {
         return (Boolean) call(PKG + ".ClockSettingPref", name, new Class<?>[] { Context.class }, sc);
     }
@@ -105,15 +201,18 @@ final class GeneralStock {
     // ---- Set the Time Automatically (gps_auto_time) ----
     boolean gpsAuto(Context c) {
         if (dev.ccnc.settings.api.Demo.on()) return dev.ccnc.settings.api.Demo.getBool("gen.gps", true);
-        try { if (cl != null) return clockRead("m"); } catch (Throwable t) { Log.w(TAG, "gps auto read", t); }
+        try { if (cl != null && names.gps != null) return clockRead("m"); } catch (Throwable t) { Log.w(TAG, "gps auto read", t); }
         try { return Settings.System.getInt(c.getContentResolver(), "gps_auto_time") == 1; } catch (Throwable t) { return false; }
     }
 
     void setGpsAuto(Context c, boolean on) {
         if (dev.ccnc.settings.api.Demo.on()) { dev.ccnc.settings.api.Demo.put("gen.gps", on); return; }
         if (cl == null) return;
-        try { call(PKG + ".ClockSettingPref", "u", new Class<?>[] { boolean.class }, on); }
-        catch (Throwable t) { Log.w(TAG, "gps auto write", t); }
+        try {
+            // On a build whose names aren't known, the setting itself: a moved name could write another one.
+            if (names.gps != null) call(PKG + ".ClockSettingPref", "u", new Class<?>[] { boolean.class }, on);
+            else Settings.System.putInt(c.getContentResolver(), "gps_auto_time", on ? 1 : 0);
+        } catch (Throwable t) { Log.w(TAG, "gps auto write", t); }
         if (on) {
             try {
                 Object tm = timePolicy(c);
@@ -154,7 +253,7 @@ final class GeneralStock {
     // ---- Daylight Saving Time (summer_time) ----
     boolean dst(Context c) {
         if (dev.ccnc.settings.api.Demo.on()) return dev.ccnc.settings.api.Demo.getBool("gen.dst", summerTime(c));
-        try { if (cl != null) return clockRead("n"); } catch (Throwable t) { Log.w(TAG, "dst read", t); }
+        try { if (cl != null && names.dst != null) return clockRead("n"); } catch (Throwable t) { Log.w(TAG, "dst read", t); }
         return summerTime(c);
     }
 
@@ -181,7 +280,9 @@ final class GeneralStock {
         }
         if (cl == null) return;
         int v = on ? 1 : 0;
-        try {
+        if (names.dst == null) {
+            try { Settings.System.putInt(c.getContentResolver(), "summer_time", v); } catch (Throwable t) { Log.w(TAG, "dst write", t); }
+        } else try {
             Class<?> q = cl.loadClass(PKG + ".q");
             Method byProfile = q.getDeclaredMethod("b", Context.class, int.class);
             Method byIndex = q.getDeclaredMethod("b", int.class, Context.class, int.class);

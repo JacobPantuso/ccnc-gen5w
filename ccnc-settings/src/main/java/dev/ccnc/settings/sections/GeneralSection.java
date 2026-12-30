@@ -68,7 +68,7 @@ public final class GeneralSection extends Section {
                 }
             });
         }
-        if (st.boolOr(GeneralStock.UTILS, GeneralStock.SYSINFO_CHECK, true)) {
+        if (st.systemInfoTab()) {
             c.tab(c.word(3010, st.str("generalsetting_system_info_title", "System Info")), new Fn.Build() {
                 @Override public void build(Page p) { systemInfo(p, x); }
             });
@@ -82,8 +82,8 @@ public final class GeneralSection extends Section {
         // Date & Time: stock ClockSettingPref (date_time_prefs_common.xml + 24-hour value), always added by the stock app.
         c.tab(c.word(3013, "Date & Time"), new Fn.Build() {
             @Override public void build(Page p) {
-                // "gps_auto_time" pref; stock shows it when ag.yd() (GPS time supported on this unit).
-                if (st.bool(GeneralStock.AG, GeneralStock.GPS_CHECK)) {
+                // "gps_auto_time" pref; stock shows it when the unit supports GPS time.
+                if (st.gpsTime()) {
                     p.toggle(p.word(3014, "Set Time Automatically"),
                             new Fn.Bool() { @Override public boolean get() { return st.gpsAuto(x); } },
                             new Fn.SetBool() { @Override public void set(boolean on) { st.setGpsAuto(x, on); } });
@@ -92,8 +92,8 @@ public final class GeneralSection extends Section {
                         new String[] { p.word(3016, "24 Hr"), p.word(3017, "12 Hr") },
                         new Fn.Int() { @Override public int get() { return st.is24(x) ? 0 : 1; } },
                         new Fn.SetInt() { @Override public void set(int v) { st.set24(x, v == 0); } });
-                // "summer_time" pref; stock keeps it only for regions where ag.ye() is true.
-                if (st.bool(GeneralStock.AG, GeneralStock.DST_CHECK)) {
+                // "summer_time" pref; stock keeps it only for regions that use it.
+                if (st.dstUsed()) {
                     daylightSaving(p, x, st);
                 }
                 timeZone(p, x);
@@ -101,8 +101,8 @@ public final class GeneralSection extends Section {
             }
         });
 
-        // Language: stock adds the tab when Utils.wA().
-        if (st.boolOr(GeneralStock.UTILS, GeneralStock.LANG_CHECK, true)) {
+        // Language: stock adds the tab by its own check.
+        if (st.languageTab()) {
             c.tab(c.word(3021, "Language"), new Fn.Build() {
                 @Override public void build(Page p) { language(p, x); }
             });
@@ -410,14 +410,14 @@ public final class GeneralSection extends Section {
     }
 
     private static void mediaOptions(Category c, final GeneralStock st) {
-        // Media Options (stock LastModeSetting, tab when Utils.wh()): "Display Media Change Notifications" =
-        // Settings.System media_notification via the stock profile-aware helper dv.H()/dv.i().
-        if (!st.bool(GeneralStock.UTILS, GeneralStock.MEDIA_CHECK) || st.intCall(GeneralStock.MEDIA_NOTI, "H") < 0) return;
+        // Media Options (stock LastModeSetting, tab from spec step 20): "Display Media Change Notifications" =
+        // Settings.System media_notification via the stock profile-aware helper.
+        if (!st.mediaTab() || st.mediaNoti() < 0) return;
         c.tab(c.word(3051, "Media Options"), new Fn.Build() {
             @Override public void build(Page p) {
                 p.toggle(st.str("media_notification_item_title", "Display Media Change Notifications"),
-                        new Fn.Bool() { @Override public boolean get() { return st.intCall(GeneralStock.MEDIA_NOTI, "H") == 1; } },
-                        new Fn.SetBool() { @Override public void set(boolean on) { st.intSet(GeneralStock.MEDIA_NOTI, "i", on ? 1 : 0); } });
+                        new Fn.Bool() { @Override public boolean get() { return st.mediaNoti() == 1; } },
+                        new Fn.SetBool() { @Override public void set(boolean on) { st.setMediaNoti(on ? 1 : 0); } });
             }
         });
     }
