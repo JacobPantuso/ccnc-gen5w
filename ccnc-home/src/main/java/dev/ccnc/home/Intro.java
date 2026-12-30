@@ -316,7 +316,7 @@ final class Intro {
         FrameLayout o = overlay();
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        java.util.List<Highlights> news = Highlights.of(version, hasEvApp());
+        java.util.List<Highlights> news = Highlights.of(version, driveModes());
         // Both columns within the screen less its margins; the 8" unit gets narrower cards.
         boolean narrow = narrow();
         // 480 dp high (720 px at 240 dpi): this comes to about 457, so there is no room for a third row or line.
@@ -359,10 +359,10 @@ final class Intro {
         back = finish;
     }
 
-    /** The features marked EV only are on cars whose firmware has the stock EV app (as {@link AppRepo}). */
-    private boolean hasEvApp() {
-        try { a.getPackageManager().getPackageInfo(AppRepo.STOCK_EV_PKG, 0); return true; }
-        catch (Throwable t) { return false; }
+    /** The cars whose drive mode popup is ccNC's ({@link DriveModePopup}): the wide screen, specification 25 or later. */
+    private boolean driveModes() {
+        try { return !narrow() && Integer.parseInt(dev.ccnc.common.StartupScreen.prop("ro.product.opt.stepofspec").trim()) >= 25; }
+        catch (NumberFormatException e) { return false; }
     }
 
     private boolean narrow() { return dev.ccnc.common.Screen.narrow(a); }

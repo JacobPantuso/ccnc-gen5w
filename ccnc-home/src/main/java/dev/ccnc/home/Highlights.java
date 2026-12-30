@@ -17,35 +17,34 @@ import java.util.List;
  * {@link #ALL} together. Any other version shows no cards, so an old list can't pass for news.
  */
 final class Highlights {
-    /** The release these are from; its fixes (2.1.2.1) show them too. */
-    static final String RELEASE = "2.1.2";
+    /** The release these are from; its own fixes (2.1.2.2.x) would show them too. */
+    static final String RELEASE = "2.1.2.2";
     static final int MAX = 6;
-    static final int PAW = 0, BOLT = 1, PHONE = 2, CLOCK = 3, CONTRAST = 4, STAR = 5, FAN = 6, SUN = 7;
+    static final int FAN = 0, WIDGETS = 1, GAUGE = 2, CONTRAST = 3, CLOCK = 4, GLOBE = 5, STAR = 6;
 
     final String title, text;
     final int icon, from, to;
-    final boolean ev;   // only on a car with the stock EV app, as the features themselves
+    final boolean drive;   // only on a car with ccNC's drive mode popup
 
-    private Highlights(int icon, int from, int to, boolean ev, String title, String text) {
-        this.icon = icon; this.from = from; this.to = to; this.ev = ev; this.title = title; this.text = text;
+    private Highlights(int icon, int from, int to, boolean drive, String title, String text) {
+        this.icon = icon; this.from = from; this.to = to; this.drive = drive; this.title = title; this.text = text;
     }
 
     /** Most important first; the first {@link #MAX} that fit the car show. */
     private static final Highlights[] ALL = {
-            new Highlights(PAW, 0xFFE0A35C, 0xFFB9702F, true, "Dog Mode", "Keeps the climate on while parked"),
-            new Highlights(BOLT, 0xFF34D27B, 0xFF139E55, true, "Charging Screen", "Battery, time, and power at a glance"),
-            new Highlights(PHONE, 0xFF5CC3FF, 0xFF1F7BF0, false, "Redesigned Calling", "New incoming and in-call screens"),
-            new Highlights(CLOCK, 0xFFFFB63D, 0xFFFF8A00, false, "Improved Automation", "60+ new actions and live weather"),
-            new Highlights(CONTRAST, 0xFFA98BFA, 0xFF6D4BE0, false, "Enhanced Themes", "New color schemes, hooks, and styles"),
-            new Highlights(STAR, 0xFF6B7280, 0xFF3A404A, false, "Smarter Buttons", "Star shortcuts and a new hold action"),
-            new Highlights(FAN, 0xFFFF8A5C, 0xFFF0442E, false, "Faster Climate", "Quicker popup, more reliable taps"),
-            new Highlights(SUN, 0xFFFF6B8F, 0xFFF0315F, false, "Auto Daylight Saving", "Turn it on in Date & Time"),
+            new Highlights(FAN, 0xFF5CC3FF, 0xFF1F7BF0, false, "New Climate Screen", "One-tap air flow and a fan slider"),
+            new Highlights(WIDGETS, 0xFF34D27B, 0xFF139E55, false, "Bigger Widgets", "Two-column Map and Media"),
+            new Highlights(GAUGE, 0xFFFF8A5C, 0xFFF0442E, true, "Drive Mode Popup", "A new animation for each mode"),
+            new Highlights(CONTRAST, 0xFFA98BFA, 0xFF6D4BE0, false, "Kia Card Style", "Cut corners, pastel art, and line icons"),
+            new Highlights(CLOCK, 0xFFFFB63D, 0xFFFF8A00, false, "Climate Automations", "New triggers, conditions, and actions"),
+            new Highlights(GLOBE, 0xFFFF6B8F, 0xFFF0315F, false, "Spanish and French", "Now across much more of ccNC"),
+            new Highlights(STAR, 0xFF6B7280, 0xFF3A404A, false, "Radio Favorites", "Keep them beside the current station"),
     };
 
-    static List<Highlights> of(String version, boolean ev) {
+    static List<Highlights> of(String version, boolean drive) {
         List<Highlights> out = new ArrayList<Highlights>();
         if (version == null || !(version.equals(RELEASE) || version.startsWith(RELEASE + "."))) return out;
-        for (Highlights h : ALL) if ((ev || !h.ev) && out.size() < MAX) out.add(h);
+        for (Highlights h : ALL) if ((drive || !h.drive) && out.size() < MAX) out.add(h);
         return out;
     }
 
@@ -79,40 +78,6 @@ final class Highlights {
             path.reset();
             p.setStyle(Paint.Style.FILL);
             switch (h.icon) {
-                case PAW:
-                    oval(c, 4.4f, 10.5f, 2.1f, 2.8f); oval(c, 9f, 5.6f, 2.2f, 3f);
-                    oval(c, 15f, 5.6f, 2.2f, 3f); oval(c, 19.6f, 10.5f, 2.1f, 2.8f);
-                    path.moveTo(12, 11);
-                    path.cubicTo(15.5f, 11, 18.5f, 15, 18.5f, 18);
-                    path.cubicTo(18.5f, 21, 15.5f, 21.5f, 12, 20.6f);
-                    path.cubicTo(8.5f, 21.5f, 5.5f, 21, 5.5f, 18);
-                    path.cubicTo(5.5f, 15, 8.5f, 11, 12, 11);
-                    c.drawPath(path, p);
-                    break;
-                case BOLT:
-                    path.moveTo(13.5f, 1.5f); path.lineTo(4.5f, 13.5f); path.lineTo(11, 13.5f);
-                    path.lineTo(10, 22.5f); path.lineTo(19.5f, 10); path.lineTo(12.7f, 10);
-                    path.close();
-                    c.drawPath(path, p);
-                    break;
-                case PHONE:
-                    path.moveTo(6.6f, 10.8f);
-                    path.rCubicTo(1.4f, 2.8f, 3.8f, 5.1f, 6.6f, 6.6f);
-                    path.rLineTo(2.2f, -2.2f);
-                    path.rCubicTo(.3f, -.3f, .7f, -.4f, 1f, -.2f);
-                    path.rCubicTo(1.1f, .4f, 2.3f, .6f, 3.6f, .6f);
-                    path.rCubicTo(.6f, 0, 1, .4f, 1, 1);
-                    path.lineTo(21, 20);
-                    path.rCubicTo(0, .6f, -.4f, 1, -1, 1);
-                    path.cubicTo(10.6f, 21, 3, 13.4f, 3, 4);
-                    path.rCubicTo(0, -.6f, .4f, -1, 1, -1);
-                    path.rLineTo(3.5f, 0);
-                    path.rCubicTo(.6f, 0, 1, .4f, 1, 1);
-                    path.rCubicTo(0, 1.2f, .2f, 2.4f, .6f, 3.6f);
-                    path.rCubicTo(.1f, .3f, 0, .7f, -.2f, 1);
-                    path.close();
-                    c.drawPath(path, p);
-                    break;
                 case CLOCK:
                     p.setStyle(Paint.Style.STROKE);
                     c.drawCircle(12, 12, 10, p);
@@ -142,18 +107,31 @@ final class Highlights {
                         c.restore();
                     }
                     break;
-                case SUN:
-                    c.drawCircle(12, 12, 4.6f, p);
+                case WIDGETS:   // a two-column card over two small ones
+                    round(c, 2, 3, 22, 12.5f); round(c, 2, 14.5f, 11, 21); round(c, 13, 14.5f, 22, 21);
+                    break;
+                case GAUGE:
                     p.setStyle(Paint.Style.STROKE);
-                    for (int i = 0; i < 8; i++) {
-                        c.save();
-                        c.rotate(i * 45, 12, 12);
-                        c.drawLine(12, 1.5f, 12, 4, p);
-                        c.restore();
-                    }
+                    r.set(2, 3.5f, 22, 23.5f);
+                    c.drawArc(r, 160, 220, false, p);
+                    c.drawLine(12, 14, 16.5f, 8.5f, p);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(12, 14, 2.2f, p);
+                    break;
+                case GLOBE:
+                    p.setStyle(Paint.Style.STROKE);
+                    c.drawCircle(12, 12, 10, p);
+                    r.set(7.5f, 2, 16.5f, 22);
+                    c.drawOval(r, p);
+                    c.drawLine(2, 12, 22, 12, p);
                     break;
             }
             c.restore();
+        }
+
+        private void round(Canvas c, float l, float t, float rt, float b) {
+            r.set(l, t, rt, b);
+            c.drawRoundRect(r, 2.2f, 2.2f, p);
         }
 
         private void oval(Canvas c, float x, float y, float rx, float ry) {

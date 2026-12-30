@@ -104,21 +104,20 @@ ccNC updated to {} successfully.|ccNC se actualizó a {}.|ccNC a été mis à jo
 Continue|Continuar|Continuer
 Release Notes|Notas de la versión|Notes de version
 Support the Project|Apoya el proyecto|Soutenir le projet
-Keeps the climate on while parked|Mantiene el clima encendido al estacionar|Garde la climatisation active à l'arrêt
-Charging Screen|Pantalla de carga|Écran de recharge
-Battery, time, and power at a glance|Batería, tiempo y potencia de un vistazo|Batterie, durée et puissance en un coup d'œil
-Redesigned Calling|Llamadas rediseñadas|Appels repensés
-New incoming and in-call screens|Nuevas pantallas de llamada|Nouveaux écrans d'appel
-Improved Automation|Automatización mejorada|Automatisation améliorée
-60+ new actions and live weather|Más de 60 acciones nuevas y clima en vivo|Plus de 60 actions et la météo en direct
-Enhanced Themes|Temas mejorados|Thèmes améliorés
-New color schemes, hooks, and styles|Nuevos colores y estilos|Nouvelles couleurs et nouveaux styles
-Smarter Buttons|Botones más útiles|Boutons plus utiles
-Star shortcuts and a new hold action|Atajos de estrella y al mantener presionado|Raccourcis étoile et appui prolongé
-Faster Climate|Clima más rápido|Climatisation plus rapide
-Quicker popup, more reliable taps|Ventana más rápida, toques más precisos|Fenêtre plus rapide, touches plus fiables
-Auto Daylight Saving|Horario de verano automático|Heure avancée automatique
-Turn it on in Date & Time|Actívalo en Fecha y hora|À activer dans Date et heure
+New Climate Screen|Nueva vista de clima|Nouvel écran climat
+One-tap air flow and a fan slider|Aire con un toque y ventilador deslizante|Air en une touche et ventilateur à glisser
+Bigger Widgets|Widgets más grandes|Widgets plus grands
+Two-column Map and Media|Mapa y multimedia en dos columnas|Carte et multimédia sur deux colonnes
+Drive Mode Popup|Modos de conducción|Modes de conduite
+A new animation for each mode|Una animación nueva para cada modo|Une nouvelle animation pour chaque mode
+Kia Card Style|Tarjetas estilo Kia|Cartes style Kia
+Cut corners, pastel art, and line icons|Esquinas cortadas y tonos pastel|Coins coupés, tons pastel et icônes au trait
+Climate Automations|Automatiza el clima|Clim automatisée
+New triggers, conditions, and actions|Nuevos activadores, condiciones y acciones|Nouvelles conditions et actions
+Spanish and French|Español y francés|Espagnol et français
+Now across much more of ccNC|Ahora en mucho más de ccNC|Dans bien plus d'écrans de ccNC
+Radio Favorites|Favoritos de radio|Favoris radio
+Keep them beside the current station|Junto a la emisora actual|À côté de la station en cours
 # Quick Control
 Quick Control|Control rápido|Commandes rapides
 Edit Quick Control|Editar control rápido|Modifier les commandes
