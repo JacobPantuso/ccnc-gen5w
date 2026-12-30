@@ -228,7 +228,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
                     .card(on ? "climate/clm_ic_defog_on" : "climate/clm_ic_defog_off", T("Front Defrost", "Dégivrage avant", "Desempañador delantero"), "", onOff(on));
         }
         if (cmd.equals("climate.mode")) {
-            // the air flow, as this app's popup sets it: 1 face, 2 face and feet, 3 feet, 4 feet and windshield; the
+            // the air flow, as this app's buttons set it: 1 face, 2 face and feet, 3 feet, 4 feet and windshield; the
             // windshield alone is the defrost button (DatcSource.apply)
             String m = String.valueOf(i.getStringExtra("mode"));
             int mode = m.equals("face") ? 1 : m.equals("face_feet") ? 2 : m.equals("feet") ? 3 : m.equals("feet_windshield") ? 4

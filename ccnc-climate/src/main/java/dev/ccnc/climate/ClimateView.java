@@ -14,43 +14,42 @@ import java.util.ArrayList;
 import java.util.List;
 
 import dev.ccnc.common.Art;
+import dev.ccnc.common.CardStyle;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Screen;
 
 /**
- * The ccNC climate screen, laid out from ccNC's own climate app (climatehmi, QML recovered from the
- * binary) on its 1920 x 720 grid: the fan pill top centre (x738 y57, 446 x 89), a temperature
- * column each side of the cabin (x544 / x1258: up arrow, value, down arrow), the seat picture with the
- * air-flow overlays in the middle (x756 / x948, y233), seat heat and vent toggles at the far left and
- * right (x192.5 / x1607.5), dividers at x505 and x1414, and the bottom bar below the divider at y620
- * (back, AUTO, OFF, the air-flow preview that opens the mode popup, A/C, SYNC).
+ * The ccNC climate screen on ccNC's 1920 x 720 grid: a card for the driver and one for the passenger (temperature, seat
+ * heat and vent, the driver's wheel heat), the cabin card between them (fan, the seat with the air flowing at it, the
+ * air-flow modes), and a row of buttons below (back, AUTO, OFF, seats, A/C, HEAT, SYNC, DRIVER ONLY). The art is ccNC's
+ * own (climatehmi, seathmi). The seat popup is drawn here too, also alone over other apps ({@link SeatOverlay}).
  *
- * <p>Not on this screen in ccNC, so not here: recirculation, rear defrost and power (physical buttons),
- * and "driver only" (no state for it yet). All touch targets are rebuilt on every draw.
+ * <p>Not on this screen in ccNC, so not here: recirculation, rear defrost and power (physical buttons).
+ * All touch targets are rebuilt on every draw.
  *
- * <p>Controls the car doesn't have are left out and the rest re-flowed ({@link Equipment}): the seat rows at the
- * sides close up and stay centred, a side with nothing loses its divider, a single-zone car has one temperature and
- * no SYNC, a manual climate has no AUTO, and the bottom bar spreads what is left evenly. The seat popup does the same.
+ * <p>Controls the car doesn't have are left out and the rest closes up ({@link Equipment}): a card's seat buttons share
+ * its width, a passenger side with nothing has no card and the cabin takes its place, a single-zone car has one
+ * temperature and no SYNC, a manual climate has no AUTO, and the bottom buttons share the row.
  */
 final class ClimateView extends View {
 
     interface Callback { void onChanged(); void onBack(); }
 
     private static final float DW = 1920f, DH = 720f;
-    /** Popup choices, ccNC mode numbers: 1 vent, 2 vent+floor, 3 floor, 4 defog+floor, 10 defog. */
-    private static final int[] POPUP_MODES = {1, 2, 3, 4, 10};
+    /** The air-flow buttons, ccNC mode numbers: 1 vent, 2 vent+floor, 3 floor, 4 defog+floor, 10 defog. */
+    private static final int[] MODES = {1, 2, 3, 4, 10};
 
     private final Callback cb;
     private Climate.State s = new Climate.State();
     /** What this car has; controls it doesn't have aren't drawn. Everything until the car has been read. */
     private Equipment eq = Equipment.detect(s);
-    private boolean popup, seatPopup;
+    private boolean seatPopup;
 
     /** Opens the ccNC seat heat/vent popup (also what the car's seat buttons open). */
-    void showSeats() { seatPopup = true; popup = false; down = null; invalidate(); }   // (a touch cut off by a close is gone)
+    void showSeats() { seatPopup = true; down = null; fanDrag = -1; invalidate(); }   // (a touch cut off by a close is gone)
 
-    void hideSeats() { seatPopup = false; popup = false; invalidate(); }
+    void hideSeats() { seatPopup = false; invalidate(); }
 
     /** The popup was dismissed (tap outside or the close button). In overlay mode the window goes too. */
     private void closeSeats() { seatPopup = false; if (overlay) cb.onBack(); }
@@ -122,15 +121,10 @@ final class ClimateView extends View {
                     "clm_ic_toggle_03", "clm_ic_toggle_03_s", "clm_ic_toggle_02_r", "clm_ic_toggle_02_r_s",
                     "clm_ic_toggle_03_r", "clm_ic_toggle_03_r_s", "cli_bg_seat", "clm_ic_close",
                     // the climate screen's own
-                    "clm_bg_wind_top", "clm_bg_wind_mid", "clm_bg_wind_bot", "clm_ic_divider_h", "clm_ic_divider_w",
-                    "clm_bg_pop_fan", "clm_ic_pop_fan_02_off", "clm_ic_pop_fan_02_down", "clm_ic_pop_fan_02_up",
-                    "clm_ic_up_red", "clm_ic_down_blue", "clm_bg_set_polygon", "clm_ic_seat_on", "clm_ic_seat_off",
-                    "clm_ic_defog_on", "clm_ic_defog_off", "clm_ic_air_mid_on", "clm_ic_air_mid_off",
-                    "clm_ic_air_bot_on", "clm_ic_air_bot_off"}) artFor(app, n);
-            for (String n : new String[] {"clm_btn_toggle_", "clm_btn_toggle01_", "clm_btn_toggle02_"}) {
-                indicatorArt(app, n + "on");
-                indicatorArt(app, n + "off");
-            }
+                    "clm_bg_wind_top", "clm_bg_wind_mid", "clm_bg_wind_bot", "clm_ic_divider_h",
+                    "clm_ic_pop_fan_02_off", "clm_ic_pop_fan_02_down", "clm_ic_pop_fan_02_up",
+                    "clm_ic_up_red", "clm_ic_down_blue", "clm_ic_seat_off", "clm_ic_defog_off", "clm_ic_air_mid_off",
+                    "clm_ic_air_bot_off"}) artFor(app, n);
             Art.ink(Art.chrome(app, "back"));
             Fonts.get(app, Fonts.REGULAR);
             Fonts.get(app, Fonts.SEMIBOLD);
@@ -148,6 +142,7 @@ final class ClimateView extends View {
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         float x = e.getX(), y = e.getY();
+        if (fanTouch(e)) return true;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 down = null;
@@ -198,15 +193,13 @@ final class ClimateView extends View {
 
     /**
      * Climate art for the current theme. Dark themes: as it is. Light themes: the white line art redrawn in dark ink
-     * ({@link Art#ink}), and the filled seat renders (dark seat, light outline) turned light ({@link #lightSeat}). The
-     * fan pill (a faint white wash, fine on light) and the coloured temperature arrows stay as they are.
+     * ({@link Art#ink}), and the filled seat renders (dark seat, light outline) turned light ({@link #lightSeat}).
      */
     private Bitmap art(String name) { return artFor(getContext(), name); }
 
     private static Bitmap artFor(Context c, String name) {
         Bitmap b = Art.climate(c, name);
         if (b == null || !Palette.LIGHT) return b;
-        if (name.equals("clm_bg_pop_fan") || name.equals("clm_bg_set_polygon")) return b;
         if (name.equals("cli_bg_seat") || name.startsWith("set_bg_")) return lightSeat(b);
         return Art.ink(b);
     }
@@ -292,7 +285,7 @@ final class ClimateView extends View {
 
     /**
      * Pressed feedback for every control, the moment the finger is down. Only a few had a pressed look of their own
-     * (back, seats, close, air flow, the seat popup's tiles); the rest (fan, temperatures, A/C, AUTO, OFF, SYNC...)
+     * (back, close, the seat popup's tiles); the rest (fan, temperatures, A/C, AUTO, OFF, SYNC...)
      * showed nothing until the finger was lifted, so a tap felt late. The dim layer and the popup panel (taps that do
      * nothing or close) get none.
      */
@@ -358,6 +351,7 @@ final class ClimateView extends View {
 
     private void drawScreen(Canvas c) {
         hits.clear();
+        fanBars.setEmpty();
         k = Math.min(getWidth() / DW, getHeight() / DH);
         tk = Screen.textK(k);
         ox = (getWidth() - DW * k) / 2f;
@@ -369,80 +363,253 @@ final class ClimateView extends View {
             return;
         }
 
-        // A screen narrower than 1920 x 720 (the 8" unit) leaves height over: the bottom bar keeps to the real bottom
-        // edge and the rest is centred in what is above it, instead of the whole page floating in the middle with empty
-        // bands above and below. On the 10.25" unit (no height over) both are the letterbox offset as before.
-        float barOy = getHeight() - DH * k;
-        float topOy = barOy / 2f;   // the design's 0..620 (all above the bar's divider), centred in the room above the bar
-        oy = topOy;
+        // A screen narrower than 1920 x 720 (the 8" unit) leaves height over: the bottom row keeps to the real bottom edge
+        // and the cards grow into the rest, from just under the status strip (32 dp, so taller in design units there).
+        oy = 0f;
+        cardTop = Math.max(62f, Palette.px(getContext(), 32) / k + 14f);
+        cardBottom = getHeight() / k - 114f;
+        boolean passenger = eq.dual || eq.passengerSeat();   // nothing for the passenger to set: no card
+        side(c, true, passenger);
+        if (passenger) side(c, false, true);
+        if (passenger) cabin(c, 560f, 800f); else cabin(c, mx(560f, 1320f), 1320f);
 
-        boolean flowing = s.power && (s.blower > 0 || s.auto) && s.modeKnown;
-        int mode = ccMode();
-
-        // Cabin: the seat with the air-flow overlays on it.
-        img(c, "cli_bg_seat", 948f, 233f, 0, 255);
-        if (flowing) {
-            if (top(mode)) img(c, "clm_bg_wind_top", 756f, 233f, 0, 255);
-            if (mid(mode)) img(c, "clm_bg_wind_mid", 756f, 233f, 0, 255);
-            if (bottom(mode)) img(c, "clm_bg_wind_bot", 756f, 233f, 0, 255);
-        }
-        if (s.modeKnown) hit(box(756f, 233f, 472f, 310f), false, new Runnable() { @Override public void run() { popup = true; } });
-
-        // A side with no seat controls has no divider either: the cabin area simply runs to the edge.
-        boolean drvSide = eq.wheel || eq.driverSeat(), astSide = eq.passengerSeat();
-        if (rhd ? astSide : drvSide) img(c, "clm_ic_divider_h", 505f, 106f, 1f, 255);
-        if (rhd ? drvSide : astSide) img(c, "clm_ic_divider_h", 1414f, 106f, 1f, 255);
-
-        fan(c);
-        temp(c, true);
-        if (eq.dual) temp(c, false);
-        seatButtons(c);
-        oy = barOy;
-        bottomBar(c, mode);
-
-        if (popup) popup(c, mode);   // points at the air-flow preview: in the bar's frame
+        oy = getHeight() - DH * k;
+        bottomBar(c);
         oy = centred;   // the seat popup: centred on the screen, as in overlay mode
         if (seatPopup) seatPopup(c);
     }
 
-    /** The fan pill: down, level (AUTO above it when automatic), up. */
-    private void fan(Canvas c) {
-        final float l = 738f, t = 57f;
-        img(c, "clm_bg_pop_fan", l, t, 446f, 255);
-        boolean off = !s.power || (s.blower == 0 && !s.auto);
-        img(c, off ? "clm_ic_pop_fan_02_off" : "clm_ic_pop_fan_02_down", l, t, 89f, 255);
-        img(c, "clm_ic_pop_fan_02_up", l + 357f, t, 89f, 255);
-        String level = off ? "OFF" : String.valueOf(Math.max(1, s.blower));
-        if (s.auto && !off) {
-            label(c, "AUTO", l + 89f + 134f, t + 17f, 20f, 240f, Palette.TEXT, Fonts.REGULAR);
-            label(c, level, l + 89f + 134f, t + 30f + 29f, 48f, 240f, Palette.TEXT, Fonts.REGULAR);
-        } else {
-            label(c, level, l + 89f + 134f, t + 44f, off ? 40f : 60f, 240f, Palette.TEXT, Fonts.REGULAR);
+    /** The cards' top and bottom edge, design units. */
+    private float cardTop, cardBottom;
+    /** Kia's card outlines (driver, cabin, passenger), kept while they don't change: a new path each frame is slow to draw. */
+    private final android.graphics.Path[] cutCards = new android.graphics.Path[3];
+    private final RectF[] cutBounds = new RectF[3];
+
+    /** Card {@code i} in the theme's colours and the owner's card style (Kia's: two cut corners), as on Home and in Setup. */
+    private void card(Canvas c, int i, float x, float w) {
+        RectF b = box(x, cardTop, w, cardBottom - cardTop);
+        boolean kia = CardStyle.kia();
+        fill.setColor(!kia || Palette.OWN_CARD ? Palette.CARD : CardStyle.panel(Palette.CARD, Palette.LIGHT));
+        line.setColor(Palette.BORDER);
+        line.setStrokeWidth(Math.max(1f, 2f * k));
+        if (!kia) {
+            c.drawRoundRect(b, 28f * k, 28f * k, fill);
+            c.drawRoundRect(b, 28f * k, 28f * k, line);
+            return;
         }
-        hit(grow(box(l, t, 89f, 89f), 22f), true, new Runnable() { @Override public void run() {
+        if (!b.equals(cutBounds[i])) {
+            cutBounds[i] = b;
+            cutCards[i] = new android.graphics.Path();
+            CardStyle.shape(cutCards[i], b, 44f * k);
+        }
+        c.drawPath(cutCards[i], fill);
+        c.drawPath(cutCards[i], line);
+    }
+
+    /** A button's plate: faint, or in {@code color} while it's on; pressed while the finger is on it. */
+    private void plate(Canvas c, RectF b, float radius, boolean on, int color) {
+        fill.setColor(on ? Palette.alpha(color, 0x40) : Palette.alpha(Palette.TEXT, 0x0D));
+        c.drawRoundRect(b, radius * k, radius * k, fill);
+        line.setColor(on ? Palette.alpha(color, 0xB0) : Palette.BORDER);
+        line.setStrokeWidth(Math.max(1f, 2f * k));
+        c.drawRoundRect(b, radius * k, radius * k, line);
+        // (A round button's touch area is larger than its plate.)
+        if (down != null && down.box.contains(b)) { pressDrawn = true; fill.setColor(Palette.PRESS); c.drawRoundRect(b, radius * k, radius * k, fill); }
+    }
+
+    /** The cabin card: fan, the seat with the air flowing at it, and the air-flow modes (when the car reports them). */
+    private void cabin(Canvas c, float x, float w) {
+        card(c, 1, x, w);
+        float cx = x + w / 2f;
+        fan(c, cx, cardTop + 22f);
+        float modes = s.modeKnown ? cardBottom - 114f : cardBottom;
+        if (s.modeKnown) modes(c, x + 20f, modes, w - 40f);
+
+        // The art: seat 280 x 310, the air's 280 x 310 starting 192 to its left.
+        float t = cardTop + 140f, h = Math.min(400f, modes - t - 12f), f = h / 310f;
+        float l = cx - 236f * f, y = t + (modes - 12f - t - h) / 2f;
+        img(c, "cli_bg_seat", l + 192f * f, y, 280f * f, 255);
+        if (!s.power || s.blower <= 0 && !s.auto || !s.modeKnown) return;
+        int m = ccMode();
+        if (airTint == null || airColor != Palette.ACCENT) {
+            airColor = Palette.ACCENT;
+            airTint = new android.graphics.PorterDuffColorFilter(airColor, android.graphics.PorterDuff.Mode.SRC_IN);
+        }
+        bmp.setColorFilter(airTint);
+        if (top(m)) img(c, "clm_bg_wind_top", l, y, 280f * f, 255);
+        if (mid(m)) img(c, "clm_bg_wind_mid", l, y, 280f * f, 255);
+        if (bottom(m)) img(c, "clm_bg_wind_bot", l, y, 280f * f, 255);
+        bmp.setColorFilter(null);
+    }
+
+    /** The air's colour, the theme's accent. */
+    private android.graphics.ColorFilter airTint;
+    private int airColor;
+
+    /** The air-flow modes in a row; the car's own is lit (none while it's off, or in a mode without a button). */
+    private void modes(Canvas c, float x, float y, float w) {
+        float gap = 8f, bw = (w - gap * (MODES.length - 1)) / MODES.length;
+        for (int i = 0; i < MODES.length; i++) {
+            final int m = MODES[i];
+            RectF b = box(x + i * (bw + gap), y, bw, 92f);
+            plate(c, b, 22f, s.power && m == ccMode(), Palette.ACCENT);
+            float ix = x + i * (bw + gap) + bw / 2f - 81f, iy = y + 6f;   // 186 x 92 art with wide margins
+            img(c, "clm_ic_seat_off", ix, iy, 162f, 255);
+            if (top(m)) img(c, "clm_ic_defog_off", ix, iy, 162f, 255);
+            if (mid(m)) img(c, "clm_ic_air_mid_off", ix, iy, 162f, 255);
+            if (bottom(m)) img(c, "clm_ic_air_bot_off", ix, iy, 162f, 255);
+            hit(b, true, new Runnable() { @Override public void run() { setCcMode(m); } });
+        }
+    }
+
+    /**
+     * The fan: down, the level (AUTO under it when automatic), a bar per level rising to the full one, up. The bars are a
+     * slider: they follow the finger, and the level is sent once, when it lifts ({@link #fanTouch}).
+     */
+    private void fan(Canvas c, float cx, float t) {
+        final float w = 760f, l = cx - w / 2f;
+        plate(c, box(l, t, w, 104f), 52f, false, 0);
+        boolean off = fanDrag >= 0 ? fanDrag == 0 : !s.power || (s.blower == 0 && !s.auto), auto = s.auto && !off && fanDrag < 0;
+        int level = fanDrag >= 0 ? fanDrag : shownFan();
+        moveFan(level);
+
+        img(c, off ? "clm_ic_pop_fan_02_off" : "clm_ic_pop_fan_02_down", l + 8f, t + 7f, 89f, 255);
+        c.save();
+        c.rotate(fanAngle, ox + (l + w - 52f) * k, oy + (t + 52f) * k);
+        img(c, "clm_ic_pop_fan_02_up", l + w - 96.5f, t + 7.5f, 89f, 255);
+        c.restore();
+        label(c, String.valueOf(off ? 0 : level), l + 146f, t + (auto ? 42f : 52f), 56f, 92f, off ? Palette.HINT : Palette.TEXT, Fonts.SEMIBOLD);
+        if (auto) label(c, "AUTO", l + 146f, t + 80f, 20f, 92f, Palette.SUBTEXT, Fonts.REGULAR);
+
+        int n = eq.fanMax;
+        float bl = l + 208f, bw = 436f, gap = 10f, one = (bw - gap * (n - 1)) / n, foot = t + 82f;
+        for (int i = 0; i < n; i++) {
+            float h = 14f + 46f * i / (n - 1), on = Math.max(0f, Math.min(1f, fanAt - i));
+            if (fanDrag == i + 1) h += 6f;   // the one under the finger
+            r.set(ox + (bl + i * (one + gap)) * k, oy + (foot - h) * k, ox + (bl + i * (one + gap) + one) * k, oy + foot * k);
+            float rad = 7f * k;
+            fill.setColor(gaugeOff());
+            c.drawRoundRect(r, rad, rad, fill);
+            if (on <= 0f) continue;
+            fill.setColor(Palette.alpha(Palette.ACCENT, Math.round(on * (0x99 + 0x66 * i / (n - 1)))));   // brighter with every level
+            c.drawRoundRect(r, rad, rad, fill);
+        }
+        fanBars.set(ox + bl * k, oy + (t - 8f) * k, ox + (bl + bw) * k, oy + (t + 112f) * k);
+
+        hit(box(l - 10f, t - 10f, 114f, 124f), true, new Runnable() { @Override public void run() {
             s.auto = false; s.blower = Math.max(0, s.blower - 1); s.power = s.blower > 0; } });   // down from 1 = climate off
-        hit(grow(box(l + 357f, t, 89f, 89f), 22f), true, new Runnable() { @Override public void run() {
+        hit(box(l + w - 104f, t - 10f, 114f, 124f), true, new Runnable() { @Override public void run() {
             s.auto = false; s.power = true; s.blower = Math.min(eq.fanMax, s.blower + 1); } });
     }
 
-    /** One temperature column: up arrow, value, down arrow. */
+    /** The fan level on screen: 0 off, else 1..8. */
+    private int shownFan() { return !s.power || s.blower == 0 && !s.auto ? 0 : Math.max(1, s.blower); }
+
+    /** The bars on the view (empty: not on screen), and the level under the finger while they're dragged (-1: they aren't). */
+    private final RectF fanBars = new RectF();
+    private int fanDrag = -1;
+
+    /** The finger on the bars: another one (a passenger's hand on the screen) never moves the level. */
+    private int fanFinger;
+
+    /** The bars' touches: any level at once, left of the first bar off. True when the touch was theirs. */
+    private boolean fanTouch(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            fanDrag = -1;   // a drag that was cut off is gone
+            if (seatPopup || !fanBars.contains(e.getX(), e.getY())) return false;
+            fanFinger = e.getPointerId(0);
+        } else if (fanDrag < 0) return false;
+        int finger = e.findPointerIndex(fanFinger);
+        if (action == MotionEvent.ACTION_CANCEL || finger < 0) { fanDrag = -1; invalidate(); return true; }
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+            if (fanBars.isEmpty()) return true;
+            float x = e.getX(finger), step = fanBars.width() / eq.fanMax;
+            int to = x < fanBars.left - step * 0.3f ? 0 : Math.max(1, Math.min(eq.fanMax, (int) ((x - fanBars.left) / step) + 1));
+            if (to != fanDrag) { fanDrag = to; invalidate(); }
+            return true;
+        }
+        if (action != MotionEvent.ACTION_UP && (action != MotionEvent.ACTION_POINTER_UP || e.getActionIndex() != finger)) return true;
+        int to = Math.min(eq.fanMax, fanDrag);
+        fanDrag = -1;
+        if (to != shownFan() || s.auto && s.power) {   // on AUTO, its own level too: that holds it there
+            tapAt = e.getEventTime();
+            s.auto = false; s.blower = to; s.power = to > 0;
+            Climate.State sent = s;   // onChanged may put another one on screen
+            sent.fanSet = true;
+            cb.onChanged();
+            sent.fanSet = false;
+        }
+        invalidate();
+        return true;
+    }
+
+    /** The bars' fill (levels, runs after the real one) and the fan's angle and speed (degrees, degrees a second). */
+    private float fanAt = -1f, fanAngle, fanSpeed;
+    private long fanTime;
+    /** The bars show the car's level (not the one before its first reading). */
+    private boolean fanCar;
+
+    /** One frame of the bars and the fan: the fan spins while the level is dragged or changes, then runs down and stops. */
+    private void moveFan(int level) {
+        long now = android.os.SystemClock.uptimeMillis();
+        float dt = Math.min(0.05f, (now - fanTime) / 1000f);
+        fanTime = now;
+        if (fanAt < 0f || fanCar != s.fromVehicle) { fanCar = s.fromVehicle; fanAt = level; }   // the first look at the car: nothing has changed
+        boolean moving = fanDrag >= 0 || Math.abs(level - fanAt) > 0.02f;
+        fanAt = Math.abs(level - fanAt) > 0.02f ? fanAt + (level - fanAt) * Math.min(1f, dt * 14f) : level;
+        float want = moving ? 120f * level : 0f;
+        fanSpeed += (want - fanSpeed) * Math.min(1f, dt * (want > fanSpeed ? 8f : 4f));
+        if (!moving && fanSpeed < 8f) { fanSpeed = 0f; return; }
+        fanAngle = (fanAngle + fanSpeed * dt) % 360f;
+        postInvalidateOnAnimation();
+    }
+
     /** Right-hand drive: the driver's controls on the right (Climate.rhd()). */
     private final boolean rhd = Climate.rhd(getContext());
 
-    private void temp(Canvas c, final boolean driver) {
-        final float l = (driver != rhd) ? 544f : 1258f, t = 153f;   // the driver's side of the screen
+    /**
+     * The driver's or the passenger's card: the temperature (a single-zone car has only the driver's) over the wheel,
+     * seat heat and seat vent buttons this side has.
+     */
+    private void side(Canvas c, boolean driver, boolean named) {
+        float x = driver != rhd ? 40f : 1380f;
+        final float w = 500f;
+        card(c, driver ? 0 : 2, x, w);
+        if (named) label(c, driver ? "Driver" : "Passenger", x + w / 2f, cardTop + 42f, 28f, w - 60f, Palette.SUBTEXT, Fonts.REGULAR);
+        boolean wheel = driver && eq.wheel, heat = driver ? eq.drvHeat : eq.astHeat, vent = driver ? eq.drvVent : eq.astVent;
+        boolean temp = driver || eq.dual;
+        int n = (wheel ? 1 : 0) + (heat ? 1 : 0) + (vent ? 1 : 0);
+        float head = cardTop + (named ? 70f : 24f), ty = temp ? cardBottom - 184f : (head + cardBottom - 160f) / 2f;
+        if (temp) temp(c, driver, x, w, (head + (n > 0 ? ty : cardBottom)) / 2f);
+        if (n == 0) return;
+        float tw = (w - 48f - 14f * (n - 1)) / n, tx = x + 24f;
+        if (wheel) { wheel(c, tx, ty, tw); tx += tw + 14f; }
+        if (heat) { seat(c, tx, ty, tw, true, driver); tx += tw + 14f; }
+        if (vent) seat(c, tx, ty, tw, false, driver);
+    }
+
+    /** A temperature centred on {@code cy} between its down and up buttons. */
+    private void temp(Canvas c, final boolean driver, float x, float w, float cy) {
         boolean enabled = driver || s.dual;
         int a = enabled ? 255 : 110;
         float v = driver ? s.driverTemp : (s.dual ? s.passengerTemp : s.driverTemp);
-        img(c, "clm_ic_up_red", l + 28f, t, 64f, a);
-        img(c, "clm_ic_down_blue", l + 28f, t + 356f, 64f, a);
         String txt;
         if (!driver && s.driverOnly && s.power) txt = "OFF";   // Driver Only: the passenger side is off
-        else txt = s.range.text(v, s.celsius);   // LO / HI past the setpoints this car accepts (TempRange)
-        label(c, txt, l + 60f, t + 171f + 39f, 48f, 200f, enabled ? Palette.TEXT : Palette.HINT, Fonts.REGULAR);   // the column between divider and cabin
+        else {
+            txt = s.range.text(v, s.celsius);   // LO / HI past the setpoints this car accepts (TempRange)
+            if (Character.isDigit(txt.charAt(0))) txt += "\u00B0";
+        }
+        label(c, txt, x + w / 2f, cy, 88f, 252f, enabled ? Palette.TEXT : Palette.HINT, Fonts.SEMIBOLD);
         // One step of the car's own scale (0.5 C, or 1 F on a Fahrenheit car), never past LO or HI.
-        hit(grow(box(l + 28f, t, 64f, 64f), 16f), true, new Runnable() { @Override public void run() { step(driver, 1); } });
-        hit(grow(box(l + 28f, t + 356f, 64f, 64f), 17f), true, new Runnable() { @Override public void run() { step(driver, -1); } });
+        for (int i = 0; i < 2; i++) {
+            final int dir = i == 0 ? -1 : 1;
+            float bx = i == 0 ? x + 24f : x + w - 112f;
+            RectF b = box(bx, cy - 44f, 88f, 88f);
+            plate(c, b, 44f, false, 0);
+            img(c, dir > 0 ? "clm_ic_up_red" : "clm_ic_down_blue", bx + 14f, cy - 30f, 60f, a);
+            hit(grow(b, 20f), true, new Runnable() { @Override public void run() { step(driver, dir); } });
+        }
     }
 
     private void step(boolean driver, int dir) {
@@ -455,40 +622,32 @@ final class ClimateView extends View {
         else s.passengerTemp = v;
     }
 
-    /**
-     * The seat controls at the far left and right, each 120 x 85 with its level bars on top: wheel heat (driver's
-     * side only), seat heat (toggle 02) and seat vent (toggle 03). Both sides share the rows, so heat sits opposite
-     * heat. Only the rows this car has are there, stacked 115 apart and centred on the ccNC block (all three:
-     * y244 / 359 / 474, ccNC's own positions).
-     */
-    private void seatButtons(Canvas c) {
-        boolean rowWheel = eq.wheel, rowHeat = eq.drvHeat || eq.astHeat, rowVent = eq.drvVent || eq.astVent;
-        int n = (rowWheel ? 1 : 0) + (rowHeat ? 1 : 0) + (rowVent ? 1 : 0);
-        if (n == 0) return;
-        float y = 401.5f - (n * 85f + (n - 1) * 30f) / 2f;
-        final float dx = rhd ? 1607.5f : 192.5f, px = rhd ? 192.5f : 1607.5f;   // driver's and passenger's side
-        if (rowWheel) { wheel(c, dx, y); y += 115f; }
-        if (rowHeat) {
-            if (eq.drvHeat) seat(c, dx, y, s.driverSeatHeat, true, true);
-            if (eq.astHeat) seat(c, px, y, s.passengerSeatHeat, true, false);
-            y += 115f;
-        }
-        if (rowVent) {
-            if (eq.drvVent) seat(c, dx, y, s.driverSeatVent, false, true);
-            if (eq.astVent) seat(c, px, y, s.passengerSeatVent, false, false);
-        }
-    }
-
     /** Level bars to light for a level 0..3: with 2 levels (low / high, levels 1 and 3) that is 0, 1 or 2 bars. */
     private static int lit(int level, int steps) { return steps == 2 ? (level >= 3 ? 2 : level >= 1 ? 1 : 0) : level; }
 
-    /** Steering-wheel warmer (ccNC clm_ic_toggle_01): one indicator bar, press toggles it. */
-    private void wheel(Canvas c, float x, float y) {
-        RectF b = box(x, y, 120f, 85f);
-        if (pressed(b)) { fill.setColor(Palette.PRESS); c.drawRoundRect(b, 16f * k, 16f * k, fill); }
-        img(c, s.wheelHeat ? "clm_ic_toggle_01_s" : "clm_ic_toggle_01", x + 25f, y + 15f, 70f, 255);
-        indicator(c, x + 16f, y + 10f, 88f, s.wheelHeat, true);
-        hit(b, true, new Runnable() { @Override public void run() { s.wheelHeat = !s.wheelHeat; } });
+    /** A card's button: icon over its level bars, lit in {@code color} while on. */
+    private RectF tile(Canvas c, String icon, float x, float y, float w, int lit, int steps, int color) {
+        RectF b = box(x, y, w, 160f);
+        plate(c, b, 22f, lit > 0, color);
+        img(c, lit > 0 ? icon + "_s" : icon, x + w / 2f - 38f, y + 30f, 76f, 255);
+        bars(c, x + w / 2f, y + 130f, steps, lit, color, 26f, 8f);
+        return b;
+    }
+
+    /** {@code n} level bars centred on {@code cx}, the first {@code lit} in {@code color}. */
+    private void bars(Canvas c, float cx, float y, int n, int lit, int color, float w, float gap) {
+        float l = cx - (n * w + (n - 1) * gap) / 2f;
+        for (int i = 0; i < n; i++) {
+            r.set(ox + (l + i * (w + gap)) * k, oy + y * k, ox + (l + i * (w + gap) + w) * k, oy + (y + 6f) * k);
+            fill.setColor(i < lit ? color : gaugeOff());
+            c.drawRoundRect(r, 3f * k, 3f * k, fill);
+        }
+    }
+
+    /** Steering-wheel warmer: on or off. */
+    private void wheel(Canvas c, float x, float y, float w) {
+        hit(tile(c, "clm_ic_toggle_01", x, y, w, s.wheelHeat ? 1 : 0, 1, HEAT), true, new Runnable() { @Override public void run() {
+            s.wheelHeat = !s.wheelHeat; } });
     }
 
     private int level(int seat, boolean heat) {
@@ -509,14 +668,10 @@ final class ClimateView extends View {
         }
     }
 
-    private void seat(Canvas c, float x, float y, final int level, final boolean heat, final boolean driver) {
-        RectF b = box(x, y, 120f, 85f);
-        String icon = "clm_ic_toggle_0" + (heat ? "2" : "3") + (level > 0 ? "_s" : "");
-        img(c, icon, x + 25f, y + 15f, 70f, 255);
-        final int steps = driver ? eq.drvSteps : eq.astSteps;   // 3 bars of 24, or 2 of 40, across the same 88
-        // ccNC's bars: orange for heating (toggle01), blue for ventilation (toggle02)
-        if (steps == 2) for (int i = 0; i < 2; i++) indicator(c, x + 16f + i * 48f, y + 10f, 40f, i < lit(level, 2), true, !heat);
-        else for (int i = 0; i < 3; i++) indicator(c, x + 16f + i * 32f, y + 10f, 24f, i < level, true, !heat);
+    /** Seat heating (orange) or ventilation (blue) of a front seat. */
+    private void seat(Canvas c, float x, float y, float w, final boolean heat, final boolean driver) {
+        final int steps = driver ? eq.drvSteps : eq.astSteps;
+        RectF b = tile(c, heat ? "clm_ic_toggle_02" : "clm_ic_toggle_03", x, y, w, lit(level(driver ? 0 : 1, heat), steps), steps, heat ? HEAT : VENT);
         hit(b, true, new Runnable() { @Override public void run() {
             // Stock cycle (SeatHeatVentPopup): heat 8,7,6,2 / vent 5,4,3,2 on the SEAT_STATES values (8,6,2 / 5,3,2 with 2 levels).
             int cur = driver ? (s.driverSeatHeat > 0 ? Usm.stateOf(true, s.driverSeatHeat) : Usm.stateOf(false, s.driverSeatVent))
@@ -536,6 +691,7 @@ final class ClimateView extends View {
      */
     private void seatPopup(Canvas c) {
         hits.clear();
+        fanBars.setEmpty();
         fill.setColor(Palette.LIGHT ? 0x80000000 : 0xD9000000);
         c.drawRect(0, 0, getWidth(), getHeight(), fill);
         hit(new RectF(0, 0, getWidth(), getHeight()), false, new Runnable() { @Override public void run() { closeSeats(); } });
@@ -639,7 +795,7 @@ final class ClimateView extends View {
         float is = (seat >= 2 ? 64f : 70f) * Math.min(1f, w / 220f);   // smaller on the tight rear tiles
         img(c, icon, x + (w - is) / 2f, y + bh * 0.16f, is, lv > 0 || seat < 2 ? 255 : 200);
         final int steps = eq.steps(seat);
-        gauges(c, x + w / 2f, y + bh * 0.78f, lit(lv, steps), heat ? HEAT : VENT, steps);
+        bars(c, x + w / 2f, y + bh * 0.78f, steps, lit(lv, steps), heat ? HEAT : VENT, 34f, 8f);
         if (caption != null) label(c, caption, x + w / 2f, y + bh + 26f, 26f, w, Palette.SUBTEXT, Fonts.REGULAR);
         hit(b, true, new Runnable() { @Override public void run() {
             int hh = level(seat, true), vv = level(seat, false);
@@ -667,189 +823,62 @@ final class ClimateView extends View {
         hit(b, true, new Runnable() { @Override public void run() { s.wheelHeat = !s.wheelHeat; } });
     }
 
-    /** {@code n} gauges (3, or 2 for a 2-level seat), the first {@code level} of them lit. */
-    private void gauges(Canvas c, float cx, float y, int level, int color, int n) {
-        float bw = 34f, gap = 8f, l = cx - (n * bw + (n - 1) * gap) / 2f;
-        for (int i = 0; i < n; i++) {
-            r.set(ox + (l + i * (bw + gap)) * k, oy + y * k, ox + (l + i * (bw + gap) + bw) * k, oy + (y + 6f) * k);
-            fill.setColor(i < level ? color : gaugeOff());
-            c.drawRoundRect(r, 3f * k, 3f * k, fill);
-        }
-    }
-
-    /**
-     * Below the divider at y620: back, AUTO, OFF, seats, air-flow preview, A/C, HEAT, SYNC, DRIVER ONLY (each where the
-     * car has it; eight narrow to fit). Right-hand drive: the row is mirrored
-     * (mx), so back sits at the right, next to the driver.
-     */
+    /** Left edge of something {@code w} wide at {@code x}, mirrored for right-hand drive (the driver's end on the right). */
     private float mx(float x, float w) { return rhd ? 1920f - x - w : x; }
 
-    /**
-     * Left edge of bottom-bar item {@code i} of {@code n} (after the back button), {@code w} wide. With all six
-     * (AUTO, OFF, seats, air flow, A/C, SYNC) each sits at its ccNC position, centre {@code ccncCx}; when the car
-     * lacks some or has others (HEAT, DRIVER ONLY), the buttons are spread evenly over the same stretch (x172 to x1878).
-     * Mirrored for right-hand drive.
-     */
-    private float slot(int i, int n, float ccncCx, float w) {   // ccncSix: exactly those six
-        float cx = ccncSix ? ccncCx : 172f + 1706f * (i + 0.5f) / n;
-        return mx(cx - w / 2f, w);
-    }
-
-    /** Centre of the air-flow preview in the bottom bar: the mode popup points at it. */
-    private float flowCx = 1247f;
-    /** The bar holds exactly ccNC's own six (AUTO, OFF, seats, air flow, A/C, SYNC), set by bottomBar for slot(). */
-    private boolean ccncSix;
-
-    private void bottomBar(Canvas c, int mode) {
-        img(c, "clm_ic_divider_w", 0f, 620f, 1920f, 255);
-
+    /** The row below the cards: back, then the buttons this car has, sharing the width; mirrored for right-hand drive. */
+    private void bottomBar(Canvas c) {
         float bx = mx(20f, 122f);
-        RectF back = box(bx, 638f, 122f, 74f);
+        RectF back = box(bx, 631f, 122f, 74f);
         if (pressed(back)) { fill.setColor(Palette.PRESS); c.drawRoundRect(back, 20f * k, 20f * k, fill); }
-        imgChrome(c, "back", bx + 21f, 638f - 3f, 80f);
-        hit(grow(back, 12f), false, new Runnable() { @Override public void run() { cb.onBack(); } });
+        imgChrome(c, "back", bx + 21f, 628f, 80f);
+        hit(grow(back, 6f), false, new Runnable() { @Override public void run() { cb.onBack(); } });
 
-        // OFF, air flow and A/C are on every car; AUTO, the seat popup and SYNC only where the car has them.
+        // OFF and A/C are on every car; the rest only where the car has them.
         boolean seatPop = eq.anySeatControl();
         boolean drvOnly = eq.dual && s.driverOnlyAvail;
-        int n = 3 + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0) + (s.heatAvail ? 1 : 0), i = 0;
-        final float bw = Math.min(220f, 1706f / n - 8f);
-        ccncSix = eq.auto && seatPop && eq.dual && !drvOnly && !s.heatAvail;   // eight buttons (an EV with Driver Only) don't fit at 220
+        int n = 2 + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0) + (s.heatAvail ? 1 : 0), i = 0;
+        final float gap = 14f, x0 = 160f, w = (1880f - x0 - gap * (n - 1)) / n, st = w + gap;
 
         // AUTO: on cars with AUTO levels, three bars like the seat buttons show the level (low 1, medium 2, high 3),
         // and a tap while AUTO is on asks the car for its next level (the stock button's same request). The bars
         // follow what the car reports; nothing is guessed here.
-        boolean autoOn = s.auto && s.power;
-        Runnable autoTap = new Runnable() { @Override public void run() {
-            if (s.auto && s.power && s.autoLevels) { s.autoCycle = true; return; }
-            // AUTO alone: a fan level sent with it is a manual setting, and the car drops AUTO again at once.
-            s.auto = !s.auto; s.power = true; } };
         if (eq.auto) {
-            float ax = slot(i++, n, 282f, bw);
-            if (s.autoLevels) levelToggle(c, ax, 637f, bw, "AUTO", autoOn ? s.autoStep : 0, autoTap);
-            else toggle(c, ax, 637f, bw, "AUTO", autoOn, autoTap);
+            boolean on = s.auto && s.power;
+            button(c, mx(x0 + st * i++, w), w, "AUTO", on, Palette.ACCENT, s.autoLevels ? (on ? s.autoStep : 0) : -1, new Runnable() { @Override public void run() {
+                if (s.auto && s.power && s.autoLevels) { s.autoCycle = true; return; }
+                // AUTO alone: a fan level sent with it is a manual setting, and the car drops AUTO again at once.
+                s.auto = !s.auto; s.power = true; } });
         }
-
-        boolean off = !s.power || (s.blower == 0 && !s.auto);
-        float ofx = slot(i++, n, 554f, bw);
-        RectF offBox = box(ofx, 637f, bw, 86f);
-        label(c, "OFF", ofx + bw / 2f, 620f + 35f + 23.5f, 30f, bw, Palette.TEXT, Fonts.REGULAR);
-        hit(offBox, true, new Runnable() { @Override public void run() { s.auto = false; s.blower = 0; s.power = false; } });
+        button(c, mx(x0 + st * i++, w), w, "OFF", false, 0, -1, new Runnable() { @Override public void run() {
+            s.auto = false; s.blower = 0; s.power = false; } });
 
         // Seats: opens the seat popup (rear seats and wheel included).
         if (seatPop) {
-            float sx = slot(i++, n, 870f, bw);
-            RectF seats = box(sx, 637f, bw, 78f);
-            if (pressed(seats)) { fill.setColor(Palette.PRESS); c.drawRoundRect(seats, 20f * k, 20f * k, fill); }
+            float sx = mx(x0 + st * i++, w);
+            RectF seats = box(sx, 630f, w, 76f);
+            plate(c, seats, 22f, false, 0);
             boolean anySeat = s.rearLeftHeat + s.rearLeftVent + s.rearRightHeat + s.rearRightVent > 0;
-            img(c, anySeat ? "clm_ic_toggle_02_r_s" : "clm_ic_toggle_02_r", sx + bw / 2f - 35f, 641f, 70f, 255);
+            img(c, anySeat ? "clm_ic_toggle_02_r_s" : "clm_ic_toggle_02_r", sx + w / 2f - 33f, 635f, 66f, 255);
             hit(seats, false, new Runnable() { @Override public void run() { seatPopup = true; } });
         }
 
-        // The air-flow preview doubles as the mode popup button.
-        float px = slot(i++, n, 1247f, 186f);
-        flowCx = px + 93f;
-        RectF pv = box(px, 628f, 186f, 92f);
-        if (pressed(pv)) { fill.setColor(Palette.PRESS); c.drawRoundRect(pv, 20f * k, 20f * k, fill); }
-        img(c, "clm_ic_seat_off", px, 628f, 186f, 255);
-        if (s.modeKnown && s.power) {
-            if (top(mode)) img(c, "clm_ic_defog_off", px, 628f, 186f, 255);
-            if (mid(mode)) img(c, "clm_ic_air_mid_off", px, 628f, 186f, 255);
-            if (bottom(mode)) img(c, "clm_ic_air_bot_off", px, 628f, 186f, 255);
-        }
-        if (s.modeKnown) hit(pv, false, new Runnable() { @Override public void run() { popup = !popup; } });
-
-        toggle(c, slot(i++, n, 1502f, bw), 637f, bw, "A/C", s.ac && s.power, new Runnable() { @Override public void run() { s.ac = !s.ac; } });
+        button(c, mx(x0 + st * i++, w), w, "A/C", s.ac && s.power, Palette.ACCENT, -1, new Runnable() { @Override public void run() { s.ac = !s.ac; } });
         // HEAT (EVs, the stock screen's rule): lit while the car reports heating, like the stock button.
-        if (s.heatAvail) toggle(c, slot(i++, n, 1768f, bw), 637f, bw, "HEAT", s.heat, new Runnable() { @Override public void run() {
+        if (s.heatAvail) button(c, mx(x0 + st * i++, w), w, "HEAT", s.heat, HEAT, -1, new Runnable() { @Override public void run() {
             s.heat = !s.heat; } });
-        if (eq.dual) toggle(c, slot(i++, n, 1768f, bw), 637f, bw, "SYNC", !s.dual, new Runnable() { @Override public void run() {
+        if (eq.dual) button(c, mx(x0 + st * i++, w), w, "SYNC", !s.dual, Palette.ACCENT, -1, new Runnable() { @Override public void run() {
             s.dual = !s.dual; if (!s.dual) s.passengerTemp = s.driverTemp; } });
-        if (drvOnly) toggle(c, slot(i++, n, 1768f, bw), 637f, bw, "DRIVER ONLY", s.driverOnly && s.power, new Runnable() { @Override public void run() {
+        if (drvOnly) button(c, mx(x0 + st * i++, w), w, "DRIVER ONLY", s.driverOnly && s.power, Palette.ACCENT, -1, new Runnable() { @Override public void run() {
             s.driverOnly = !s.driverOnly; } });
     }
 
-    /** The indicator bars, decoded once per process (they were decoded again inside onDraw by every new screen). */
-    private static final java.util.HashMap<String, Bitmap> ind = new java.util.HashMap<String, Bitmap>();
-
-    private static Bitmap indicatorArt(Context c, String n) {
-        synchronized (ind) {
-            Bitmap b = ind.get(n);
-            if (b != null) return b;
-            java.io.InputStream in = null;
-            try {
-                in = c.getAssets().open("ccnc/climate/" + n + ".9.png");
-                Bitmap raw = android.graphics.BitmapFactory.decodeStream(in);
-                b = Bitmap.createBitmap(raw, 1, 1, raw.getWidth() - 2, raw.getHeight() - 2);
-            } catch (Exception e) {
-                return null;
-            } finally {
-                if (in != null) try { in.close(); } catch (java.io.IOException ignored) { }
-            }
-            ind.put(n, b);
-            return b;
-        }
-    }
-
-    /** ccNC's toggle indicator art (9-patch, 1px guide border cropped), drawn w x 5. */
-    private void indicator(Canvas c, float l, float t, float w, boolean on, boolean seat) { indicator(c, l, t, w, on, seat, false); }
-
-    private void indicator(Canvas c, float l, float t, float w, boolean on, boolean seat, boolean cool) {
-        String n = (seat ? (cool ? "clm_btn_toggle02_" : "clm_btn_toggle01_") : "clm_btn_toggle_") + (on ? "on" : "off");
-        Bitmap b = indicatorArt(getContext(), n);
-        if (b == null) return;
-        r.set(ox + l * k, oy + t * k, ox + (l + w) * k, oy + (t + 5f) * k);
-        if (Palette.LIGHT && !on) { // the off art is a dark grey bar: reads as "on" against a light background
-            fill.setColor(gaugeOff());
-            c.drawRect(r, fill);
-            return;
-        }
-        c.drawBitmap(b, null, r, bmp);
-    }
-
-    /** A bottom-row button with three level bars (like the seat buttons) instead of one: {@code lit} of 3 on. */
-    private void levelToggle(Canvas c, float l, float t, float w, String caption, int lit, Runnable run) {
-        RectF b = box(l, t, w, 71f);
-        for (int j = 0; j < 3; j++) indicator(c, l + w / 2f - 44f + j * 32f, t + 12f, 24f, j < lit, false);
-        label(c, caption, l + w / 2f, t + 18f + 23.5f, 32f, w, Palette.TEXT, Fonts.REGULAR);
+    /** A bottom-row button, lit in {@code color} while on, with three level bars when {@code lit} is 0..3 (-1: none). */
+    private void button(Canvas c, float x, float w, String caption, boolean on, int color, int lit, Runnable run) {
+        RectF b = box(x, 630f, w, 76f);
+        plate(c, b, 22f, on, color);
+        label(c, caption, x + w / 2f, lit >= 0 ? 660f : 668f, 30f, w - 24f, Palette.TEXT, on ? Fonts.SEMIBOLD : Fonts.REGULAR);
+        if (lit >= 0) bars(c, x + w / 2f, 688f, 3, lit, color, 24f, 8f);
         hit(b, true, run);
-    }
-
-    /** ccNC ClimateToggleButton: w (220) x 71, one 38 x 5 indicator centred at y12, caption 32 px at y18 h47; no background. */
-    private void toggle(Canvas c, float l, float t, float w, String caption, boolean on, Runnable run) {
-        RectF b = box(l, t, w, 71f);
-        indicator(c, l + w / 2f - 19f, t + 12f, 38f, on, false);
-        label(c, caption, l + w / 2f, t + 18f + 23.5f, 32f, w, Palette.TEXT, Fonts.REGULAR);   // DRIVER ONLY in an eight-button bar
-        hit(b, true, run);
-    }
-
-    /** The air-flow mode popup over a dimmed screen, pointing at the preview. */
-    private void popup(Canvas c, int mode) {
-        hits.clear(); // the dim layer takes every touch
-        fill.setColor(Palette.LIGHT ? 0x66000000 : 0xCC000000);
-        c.drawRect(0, 0, getWidth(), getHeight(), fill);
-        hit(new RectF(0, 0, getWidth(), getHeight()), false, new Runnable() { @Override public void run() { popup = false; } });
-
-        float w = POPUP_MODES.length * 186f, l = 495f, t = 528f;
-        RectF panel = box(l, t, w, 92f);
-        int own = Palette.or(Palette.ALERT, Palette.LIGHT ? 0xFFF2F5F8 : 0xFF161F29);
-        fill.setColor(own);
-        c.drawRoundRect(panel, 24f * k, 24f * k, fill);
-        line.setColor(Palette.BORDER);
-        line.setStrokeWidth(Math.max(1f, 2f * k));
-        c.drawRoundRect(panel, 24f * k, 24f * k, line);
-        if (Palette.LIGHT || Palette.ALERT != 0) bmp.setColorFilter(new android.graphics.PorterDuffColorFilter(own, android.graphics.PorterDuff.Mode.SRC_IN));
-        img(c, "clm_bg_set_polygon", flowCx - 26f, 618f, 19f, 255);   // x1221 in ccNC's own layout; light or a theme's own: in the panel colour
-        bmp.setColorFilter(null);
-        for (int i = 0; i < POPUP_MODES.length; i++) {
-            final int m = POPUP_MODES[i];
-            boolean on = m == mode;
-            float x = l + i * 186f;
-            img(c, on ? "clm_ic_seat_on" : "clm_ic_seat_off", x, t, 186f, 255);
-            if (top(m)) img(c, on ? "clm_ic_defog_on" : "clm_ic_defog_off", x, t, 186f, 255);
-            if (mid(m)) img(c, on ? "clm_ic_air_mid_on" : "clm_ic_air_mid_off", x, t, 186f, 255);
-            if (bottom(m)) img(c, on ? "clm_ic_air_bot_on" : "clm_ic_air_bot_off", x, t, 186f, 255);
-            hit(box(x, t, 186f, 92f), true, new Runnable() { @Override public void run() { setCcMode(m); popup = false; } });
-        }
     }
 }

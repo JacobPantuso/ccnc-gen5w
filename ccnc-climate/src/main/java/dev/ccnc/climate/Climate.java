@@ -72,6 +72,9 @@ final class Climate {
             return out;
         }
 
+        /** The tap still held (after {@link #show}) picked a fan level: queued, it must be sent even if the reading has the same. */
+        boolean fanPicked() { return target != null && target.fanSet && (until[3] > 0 || until[4] > 0 || until[5] > 0); }
+
         private static boolean same(int f, State a, State b) {
             switch (f) {
                 case 0: return a.celsius == b.celsius && a.range.same(a.driverTemp, b.driverTemp, a.celsius);
@@ -164,6 +167,8 @@ final class Climate {
         int seatsRead = 15;
         /** One-shot: AUTO was tapped while on, so the car goes to its next AUTO level. Not a setting; never compared. */
         boolean autoCycle;
+        /** One-shot: the fan level was picked on its bars, so it is sent even if the car last reported the same (off, or on AUTO). */
+        boolean fanSet;
         /** Driver Only (DatcStatus DriverOnly), and whether this car has it (the stock screen's rule). */
         boolean driverOnly, driverOnlyAvail;
         /** HEAT (DatcStatus HeatOnOff), and whether this car shows the button (the stock screen's rule, DatcSource). */
@@ -182,7 +187,7 @@ final class Climate {
         boolean celsius = true;
         /** True while the values come from the vehicle rather than the demo. */
         boolean fromVehicle;
-        /** False when the car doesn't report the air-flow mode (the screen then shows no flow, and the mode popup is off). */
+        /** False when the car doesn't report the air-flow mode (the screen then shows no flow, and no air-flow buttons). */
         boolean modeKnown = true;
         /** ccNC air-flow mode number read from the car (0 = not read). */
         int ccMode;

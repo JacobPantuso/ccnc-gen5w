@@ -440,7 +440,7 @@ final class DatcSource implements Climate.Source {
         if (from.dual != to.dual) control(C_SYNC, to.dual ? 1 : 2);
         // The stock fan control only accepts 2..9 for its 8 steps (BlowerGraphView: "only able to set (2~9)").
         // Never while AUTO is on: the car sets the fan itself, and a manual level ends AUTO.
-        if (!to.auto && from.blower != to.blower && to.blower >= 1) control(C_BLOWER_LEVEL, to.blower + 1);
+        if (!to.auto && (from.blower != to.blower || to.fanSet) && to.blower >= 1) control(C_BLOWER_LEVEL, to.blower + 1);
         // Air flow. The stock popup offers a mode list chosen per climate system (NewClimateControl fF..fK): the basic
         // one is 1..4 (face, face+floor, floor, floor+windshield) with no windshield-only mode, which is the separate
         // front defrost button there (control 0xa, 1 on / 0 off). Mode 10 exists only on some lists, so ccNC's
@@ -483,7 +483,7 @@ final class DatcSource implements Climate.Source {
 
     private static int clampSteps(int n) { return Math.max(-8, Math.min(8, n)); }
 
-    /** Windshield-only air flow (status values 5 and 10; ccNC's popup uses 10). */
+    /** Windshield-only air flow (status values 5 and 10; ccNC's button uses 10). */
     static boolean isDefrost(int mode) { return mode == 5 || mode == 10; }
 
     @Override public void start(Listener l) {

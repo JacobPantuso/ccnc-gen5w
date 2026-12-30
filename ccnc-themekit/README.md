@@ -22,7 +22,7 @@ Copy `template/` to a new folder and edit `theme.json`:
 | `colors.accent` | highlight colour (selections, progress, toggles). Owners can still override it |
 | `colors.popup` | optional: panel of the pop-ups for volume, the new track and short notices |
 | `colors.popup_text` | optional: text and icons on it. Left out, ccNC picks white or near-black |
-| `colors.alert` | optional: panel of ccNC's dialogs, lists, low-battery warning, keyboard, incoming call, Quick Control, and the seat and air-flow pop-ups. Text on it is the theme's own, so keep it dark on a dark theme and light on a light one |
+| `colors.alert` | optional: panel of ccNC's dialogs, lists, low-battery warning, keyboard, incoming call, Quick Control, and the seat pop-up. Text on it is the theme's own, so keep it dark on a dark theme and light on a light one |
 | `colors.alert_button` | optional: main button and selected item there. Left out, the accent |
 | `colors.slider` | optional: filled part of sliders, the volume bar and song progress |
 | `colors.slider_track`, `slider_knob` | optional: the rest of the slider, and its knob |

@@ -210,7 +210,10 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 queued = false;
                 beforeQueue = null;
                 flush = true;
+                Climate.State sent = state;
+                sent.fanSet = hold.fanPicked();
                 onChanged();   // renders
+                sent.fanSet = false;
                 flush = false;
                 return;
             }
