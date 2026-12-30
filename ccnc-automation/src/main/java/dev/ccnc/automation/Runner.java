@@ -557,8 +557,8 @@ public final class Runner extends Service {
         Context c = Runner.this;
         int[] p = Signals.projection(c);
         int ready = Signals.ready(c), charging = Signals.charging(c);
-        // battery and range only while the EV system is awake (READY or charging): asleep it can read 0
-        boolean awake = ready == 1 || charging == 1;
+        // battery and range only while the EV system is awake (READY or charging): asleep it can read 0. Always on a PHEV
+        boolean awake = ready == 1 || charging == 1 || Signals.phev(c);
         int soc = awake ? Signals.soc(c) : -1, range = awake ? Signals.range(c) : -1;
         int src = Signals.source(c);
         boolean audio = false;

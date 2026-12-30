@@ -105,7 +105,7 @@ final class Week {
                 java.lang.reflect.Method g = k.getMethod("getHEVStatus", int.class);
                 int raw = ((Number) g.invoke(m, 0x19)).intValue();
                 soc = raw >= 0 && raw <= 200 ? raw / 2 : -1;
-                charging = ((Number) g.invoke(m, 0x28)).intValue() > 0 || ((Number) g.invoke(m, 0x1c)).intValue() > 0;
+                charging = ((Number) g.invoke(m, 0x28)).intValue() == 1 || ((Number) g.invoke(m, 0x1c)).intValue() > 0;
                 int o = ((Number) g.invoke(m, 0x1f)).intValue();
                 odo = o > 0 && o != 0xffffff ? o : -1;
             } catch (Throwable ignored) { }
