@@ -55,6 +55,8 @@
  *            still above every app, but under ccNC's call screen. See callpopup() below.
  *   navimap  the stock navigation (HKMC_Navi_ExSL.odex) also draws its home-widget map while ccNC Home is in front, for
  *            ccNC Home's Map card. See navimap() below.
+ *   drivemode the vehicle settings app (HKMC_VehicleSetting.odex) sends a drive mode change to the right screen on every
+ *            screen, not only over CarPlay and Android Auto. See drivemode() below.
  *   voicekey the stock voice app (HKMC_VoiceHandler.odex) no longer answers the steering wheel voice button
  *            (KEYCODE_SHORTCUT_PTT 264): ccNC Home opens ccNC Voice instead. See voicekey() below.
  *   camview  the stock camera app's surround-view screen (HKMC_RearCamera.odex, AvmMode) stays hidden in P, R and D
@@ -104,7 +106,7 @@ public final class DexPatch {
                 System.exit(d.run(a[1], false));
             }
             if (a.length != 3) {
-                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|callpopup|navimap|voicekey|camview> <in> <out> | check <mode> <in>");
+                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|callpopup|navimap|drivemode|voicekey|camview> <in> <out> | check <mode> <in>");
                 System.exit(2);
             }
             Apk[] apk = new Apk[1];
@@ -142,6 +144,12 @@ public final class DexPatch {
         if (mode.equals("lowbattery")) return lowbattery(write);
         if (mode.equals("callpopup")) return callpopup(write);
         if (mode.equals("navimap")) return navimap(write);
+        if (mode.equals("drivemode")) return drivemode(write);
+        if (mode.equals("handover")) {                               // check only: does RightScreenHome hand the drive mode popup to ccNC Home (sideosd), or can it
+            int r = driveMode(false);
+            if (write || r < 0) throw new Fail("handover: no drive mode hand-over in this file");
+            return r == 1 ? DONE : PATCHABLE;
+        }
         if (mode.equals("voicekey")) return voicekey(write);
         if (mode.equals("camview")) return camview(write);
         throw new Fail("unknown mode " + mode);
@@ -343,7 +351,7 @@ public final class DexPatch {
      * shows (the driver's own alert setting, emergencies, reverse, screen off) and sends the mode; this method copies
      * it into fields, logs them all in one long line, and shows the popup when mIsOsdDisplay is 20:
      *     const-string v0, TAG; ... "mModeTitle " ... invoke-static {v0, v3}, Log.d                      (86 units)
-     *     iget v0, this, mIsOsdDisplay; const/16 v3, 20; if-ne v0, v3, +12; invoke this.show(); end: iput-boolean v2, ...; goto return
+     *     iget v0, this, mIsOsdDisplay; const/16 v3, 20; if-ne v0, v3, +12 (+14 from V015); invoke this.show(); end: iput-boolean v2, ... (two from V015); goto return
      * The log line's room becomes
      *     if (mIsOsdDisplay == 20) { mContext.sendBroadcast(new Intent(DM_ACTION).putExtra(DM_IMG, status.mDriveModeImg)
      *             .putExtra(DM_TYPE, mModeType)); goto end; }
@@ -374,7 +382,7 @@ public final class DexPatch {
         for (int pc = 0; pc < n; pc += width(at, pc, n)) {
             int w = u2(at + 2 * pc);
             if ((w == 0x60f2 || w == 0x6052) && pc + 13 < n && u2(at + 2 * pc + 4) == 0x0313 && u2(at + 2 * pc + 6) == 20
-                    && u2(at + 2 * pc + 8) == 0x3033 && u2(at + 2 * pc + 10) == 12) { if (end >= 0) return -1; end = pc; }
+                    && u2(at + 2 * pc + 8) == 0x3033 && (u2(at + 2 * pc + 10) == 12 || u2(at + 2 * pc + 10) == 14)) { if (end >= 0) return -1; end = pc; }
             int[] cs = constString(at, pc, n);
             if (cs == null) continue;
             if (cs[1] == sSee) img = pc + cs[2] + 4;                                              // append, move-result, then the read
@@ -382,11 +390,12 @@ public final class DexPatch {
         }
         int s = end - DM_ROOM;
         if (s < 0 || img < 0 || ctx < 0 || !dmGet(at, img, 4, 7) || !dmGet(at, ctx, 5, 6)) return -1;
-        int go = u2(at + 2 * end + 12), out = end + 9, put = u2(at + 2 * out);                    // {this}.show(); iput-boolean v2, this
-        if (go != 0x10f8 && go != 0x106e || u2(at + 2 * end + 16) != 6 || put != 0x62f5 && put != 0x625c) return -1;
+        int go = u2(at + 2 * end + 12), out = end + 9, fin = out;                                 // {this}.show(); then iput-boolean v2, this:
+        while (u2(at + 2 * fin) == 0x62f5 || u2(at + 2 * fin) == 0x625c) fin += 2;                // one field to V014, two from V015
+        if (go != 0x10f8 && go != 0x106e || u2(at + 2 * end + 16) != 6 || fin - out != u2(at + 2 * end + 10) - 10) return -1;
         // the way out must be the method's return: the units after it look the same but lead back up to the hand-over
-        int back = out + 2 + (short) u2(at + 2 * out + 6);
-        if (u2(at + 2 * out + 4) != 0x0029 || back < 0 || back >= n || u2(at + 2 * back) != 0x000e) return -1;
+        int back = fin + (short) u2(at + 2 * fin + 2);
+        if (u2(at + 2 * fin) != 0x0029 || back < 0 || back >= n || u2(at + 2 * back) != 0x000e) return -1;
         int type = s + 25;
         boolean stock = u2(at + 2 * s) == 0x001a && u2(at + 2 * s + 2) == sTag && u2(at + 2 * (s + 7)) == 0x041a && u2(at + 2 * (s + 7) + 2) == sTitle
                 && u2(at + 2 * (s + 19)) == 0x041a && u2(at + 2 * (s + 19) + 2) == sLogType && dmGet(at, type, 4, 6)
@@ -524,6 +533,51 @@ public final class DexPatch {
         if (value == POPUP_LOW) return DONE;
         if (write) p2(site, POPUP_LOW);
         say("callpopup: InCallAlert window type " + POPUP_STOCK + (write ? " -> " + POPUP_LOW : " patchable"));
+        return PATCHABLE;
+    }
+
+    /**
+     * The vehicle settings app's drive mode popup (DriveModeHandleService.showMode, the method with the "OSD would be
+     * showed up in working VR" log). On the wide screen it sends the mode to the right screen, twice in the method, as
+     *     if (SplitScreenManager.getInstance(ctx).canShowSSOsd() || isDipoForeground() || isGpmForeground()) { ... }
+     * and sideosd makes that first answer no, so the popup only came over CarPlay and Android Auto. Here the answer is
+     * taken as yes, in this method only: "move-result vX" after the call becomes "const/4 vX, 1" (whichever way it is tested). The call itself stays.
+     * What comes before it in the method keeps deciding as in stock: ignition off, screen off, an emergency call and the
+     * driver's own alert setting. The third canShowSSOsd in the class (isConstraintCase, "show it in reverse too", North America
+     * only) is left alone. In other regions stock sends the mode in reverse as well, and ccNC Home refuses it there
+     * (DriveModePopup.camera). That is why lp-ccnc puts this in only where sideosd's hand-over (driveMode) fits: stock's
+     * own popup, which doesn't look, must never get this yes. Only the wide screen with specification 25 or later comes
+     * through here; other cars keep stock's own popup activity.
+     */
+    int drivemode(boolean write) {
+        int str = stringIdx("OSD would be showed up in working VR");
+        if (str < 0) throw new Fail("drivemode: not the vehicle settings app this step knows");
+        List<Integer> sites = new ArrayList<Integer>();
+        int done = 0, methods = 0;
+        for (int c = 0; c < cdefN; c++) {
+            if (!typeName(u4(cdefOff + c * 32)).startsWith("Lcom/android/vehiclesettings/drivemode/")) continue;
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !refsString(m, str)) continue;
+                methods++;
+                int at = m[2] + 16, n = u4(m[2] + 12);
+                for (int pc = 0; pc < n; pc += width(at, pc, n)) {
+                    if ((u2(at + 2 * pc) & 0xff) != 0x71 || pc + 9 > n) continue;
+                    int mi = u2(at + 2 * pc + 2);
+                    if (!typeName(methClass(mi)).equals("Lcom/hkmc/split/manager/SplitScreenManager;") || !methName(mi).equals("getInstance")) continue;
+                    int obj = u2(at + 2 * pc + 6), call = u2(at + 2 * pc + 8), set = at + 2 * pc + 14, res = u2(set), test = u2(set + 2), x = res >> 8 & 0xf;
+                    boolean asks = (obj & 0xff) == 0x0c && (call == 0x10f8 || call == 0x106e && methName(u2(at + 2 * pc + 10)).equals("canShowSSOsd"))
+                            && u2(at + 2 * pc + 12) == obj >> 8 && (test & 0xfe) == 0x38 && test >> 8 == x;     // if-nez / if-eqz vX
+                    boolean stock = res == (0x0a | x << 8), yes = res == (0x1012 | x << 8);
+                    if (!asks || !stock && !yes) throw new Fail("drivemode: another code shape");
+                    if (yes) done++;
+                    sites.add(set);
+                }
+            }
+        }
+        if (methods != 1 || sites.size() != 2) throw new Fail("drivemode: " + sites.size() + " places in " + methods + " methods, not 2 in 1");
+        if (done == 2) return DONE;
+        if (write) for (int set : sites) p2(set, 0x1012 | u2(set) & 0x0f00);
+        say("drivemode: the drive mode popup " + (write ? "-> on every screen" : "patchable"));
         return PATCHABLE;
     }
 

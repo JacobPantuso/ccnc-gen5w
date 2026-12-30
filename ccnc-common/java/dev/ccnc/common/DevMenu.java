@@ -72,6 +72,7 @@ public final class DevMenu {
             {"lowbattery", "Low Battery Popup", "/system/app/HKMC_TAppEV3.apk", ""},
             {"callpopup", "Stock Call Popup", "/system/app/HKMC_BtPhoneContacts.odex", ""},
             {"navimap", "Navigation Map on Home", "/system/app/HKMC_Navi_ExSL.odex", ""},
+            {"drivemode", "Drive Mode Popup", "/system/app/HKMC_VehicleSetting.odex", ""},
             {"consent", "Start-Up Chooser", "/system/priv-app/SystemUI.odex", ""},
             {"welcome", "Startup Video", "/system/app/WelcomeGoodbye.apk", ""},
             {"rearcam", "Camera Screen Look", "/system/app/HKMC_RearCamera.apk", ""},

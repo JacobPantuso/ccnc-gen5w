@@ -96,6 +96,49 @@ else
   skip "HKMC_USBMusic.odex of 250818 not found: usbfiles tests"
 fi
 
+# 3a5. sideosd's drive mode hand-over on other firmware ($CCNC_RSH_VARIANTS = their RightScreenHome.odex): it fits, and its
+# goto leads over the popup's flag writes (one to V014, two from V015) to return-void
+for f in ${CCNC_RSH_VARIANTS:-}; do
+  n=$(basename "$(dirname "$f")")
+  [ "$(run check handover "$f")" = 0 ] && [ "$(run sideosd "$f" $T/rv.odex)" = 0 ] && [ "$(run check handover $T/rv.odex)" = 10 ] && [ "$(run sideosd $T/rv.odex $T/rv.2)" = 10 ] \
+    && python3 - "$f" $T/rv.odex <<'PY' && ok "drive mode hand-over fits $n and returns" || bad "drive mode hand-over on $n ($(tail -1 $T/log))"
+import sys, struct
+a, b = [open(f, 'rb').read() for f in sys.argv[1:3]]
+j = next(k for k in range(0, len(a) - 172, 2) if a[k:k+172] != b[k:k+172] and a[k:k+2] == b'\x1a\x00' and b[k:k+2] == b'\xf2\x60')
+u = lambda i: struct.unpack_from('<H', b, j + 2 * i)[0]
+s = lambda i: struct.unpack_from('<h', b, j + 2 * i)[0]
+g = next(i for i in range(30, 86) if u(i) & 0xff == 0x28 and u(i - 3) == 0x206e)
+t = g + (u(g) >> 8); k = t
+while u(k) == 0x62f5: k += 2
+sys.exit(not (t == 95 and k > t and u(91) == 10 + k - t and u(k) == 0x0029 and u(k + s(k + 1)) == 0x000e))
+PY
+  rm -f $T/rv.odex $T/rv.2
+done
+
+# 3a4. drivemode (the vehicle settings app's drive mode popup on every screen), on CEEV.CAN 250818's HKMC_VehicleSetting.odex:
+# two code units plus the dex checksum. GOLD_DM has NOT run on a car yet. $CCNC_VSET_VARIANTS = the file from other builds.
+VS=${CCNC_VSET:-$HOME/Documents/GEN5W/nemesis-dev/inputs/offline-unit/system/app/app/HKMC_VehicleSetting.odex}
+STOCK_DM=a78b11b09dd1c770729b0992c44befca GOLD_DM=14f899ed174726711bfa10f009978e35
+if [ -f "$VS" ] && [ "$(md5f "$VS")" = $STOCK_DM ]; then
+  [ "$(run drivemode "$VS" $T/dm.odex)" = 0 ] && [ "$(md5f $T/dm.odex)" = $GOLD_DM ] && ok "drivemode output = expected bytes" || bad "drivemode output ($(cat $T/log))"
+  [ "$(run drivemode $T/dm.odex $T/dm.2)" = 10 ] && [ ! -e $T/dm.2 ] && ok "drivemode re-run exits 10" || bad "drivemode re-run"
+  python3 - "$VS" $T/dm.odex <<'PY' && ok "drivemode changes two instructions and the checksum" || bad "drivemode diff"
+import sys
+a, b = [open(f, 'rb').read() for f in sys.argv[1:3]]
+d = [i for i in range(len(a)) if a[i] != b[i] and not 48 <= i < 52]
+u = sorted(set(i & ~1 for i in d))
+sys.exit(not (len(a) == len(b) and len(u) == 2 and all(a[i] == 0x0a and b[i] == 0x12 and b[i+1] == a[i+1] | 0x10 for i in u)))
+PY
+  [ -f "$RSH" ] && { [ "$(run drivemode "$RSH" $T/x)" = 1 ] && [ ! -e $T/x ] && ok "drivemode refuses RightScreenHome (1)" || bad "drivemode wrong file"; }
+  for f in ${CCNC_VSET_VARIANTS:-$HOME/Documents/GEN5W/car-data/stock-firmware/*/app/HKMC_VehicleSetting.odex}; do
+    [ -f "$f" ] || continue
+    [ "$(run drivemode "$f" $T/dmv)" = 0 ] && [ "$(run check drivemode $T/dmv)" = 10 ] && ok "drivemode fits $(basename "$(dirname "$(dirname "$f")")")" || bad "drivemode on $f ($(tail -1 $T/log))"
+    rm -f $T/dmv
+  done
+else
+  skip "HKMC_VehicleSetting.odex of 250818 not found: drivemode tests"
+fi
+
 # 3a2. callpopup (the stock incoming-call popup under ccNC's call screen: window type 2008 -> 2002), on CEEV.CAN 250818's
 # HKMC_BtPhoneContacts.odex: one byte of code plus the dex checksum. GOLD_CP has NOT run on a car yet.
 # $CCNC_BTPHONE_VARIANTS = more of these files from other Gen5W builds (not in the repository: Hyundai firmware).
@@ -376,6 +419,15 @@ done
 [ "$(lpoff "volume sideosd" volume)" = 10 ] && [ "$(cat $T/lp/volume)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: volume and sideosd off -> 10, record off" || bad "lp-ccnc: volume+sideosd off"
 [ "$(lpoff volume volume)" = 0 ] && [ "$(cat $T/dvm-mode)" = avoff ] && [ "$(cat $T/lp/volume)" = off ] && ok "lp-ccnc: volume off, sideosd on -> avoff, record off" || bad "lp-ccnc: volume off alone ($(cat $T/dvm-mode 2>/dev/null))"
 [ "$(lpoff sideosd volume)" = 0 ] && [ "$(cat $T/dvm-mode)" = volume ] && [ "$(cat $T/lp/volume)" = applied ] && ok "lp-ccnc: another step off leaves volume on" || bad "lp-ccnc: volume with sideosd off"
+# drivemode asks first whether RightScreenHome hands the popup over: no (1) or unreadable (3) leaves the settings app stock
+printf '#!/bin/sh\ncase "$*" in *"check handover"*) exit $(cat %s/hand) ;; esac\necho "$5" > "%s/dvm-mode"\nfor a; do o=$a; done\necho out > "$o"\nexit 0\n' $T $T > $T/dvm
+for c in 0:0:applied 10:0:applied 1:10:unsupported 3:10:unsupported; do
+  r=${c#*:}; echo ${c%%:*} > $T/hand
+  [ "$(lpoff "" drivemode)" = ${r%%:*} ] && [ "$(cat $T/lp/drivemode)" = ${r#*:} ] && ok "lp-ccnc: drivemode, hand-over check ${c%%:*} -> ${r%%:*} (${r#*:})" || bad "lp-ccnc: drivemode with hand-over check ${c%%:*}"
+done
+echo 0 > $T/hand
+[ "$(lpoff sideosd drivemode)" = 10 ] && [ "$(cat $T/lp/drivemode)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: drivemode goes off with sideosd" || bad "lp-ccnc: drivemode with sideosd off"
+[ "$(lpoff volume drivemode)" = 0 ] && [ "$(cat $T/dvm-mode)" = drivemode ] && [ "$(cat $T/lp/drivemode)" = applied ] && ok "lp-ccnc: drivemode applied with sideosd on" || bad "lp-ccnc: drivemode with sideosd on"
 # navimap only where the stock home screen is Launcher_WP3
 mkdir -p $T/apps
 navi() { rm -f $T/dvm-mode $T/lp/navimap; CCNC_LP_APPS=$T/apps lpoff "" navimap; }
@@ -425,9 +477,9 @@ if [ -d "$UNIT" ]; then
   for f in "$UNIT"/app/app/*.odex "$UNIT"/priv-app/priv-app/*.odex; do
     [ -f "$f" ] || continue
     b=$(basename "$f" .odex)
-    for m in volume sideosd climate consent usbfiles lowbattery callpopup navimap camview; do
+    for m in volume sideosd climate consent usbfiles lowbattery callpopup navimap drivemode camview; do
       r=$(run $m "$f" $T/y); rm -f $T/y
-      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|callpopup:HKMC_BtPhoneContacts:0|callpopup:*:1|navimap:HKMC_Navi_ExSL:0|navimap:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
+      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|callpopup:HKMC_BtPhoneContacts:0|callpopup:*:1|navimap:HKMC_Navi_ExSL:0|navimap:*:1|drivemode:HKMC_VehicleSetting:0|drivemode:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
     done
     n=$((n+1))
   done

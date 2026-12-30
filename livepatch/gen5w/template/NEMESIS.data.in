@@ -121,6 +121,18 @@ tool=bin/lp-ccnc
 args=navimap
 optional=1
 
+; The vehicle settings app sends a drive mode change to the right screen on every screen: it asks canShowSSOsd first, which
+; patch.2 answers with no, so ccNC Home's drive mode popup only came over CarPlay and Android Auto. Two instructions in the
+; one method that shows the popup; its other checks (emergency call, screen off, the driver's alert setting,
+; reverse in North America) stay, and ccNC Home refuses reverse everywhere. Stock while patch.2 is turned off in Setup, or
+; where patch.2 can't hand the popup to ccNC Home.
+[patch.13]
+target=/system/app/HKMC_VehicleSetting.odex
+engine=exec
+tool=bin/lp-ccnc
+args=drivemode
+optional=1
+
 ; (patch.11, camview, left out since 2.1.1.2: ccNC Camera is a window over the stock camera screen (CamWindow), and
 ; stock's camera app runs untouched. A car that had the patch gets the stock HKMC_RearCamera.odex back at the restart.)
 

@@ -57,6 +57,9 @@ final class Valet {
     /** Emulator preview only (debuggable, no provider): the last broadcast's claim, kept across recreate(). */
     private static Mode preview = Mode.OFF;
     private boolean registered;
+    /** The last state read, for what draws over the stock lock screen. */
+    private static volatile Mode now = Mode.OFF;
+    static boolean on() { return now != Mode.OFF; }
     /** Bumped by every read and by stop(): a read that finishes after a newer one (or after stop) is dropped. */
     private int gen;
 
@@ -102,6 +105,7 @@ final class Valet {
                 main.post(new Runnable() {
                     @Override public void run() {
                         if (my != gen) return;
+                        now = r;
                         if (r == mode) return;
                         Log.i(TAG, "valet " + mode + " -> " + r);
                         mode = r;

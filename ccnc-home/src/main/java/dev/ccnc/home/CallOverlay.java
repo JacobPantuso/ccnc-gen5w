@@ -120,7 +120,8 @@ final class CallOverlay {
     /** The callpopup patch is in: the stock popup can't cover ccNC's window. */
     private volatile boolean popupUnder;
     /** An SOS call is on; the stock phone app keeps its popup away then too. */
-    private volatile boolean sos;
+    private static volatile boolean sos;
+    static boolean sos() { return sos; }
     private static final String SOS = "com.hkmc.telematics.safety.action.EMERGENCY", SOS_X = "com.hkmc.telematics.safety.extra.";
     private static final int SOS_NONE = 5;
 

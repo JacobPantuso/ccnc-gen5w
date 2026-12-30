@@ -1,10 +1,10 @@
 #!/system/bin/sh
-# NEMESIS LivePatch exec tool: lp-ccnc <mode> <in> <out>   (mode: volume | sideosd | climate | consent | usbfiles | lowbattery | callpopup | navimap | camview)
+# NEMESIS LivePatch exec tool: lp-ccnc <mode> <in> <out>   (mode: volume | sideosd | climate | consent | usbfiles | lowbattery | callpopup | navimap | drivemode | camview)
 # LivePatch runs it as root from the package folder while it prepares the install (before any hook).
 # Exit 0: <out> written; 10: leave <in> as it is (already patched, or this firmware doesn't fit: the apps still
 # install and that file stays stock); anything else stops the install (a tool error), nothing is committed.
 # The output depends only on <in> and <mode>. Head-unit shell rules: mksh + toolbox, no sed/awk/head/tail/cut/tr/printf.
-# Patcher revision 21 (21: sideosd also hands the drive mode popup to ccNC Home; 20: navimap; 19: sideosd also skips the CarPlay / Android Auto "Off" popup on mute; 18: callpopup; 17: camview also hands over the rear-camera-only screen (RearMode): hidden while ccNC Camera is in front, stock's shown in P, past plain rear view, or on the error screen; ccNC Camera draws the parking-sensor view; both watchdogs show stock only after ccNC Camera has been out of front for 0.8 s (AvmMode) / 1 s (RearMode), so an app pushed back at once over it in R doesn't flip the screens; 16: consent: the reveal waits while the early camera or reverse is on, so the stock screen never covers the camera; 15: camview finds everything by what it does: every Gen5W build with stock's camera app shape, not only CEEV.CAN 250818; 14: camview: parking assist no longer shows stock's screen, ccNC Camera runs stock's own parking-assist view; 13: camview: RCTA, the door icon, views 22/23 and camera errors no longer show stock's screen, ccNC Camera draws them; backup after 1.8 s; 12: camview: module off in P / D sets stock's window GONE, never shows it; 11: camview: out of P too, stock's screen starts hidden and shows only if ccNC Camera isn't in front after 1 s; 10: camview: R and D too, stock's screen hidden only while ccNC Camera is in front; 9: camview: the picture starts with the screen hidden; 8: camview; 7: voicekey (since 2.1.1 in ccNC Voice's package, bin/lp-voicekey); 6: lowbattery: CarPlay keeps its screen; 5: lowbattery, and APK input; 4: usbfiles; 3: climate: the seat key sends a broadcast; 2: consent, the reveal does nothing once the screen has closed). NEMESIS's cache key has this
+# Patcher revision 21 (21: sideosd also hands the drive mode popup to ccNC Home, and drivemode; 20: navimap; 19: sideosd also skips the CarPlay / Android Auto "Off" popup on mute; 18: callpopup; 17: camview also hands over the rear-camera-only screen (RearMode): hidden while ccNC Camera is in front, stock's shown in P, past plain rear view, or on the error screen; ccNC Camera draws the parking-sensor view; both watchdogs show stock only after ccNC Camera has been out of front for 0.8 s (AvmMode) / 1 s (RearMode), so an app pushed back at once over it in R doesn't flip the screens; 16: consent: the reveal waits while the early camera or reverse is on, so the stock screen never covers the camera; 15: camview finds everything by what it does: every Gen5W build with stock's camera app shape, not only CEEV.CAN 250818; 14: camview: parking assist no longer shows stock's screen, ccNC Camera runs stock's own parking-assist view; 13: camview: RCTA, the door icon, views 22/23 and camera errors no longer show stock's screen, ccNC Camera draws them; backup after 1.8 s; 12: camview: module off in P / D sets stock's window GONE, never shows it; 11: camview: out of P too, stock's screen starts hidden and shows only if ccNC Camera isn't in front after 1 s; 10: camview: R and D too, stock's screen hidden only while ccNC Camera is in front; 9: camview: the picture starts with the screen hidden; 8: camview; 7: voicekey (since 2.1.1 in ccNC Voice's package, bin/lp-voicekey); 6: lowbattery: CarPlay keeps its screen; 5: lowbattery, and APK input; 4: usbfiles; 3: climate: the seat key sends a broadcast; 2: consent, the reveal does nothing once the screen has closed). NEMESIS's cache key has this
 # script's md5 but not files/ccnc-lp.jar's: raise the number whenever DexPatch's output changes, or a reinstall of the
 # same package version reuses the old patched file.
 mode="$1"; in="$2"; out="$3"
@@ -28,7 +28,7 @@ keep_md5() {
     [ ${#s} = 32 ] && echo "$s" > "$LPD/consent.md5" 2>/dev/null && chmod 644 "$LPD/consent.md5" 2>/dev/null
     return 0
 }
-case "$mode" in volume|sideosd|climate|consent|usbfiles|lowbattery|callpopup|navimap|camview) ;; *) echo "lp-ccnc: unknown mode '$mode'"; exit 1 ;; esac
+case "$mode" in volume|sideosd|climate|consent|usbfiles|lowbattery|callpopup|navimap|drivemode|camview) ;; *) echo "lp-ccnc: unknown mode '$mode'"; exit 1 ;; esac
 # Turned off in ccNC Setup (General > ccNC System Changes): /data/ccnc/lp-off/<step> exists. The file passes through
 # stock (exit 10) and the record says "off". Setup rebuilds the package's files (nemesis livepatch repair) after a
 # change, which never takes a cached result. One exception: with the volume step off but the side-popups step on, the
@@ -42,6 +42,10 @@ if [ -e "$OFF/$mode" ]; then
     else
         mark "$mode" off; keep_md5; echo "lp-ccnc: $mode turned off in ccNC Setup; left stock"; exit 10
     fi
+fi
+# drivemode goes with the side-popups step: with the car's own popups back, its own check of the right screen stays too.
+if [ "$mode" = drivemode ] && [ -e "$OFF/sideosd" ]; then
+    mark "$mode" off; echo "lp-ccnc: drivemode: side popups turned off in ccNC Setup; left stock"; exit 10
 fi
 # camview: only with ccNC Camera installed (in the package since 2.1.1, before this runs); without it stock's camera screen must stay as it is.
 if [ "$mode" = camview ]; then
@@ -66,6 +70,12 @@ if [ -z "${BOOTCLASSPATH:-}" ]; then
 fi
 [ -n "$BOOTCLASSPATH" ] || { echo "lp-ccnc: no BOOTCLASSPATH"; exit 1; }
 export BOOTCLASSPATH ANDROID_DATA="$D" ANDROID_ROOT=/system
+# drivemode only where the right screen hands that popup to ccNC Home: stock's own popup must not get the yes (reverse).
+# (CCNC_LP_RSH only changes for the host tests.)
+if [ "$mode" = drivemode ]; then
+    ${DALVIKVM:-/system/bin/dalvikvm} -Xmx96m -cp files/ccnc-lp.jar ccnc.lp.DexPatch check handover "${CCNC_LP_RSH:-/system/app/RightScreenHome.odex}"
+    case $? in 0|10) ;; *) rm -rf "$D"; mark "$mode" unsupported; echo "lp-ccnc: drivemode: the drive mode popup isn't ccNC's on this firmware; left stock"; exit 10 ;; esac
+fi
 rm -f "$out"
 ${DALVIKVM:-/system/bin/dalvikvm} -Xmx96m -cp files/ccnc-lp.jar ccnc.lp.DexPatch "$dmode" "$in" "$out"
 rc=$?

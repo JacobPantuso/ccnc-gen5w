@@ -38,20 +38,23 @@ import dev.ccnc.common.Themes;
  * ccNC's drive mode popup, in place of the one the stock right-hand screen draws.
  *
  * Stock still decides when: the vehicle settings app sends the new mode only when its popup should show (the driver's own
- * alert setting, reverse, emergencies, screen off). While ccNC hides the side popups that is over CarPlay and Android Auto
- * only: elsewhere it asks canShowSSOsd first, which the same step answers with no. The LivePatch step "sideosd" turns that popup into a broadcast with
- * the picture's name and the mode's name in the car's language (DexPatch.driveMode). With the step off, or on a firmware
- * it doesn't fit, no broadcast comes and the stock popup shows.
+ * alert setting, emergencies, screen off, and in North America reverse; {@link #camera} keeps it off the rear camera
+ * everywhere). The LivePatch step "drivemode" makes it do so on every screen: with the side popups hidden it otherwise
+ * only did over CarPlay and Android Auto. (Cars without the wide screen, or below specification 25, use stock's own
+ * popup activity, which ccNC doesn't replace.) The step "sideosd" turns that popup into a broadcast with the picture's name,
+ * which also says the car's body ({@link DriveBody}), and the mode's name in the car's language (DexPatch.driveMode).
+ * With that step off, or on a firmware it doesn't fit, no broadcast comes and the stock popup shows.
  *
- * An overlay over whatever is on screen, CarPlay included; it takes no touches and closes after 5 s, or at
- * once for the rear camera or when the screen goes off. {@link DriveScene} draws the picture on its own thread.
+ * A panel over the right side of whatever is on screen, CarPlay included: stock's size, sliding in and out from the right
+ * edge as stock's does. It takes no touches and closes after 5 s, or at once for the rear camera, an SOS call, Valet Mode or when the screen goes off.
+ * {@link DriveScene} draws the picture on its own thread.
  *
  * Emulator test (debuggable builds only), img as in {@link DriveKind#of}:
  *   adb shell am broadcast -n 'dev.ccnc.home/.DriveModePopup$Receiver' -a SplitScreenViewDriveMode --es mDriveModeImg split_bg_mode_eco_sedan_ev --es mModeType ECO
  */
 final class DriveModePopup {
     static final String TAG = "ccncDrive", ACTION = "SplitScreenViewDriveMode", IMG = "mDriveModeImg", NAME = "mModeType";
-    static final int W = 640, H = 430, SCENE_H = 310, MARGIN = 40, TIMEOUT_MS = 5000, CAMERA_MS = 250, IN_MS = 380, OUT_MS = 240;
+    static final int W = 640, H = 720, SCENE_H = 500, TIMEOUT_MS = 5000, CAMERA_MS = 250, BEGIN_MS = 400, SLIDE_MS = 200;   // stock's panel and its slide_in_right / slide_out_right
     private static final int PANEL = 0xFF16212C;
 
     public static final class Receiver extends BroadcastReceiver {
@@ -78,34 +81,43 @@ final class DriveModePopup {
         DriveKind k = DriveKind.of(img);
         Log.i(TAG, "drive mode " + k + " (" + img + ")");
         if (!ClimateNotice.canShow(app)) return;
-        if (up != null && up.closing) up.remove();
         try {
             if (up == null) {
-                DriveModePopup p = new DriveModePopup(app);
-                if (p.camera()) return;
+                DriveModePopup p = new DriveModePopup(app, body(img));
+                if (p.camera() || yields()) return;
                 p.set(k, img, name);
                 p.open();
                 up = p;
-            } else up.set(k, img, name);
+            } else { up.set(k, img, name); if (up.closing) up.reopen(); }
         } catch (Throwable t) { Log.w(TAG, "popup", t); return; }
         ui.removeCallbacks(timeout);
         ui.postDelayed(timeout, TIMEOUT_MS);
+    }
+
+    private static DriveBody body(String img) {
+        int type = 0;
+        try {
+            type = Integer.parseInt(((String) Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "ro.product.opt.vehicletype")).trim());
+        } catch (Throwable t) { /* not coded */ }
+        DriveBody b = DriveBody.of(img, android.os.Build.PRODUCT, type);
+        Log.i(TAG, "body " + b);
+        return b;
     }
 
     private static final Runnable timeout = new Runnable() { @Override public void run() { if (up != null) up.close(); } };
 
     private final Runnable watch = new Runnable() { @Override public void run() {
         if (up != DriveModePopup.this) return;
-        if (camera() || screenOff()) { remove(); return; }
+        if (camera() || screenOff() || yields()) { remove(); return; }
         ui.postDelayed(this, CAMERA_MS);
     } };
 
-    private DriveModePopup(Context app) {
+    private DriveModePopup(Context app, DriveBody body) {
         this.app = app;
         wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
-        root = new FrameLayout(app);   // a window's root view doesn't take translation or alpha: the panel moves inside it
+        root = new FrameLayout(app);   // a window's root view doesn't take translation: the panel moves inside it
         panel = new Panel(app);
-        scene = new Scene(app);
+        scene = new Scene(app, body, begin);
         panel.addView(scene, new FrameLayout.LayoutParams(W, SCENE_H, Gravity.TOP));
         root.addView(panel, new FrameLayout.LayoutParams(W, H, Gravity.TOP | Gravity.LEFT));
     }
@@ -129,47 +141,63 @@ final class DriveModePopup {
     }
 
     private void open() {
-        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(W + MARGIN, H,
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(W, H,
                 android.os.Build.VERSION.SDK_INT >= 26 ? 2038 : VolumeOsdService.VOL_TYPE,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,   // TextureView needs it
                 PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
-        lp.x = Screen.width(app) - W - MARGIN;
-        lp.y = (720 - H) / 2;
+        lp.x = Screen.width(app) - W;
+        lp.y = 0;
         lp.windowAnimations = R.style.OsdNoAnim;
         lp.setTitle("ccNC Drive Mode");
-        move(0);
+        move(1f / W);   // one column in view: a view outside the window isn't drawn, and the picture not made
         wm.addView(root, lp);
-        run(0, 1, IN_MS);
+        ui.postDelayed(begin, BEGIN_MS);   // if the picture takes longer, or GL doesn't work
         ui.postDelayed(watch, CAMERA_MS);
     }
+
+    /** The slide waits for the picture's first frame: making it blocks drawing long enough to swallow the 200 ms. */
+    private final Runnable begin = new Runnable() { @Override public void run() {
+        ui.removeCallbacks(this);
+        if (up == DriveModePopup.this && !closing && slide == null) DriveModePopup.this.run(1);
+    } };
 
     private void close() {
         if (closing) return;
         closing = true;
-        run(1, 0, OUT_MS);
-        ui.postDelayed(new Runnable() { @Override public void run() { remove(); } }, OUT_MS + 40);
+        run(0);
+        ui.postDelayed(gone, SLIDE_MS + 40);
+    }
+
+    private final Runnable gone = new Runnable() { @Override public void run() { remove(); } };
+
+    /** A new mode while it slides out: back in from where it is. */
+    private void reopen() {
+        closing = false;
+        ui.removeCallbacks(gone);
+        run(1);
     }
 
     private void remove() {
         if (slide != null) slide.cancel();
-        ui.removeCallbacks(watch);
+        ui.removeCallbacks(watch); ui.removeCallbacks(gone); ui.removeCallbacks(begin);
         if (up == this) { up = null; ui.removeCallbacks(timeout); }
         if (root.getParent() == null) return;
         try { wm.removeViewImmediate(root); } catch (Throwable t) { Log.w(TAG, "remove", t); }
     }
 
-    private void run(float from, float to, int ms) {
+    private void run(float to) {
         if (slide != null) slide.cancel();
-        slide = ValueAnimator.ofFloat(from, to);
-        slide.setDuration(ms);
-        slide.setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+        slide = ValueAnimator.ofFloat(at, to);
+        slide.setDuration(SLIDE_MS);
+        slide.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
         slide.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { @Override public void onAnimationUpdate(ValueAnimator a) { move((Float) a.getAnimatedValue()); } });
         slide.start();
     }
 
-    private void move(float in) { panel.setTranslationX((1 - in) * 90); panel.setAlpha(in); }
+    private float at;   // 0 out, 1 in
+    private void move(float in) { at = in; panel.setTranslationX((1 - in) * W); }
 
     /** The rear camera is on: it keeps the whole screen. */
     private boolean camera() {
@@ -179,6 +207,9 @@ final class DriveModePopup {
         } catch (Throwable t) { return false; }
     }
 
+    /** The stock Valet Mode lock and an SOS call keep the screen: this window would be over them. */
+    private static boolean yields() { return Valet.on() || CallOverlay.sos(); }
+
     private boolean screenOff() {
         try { return modes != null && !(Boolean) modes.getClass().getMethod("isScreenOn").invoke(modes); } catch (Throwable t) { return false; }
     }
@@ -186,7 +217,6 @@ final class DriveModePopup {
     /** The card and its words. */
     private static final class Panel extends FrameLayout {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final RectF r = new RectF(1, 1, W - 1, H - 1);
         private String title = "", label = "";
         private int color, fill, text;
 
@@ -197,22 +227,21 @@ final class DriveModePopup {
         @Override protected void onDraw(Canvas c) {
             p.setStyle(Paint.Style.FILL);
             p.setShader(new LinearGradient(0, 0, 0, H, Palette.lift(fill), fill, Shader.TileMode.CLAMP));
-            c.drawRoundRect(r, 30, 30, p);
-            p.setShader(new RadialGradient(W / 2f, SCENE_H * 0.62f, W * 0.55f, Palette.alpha(color, 0x3C), Palette.alpha(color, 0), Shader.TileMode.CLAMP));
-            c.drawRoundRect(r, 30, 30, p);
+            c.drawRect(0, 0, W, H, p);
+            p.setShader(new RadialGradient(W / 2f, SCENE_H * 0.58f, W * 0.6f, Palette.alpha(color, 0x3C), Palette.alpha(color, 0), Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, W, H, p);
             p.setShader(null);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2); p.setColor(0x24FFFFFF);
-            c.drawRoundRect(r, 30, 30, p);
-            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x24FFFFFF);
+            c.drawRect(0, 0, 2, H, p);
             p.setTextAlign(Paint.Align.CENTER);
-            p.setTypeface(Fonts.get(getContext(), Fonts.REGULAR)); p.setTextSize(24); p.setColor(Palette.alpha(text, 0xA8));
-            c.drawText(label, W / 2f, SCENE_H + 22, p);
-            p.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD)); p.setTextSize(50); p.setColor(text);
+            p.setTypeface(Fonts.get(getContext(), Fonts.REGULAR)); p.setTextSize(28); p.setColor(Palette.alpha(text, 0xA8));
+            c.drawText(label, W / 2f, SCENE_H + 24, p);
+            p.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD)); p.setTextSize(60); p.setColor(text);
             float w = p.measureText(title);
-            if (w > W - 80) p.setTextSize(50 * (W - 80) / w);
-            c.drawText(title, W / 2f, SCENE_H + 76, p);
+            if (w > W - 80) p.setTextSize(60 * (W - 80) / w);
+            c.drawText(title, W / 2f, SCENE_H + 88, p);
             p.setColor(color);
-            c.drawRoundRect(new RectF(W / 2f - 28, SCENE_H + 94, W / 2f + 28, SCENE_H + 98), 2, 2, p);
+            c.drawRoundRect(new RectF(W / 2f - 32, SCENE_H + 112, W / 2f + 32, SCENE_H + 116), 2, 2, p);
         }
     }
 
@@ -221,13 +250,17 @@ final class DriveModePopup {
         private Loop loop;
         private volatile Mode mode;
 
-        Scene(Context c) { super(c); setOpaque(false); setSurfaceTextureListener(this); }
+        private Runnable first;   // told once, at the first frame
+
+        private final DriveBody body;
+
+        Scene(Context c, DriveBody body, Runnable first) { super(c); this.body = body; this.first = first; setOpaque(false); setSurfaceTextureListener(this); }
 
         void set(DriveKind k, int color, int panel) { mode = new Mode(k, color, panel); }
 
         @Override public void onSurfaceTextureAvailable(SurfaceTexture s, int w, int h) { loop = new Loop(this, s, w, h); loop.start(); }
         @Override public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) { }
-        @Override public void onSurfaceTextureUpdated(SurfaceTexture s) { }
+        @Override public void onSurfaceTextureUpdated(SurfaceTexture s) { if (first != null) { ui.post(first); first = null; } }
         /** The thread lets the surface go itself, so the main thread never waits for the GPU. */
         @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture s) {
             final Loop l = loop;
@@ -268,7 +301,7 @@ final class DriveModePopup {
                 ctx = EGL14.eglCreateContext(dpy, cfg[0], EGL14.EGL_NO_CONTEXT, new int[]{EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE}, 0);
                 out = EGL14.eglCreateWindowSurface(dpy, cfg[0], tex, new int[]{EGL14.EGL_NONE}, 0);
                 if (!EGL14.eglMakeCurrent(dpy, out, out, ctx)) throw new IllegalStateException("eglMakeCurrent " + EGL14.eglGetError());
-                DriveScene s = new DriveScene();
+                DriveScene s = new DriveScene(view.body);
                 s.create(w, h);
                 Mode m = null;
                 long start = SystemClock.uptimeMillis(), since = start, last = start;

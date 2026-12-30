@@ -54,25 +54,26 @@ final class DriveScene {
     private static final String LEAF_F = DOT_HEAD + "float w = 0.42 * (1.0 - p.x * p.x); float d = abs(p.y);"
             + "a = (1.0 - smoothstep(w - 0.10, w, d)) * (0.55 + 0.45 * smoothstep(0.02, 0.09, d)) * step(abs(p.x), 0.98);" + DOT_TAIL;
 
-    /** The car's top line from nose to tail: x, z, half its width there, and how far the middle bows ahead of the edges. */
-    private static final float[][] TOP = {{2.10f, 0.56f, 0.80f, 0.26f}, {2.06f, 0.72f, 0.84f, 0.24f}, {1.75f, 0.88f, 0.87f, 0.20f}, {1.08f, 1.02f, 0.85f, 0.20f},
-            {0.10f, 1.42f, 0.64f, 0.12f}, {-0.55f, 1.47f, 0.63f, 0f}, {-1.30f, 1.33f, 0.62f, -0.06f}, {-2.05f, 1.08f, 0.74f, -0.14f}, {-2.20f, 1.02f, 0.78f, -0.16f}, {-2.17f, 0.72f, 0.82f, -0.16f}};
-    /** The belt line under the windows, and the sill, at the same x. */
-    private static final float SILL = 0.30f, HALF = 0.93f, WHEEL_X = 1.42f, WHEEL_R = 0.35f;
-
     private static final int LINE = 8, DOT = 6, MAX_LINES = 900, MAX_DOTS = 120;
     private final FloatBuffer lineBuf = buf(MAX_LINES * 6 * LINE), dotBuf = buf(MAX_DOTS * DOT), glowBuf = buf(18);
-    private FloatBuffer car, wheel, fill;
-    private int carN, wheelN, fillN;
+    private FloatBuffer shape, wheel, fill;
+    private int shapeN, wheelN, fillN;
     private final float[] v = new float[MAX_LINES * 6 * LINE], d = new float[MAX_DOTS * DOT];
     private int vn, dn;
 
     private Prog line, solid, glow, soft, flake, leaf;
     private final float[] proj = new float[16], view = new float[16], vp = new float[16], model = new float[16], mvp = new float[16];
+    /** Half the view's width a metre ahead of the camera: the car keeps its share of the panel's width at any height. */
+    private static final float SIDE = 0.36f;
     private int w, h;
+    private float top;
     private final float[] rgb = new float[3], base = new float[3];
 
     private static FloatBuffer buf(int n) { return ByteBuffer.allocateDirect(4 * n).order(ByteOrder.nativeOrder()).asFloatBuffer(); }
+
+    private final DriveBody car;
+
+    DriveScene(DriveBody car) { this.car = car; }
 
     void create(int w, int h) {
         this.w = w; this.h = h;
@@ -80,8 +81,8 @@ final class DriveScene {
         soft = program(DOT_V, SOFT_F); flake = program(DOT_V, FLAKE_F); leaf = program(DOT_V, LEAF_F);
         buildCar();
         glowBuf.put(new float[]{-6, -4, 0, 6, -4, 0, 6, 4, 0, -6, -4, 0, 6, 4, 0, -6, 4, 0}).position(0);
-        float near = 1f, top = 0.185f, side = top * w / h;
-        Matrix.frustumM(proj, 0, -side, side, -top, top, near, 40f);
+        top = SIDE * h / w;
+        Matrix.frustumM(proj, 0, -SIDE, SIDE, -top, top, 1f, 40f);
         GLES20.glViewport(0, 0, w, h);
         GLES20.glClearColor(0, 0, 0, 0);
         GLES20.glEnable(GLES20.GL_BLEND);
@@ -100,7 +101,7 @@ final class DriveScene {
         // the camera comes in and swings a little
         double az = Math.toRadians(-37 + 5 * Math.sin(t * 0.45) + 16 * (1 - in));
         float far = (fast ? 9.0f : 9.6f) + 1.6f * (1 - in), up = fast ? 1.75f : 2.35f;
-        Matrix.setLookAtM(view, 0, (float) (far * Math.cos(az)), (float) (far * Math.sin(az)), up, -0.1f, 0, 0.62f, 0, 0, 1);
+        Matrix.setLookAtM(view, 0, (float) (far * Math.cos(az)), (float) (far * Math.sin(az)), up, -0.1f, 0, 0.62f + 0.3f * Math.max(0, car.height() - 1.47f), 0, 0, 1);
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0);
 
         GLES20.glDepthMask(true);
@@ -120,11 +121,12 @@ final class DriveScene {
         GLES20.glDepthMask(true);
         body(in * in);
         GLES20.glDepthMask(false);
-        lines(car, carN, mvp, 7f, scan, 0f, rgb);
+        lines(shape, shapeN, mvp, 7f, scan, 0f, rgb);
         for (int i = 0; i < 4; i++) {
-            Matrix.translateM(model, 0, vp, 0, i < 2 ? WHEEL_X : -WHEEL_X, i % 2 == 0 ? HALF : -HALF, WHEEL_R);
-            if (scan > (i < 2 ? WHEEL_X : -WHEEL_X)) continue;
-            Matrix.rotateM(model, 0, (float) Math.toDegrees(dist / WHEEL_R % (2 * Math.PI)), 0, 1, 0);
+            float x = i < 2 ? car.front : car.rear;
+            if (scan > x) continue;
+            Matrix.translateM(model, 0, vp, 0, x, i % 2 == 0 ? car.half : -car.half, car.wheel);
+            Matrix.rotateM(model, 0, (float) Math.toDegrees(dist / car.wheel % (2 * Math.PI)), 0, 1, 0);
             lines(wheel, wheelN, model, 5f, -9f, 0f, rgb);
         }
         around(k, t, dist, Math.min(1, since / 0.7f));
@@ -134,7 +136,7 @@ final class DriveScene {
     /** What belongs to the mode. */
     private void around(DriveKind k, float t, float dist, float a) {
         vn = 0; dn = 0;
-        Prog shape = soft;
+        Prog look = soft;
         float[] c = rgb;
         switch (k) {
             case ECO:
@@ -144,7 +146,7 @@ final class DriveScene {
                     dot(x, r(i, 3) * 5.6f - 2.8f + 0.3f * (float) Math.sin(t * 1.3f + i), 0.35f + r(i, 4) * 1.9f + 0.22f * (float) Math.sin(t * 1.9f * s + i * 2),
                             0.24f + 0.16f * r(i, 5), t * (0.8f + r(i, 6)) + i, a * ends(x, -5, 4));
                 }
-                shape = leaf;
+                look = leaf;
                 break;
             case SNOW:
                 for (int i = 0; i < 90; i++) {
@@ -156,7 +158,7 @@ final class DriveScene {
                     float y = side * (0.72f + 0.2f * e);
                     seg(-1.6f, y, 0.01f, -4.6f, y, 0.01f, 0.7f * a, 0);
                 }
-                shape = flake;
+                look = flake;
                 c = new float[]{0.92f, 0.97f, 1f};
                 break;
             case SPORT: case SPORT_PLUS: case N: case GT:
@@ -167,10 +169,10 @@ final class DriveScene {
                     float q = a * 0.9f * ends(x, -7, 5);
                     seg(x, y, z, x - len, y, z, q, 0);
                 }
-                for (int i = -1; i <= 1; i += 2) for (int e = 0; e < 3; e++) seg(-2.36f, i * (0.45f + 0.13f * e), 0.90f, -5.4f - 0.4f * (float) Math.sin(t * 9 + e), i * (0.45f + 0.13f * e), 0.90f, a, 0);
+                for (int i = -1; i <= 1; i += 2) for (int e = 0; e < 3; e++) seg(car.end() - 0.19f, i * (0.45f + 0.13f * e), car.tail, -5.4f - 0.4f * (float) Math.sin(t * 9 + e), i * (0.45f + 0.13f * e), car.tail, a, 0);
                 if (k != DriveKind.SPORT) for (int i = 0; i < 40; i++) {   // sparks from the rear wheels
                     float p = wrap(r(i, 6) + t * (1.1f + r(i, 7)), 1), y = (i % 2 == 0 ? 0.95f : -0.95f) * (1 + 0.5f * p * r(i, 8));
-                    dot(-1.55f - p * (2.2f + 2 * r(i, 9)), y, 0.06f + 1.5f * r(i, 10) * p * (1 - p) * 2, 0.07f, 0, a * (1 - p));
+                    dot(car.rear - 0.13f - p * (2.2f + 2 * r(i, 9)), y, 0.06f + 1.5f * r(i, 10) * p * (1 - p) * 2, 0.07f, 0, a * (1 - p));
                 }
                 // N: blue car, red streaks
                 if (k == DriveKind.N) c = new float[]{1f, 0.22f, 0.25f};
@@ -178,7 +180,7 @@ final class DriveScene {
             case MUD:
                 for (int i = 0; i < 90; i++) {
                     float p = wrap(r(i, 1) + t * (0.9f + 0.5f * r(i, 2)), 1), up = 1.4f + 2.4f * r(i, 3);
-                    float x = (i % 3 == 0 ? WHEEL_X : -WHEEL_X) - 0.2f - p * (0.9f + 1.7f * r(i, 4)), y = (i % 2 == 0 ? 1 : -1) * (0.95f + 0.6f * p * r(i, 5));
+                    float x = (i % 3 == 0 ? car.front : car.rear) - 0.2f - p * (0.9f + 1.7f * r(i, 4)), y = (i % 2 == 0 ? 1 : -1) * (0.95f + 0.6f * p * r(i, 5));
                     float z = 0.08f + up * p - 2.9f * p * p;
                     if (z > 0) dot(x, y, z, 0.12f + 0.26f * r(i, 6), 0, a * (1 - p * p));
                 }
@@ -201,7 +203,7 @@ final class DriveScene {
                 }
         }
         if (vn > 0) { put(lineBuf, v, vn); lines(lineBuf, vn / LINE, vp, k.speed > 10 ? 6f : 7f, -99f, 0f, c); }
-        if (dn > 0) { put(dotBuf, d, dn); dots(shape, dn / DOT, c); }
+        if (dn > 0) { put(dotBuf, d, dn); dots(look, dn / DOT, c); }
     }
 
     /** Air flowing over the car, with a light running along each line. */
@@ -219,10 +221,10 @@ final class DriveScene {
         }
     }
 
-    private static float roof(float x) {
-        if (x >= TOP[0][0]) return 0.55f + 0.1f * Math.max(0, 1 - (x - TOP[0][0]));
-        for (int i = 1; i < TOP.length - 1; i++) if (x >= TOP[i][0]) { float f = (x - TOP[i][0]) / (TOP[i - 1][0] - TOP[i][0]); return TOP[i][1] + f * (TOP[i - 1][1] - TOP[i][1]); }
-        return 1.02f + 0.06f * (TOP[8][0] - x);
+    private float roof(float x) {
+        if (x >= car.nose()) return car.top[0][1] + 0.1f * Math.max(0, 1 - (x - car.nose()));
+        float last = car.top[car.top.length - 2][0];
+        return x < last ? car.at(last, 1) + 0.06f * (last - x) : car.at(x, 1);
     }
 
     // ---- the car ----
@@ -231,11 +233,10 @@ final class DriveScene {
         float[] f = new float[14000];
         int n = 0;
         vn = 0;
-        int parts = 5, last = (TOP.length - 1) * parts;
+        int parts = 5, last = (car.top.length - 1) * parts;
         for (int i = 0; i <= last; i++) {
             float[] p = top(i, parts), q = top(Math.min(i + 1, last), parts);
-            int key = i % parts == 0 ? i / parts : -1;
-            if (key == 0 || key == 1 || key == 3 || key == 4 || key == 6 || key >= 8) across(p, key == 1 ? 0.45f : key == 4 || key == 6 ? 0.6f : 0.9f);
+            if (i % parts == 0 && car.top[i / parts][4] > 0) across(p, car.top[i / parts][4]);
             if (i == last) break;
             for (int j = 0; j < 6; j++) {
                 float a = -1 + j / 3f, b = a + 1 / 3f;
@@ -244,20 +245,20 @@ final class DriveScene {
             for (int s = -1; s <= 1; s += 2) {   // the side: glass down to the belt, the door to the sill
                 float bp = belt(p[0], p[1]), bq = belt(q[0], q[1]), hp = half(p[0]), hq = half(q[0]);
                 n = quad(f, n, p[0], s * p[2], p[1], q[0], s * q[2], q[1], q[0], s * hq, bq, p[0], s * hp, bp);
-                n = quad(f, n, p[0], s * hp, bp, q[0], s * hq, bq, q[0], s * hq, SILL, p[0], s * hp, SILL);
+                n = quad(f, n, p[0], s * hp, bp, q[0], s * hq, bq, q[0], s * hq, car.sill, p[0], s * hp, car.sill);
                 seg(p[0], s * p[2], p[1], q[0], s * q[2], q[1], 1, 0);
-                if (i >= 3 * parts && i < 7 * parts) seg(p[0], s * hp, bp, q[0], s * hq, bq, 0.7f, 0);   // under the glass
+                if (p[0] <= car.glassFrom && q[0] >= car.glassTo - 0.01f) seg(p[0], s * hp, bp, q[0], s * hq, bq, 0.7f, 0);   // under the glass
             }
         }
         for (int e = 0; e < 2; e++) {   // nose and tail, down to the sill
-            float[] p = TOP[e == 0 ? 0 : TOP.length - 1], q = {p[0] - (e == 0 ? 0.04f : -0.06f), SILL, half(p[0]), p[3]};
+            float[] p = car.top[e == 0 ? 0 : car.top.length - 1], q = {p[0] - (e == 0 ? 0.04f : -0.06f), car.sill, half(p[0]), p[3]};
             for (int j = 0; j < 6; j++) {
                 float a = -1 + j / 3f, b = a + 1 / 3f;
                 n = quad(f, n, bow(p, a), a * p[2], p[1], bow(p, b), b * p[2], p[1], bow(q, b), b * q[2], q[1], bow(q, a), a * q[2], q[1]);
             }
             across(q, 0.9f);
             for (int s = -1; s <= 1; s += 2) seg(p[0], s * p[2], p[1], q[0], s * q[2], q[1], 0.6f, 0);
-            float[] lamp = {p[0] + (e == 0 ? 0.01f : -0.02f), e == 0 ? 0.665f : 0.90f, p[2] + 0.01f, p[3]};
+            float[] lamp = {p[0] + (e == 0 ? 0.01f : -0.02f), e == 0 ? car.lamp : car.tail, p[2] + 0.01f, p[3]};
             for (int j = 0; j < 12; j++) {   // slim lamps at the front, one bar across the tail
                 float a = -1 + j / 6f, b = a + 1 / 6f;
                 if (e == 0 && Math.abs(a + b) < 0.9f) continue;
@@ -265,36 +266,46 @@ final class DriveScene {
             }
         }
         for (int s = -1; s <= 1; s += 2) {
-            float y = s * HALF;
+            float y = s * car.half, arch = car.wheel + 0.09f;
             // sill and wheel arches
-            float[] xs = {TOP[0][0], WHEEL_X + 0.44f, WHEEL_X - 0.44f, -WHEEL_X + 0.44f, -WHEEL_X - 0.44f, TOP[TOP.length - 1][0]};
-            for (int i = 0; i < 6; i += 2) seg(xs[i], s * half(xs[i]), SILL, xs[i + 1], s * half(xs[i + 1]), SILL, 0.9f, 0);
-            for (int c = -1; c <= 1; c += 2) for (int i = 0; i < 10; i++) {
+            float[] xs = {car.nose(), car.front + arch, car.front - arch, car.rear + arch, car.rear - arch, car.end()};
+            for (int i = 0; i < 6; i += 2) seg(xs[i], s * half(xs[i]), car.sill, xs[i + 1], s * half(xs[i + 1]), car.sill, 0.9f, 0);
+            float rise = 2 * car.wheel + 0.06f - car.sill;
+            for (float x : new float[]{car.front, car.rear}) for (int i = 0; i < 10; i++) {
                 double g = Math.PI * i / 10, g2 = Math.PI * (i + 1) / 10;
-                seg(c * WHEEL_X + 0.44f * (float) Math.cos(g), y, SILL + 0.46f * (float) Math.sin(g), c * WHEEL_X + 0.44f * (float) Math.cos(g2), y, SILL + 0.46f * (float) Math.sin(g2), 0.9f, 0);
+                seg(x + arch * (float) Math.cos(g), y, car.sill + rise * (float) Math.sin(g), x + arch * (float) Math.cos(g2), y, car.sill + rise * (float) Math.sin(g2), 0.9f, 0);
             }
-            seg(-0.38f, s * 0.635f, 1.465f, -0.45f, y, 1.03f, 0.5f, 0);        // the pillar between the doors and their shut lines
-            seg(0.84f, y, 1.01f, 0.80f, y, SILL, 0.3f, 0);
-            seg(-0.45f, y, 1.03f, -0.40f, y, SILL, 0.3f, 0);
-            seg(0.75f, y, 0.50f, -0.85f, y, 0.56f, 0.35f, 0);                  // crease
+            for (float x : car.pillars) seg(x, s * (car.at(x, 2) + 0.005f), car.at(x, 1), x - 0.07f, y, belt(x - 0.07f, 9), 0.5f, 0);
+            for (float x : car.doors) if (Math.abs(x - car.front) > arch && Math.abs(x - car.rear) > arch) seg(x, y, belt(x, car.at(x, 1)), x, y, car.sill, 0.3f, 0);
+                else seg(x, y, belt(x, car.at(x, 1)), x, y, car.sill + rise * (float) Math.sqrt(Math.max(0, 1 - sq((x - (Math.abs(x - car.front) > arch ? car.rear : car.front)) / arch))), 0.3f, 0);
+            float mid = (car.front + car.rear) / 2;
+            if (car != DriveBody.TRUCK) seg(mid + 0.75f, y, car.sill + 0.20f, mid - 0.85f, y, car.sill + 0.26f, 0.35f, 0);   // crease
+            else for (float x = -0.38f; x > -2; x -= 0.94f) seg(x, s * 0.90f, 0.93f, x, s * 0.90f, 0.62f, 0.5f, 0);          // the bed's drop sides
+            if (car == DriveBody.TRUCK) seg(0.56f, s * 0.90f, 0.62f, -2.26f, s * 0.90f, 0.62f, 0.7f, 0);
+            if (car == DriveBody.PICKUP) seg(-1.14f, s * 0.70f, 1.16f, -2.12f, s * 0.70f, 1.11f, 0.6f, 0);                     // the bed inside its rails
         }
-        carN = vn / LINE; car = buf(vn); put(car, v, vn);
+        if (car == DriveBody.PICKUP) for (float x = -1.14f; x > -2.2f; x -= 0.98f) seg(x, -0.70f, car.at(x, 1) + 0.01f, x, 0.70f, car.at(x, 1) + 0.01f, 0.6f, 0);
+        if (car == DriveBody.TRUCK) for (float x = 0.09f; x > -2.1f; x -= 0.47f) seg(x, -0.90f, 0.935f, x, 0.90f, 0.935f, 0.3f, 0);
+        shapeN = vn / LINE; shape = buf(vn); put(shape, v, vn);
         fillN = n / 3; fill = buf(n); put(fill, f, n);
 
         vn = 0;
+        float rim = car.wheel, hub = 0.69f * rim;
         for (int i = 0; i < 20; i++) {
             double g = 2 * Math.PI * i / 20, g2 = 2 * Math.PI * (i + 1) / 20;
-            for (float r : new float[]{WHEEL_R, 0.24f}) seg(r * (float) Math.cos(g), 0, r * (float) Math.sin(g), r * (float) Math.cos(g2), 0, r * (float) Math.sin(g2), r == WHEEL_R ? 1f : 0.6f, 0);
+            for (float r : new float[]{rim, hub}) seg(r * (float) Math.cos(g), 0, r * (float) Math.sin(g), r * (float) Math.cos(g2), 0, r * (float) Math.sin(g2), r == rim ? 1f : 0.6f, 0);
         }
-        for (int i = 0; i < 5; i++) { double g = 2 * Math.PI * i / 5; seg(0.05f * (float) Math.cos(g), 0, 0.05f * (float) Math.sin(g), 0.24f * (float) Math.cos(g), 0, 0.24f * (float) Math.sin(g), 0.9f, 0); }
+        for (int i = 0; i < 5; i++) { double g = 2 * Math.PI * i / 5; seg(0.05f * (float) Math.cos(g), 0, 0.05f * (float) Math.sin(g), hub * (float) Math.cos(g), 0, hub * (float) Math.sin(g), 0.9f, 0); }
         wheelN = vn / LINE; wheel = buf(vn); put(wheel, v, vn);
     }
 
     /** Point {@code i} of the top line with {@code parts} between its corners, rounded (Catmull-Rom). */
-    private static float[] top(int i, int parts) {
-        int k = Math.min(i / parts, TOP.length - 2);
+    private float[] top(int i, int parts) {
+        float[][] top = car.top;
+        int k = Math.min(i / parts, top.length - 2);
         float t = (float) i / parts - k;
-        float[] a = TOP[Math.max(0, k - 1)], b = TOP[k], c = TOP[k + 1], d = TOP[Math.min(TOP.length - 1, k + 2)], o = new float[4];
+        float[] a = top[Math.max(0, k - 1)], b = top[k], c = top[k + 1], d = top[Math.min(top.length - 1, k + 2)], o = new float[4];
+        if (b.length > 5 || c.length > 5) { for (int j = 0; j < 4; j++) o[j] = b[j] + (c[j] - b[j]) * t; return o; }   // a hard corner
         for (int j = 0; j < 4; j++) o[j] = 0.5f * (2 * b[j] + (c[j] - a[j]) * t + (2 * a[j] - 5 * b[j] + 4 * c[j] - d[j]) * t * t + (3 * b[j] - a[j] - 3 * c[j] + d[j]) * t * t * t);
         return o;
     }
@@ -306,8 +317,9 @@ final class DriveScene {
         for (int j = 0; j < 12; j++) { float y = -1 + j / 6f, y2 = y + 1 / 6f; seg(bow(p, y), y * p[2], p[1], bow(p, y2), y2 * p[2], p[1], a, 0); }
     }
 
-    private static float half(float x) { float e = Math.max(0, Math.abs(x) - 1.70f) / 0.5f; return HALF - 0.10f * e * e; }
-    private static float belt(float x, float top) { return Math.min(top, x > 1.1f ? top : 1.02f + 0.02f * (1.1f - x)); }
+    private float half(float x) { float e = Math.max(0, Math.abs(x) - 1.70f) / 0.5f; return car.half - (car == DriveBody.TRUCK ? 0 : 0.10f) * e * e; }
+    private float belt(float x, float top) { return Math.min(top, x > car.glassFrom ? top : car.belt + 0.02f * (car.glassFrom - x)); }
+    private static float sq(float x) { return x * x; }
 
     private static int quad(float[] f, int n, float... p) {
         for (int i : new int[]{0, 1, 2, 0, 2, 3}) { f[n++] = p[3 * i]; f[n++] = p[3 * i + 1]; f[n++] = p[3 * i + 2]; }
@@ -325,7 +337,7 @@ final class DriveScene {
 
     private void lamps(float in, boolean fast) {
         dn = 0;
-        for (int s = -1; s <= 1; s += 2) { dot(2.24f, s * 0.68f, 0.67f, fast ? 1.0f : 0.8f, 0, 0.75f * in); dot(2.26f, s * 0.68f, 0.67f, 0.28f, 0, in); }
+        for (int s = -1; s <= 1; s += 2) { dot(car.nose() + 0.14f, s * 0.68f, car.lamp, fast ? 1.0f : 0.8f, 0, 0.75f * in); dot(car.nose() + 0.16f, s * 0.68f, car.lamp, 0.28f, 0, in); }
         put(dotBuf, d, dn);
         dots(soft, dn / DOT, new float[]{0.85f + 0.15f * rgb[0], 0.85f + 0.15f * rgb[1], 0.85f + 0.15f * rgb[2]});
     }
@@ -376,7 +388,7 @@ final class DriveScene {
     private void lines(FloatBuffer b, int n, float[] m, float width, float scan, float fade, float[] c) {
         GLES20.glUseProgram(line.id);
         common(line, m, c);
-        GLES20.glUniform1f(at(line, "uWidth"), width * 2 * h / 300f);
+        GLES20.glUniform1f(at(line, "uWidth"), width * 2 * w / 620f);
         GLES20.glUniform1f(at(line, "uScan"), scan);
         GLES20.glUniform1f(at(line, "uFade"), fade);
         attr(line, "aPos", b, 0, 3, LINE); attr(line, "aOther", b, 3, 3, LINE); attr(line, "aSide", b, 6, 2, LINE);
@@ -386,7 +398,7 @@ final class DriveScene {
     private void dots(Prog p, int n, float[] c) {
         GLES20.glUseProgram(p.id);
         common(p, vp, c);
-        GLES20.glUniform1f(at(p, "uScale"), h / (2 * 0.185f));
+        GLES20.glUniform1f(at(p, "uScale"), h / (2 * top));
         attr(p, "aPos", dotBuf, 0, 3, DOT); attr(p, "aLook", dotBuf, 3, 3, DOT);
         GLES20.glDrawArrays(GLES20.GL_POINTS, 0, n);
     }

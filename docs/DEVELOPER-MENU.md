@@ -16,12 +16,13 @@ Tap the clock in any ccNC top bar **7 times** within 3 seconds. Close it with **
 
 ## System patches
 
-Status and Compatibility list these seven. Each one can be turned off, and back on, in **Settings > General > ccNC System Changes** (see [Features](FEATURES.md)).
+Status and Compatibility list these. Unless the table says otherwise, each one can be turned off, and back on, in **Settings > General > ccNC System Changes** (see [Features](FEATURES.md)).
 
 | Name in the menu | Setting in ccNC System Changes | What it changes |
 |---|---|---|
 | Volume Strip Off | ccNC Volume Bar | Hides the Gen5W volume strip so ccNC's volume bar shows instead |
 | Side Popups Off | Hide Side Popups | Hides the Gen5W popups on the right-hand screen (track changes, Media off) |
+| Drive Mode Popup | goes with Hide Side Popups | ccNC's drive mode popup on every screen except the rear camera |
 | Climate Buttons | Climate Buttons Open ccNC Climate | The car's climate and seat buttons open ccNC Climate |
 | Start-Up Chooser | ccNC Start-Up Profile Chooser | ccNC's start-up profile screen |
 | Startup Video | ccNC Start-Up Video | ccNC's welcome video |
@@ -32,7 +33,7 @@ Status and Compatibility list these seven. Each one can be turned off, and back 
 
 ### States
 
-All seven are LivePatch changes:
+All of them are LivePatch changes:
 
 | State | Meaning |
 |---|---|
