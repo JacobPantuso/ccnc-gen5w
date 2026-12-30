@@ -15,6 +15,7 @@ import java.io.FileWriter;
 import java.io.InputStreamReader;
 
 import dev.ccnc.common.Charge;
+import dev.ccnc.common.StartupScreen;
 
 /**
  * The charging screen on the head unit while the car is off and charging: DC, and AC if switched on. A screen only:
@@ -31,6 +32,8 @@ public final class MainActivity extends Activity {
 
     private final Handler ui = new Handler();
     private ChargeView view;
+    /** Over the start-up profile screen while that waits for the car, above every app. */
+    private Cover cover;
     private Car car;
     private String boot, demo;
     private boolean shown, closing;
@@ -44,21 +47,26 @@ public final class MainActivity extends Activity {
         car = new Car(this);
         view = new ChargeView(this);
         setContentView(view);
+        cover = new Cover(this, new Runnable() { @Override public void run() { hide(); } });
     }
 
     @Override protected void onNewIntent(android.content.Intent i) { super.onNewIntent(i); if (demo != null) demo = i.getStringExtra("demo"); }
 
     @Override protected void onResume() { super.onResume(); shown = true; view.run(true); ui.removeCallbacks(tick); tick.run(); }
-    @Override protected void onPause() { shown = false; view.run(false); ui.removeCallbacks(tick); super.onPause(); }
+    @Override protected void onPause() { shown = false; view.run(false); cover.hide("not in front"); ui.removeCallbacks(tick); super.onPause(); }
+    @Override protected void onDestroy() { cover.end(); super.onDestroy(); }
 
     private final Runnable tick = new Runnable() { @Override public void run() {
         new Thread(new Runnable() { @Override public void run() {
             final int say = demo != null ? SHOW : status();
             final Charge c = demo != null ? demo() : say == SHOW ? car.read() : null;
+            final boolean waiting = say == SHOW && StartupScreen.pending();
             ui.post(new Runnable() { @Override public void run() {
                 if (!shown || closing) return;
                 if (say != SHOW) { close(say == GONE); return; }
                 if (c != null) view.set(c);
+                if (!waiting) cover.hide("the profile screen is gone"); else if (c != null) cover.show(c);
+                view.run(!cover.shown());   // one of the two moves
                 ui.removeCallbacks(tick);   // one from before a short pause may still be coming
                 ui.postDelayed(tick, 2000);
             } });
@@ -79,6 +87,7 @@ public final class MainActivity extends Activity {
     /** gone: the script was killed while the screen was on. "release" gives the car its display back in its place. */
     private void close(boolean gone) {
         closing = true;
+        cover.hide("over");
         if (gone) Wake.script("release", null);
         finish();
     }

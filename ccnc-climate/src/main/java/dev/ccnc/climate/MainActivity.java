@@ -230,7 +230,10 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
             if (control && vehicleState == null) {
                 // Before the car's first whole reading (about 0.1 s after opening): shown now, sent when it comes in.
                 if (!queued) { beforeQueue = hold.lastShown(); queued = true; }
+                boolean one = state.fanSet;
+                state.fanSet = one || hold.fanPicked();   // a level picked before this tap still has to go out
                 held(state);
+                state.fanSet = one;
                 android.util.Log.i("ccncClimate", "tap before the car's first reading: sent when it comes in");
             } else if (control && vehicleState != null && !datc.frontAllowed()) {
                 // Front climate set with the car's own buttons only (supportFrontClimateControl false, e.g. a 2020

@@ -12,14 +12,17 @@ import dev.ccnc.common.DevMenu;
  * ambient light (GlowService) hears of every switch-on and switch-off. EVs only.
  */
 public final class Wake extends BroadcastReceiver {
-    private static final String ACC = "com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED", STATUS = "android.ibox.mode.EXTRA_ACC_STATUS";
+    static final String ACC = "com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED", STATUS = "android.ibox.mode.EXTRA_ACC_STATUS";
+
+    static boolean on(int s) { return s == 0 || s == 1; }
+    static boolean off(int s) { return s == 2 || s == 6 || s == 7 || s == 255; }
 
     @Override public void onReceive(Context c, Intent i) {
         String a = i.getAction();
         boolean installed = !Intent.ACTION_BOOT_COMPLETED.equals(a) && !ACC.equals(a);   // the installer's wake-up
         int s = i.getIntExtra(STATUS, -1);
         try { c.getPackageManager().getPackageInfo("com.hkmc.daudio.app.ev3", 0); } catch (Throwable t) { return; }
-        boolean on = s == 0 || s == 1, off = s == 2 || s == 6 || s == 7 || s == 255;
+        boolean on = on(s), off = off(s);
         // Anything else (5: the head unit just started) says nothing about the car: the service asks it.
         GlowService.start(c, on ? Boolean.TRUE : off ? Boolean.FALSE : null);
         // After an update only the light: the old version may have been stopped while it was green or off.

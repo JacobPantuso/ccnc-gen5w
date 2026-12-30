@@ -413,8 +413,8 @@ final class ClimateView extends View {
         line.setColor(on ? Palette.alpha(color, 0xB0) : Palette.BORDER);
         line.setStrokeWidth(Math.max(1f, 2f * k));
         c.drawRoundRect(b, radius * k, radius * k, line);
-        // (A round button's touch area is larger than its plate.)
-        if (down != null && down.box.contains(b)) { pressDrawn = true; fill.setColor(Palette.PRESS); c.drawRoundRect(b, radius * k, radius * k, fill); }
+        // (A round button's touch area is larger than its plate; the dim layer behind the seat popup covers them all.)
+        if (down != null && down.box.contains(b) && down.box.width() <= getWidth() * 0.5f) { pressDrawn = true; fill.setColor(Palette.PRESS); c.drawRoundRect(b, radius * k, radius * k, fill); }
     }
 
     /** The cabin card: fan, the seat with the air flowing at it, and the air-flow modes (when the car reports them). */

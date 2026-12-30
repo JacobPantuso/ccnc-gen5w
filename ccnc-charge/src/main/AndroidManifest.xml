@@ -11,6 +11,9 @@
     <!-- Without it this firmware throws in finish() when another app's screen comes next: it asks getTasks() as this app. -->
     <uses-permission android:name="android.permission.GET_TASKS" />
 
+    <!-- Over the start-up profile screen, which is above every app (Cover). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <application android:name="dev.ccnc.common.CcncApp"
         android:label="Charging"
         android:theme="@style/CcncTheme"
