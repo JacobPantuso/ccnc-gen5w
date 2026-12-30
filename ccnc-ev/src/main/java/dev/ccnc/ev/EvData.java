@@ -337,7 +337,8 @@ final class EvData {
         s.remMin = read(CHARGING_REM_TIME);
         s.targetSlow = half(read(TARGET_SOC_SLOW));
         s.targetQuick = half(read(TARGET_SOC_QUICK));
-        s.fast = read(FAST_CHARGING);
+        int fast = read(FAST_CHARGING);
+        s.fast = fast > 1 ? -1 : fast;   // 255 = not reported, always so on a plug-in hybrid
         s.std = read(STD_CHA);
         int ac = s.std > 0 && s.fast <= 0 ? flag("OBC_ACPWRDIS", -1) : -1;
         if (ac >= 0) s.acKw = dev.ccnc.common.Charge.acPower(read(ac));

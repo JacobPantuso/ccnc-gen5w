@@ -159,7 +159,7 @@ public final class GlowService extends Service implements Runnable {
         int soc = flag(SOC);
         // A manager made before the car's service was up may never find it: a new one now and then.
         if ((soc < 0 || soc > 200) && now - renewedAt > RENEW_MS) { renewedAt = now; hevGet = null; bcm = null; light = null; }
-        boolean charging = soc >= 0 && soc <= 200 && (flag(FAST) > 0 || flag(STD) > 0);
+        boolean charging = soc >= 0 && soc <= 200 && (flag(FAST) == 1 || flag(STD) > 0);   // fast is 255, not reported, on a plug-in hybrid
         idle = charging ? 0 : idle + 1;
         if (idle >= 3) { skip = false; if (saved() == null) misses = 0; }
         boolean still = charging || wanted && idle < 3;   // one odd reading doesn't end it
