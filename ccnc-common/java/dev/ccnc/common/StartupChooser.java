@@ -615,22 +615,25 @@ public final class StartupChooser {
 
     private static final long REAR_MS = 100, REAR_RETRY_MS = 1000, REAR_SLOW_MS = 20;
     private Object pgs;
-    private java.lang.reflect.Method rearOn;
+    private java.lang.reflect.Method rearOn, rearService;
     private boolean rearHidden, rearRead, rearSlow;
     private long rearTriedAt = -1;
 
     /**
      * The car's "rear view on" (PgsManager.requestReverseStatus, what the stock start-up screen follows): on in R at
      * once, also at start-up, unlike stock's REVERSE_ON broadcast, which can then come 20 s late. False if unreadable.
+     * PgsManager says "off" too when its service isn't there, and one made before the service was up never finds it (see
+     * Gear): the service is checked first, and the manager made again, at most every second, once that is there.
      */
     private boolean rearViewOn() {
         long now = android.os.SystemClock.uptimeMillis();
-        // A PgsManager made before the parking service is up only looks the service up then: made again, at most every
-        // second, until a read works.
         if (rearOn == null && (rearTriedAt < 0 || now - rearTriedAt >= REAR_RETRY_MS)) {
             rearTriedAt = now;
             try {
                 Class<?> pk = Class.forName("com.hkmc.pgs.PgsManager");
+                try { rearService = pk.getDeclaredMethod("getService"); rearService.setAccessible(true); }
+                catch (NoSuchMethodException e) { rearService = null; }   // can't be checked on this unit: read as it is
+                if (!rearServiceUp()) return false;
                 pgs = pk.getConstructor(Context.class).newInstance(ctx.getApplicationContext());
                 rearOn = pk.getMethod("requestReverseStatus");
             } catch (Throwable t) {
@@ -640,6 +643,7 @@ public final class StartupChooser {
         }
         if (rearOn == null) return false;
         try {
+            if (!rearServiceUp()) { pgs = null; rearOn = null; return false; }
             boolean on = Boolean.TRUE.equals(rearOn.invoke(pgs));
             long took = android.os.SystemClock.uptimeMillis() - now;
             if (!rearRead) { rearRead = true; Log.i(TAG, "rear view readable: " + (on ? "on" : "off")); }
@@ -649,6 +653,12 @@ public final class StartupChooser {
             pgs = null; rearOn = null;   // made again on a later tick
             return false;
         }
+    }
+
+    private boolean rearServiceUp() throws Exception {
+        if (rearService == null) return true;
+        android.os.IInterface s = (android.os.IInterface) rearService.invoke(null);
+        return s != null && s.asBinder().pingBinder();
     }
 
     private final Runnable rearWatch = new Runnable() {
