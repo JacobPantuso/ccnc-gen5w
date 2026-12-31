@@ -26,7 +26,10 @@ import dev.ccnc.common.Gear;
  *               app, the car's log has the same values.
  *
  * The owner's colour and brightness are stored before anything is changed, and forgotten only once the car reports them
- * again, so a stop halfway is put right at the next start. Nothing starts when they can't be read, or with the light
+ * again, so a stop halfway is put right at the next start. Some cars (an Ioniq 6) have two zones: the reports and setSMLRGB
+ * are the upper one, the lower one is in USMManager. The stock app can put back only the lower one: after a restart it
+ * no longer knows a custom dual colour and sends black, which the light drops. The upper zone then stays green under
+ * another colour's key, so the key alone doesn't say that the owner's light is back ({@link #stuck}). Nothing starts when they can't be read, or with the light
  * switched off. A change the owner makes meanwhile wins: theirs stays, and the green doesn't return in this charge.
  */
 public final class GlowService extends Service implements Runnable {
@@ -34,7 +37,7 @@ public final class GlowService extends Service implements Runnable {
             GET_REQ = "com.mobis.intent.action.SCONTROL_GET_REQ", GET_RES = "com.mobis.intent.action.SCONTROL_GET_RES",
             SET_REQ = "com.mobis.intent.action.SCONTROL_SET_REQ", SET_RES = "com.mobis.intent.action.SCONTROL_SET_RES",
             STATUS = "com.mobis.intent.action.SML_STATUS_CHANGED", EXTRA = "com.mobis.intent.extra.SML_STATUS";
-    private static final int BRIGHTNESS = 5, FAST = 0x28, STD = 0x1c, SOC = 0x19, CUSTOM = 761, CUSTOM_HMC = 772;
+    private static final int BRIGHTNESS = 5, FAST = 0x28, STD = 0x1c, SOC = 0x19, CUSTOM = 761, CUSTOM_HMC = 772, CUSTOM_DUAL = 779;
     private static final int GIVE_UP_MS = 60000;   // with the car off
     private static final int RETRY_MS = 10000, RETRY_SLOW_MS = 60000, RENEW_MS = 15000;
 
@@ -59,7 +62,7 @@ public final class GlowService extends Service implements Runnable {
     private volatile boolean breathing;
     private volatile int ownersBrightness;
 
-    private Object hev, light, bcm;
+    private Object hev, light, bcm, usm;
     private Method hevGet;
     private int idle;
     /** The owner took the light over: not again until the next charge. */
@@ -158,7 +161,7 @@ public final class GlowService extends Service implements Runnable {
         lookedAt = now;
         int soc = flag(SOC);
         // A manager made before the car's service was up may never find it: a new one now and then.
-        if ((soc < 0 || soc > 200) && now - renewedAt > RENEW_MS) { renewedAt = now; hevGet = null; bcm = null; light = null; }
+        if ((soc < 0 || soc > 200) && now - renewedAt > RENEW_MS) { renewedAt = now; hevGet = null; bcm = null; light = null; usm = null; }
         boolean charging = soc >= 0 && soc <= 200 && (flag(FAST) == 1 || flag(STD) > 0);   // fast is 255, not reported, on a plug-in hybrid
         idle = charging ? 0 : idle + 1;
         if (idle >= 3) { skip = false; if (saved() == null) misses = 0; }
@@ -176,7 +179,9 @@ public final class GlowService extends Service implements Runnable {
                 Log.i(TAG, "light: left alone, colour " + c + ", brightness " + (s == null ? "not read" : "" + s[3]));
                 return false;
             }
-            if (!prefs().edit().putInt("colour", c).putInt("r", s[0]).putInt("g", s[1]).putInt("b", s[2]).putInt("bright", s[3]).commit()) return false;
+            SharedPreferences.Editor e = prefs().edit().putInt("colour", c).putInt("r", s[0]).putInt("g", s[1]).putInt("b", s[2]).putInt("bright", s[3]);
+            if (c == CUSTOM_DUAL) e.putInt("lr", lower("Red")).putInt("lg", lower("Green")).putInt("lb", lower("Blue"));
+            if (!e.commit()) return false;
             Log.i(TAG, "light: the owner's is " + c + " at " + s[3]);
         }
         if (colour() != green[0]) {
@@ -189,7 +194,22 @@ public final class GlowService extends Service implements Runnable {
                 return false;
             }
         }
+        // What the green looks like in the car's reports (the first may still have the owner's colour).
+        for (int i = 0; i < 3 && !quit && !prefs().contains("gr"); i++) {
+            int[] own = saved(), s = status();
+            if (own[0] == green[0]) break;
+            if (s != null && (s[0] != own[1] || s[1] != own[2] || s[2] != own[3])) prefs().edit().putInt("gr", s[0]).putInt("gg", s[1]).putInt("gb", s[2]).commit();
+            else pause(500);
+        }
         return true;
+    }
+
+    /** The upper zone is still our green, whatever colour the stock app says. s: the car's report, or null. */
+    private boolean stuck(int[] own, int now, int[] s) {
+        if (s == null || s[0] == own[1] && s[1] == own[2] && s[2] == own[3]) return false;
+        SharedPreferences p = prefs();
+        if (!p.contains("gr")) return own[0] == CUSTOM_DUAL && now == CUSTOM_DUAL;   // stopped before it was read
+        return s[0] == p.getInt("gr", 0) && s[1] == p.getInt("gg", 0) && s[2] == p.getInt("gb", 0);
     }
 
     /** Until it's over, or the owner changes the light. */
@@ -207,7 +227,12 @@ public final class GlowService extends Service implements Runnable {
                     Log.i(TAG, "light: the owner set brightness " + ownersBrightness);
                     skip = true; return;
                 }
-                if (colour != green[0]) { Log.i(TAG, "light: the owner chose " + colour); skip = true; return; }
+                if (colour != green[0]) {
+                    Log.i(TAG, "light: the owner chose " + colour);
+                    skip = true;
+                    pause(1500);   // the light's own report follows: give() must not take the old one for a light still green
+                    return;
+                }
                 int v = Glow.level(now - start, own[4]);
                 if (v != last) { bright(v); last = v; } else synchronized (sentAt) { sentAt[v] = now; }
                 if (now - asked >= 5000) { asked = now; ask(); }
@@ -233,17 +258,18 @@ public final class GlowService extends Service implements Runnable {
         for (int n = 0; n < 3 && !quit; n++) {
             int now = colour();
             bright(own[4]);
-            if (now == green[0] && own[0] != green[0]) {
+            if (own[0] != green[0] && (now == green[0] || stuck(own, now, status()))) {
                 choose(own[0]);
-                if (own[0] == CUSTOM || own[0] == CUSTOM_HMC) {
+                if (n > 0 || own[0] == CUSTOM || own[0] == CUSTOM_HMC || own[0] == CUSTOM_DUAL) {
                     // The stock app brings back the custom colour picked there; one picked in ccNC Setup only the car knew.
+                    // A second try sends any colour itself.
                     pause(150); rgb(own);
                     pause(1200); rgb(own);
                 }
             }
             pause(700);
             int c = colour(), s[] = status();
-            if (c > 0 && (c != green[0] || own[0] == green[0]) && s != null && s[3] == own[4]) {
+            if (c > 0 && (own[0] == green[0] || c != green[0] && !stuck(own, c, s)) && s != null && s[3] == own[4]) {
                 prefs().edit().clear().commit();
                 misses = 0;
                 Log.i(TAG, "light: given back, " + c + " at " + s[3]);
@@ -307,6 +333,21 @@ public final class GlowService extends Service implements Runnable {
 
     private void rgb(int[] own) {
         call(light(), "setSMLRGB", new Class<?>[]{byte[].class, byte[].class, byte[].class}, two(own[1]), two(own[2]), two(own[3]));
+        SharedPreferences p = prefs();
+        int r = p.getInt("lr", -1), g = p.getInt("lg", -1), b = p.getInt("lb", -1);
+        if (own[0] == CUSTOM_DUAL && r >= 0 && g >= 0 && b >= 0)   // 2: two colours
+            call(usm(), "setDualLightALL", new Class<?>[]{int.class, int.class, int.class, int.class}, 2, r, g, b);
+    }
+
+    private Object usm() {
+        if (usm == null) usm = manager("com.hkmc.usm.USMManager");
+        return usm;
+    }
+
+    /** The lower zone's Red, Green or Blue, or -1. */
+    private int lower(String part) {
+        Object v = call(usm(), "getDualLight_Bottom" + part, new Class<?>[0]);
+        return v instanceof Number ? ((Number) v).intValue() : -1;
     }
 
     private static byte[] two(int v) { return new byte[]{(byte) (v >> 8), (byte) v}; }

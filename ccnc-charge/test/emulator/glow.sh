@@ -56,7 +56,7 @@ sent() { log_ | grep -v owner | grep -c 'colour\|bright'; }
 start() { # a car that's on, the owner's light as given, nothing charging, a new service; EXTRA: what's odd about it
     echo "== $1"; shift; acc 6; sleep 1; set_ fast=0 ac=0 soc=100 awake=1 ign=true left=30 ig3=1
     sh_ "am force-stop dev.ccnc.charge; rm -f /data/data/dev.ccnc.charge/shared_prefs/glow.xml; settings delete system ccnc_charge_light" >/dev/null
-    light "$@" --ez mute false --ez refuse false --ez asleep false --ez empty false; [ -n "$EXTRA" ] && light "$EXTRA"; EXTRA=; sleep 1; mark; acc 1
+    light "$@" --ez mute false --ez refuse false --ez asleep false --ez empty false --ez losetop false; [ -n "$EXTRA" ] && light "$EXTRA"; EXTRA=; sleep 1; mark; acc 1
 }
 EXTRA= RED="--ei key 20769 --ei bright 9 --es rgb e9,3e,3e" OWN="20769 9 0,0,21"
 
@@ -114,6 +114,13 @@ ok "the next start gives the owner's light back" "$(back)" "$OWN"
 
 start "a custom colour" --ei key 772 --ei bright 11 --es rgb ff,30,17; set_ fast=1; ok "green" "$(key_ 20767)" 20767; sleep 3; off
 set_ fast=0; ok "the very same colour" "$(back)" "772 11 ff,30,17"
+
+lower_now() { xml | sed -n 's/.*name="lower">\(.*\)<.*/\1/p'; }
+start "a custom dual colour the stock app no longer knows" --ei key 779 --ei bright 9 --es rgb 1c8,13c,13c --es lower aa,bb,cc; set_ fast=1; ok "green" "$(key_ 20767)" 20767; sleep 5; off
+set_ fast=0; ok "the upper zone as it was" "$(back)" "779 9 1c8,13c,13c"; ok "the lower zone too" "$(lower_now)" "aa,bb,cc"
+
+start "a dual theme whose upper zone is missed" --ei key 20774 --ei bright 9 --es rgb 0,0,26 --es lower 7,7,7; set_ fast=1; ok "green" "$(key_ 20767)" 20767; sleep 5; off
+light --ez losetop true; set_ fast=0; sleep 6; ok "the whole theme" "$(back) $(lower_now)" "20774 9 0,0,26 7,7,7"
 
 EXTRA="--ez mute true"; start "reports only in the car's log" $RED; set_ fast=1; ok "green" "$(key_ 20767 25)" 20767; sleep 3
 set_ fast=0; ok "the owner's light" "$(back)" "$OWN"
