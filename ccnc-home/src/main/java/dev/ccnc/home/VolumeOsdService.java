@@ -133,6 +133,7 @@ public final class VolumeOsdService extends Service {
             try { startTopOsd(); } catch (Throwable t) { Log.w(TAG, "top OSD off", t); }
             CallOverlay.install(this);
             VoiceKey.install(this);
+            RadioKeys.install(this);
             UsbWatch.install(this);
             CamLaunch.install(this);
             ClimateWarm.install(this);
@@ -404,11 +405,11 @@ public final class VolumeOsdService extends Service {
 
     private void onTrack(NowPlaying n) {
         if (!n.valid || n.title == null) return;
-        String st = station(n), key = n.action + "|" + (st == null ? "" : st + "|") + n.title;
+        String st = station(n), key = n.action + "|" + (st == null ? "" : st + "|" + n.hd + "|") + n.title;
         boolean first = lastTrackKey == null;
         boolean changed = !key.equals(lastTrackKey);
         lastTrackKey = key;
-        if (first || System.currentTimeMillis() - startedAt < 5000) { lastStation = st; return; }
+        if (first || System.currentTimeMillis() - startedAt < 5000) { seen.changed(st, n.hd); return; }
         if (changed) {
             // Title, artist and cover come as separate updates: wait for the rest of this track's info.
             h.removeCallbacks(trackShow);
@@ -436,20 +437,19 @@ public final class VolumeOsdService extends Service {
     /**
      * A phone's track isn't shown over CarPlay / Android Auto, which show it themselves. A radio station changed with the
      * steering wheel is: nothing else says it there (MediaNotificationBlocker removes the stock bar on every screen).
-     * There it opens once per frequency or channel: some stations send a name that keeps changing.
+     * It opens once per station: many stations send a name that keeps changing, and the bar would keep coming back.
      */
     private void showTrack(NowPlaying n, String msg) {
         String st = station(n);
-        boolean same = st != null && st.equals(lastStation);
-        lastStation = st;
+        boolean fresh = seen.changed(st, n.hd);
         if (st == null) { showTopGuarded(sourceName(n.action), msg); return; }
-        if (same && projectionForeground()) {   // a new name for it: in the open bar only, without keeping that open longer
-            if (topAttached) top.set(sourceName(n.action), msg);
+        if (!fresh) {   // new text for it: in the open bar only, without keeping that open longer
+            if (topAttached && !msg.equals(top.msg)) top.set(sourceName(n.action), msg);
             return;
         }
         showTop(sourceName(n.action), msg);
     }
-    private String lastStation;
+    private final StationSeen seen = new StationSeen();
 
     /** Radio and SiriusXM: the frequency or channel (NowPlaying has it under the name, or as the title without one). Else null. */
     private static String station(NowPlaying n) { return n.action.contains("radio") ? n.artist != null ? n.artist : n.title : null; }

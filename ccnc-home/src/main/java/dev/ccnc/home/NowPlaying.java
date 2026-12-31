@@ -26,6 +26,8 @@ final class NowPlaying {
     String action = "", title, artist;
     Bitmap art;
     boolean valid;
+    /** HD Radio channel of the station playing (1 = HD1, 2 = HD2...), 0 without an HD signal. */
+    int hd;
     /** Track position and length in ms from the feed (-1 unknown). */
     long position = -1, duration = -1;
     private long advancedAt, lastPos = -1;
@@ -75,7 +77,7 @@ final class NowPlaying {
 
     private void handle(Intent i) {
         if (!dev.ccnc.common.CarMedia.isCurrentSource(ctx, i.getAction())) return;   // a source that isn't playing
-        if (!i.getAction().equals(action)) { action = i.getAction(); title = null; artist = null; art = null; valid = false; logoKey = null; }
+        if (!i.getAction().equals(action)) { action = i.getAction(); title = null; artist = null; art = null; valid = false; logoKey = null; hd = 0; }
         live = action.contains("radio");
         if (live) { radio(i); return; }
         if (i.hasExtra("valid_media") && !i.getBooleanExtra("valid_media", true)
@@ -135,6 +137,7 @@ final class NowPlaying {
         if (t == null) { listener.onNowPlaying(this); return; }   // a status update with no station: keep what's shown
         if (!t.equals(title)) art = null;
         title = t; artist = a; valid = true;
+        hd = i.getIntExtra("HDradio_num", 0);
         listener.onNowPlaying(this);
         ui.removeCallbacks(recheck);
         final String key = dev.ccnc.common.CarMedia.logoKey(i), shown = t;
