@@ -28,6 +28,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The steering wheel's up / down button while the radio plays (ccNC Home's RadioKeys). -->
+        <service android:name=".WheelStep" android:exported="true" />
         <!-- Station logos for the now-playing chip and ccNC Home (LogoProvider), read-only. -->
         <provider android:name=".LogoProvider" android:authorities="dev.ccnc.radio.logo" android:exported="true" />
     </application>
