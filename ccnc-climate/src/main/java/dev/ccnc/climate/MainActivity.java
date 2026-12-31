@@ -176,6 +176,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
         hold.tapped(s);
         ui.removeCallbacks(resync);
         ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
+        ui.postDelayed(resync, Climate.Hold.SLOW_MS + 100);
     }
 
     /** onChanged is sending the taps made before the car's first reading: from that reading, not from the screen. */

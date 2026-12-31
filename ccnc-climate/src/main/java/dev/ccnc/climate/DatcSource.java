@@ -368,7 +368,7 @@ final class DatcSource implements Climate.Source {
     private void sendChecked(Climate.State from, Climate.State to) {
         sendFailed = false;
         send(from, to);
-        if (sendFailed) refused();
+        if (sendFailed) { drSent = psSent = Float.NaN; refused(); }   // the next step counts from the car's own number
     }
 
     private void refused() {
@@ -478,7 +478,7 @@ final class DatcSource implements Climate.Source {
     private long drSentAt, psSentAt;
 
     private static boolean pending(float sent, long at, long now) {
-        return !Float.isNaN(sent) && now - at < Climate.Hold.HOLD_MS;
+        return !Float.isNaN(sent) && now - at < Climate.Hold.SLOW_MS;
     }
 
     private static int clampSteps(int n) { return Math.max(-8, Math.min(8, n)); }

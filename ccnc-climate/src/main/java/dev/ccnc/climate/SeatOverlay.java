@@ -307,12 +307,14 @@ final class SeatOverlay implements Climate.Source.Listener, Climate.Source.Refus
                 hold.tapped(state);
                 ui.removeCallbacks(resync);
                 ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
+                ui.postDelayed(resync, Climate.Hold.SLOW_MS + 100);
                 Log.i(TAG, "tap before the car's first reading: sent when it comes in");
             } else if (control && vehicleState != null) {
                 Climate.State base = tapBase();
                 hold.tapped(state);
                 ui.removeCallbacks(resync);
                 ui.postDelayed(resync, Climate.Hold.HOLD_MS + 100);
+                ui.postDelayed(resync, Climate.Hold.SLOW_MS + 100);
                 datc.sendChanges(base, state); // shown at once; the car's reading takes over once it matches
             } else {
                 if (vehicleState != null) state = vehicleState.copy();

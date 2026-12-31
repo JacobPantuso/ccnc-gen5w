@@ -15,13 +15,19 @@ final class Climate {
     /**
      * Keeps what the driver just tapped on screen until the car reports it. The car confirms a seat or climate change
      * 0.4-0.8 s later, and a reading taken in between still carries the old value: shown as it is, the control would
-     * jump back and then forward again, which feels slow. Each tapped control is held on its own, for at most HOLD_MS
+     * jump back and then forward again, which feels slow. Each tapped control is held on its own, for at most HOLD_MS or SLOW_MS
      * (then the car's value wins, e.g. when it refused the change); everything else on screen keeps following the car.
      * (It used to hold the whole reading back until it matched every tap, so after one tap the rest of the screen,
      * the fan in AUTO say, stood still for up to 2.5 s.) Main thread only.
      */
     static final class Hold {
         static final long HOLD_MS = 2500;
+        /**
+         * Temperatures and air flow. A 2023 Sonata Hybrid's climate was seen to report five temperature steps only about
+         * 4 s after they were sent: with 2.5 s the old number came back first, and the taps seemed to do nothing.
+         */
+        static final long SLOW_MS = 6000;
+        private static long holdMs(int f) { return f == 0 || f == 1 || f == 6 ? SLOW_MS : HOLD_MS; }
         /** Held controls: 0 driver temp, 1 passenger temp, 2 SYNC, 3 power, 4 AUTO, 5 fan, 6 air flow, 7 A/C,
          *  8 intake, 9 front defrost, 10 rear defrost, 11-14 seats (driver, passenger, rear left, rear right),
          *  15 wheel, 16 Driver Only, 17 HEAT. */
@@ -38,7 +44,7 @@ final class Climate {
         /** The screen now shows {@code s} after a tap: the controls that changed are held until the car reports them. */
         void tapped(State s) {
             long now = android.os.SystemClock.uptimeMillis();
-            for (int f = 0; f < N; f++) if (shown == null || !same(f, shown, s)) until[f] = now + HOLD_MS;
+            for (int f = 0; f < N; f++) if (shown == null || !same(f, shown, s)) until[f] = now + holdMs(f);
             target = s.copy();
             shown = s.copy();
         }
