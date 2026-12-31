@@ -27,8 +27,8 @@ import android.widget.TextView;
 public final class Chrome {
 
     /** Bluetooth state for the status glyph; a missing permission must never take the app down. */
-    static boolean btOn(BluetoothAdapter ad) {
-        try { return ad != null && ad.isEnabled(); } catch (Throwable t) { return false; }
+    static boolean btOn() {
+        try { BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter(); return ad != null && ad.isEnabled(); } catch (Throwable t) { return false; }
     }
 
     private Chrome() {}
@@ -65,9 +65,8 @@ public final class Chrome {
         final ClockText text = new ClockText();
         final Path q = new Path();
         View v = new View(a) {
-            private final Runnable tick = new Runnable() { @Override public void run() { invalidate(); postDelayed(this, 20000); } };
-            @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); post(tick); }
-            @Override protected void onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow(); }
+            private final BarClock clock = new BarClock(this);
+            @Override protected void onWindowVisibilityChanged(int vis) { super.onWindowVisibilityChanged(vis); clock.shown(vis == VISIBLE); }
             @Override public void setPressed(boolean pr) { super.setPressed(pr); invalidate(); }
             @Override public boolean onTouchEvent(MotionEvent e) {
                 if (e.getX() > getWidth() - 140 * dp) { // the clock: 7 taps open the developer menu
@@ -89,9 +88,7 @@ public final class Chrome {
                 float right = w - 22 * dp, apW = ap.isEmpty() ? 0 : ampm.measureText(ap) + 3 * dp, tW = time.measureText(t);
                 if (!ap.isEmpty()) c.drawText(ap, right - apW + 3 * dp, base, ampm);
                 c.drawText(t, right - apW - tW, base, time);
-                BluetoothAdapter ad = null;
-                try { ad = BluetoothAdapter.getDefaultAdapter(); } catch (Throwable ignored) {}
-                if (btOn(ad)) {
+                if (clock.bt) {
                     float cx = right - apW - tW - 20 * dp, cy = base - 7 * dp, s = 8 * dp;
                     q.rewind();
                     q.moveTo(cx - s * 0.55f, cy - s * 0.45f); q.lineTo(cx + s * 0.5f, cy + s * 0.45f); q.lineTo(cx, cy + s);
@@ -536,9 +533,7 @@ public final class Chrome {
                 ampm = new Paint(Paint.ANTI_ALIAS_FLAG), bt = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final ClockText text = new ClockText();
         private final Path btPath = new Path();
-        private final Runnable tick = new Runnable() {
-            @Override public void run() { invalidate(); postDelayed(this, 20000); }
-        };
+        private final BarClock clock = new BarClock(this);
 
         TopBar(Activity activity, String title) {
             super(activity);
@@ -597,9 +592,7 @@ public final class Chrome {
             return v;
         }
 
-        @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); post(tick); }
-
-        @Override protected void onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow(); }
+        @Override protected void onWindowVisibilityChanged(int vis) { super.onWindowVisibilityChanged(vis); clock.shown(vis == VISIBLE); }
 
         /** The clock (right end of the bar): 7 taps open the developer menu. */
         @Override public boolean onTouchEvent(MotionEvent e) {
@@ -648,9 +641,7 @@ public final class Chrome {
             float tW = time.measureText(t);
             if (!ap.isEmpty()) c.drawText(ap, right - apW + 3f * dp, base, ampm);
             c.drawText(t, right - apW - tW, base, time);
-            BluetoothAdapter ad = null;
-            try { ad = BluetoothAdapter.getDefaultAdapter(); } catch (Throwable ignored) {}
-            if (btOn(ad)) glyph(c, right - apW - tW - 22f * dp, base - 8f * dp, 9f * dp);
+            if (clock.bt) glyph(c, right - apW - tW - 22f * dp, base - 8f * dp, 9f * dp);
         }
 
         private void glyph(Canvas c, float cx, float cy, float s) {

@@ -3,12 +3,15 @@ package dev.ccnc.common;
 import android.app.Activity;
 import android.content.Intent;
 import android.util.Log;
+import android.view.ActionMode;
 import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.MotionEvent;
+import android.view.View;
 import android.view.Window;
-
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
 
 /**
  * The car's MEDIA key on every ccNC screen. While a source plays, the unit's key dispatcher hands the key
@@ -30,23 +33,50 @@ final class MediaKey {
         try {
             final Window w = a.getWindow();
             final Window.Callback orig = w.getCallback();
-            if (orig == null || Proxy.isProxyClass(orig.getClass())) return;
-            Window.Callback wrap = (Window.Callback) Proxy.newProxyInstance(Window.Callback.class.getClassLoader(),
-                    new Class<?>[]{Window.Callback.class}, new InvocationHandler() {
-                        @Override public Object invoke(Object p, Method m, Object[] args) throws Throwable {
-                            if ("dispatchKeyEvent".equals(m.getName()) && args != null && args.length == 1
-                                    && args[0] instanceof KeyEvent && ((KeyEvent) args[0]).getKeyCode() == KEYCODE_SHORTCUT_MEDIA) {
-                                if (((KeyEvent) args[0]).getAction() == KeyEvent.ACTION_UP) pressed(a);
-                                return true;   // taken: the source's own service doesn't open its stock screen
-                            }
-                            try { return m.invoke(orig, args); }
-                            catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
-                        }
-                    });
-            w.setCallback(wrap);
+            if (orig == null || orig instanceof Keys) return;
+            w.setCallback(new Keys(a, orig));
         } catch (Throwable t) {
             Log.w(TAG, "MEDIA key hook", t);
         }
+    }
+
+    /**
+     * The window's own callback, with the MEDIA key taken out. Plain calls: every touch of the screen goes through here.
+     * An Activity only in name (never started): Android 6 added two methods to Window.Callback, one with a class
+     * Android 4.4 doesn't have. Activity brings them where they exist, so this builds with any SDK from 4.4 on.
+     */
+    private static final class Keys extends Activity {
+        private final Activity a;
+        private final Window.Callback orig;
+
+        Keys(Activity a, Window.Callback orig) { this.a = a; this.orig = orig; }
+
+        @Override public boolean dispatchKeyEvent(KeyEvent e) {
+            if (e.getKeyCode() != KEYCODE_SHORTCUT_MEDIA) return orig.dispatchKeyEvent(e);
+            if (e.getAction() == KeyEvent.ACTION_UP) pressed(a);
+            return true;   // taken: the source's own service doesn't open its stock screen
+        }
+
+        @Override public boolean dispatchKeyShortcutEvent(KeyEvent e) { return orig.dispatchKeyShortcutEvent(e); }
+        @Override public boolean dispatchTouchEvent(MotionEvent e) { return orig.dispatchTouchEvent(e); }
+        @Override public boolean dispatchTrackballEvent(MotionEvent e) { return orig.dispatchTrackballEvent(e); }
+        @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return orig.dispatchGenericMotionEvent(e); }
+        @Override public boolean dispatchPopulateAccessibilityEvent(AccessibilityEvent e) { return orig.dispatchPopulateAccessibilityEvent(e); }
+        @Override public View onCreatePanelView(int id) { return orig.onCreatePanelView(id); }
+        @Override public boolean onCreatePanelMenu(int id, Menu m) { return orig.onCreatePanelMenu(id, m); }
+        @Override public boolean onPreparePanel(int id, View v, Menu m) { return orig.onPreparePanel(id, v, m); }
+        @Override public boolean onMenuOpened(int id, Menu m) { return orig.onMenuOpened(id, m); }
+        @Override public boolean onMenuItemSelected(int id, MenuItem i) { return orig.onMenuItemSelected(id, i); }
+        @Override public void onWindowAttributesChanged(WindowManager.LayoutParams p) { orig.onWindowAttributesChanged(p); }
+        @Override public void onContentChanged() { orig.onContentChanged(); }
+        @Override public void onWindowFocusChanged(boolean has) { orig.onWindowFocusChanged(has); }
+        @Override public void onAttachedToWindow() { orig.onAttachedToWindow(); }
+        @Override public void onDetachedFromWindow() { orig.onDetachedFromWindow(); }
+        @Override public void onPanelClosed(int id, Menu m) { orig.onPanelClosed(id, m); }
+        @Override public boolean onSearchRequested() { return orig.onSearchRequested(); }
+        @Override public ActionMode onWindowStartingActionMode(ActionMode.Callback c) { return orig.onWindowStartingActionMode(c); }
+        @Override public void onActionModeStarted(ActionMode m) { orig.onActionModeStarted(m); }
+        @Override public void onActionModeFinished(ActionMode m) { orig.onActionModeFinished(m); }
     }
 
     private static void pressed(Activity a) {
