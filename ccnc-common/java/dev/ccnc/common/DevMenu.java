@@ -69,7 +69,7 @@ public final class DevMenu {
             {"sideosd", "Side Popups Off", "/system/app/RightScreenHome.odex", "0b04470678194ab7e5bf626de3738001"},
             {"climate", "Climate Buttons", "/system/app/HKMC_Climate.odex", "364fe54acec3998d06ad53c44e7056d7"},
             {"usbfiles", "USB Messages", "/system/app/HKMC_USBMusic.odex", ""},
-            {"lowbattery", "Low Battery Popup", "/system/app/HKMC_TAppEV3.apk", ""},
+            {"lowbattery", "Low Battery Popup", "/system/app/HKMC_TAppEV3.odex", ""},
             {"callpopup", "Stock Call Popup", "/system/app/HKMC_BtPhoneContacts.odex", ""},
             {"navimap", "Navigation Map on Home", "/system/app/HKMC_Navi_ExSL.odex", ""},
             {"drivemode", "Drive Mode Popup", "/system/app/HKMC_VehicleSetting.odex", ""},

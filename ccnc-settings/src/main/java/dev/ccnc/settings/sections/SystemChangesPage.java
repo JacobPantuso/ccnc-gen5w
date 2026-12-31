@@ -214,7 +214,7 @@ public final class SystemChangesPage {
         if (id.equals("climate") || id.equals("hardkeys")) return "Buttons";
         if (id.equals("voice")) return "Voice";
         if (id.equals("callscreen")) return "Phone";
-        if (id.equals("volume") || id.equals("sideosd")) return "Volume and Popups";
+        if (id.equals("volume") || id.equals("sideosd") || id.equals("drivealert")) return "Volume and Popups";
         if (id.equals("consent") || id.equals("welcome")) return "Start-Up";
         if (id.equals("rearcam") || id.equals("camview")) return "Camera";
         if (id.equals("valet")) return "Valet Mode";

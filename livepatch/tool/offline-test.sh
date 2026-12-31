@@ -118,7 +118,7 @@ done
 # 3a4. drivemode (the vehicle settings app's drive mode popup on every screen), on CEEV.CAN 250818's HKMC_VehicleSetting.odex:
 # two code units plus the dex checksum. GOLD_DM has NOT run on a car yet. $CCNC_VSET_VARIANTS = the file from other builds.
 VS=${CCNC_VSET:-$HOME/Documents/GEN5W/nemesis-dev/inputs/offline-unit/system/app/app/HKMC_VehicleSetting.odex}
-STOCK_DM=a78b11b09dd1c770729b0992c44befca GOLD_DM=14f899ed174726711bfa10f009978e35
+STOCK_DM=a78b11b09dd1c770729b0992c44befca GOLD_DM=14f899ed174726711bfa10f009978e35 GOLD_DA=124ebebe937a442e9bb5326026f749db
 if [ -f "$VS" ] && [ "$(md5f "$VS")" = $STOCK_DM ]; then
   [ "$(run drivemode "$VS" $T/dm.odex)" = 0 ] && [ "$(md5f $T/dm.odex)" = $GOLD_DM ] && ok "drivemode output = expected bytes" || bad "drivemode output ($(cat $T/log))"
   [ "$(run drivemode $T/dm.odex $T/dm.2)" = 10 ] && [ ! -e $T/dm.2 ] && ok "drivemode re-run exits 10" || bad "drivemode re-run"
@@ -134,7 +134,13 @@ PY
     [ -f "$f" ] || continue
     [ "$(run drivemode "$f" $T/dmv)" = 0 ] && [ "$(run check drivemode $T/dmv)" = 10 ] && ok "drivemode fits $(basename "$(dirname "$(dirname "$f")")")" || bad "drivemode on $f ($(tail -1 $T/log))"
     rm -f $T/dmv
+    [ "$(run drivealert "$f" $T/dmv)" = 0 ] && grep -q "whatever the car's own" $T/log && [ "$(run check drivealert $T/dmv)" = 10 ] && ok "drivealert fits $(basename "$(dirname "$(dirname "$f")")")" || bad "drivealert on $f ($(tail -1 $T/log))"
+    rm -f $T/dmv
   done
+  # drivealert: drivemode and one jump more; on drivemode's output it adds the jump
+  [ "$(run drivealert "$VS" $T/da.odex)" = 0 ] && [ "$(md5f $T/da.odex)" = $GOLD_DA ] && ok "drivealert output = expected bytes" || bad "drivealert output ($(cat $T/log))"
+  [ "$(run drivealert $T/da.odex $T/da.2)" = 10 ] && [ ! -e $T/da.2 ] && ok "drivealert re-run exits 10" || bad "drivealert re-run"
+  [ "$(run drivealert $T/dm.odex $T/da.2)" = 0 ] && [ "$(md5f $T/da.2)" = $GOLD_DA ] && ok "drivealert on drivemode's output = the same bytes" || bad "drivealert upgrade"
 else
   skip "HKMC_VehicleSetting.odex of 250818 not found: drivemode tests"
 fi
@@ -286,6 +292,23 @@ else
   skip "HKMC_TAppEV3.apk of 250818 not found: lowbattery tests"
 fi
 
+# 3c2. lowbattery on the stock app, whose code is in the .odex (invoke-virtual-quick). GOLD_LBO has NOT run on a car yet.
+# $CCNC_EV3_ODEX_VARIANTS = the file from other builds.
+EV3O=${CCNC_EV3_ODEX:-$G/private/ev3/HKMC_TAppEV3.stock.odex}
+[ -f "$EV3O" ] || EV3O=$UNIT/app/app/HKMC_TAppEV3.odex
+STOCK_LBO=53e013ff8a0d36631b35e1d9eb3c7e1c GOLD_LBO=c69a751a71556ad8a35b0c53e787a78c
+if [ -f "$EV3O" ] && [ "$(md5f "$EV3O")" = $STOCK_LBO ]; then
+  [ "$(run lowbattery "$EV3O" $T/lbo.odex)" = 0 ] && [ "$(md5f $T/lbo.odex)" = $GOLD_LBO ] && ok "lowbattery on the stock odex = expected bytes" || bad "lowbattery odex ($(cat $T/log))"
+  [ "$(run lowbattery $T/lbo.odex $T/lbo.2)" = 10 ] && [ ! -e $T/lbo.2 ] && ok "lowbattery odex re-run exits 10" || bad "lowbattery odex re-run"
+else
+  skip "HKMC_TAppEV3.odex of 250818 not found: lowbattery odex tests"
+fi
+for f in ${CCNC_EV3_ODEX_VARIANTS:-$HOME/Documents/GEN5W/car-data/stock-firmware/*/app/HKMC_TAppEV3.odex}; do
+  [ -f "$f" ] || continue
+  [ "$(run lowbattery "$f" $T/lbv)" = 0 ] && [ "$(run check lowbattery $T/lbv)" = 10 ] && ok "lowbattery fits $(basename "$(dirname "$(dirname "$f")")")" || bad "lowbattery on $f ($(tail -1 $T/log))"
+  rm -f $T/lbv
+done
+
 # 3b. consent (SystemUI's start-up profile screen): /system/priv-app/SystemUI.odex of CEEV.CAN 250818, from the unit
 # image ($CCNC_UNIT) or $CCNC_STOCK/SystemUI.stock.odex. GOLD_CON is the tool's output on that file; it has NOT run on
 # a car yet (private/systemui/DESIGN.txt has the on-car test plan). OLD_CON is the first version's output (2.0.7 test
@@ -428,6 +451,16 @@ done
 echo 0 > $T/hand
 [ "$(lpoff sideosd drivemode)" = 10 ] && [ "$(cat $T/lp/drivemode)" = off ] && [ ! -e $T/dvm-mode ] && ok "lp-ccnc: drivemode goes off with sideosd" || bad "lp-ccnc: drivemode with sideosd off"
 [ "$(lpoff volume drivemode)" = 0 ] && [ "$(cat $T/dvm-mode)" = drivemode ] && [ "$(cat $T/lp/drivemode)" = applied ] && ok "lp-ccnc: drivemode applied with sideosd on" || bad "lp-ccnc: drivemode with sideosd on"
+# the car's own alert setting is taken out only on cars that send the popup to the right screen
+for c in 95:left_right:drivealert 25:left_right:drivealert 24:left_right:drivemode 95:disable:drivemode 95::drivemode ::drivemode x:left_right:drivemode; do
+  r=${c#*:}; printf '#!/bin/sh\ncase $1 in *stepofspec) echo "%s" ;; *splitscreen) echo "%s" ;; esac\n' "${c%%:*}" "${r%%:*}" > $T/getprop; chmod +x $T/getprop
+  [ "$(GETPROP=$T/getprop lpoff "" drivemode)" = 0 ] && [ "$(cat $T/dvm-mode)" = ${r#*:} ] && [ "$(cat $T/lp/drivemode)" = applied ] && ok "lp-ccnc: drivemode, spec '${c%%:*}' split '${r%%:*}' -> ${r#*:}" || bad "lp-ccnc: drivemode with spec/split $c ($(cat $T/dvm-mode))"
+done
+# lowbattery in the .apk only where the .odex is gone
+echo x > $T/ev3.odex
+[ "$(CCNC_LP_EV3=$T/ev3.odex lpoff "" lowbatteryapk)" = 10 ] && [ ! -e $T/dvm-mode ] && [ ! -e $T/lp/lowbattery ] && ok "lp-ccnc: lowbatteryapk leaves a car with the .odex alone" || bad "lp-ccnc: lowbatteryapk with the .odex"
+[ "$(CCNC_LP_EV3=$T/none lpoff "" lowbatteryapk)" = 0 ] && [ "$(cat $T/dvm-mode)" = lowbattery ] && [ "$(cat $T/lp/lowbattery)" = applied ] && ok "lp-ccnc: lowbatteryapk without the .odex -> lowbattery" || bad "lp-ccnc: lowbatteryapk without the .odex"
+[ "$(CCNC_LP_EV3=$T/none lpoff lowbattery lowbatteryapk)" = 10 ] && [ "$(cat $T/lp/lowbattery)" = off ] && ok "lp-ccnc: lowbatteryapk goes off with the switch" || bad "lp-ccnc: lowbatteryapk off"
 # navimap only where the stock home screen is Launcher_WP3
 mkdir -p $T/apps
 navi() { rm -f $T/dvm-mode $T/lp/navimap; CCNC_LP_APPS=$T/apps lpoff "" navimap; }
@@ -479,7 +512,7 @@ if [ -d "$UNIT" ]; then
     b=$(basename "$f" .odex)
     for m in volume sideosd climate consent usbfiles lowbattery callpopup navimap drivemode camview; do
       r=$(run $m "$f" $T/y); rm -f $T/y
-      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:*:1|callpopup:HKMC_BtPhoneContacts:0|callpopup:*:1|navimap:HKMC_Navi_ExSL:0|navimap:*:1|drivemode:HKMC_VehicleSetting:0|drivemode:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
+      case "$m:$b:$r" in camview:HKMC_RearCamera:0|camview:*:1|lowbattery:HKMC_TAppEV3:0|lowbattery:*:1|callpopup:HKMC_BtPhoneContacts:0|callpopup:*:1|navimap:HKMC_Navi_ExSL:0|navimap:*:1|drivemode:HKMC_VehicleSetting:0|drivemode:*:1|usbfiles:HKMC_USBMusic:0|usbfiles:*:1|consent:SystemUI:0|consent:*:1|volume:*:1|sideosd:RightScreenHome:0|sideosd:RightScreenHome:10|sideosd:*:1|climate:HKMC_Climate:0|climate:HKMC_Climate:10|climate:*:1) ;; *) bad "$m on $b gave $r";; esac
     done
     n=$((n+1))
   done

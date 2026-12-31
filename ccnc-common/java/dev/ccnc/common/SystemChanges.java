@@ -16,6 +16,7 @@ import java.io.File;
  *                     which never takes a cached result) and the head unit restarts.
  *   NAV / MEDIA / SETUP keys  not a patch: Settings.Global ccnc_hardkeys = 0 (HardKeyReceiver). At once.
  *   Call screen       not a patch: Settings.Global ccnc_callscreen = 0 (ccNC Home's CallOverlay). At once.
+ *   Drive mode popup  not a patch: Settings.Global ccnc_drivealert = 0 (ccNC Home's DriveModePopup). At once.
  *   ccNC Voice        its own NEMESIS package (ccnc.voice, which depends on ccNC), with the voice button's LivePatch
  *                     step (voicekey: the stock voice app stops answering the button; ccNC Home's VoiceKey opens ccNC
  *                     Voice while its record says applied). Off = uninstalled: the switch runs `nemesis uninstall
@@ -34,6 +35,7 @@ public final class SystemChanges {
     static final String RESTART = OFF_DIR + "/.restart";
     static final String HARDKEYS = "ccnc_hardkeys";
     static final String CALLSCREEN = "ccnc_callscreen";
+    static final String DRIVEALERT = "ccnc_drivealert";
     static final String VOICE_PKG = "dev.ccnc.voice";
     static final String CAMERA_PKG = "dev.ccnc.camera";
     static final String NEMESIS = "/system/xbin/nemesis";
@@ -73,6 +75,9 @@ public final class SystemChanges {
             new Step("sideosd", LIVEPATCH, "Hide Side Popups",
                     "Turning this off will show the stock Gen5W popups on the right-hand screen.",
                     "Turn this on to hide the popups on the right-hand screen."),
+            new Step("drivealert", RUNTIME, "Drive Mode Change Alerts",
+                    "Turning this off will hide the popup when the drive mode changes.",
+                    "Turn this on to show a popup when the drive mode changes."),
             new Step("usbfiles", LIVEPATCH, "ccNC USB Messages",
                     "Turning this off will use the stock \"No supported files\" popup.",
                     "Turn this on to use ccNC's popup for USB sticks."),
@@ -139,7 +144,7 @@ public final class SystemChanges {
 
     /** The Settings.Global key of a RUNTIME step: "0" = off, anything else (or nothing) = on. */
     private static String runtimeKey(String id) {
-        return id.equals("callscreen") ? CALLSCREEN : HARDKEYS;
+        return id.equals("callscreen") ? CALLSCREEN : id.equals("drivealert") ? DRIVEALERT : HARDKEYS;
     }
 
     /** ccNC Home: the steering wheel voice button opens ccNC Voice: ccNC Voice's voicekey step's patch went in (the
@@ -151,6 +156,8 @@ public final class SystemChanges {
     public static boolean offered(Context c, Step s) {
         // ccNC Voice: not installed, only where it can be (NEMESIS's storage on /oem_data, which its package needs)
         if (s.id.equals("voice")) return voiceInstalled() || mounts().contains(" /data/nemesis/storage ");
+        // only where the popup is ccNC's: with "Hide Side Popups" off, or on a firmware it doesn't fit, the car's own shows
+        if (s.id.equals("drivealert")) return "applied".equals(record("drivemode"));
         if (!s.id.equals("camview")) return true;
         try { return c.getPackageManager().getApplicationInfo(CAMERA_PKG, 0) != null; }
         catch (Throwable t) { return false; }
@@ -160,6 +167,12 @@ public final class SystemChanges {
     public static boolean callScreenOn(Context c) {
         try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), CALLSCREEN)); }
         catch (Throwable t) { return false; }
+    }
+
+    /** ccNC Home: show the drive mode popup. */
+    public static boolean driveAlertOn(Context c) {
+        try { return !"0".equals(Settings.Global.getString(c.getContentResolver(), DRIVEALERT)); }
+        catch (Throwable t) { return true; }
     }
 
     /** What the owner asked for (on unless turned off; ccNC Camera starts off on a new install, pre.sh). */

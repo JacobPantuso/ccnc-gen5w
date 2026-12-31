@@ -57,6 +57,7 @@
  *            ccNC Home's Map card. See navimap() below.
  *   drivemode the vehicle settings app (HKMC_VehicleSetting.odex) sends a drive mode change to the right screen on every
  *            screen, not only over CarPlay and Android Auto. See drivemode() below.
+ *   drivealert drivemode, and whatever the car's own drive mode alert setting says. See drivealert() below.
  *   voicekey the stock voice app (HKMC_VoiceHandler.odex) no longer answers the steering wheel voice button
  *            (KEYCODE_SHORTCUT_PTT 264): ccNC Home opens ccNC Voice instead. See voicekey() below.
  *   camview  the stock camera app's surround-view screen (HKMC_RearCamera.odex, AvmMode) stays hidden in P, R and D
@@ -106,7 +107,7 @@ public final class DexPatch {
                 System.exit(d.run(a[1], false));
             }
             if (a.length != 3) {
-                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|callpopup|navimap|drivemode|voicekey|camview> <in> <out> | check <mode> <in>");
+                System.out.println("usage: DexPatch <volume|sideosd|climate|consent|avoff|usbfiles|lowbattery|callpopup|navimap|drivemode|drivealert|voicekey|camview> <in> <out> | check <mode> <in>");
                 System.exit(2);
             }
             Apk[] apk = new Apk[1];
@@ -145,6 +146,7 @@ public final class DexPatch {
         if (mode.equals("callpopup")) return callpopup(write);
         if (mode.equals("navimap")) return navimap(write);
         if (mode.equals("drivemode")) return drivemode(write);
+        if (mode.equals("drivealert")) return drivealert(write);
         if (mode.equals("handover")) {                               // check only: does RightScreenHome hand the drive mode popup to ccNC Home (sideosd), or can it
             int r = driveMode(false);
             if (write || r < 0) throw new Fail("handover: no drive mode hand-over in this file");
@@ -537,13 +539,64 @@ public final class DexPatch {
     }
 
     /**
+     * drivemode, and the car's own "Drive Mode Change Alert" (Detailed, Simple, None) no longer decides: ccNC Setup has a
+     * switch for the popup (ccNC Home's DriveModePopup). An EV6 whose setting said None never showed one. In the same method
+     *     packed-switch v0 {1: a small notification, 2: the popup}     (neither for None)
+     * becomes "goto the popup". Everything before it stays: ignition or screen off, an emergency call, reverse. Only for
+     * cars that send the popup to the right screen (lp-ccnc checks): on others the same way leads to stock's own popup,
+     * which must keep to the driver's setting. Where the switch isn't found, the rest goes in alone.
+     */
+    int drivealert(boolean write) {
+        int rest = drivemode(write), str = stringIdx("OSD would be showed up in working VR"), pop = stringIdx("show Popup for mode=");
+        if (pop < 0) { say("drivealert: no such popup here; the car's own alert setting stays"); return rest; }
+        for (int c = 0; c < cdefN; c++) {
+            if (!typeName(u4(cdefOff + c * 32)).startsWith("Lcom/android/vehiclesettings/drivemode/")) continue;
+            for (int[] m : methods(c)) {
+                if (m[2] == 0 || !refsString(m, str)) continue;
+                int at = m[2] + 16, n = u4(m[2] + 12), site = -1, to = 0, prev = 0;
+                boolean done = false;
+                for (int pc = 0; pc < n; prev = u2(at + 2 * pc) & 0xff, pc += width(at, pc, n)) {
+                    int op = u2(at + 2 * pc), off;
+                    if (prev != 0x44 || pc + 3 > n) continue;                                     // after "aget v0, map, alert"
+                    boolean sw = (op & 0xff) == 0x2b, go = op == 0x0029 && u2(at + 2 * pc + 4) == 0;
+                    if (sw) {
+                        int t = pc + u4(at + 2 * pc + 2);
+                        if (t < 0 || t + 8 > n || u2(at + 2 * t) != 0x0100 || u2(at + 2 * t + 2) != 2 || u4(at + 2 * t + 4) != 1) continue;
+                        off = u4(at + 2 * t + 12);                                                // case 2
+                    } else if (go) off = (short) u2(at + 2 * pc + 2);
+                    else continue;
+                    if (off <= 0 || off > 0x7fff || !startsWith(at, pc + off, n, pop)) continue;
+                    if (site >= 0) { say("drivealert: two such places; the car's own alert setting stays"); return rest; }
+                    site = at + 2 * pc; to = off; done = go;
+                }
+                if (site < 0) { say("drivealert: another code shape; the car's own alert setting stays"); return rest; }
+                if (done) return rest;
+                if (write) { p2(site, 0x0029); p2(site + 2, to); p2(site + 4, 0); }
+                say("drivealert: the drive mode popup " + (write ? "-> whatever the car's own alert setting" : "patchable"));
+                return PATCHABLE;
+            }
+        }
+        return rest;
+    }
+
+    /** The code at {@code pc} soon loads this string (its first few instructions). */
+    private boolean startsWith(int at, int pc, int n, int str) {
+        for (int k = 0; k < 6 && pc < n; k++) {
+            int[] cs = constString(at, pc, n);
+            if (cs != null) return cs[1] == str;
+            pc += width(at, pc, n);
+        }
+        return false;
+    }
+
+    /**
      * The vehicle settings app's drive mode popup (DriveModeHandleService.showMode, the method with the "OSD would be
      * showed up in working VR" log). On the wide screen it sends the mode to the right screen, twice in the method, as
      *     if (SplitScreenManager.getInstance(ctx).canShowSSOsd() || isDipoForeground() || isGpmForeground()) { ... }
      * and sideosd makes that first answer no, so the popup only came over CarPlay and Android Auto. Here the answer is
      * taken as yes, in this method only: "move-result vX" after the call becomes "const/4 vX, 1" (whichever way it is tested). The call itself stays.
      * What comes before it in the method keeps deciding as in stock: ignition off, screen off, an emergency call and the
-     * driver's own alert setting. The third canShowSSOsd in the class (isConstraintCase, "show it in reverse too", North America
+     * driver's own alert setting (which {@link #drivealert} takes out as well). The third canShowSSOsd in the class (isConstraintCase, "show it in reverse too", North America
      * only) is left alone. In other regions stock sends the mode in reverse as well, and ccNC Home refuses it there
      * (DriveModePopup.camera). That is why lp-ccnc puts this in only where sideosd's hand-over (driveMode) fits: stock's
      * own popup, which doesn't look, must never get this yes. Only the wide screen with specification 25 or later comes
@@ -701,12 +754,14 @@ public final class DexPatch {
     static final String LB_ACT = "Lcom/hkmc/daudio/app/ev3/service/popup/LowBatteryActivity;";
 
     /*
-     * The EV app's low-battery popup (HKMC_TAppEV3.apk). EV_Service decides when (the car's low-SOC alert level rising to
+     * The EV app's low-battery popup (HKMC_TAppEV3.odex; the APK itself where another package put the dex back in it). EV_Service decides when (the car's low-SOC alert level rising to
      * 1 or 2 with the ignition on, not charging, no emergency; a short OSD instead in a call, with the rear camera or in valet
      * mode; over CarPlay it first sends DiPO's setoempopupstatus.ACTIVE, which carPlayLend() removes) and starts LowBatteryActivity from exactly one place:
      *     const-class vC, LowBatteryActivity; invoke-direct {vA, vB, vC}, Intent.<init>(Context, Class)V
      *     ... setFlags, the extras ...;      invoke-virtual {vX, vA}, Context.startActivity(Intent)V
      * becomes (same room, same registers)
+     *     (in the odex the last one is invoke-virtual-quick {vX, vA}: it has no name, but in that stretch it is the only
+     *     call that takes the intent as its argument, and nothing reads a result)
      *     const-string vC, "<LB_ACT>";       invoke-direct {vA, vC}, Intent.<init>(String)V
      *     ... unchanged ...;                 invoke-virtual {vX, vA}, Context.sendBroadcast(Intent)V
      * so the intent, with every extra, is a broadcast whose action is the activity's type descriptor: ccNC Home's
@@ -742,7 +797,13 @@ public final class DexPatch {
                     for (int r = q + 3, k = 0; r < n && k < 80; r += width(at, r, n), k++) {
                         int x = u2(at + 2 * r), xo = x & 0xff;
                         if (xo == 0x0e || xo == 0x0f || xo == 0x10 || xo == 0x11 || xo == 0x27) break;   // return* / throw
-                        if (x == 0x206e && u2(at + 2 * r + 2) == (stock ? mStart : mSend) && (u2(at + 2 * r + 4) >> 4 & 0xf) == va) { call = r; break; }
+                        boolean arg = (x == 0x206e || x == 0x20f8) && r + 3 <= n && (u2(at + 2 * r + 4) >> 4 & 0xf) == va;
+                        if (arg && x == 0x206e && u2(at + 2 * r + 2) == (stock ? mStart : mSend)) { call = r; break; }
+                        if (arg && x == 0x20f8) {                               // odex: the first call given the intent
+                            int nx = r + 3 < n ? u2(at + 2 * r + 6) & 0xff : 0;
+                            if (stock && (nx < 0x0a || nx > 0x0c)) call = r;    // no move-result*: startActivity
+                            break;
+                        }
                     }
                     if (call < 0) throw new Fail("lowbattery: no " + (stock ? "startActivity" : "sendBroadcast") + " of that intent");
                     if (ours) { done++; continue; }
@@ -762,7 +823,7 @@ public final class DexPatch {
             int at = site[0];
             p2(at + 2 * site[1], 0x1a | site[5] << 8); p2(at + 2 * site[1] + 2, sLB);
             p2(at + 2 * site[2], 0x2070); p2(at + 2 * site[2] + 2, mInitS); p2(at + 2 * site[2] + 4, site[4] | site[5] << 4);
-            p2(at + 2 * site[3] + 2, mSend);
+            p2(at + 2 * site[3], 0x206e); p2(at + 2 * site[3] + 2, mSend);
         }
         say("lowbattery: popup launch -> broadcast for ccNC Home, CarPlay keeps its screen" + (write ? "" : " (patchable)"));
         return PATCHABLE;

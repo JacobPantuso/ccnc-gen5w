@@ -82,14 +82,21 @@ tool=bin/lp-ccnc
 args=usbfiles
 optional=1
 
-; The EV app's low-battery popup (HKMC_TAppEV3.apk: a plain dex in the APK; classes.dex is rewritten, every other entry
-; copied raw): its one launch becomes a broadcast with the same extras, it no longer asks CarPlay to give up the screen
+; The EV app's low-battery popup (HKMC_TAppEV3.odex, bytes changed in place): its one launch becomes a broadcast with the same extras, it no longer asks CarPlay to give up the screen
 ; first, and ccNC Home shows its own popup as an overlay over whatever is on screen.
 [patch.7]
-target=/system/app/HKMC_TAppEV3.apk
+target=/system/app/HKMC_TAppEV3.odex
 engine=exec
 tool=bin/lp-ccnc
 args=lowbattery
+optional=1
+
+; The same in the .apk, for a car where another package replaced the EV app and its .odex is gone. Elsewhere it does nothing.
+[patch.14]
+target=/system/app/HKMC_TAppEV3.apk
+engine=exec
+tool=bin/lp-ccnc
+args=lowbatteryapk
 optional=1
 
 ; The camera app's look (HKMC_RearCamera.apk: reverse, surround-view and parking-assist screens): images only. Its

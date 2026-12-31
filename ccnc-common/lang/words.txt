@@ -604,6 +604,9 @@ Turn this on to use ccNC's volume bar.|Actívalo para usar la barra de volumen d
 Hide Side Popups|Ocultar avisos laterales|Masquer les fenêtres latérales
 Turning this off will show the stock Gen5W popups on the right-hand screen.|Al desactivarlo se muestran los avisos originales a la derecha.|Si désactivé, les fenêtres d'origine s'affichent à droite.
 Turn this on to hide the popups on the right-hand screen.|Actívalo para ocultar los avisos de la derecha.|Activez pour masquer les fenêtres de l'écran de droite.
+Drive Mode Change Alerts|Avisos de modo de conducción|Alertes de mode de conduite
+Turning this off will hide the popup when the drive mode changes.|Al desactivarlo no se muestra el aviso al cambiar de modo.|Si désactivé, aucune fenêtre au changement de mode.
+Turn this on to show a popup when the drive mode changes.|Actívalo para mostrar un aviso al cambiar de modo.|Activez pour afficher une fenêtre au changement de mode.
 ccNC USB Messages|Mensajes USB de ccNC|Messages USB de ccNC
 Turning this off will use the stock \"No supported files\" popup.|Al desactivarlo se usa el aviso original de archivos no compatibles.|Si désactivé, le message d'origine sur les fichiers non compatibles s'affiche.
 Turn this on to use ccNC's popup for USB sticks.|Actívalo para usar el aviso de ccNC para memorias USB.|Activez pour utiliser la fenêtre de ccNC pour les clés USB.

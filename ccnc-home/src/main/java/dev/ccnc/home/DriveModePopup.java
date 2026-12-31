@@ -32,15 +32,17 @@ import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Lang;
 import dev.ccnc.common.Palette;
 import dev.ccnc.common.Screen;
+import dev.ccnc.common.SystemChanges;
 import dev.ccnc.common.Themes;
 
 /**
  * ccNC's drive mode popup, in place of the one the stock right-hand screen draws.
  *
- * Stock still decides when: the vehicle settings app sends the new mode only when its popup should show (the driver's own
- * alert setting, emergencies, screen off, and in North America reverse; {@link #camera} keeps it off the rear camera
- * everywhere). The LivePatch step "drivemode" makes it do so on every screen: with the side popups hidden it otherwise
- * only did over CarPlay and Android Auto. (Cars without the wide screen, or below specification 25, use stock's own
+ * Stock still decides when: the vehicle settings app sends the new mode only when its popup should show (not in
+ * emergencies, screen off, and in North America reverse; {@link #camera} keeps it off the rear camera everywhere). The
+ * LivePatch step "drivemode" makes it do so on every screen (with the side popups hidden it otherwise only did over CarPlay
+ * and Android Auto) and whatever the car's own "Drive Mode Change Alert" says: ccNC Setup's switch decides
+ * ({@link SystemChanges#driveAlertOn}). (Cars without the wide screen, or below specification 25, use stock's own
  * popup activity, which ccNC doesn't replace.) The step "sideosd" turns that popup into a broadcast with the picture's name,
  * which also says the car's body ({@link DriveBody}), and the mode's name in the car's language (DexPatch.driveMode).
  * With that step off, or on a firmware it doesn't fit, no broadcast comes and the stock popup shows.
@@ -80,7 +82,7 @@ final class DriveModePopup {
     static void show(Context app, String img, String name) {
         DriveKind k = DriveKind.of(img);
         Log.i(TAG, "drive mode " + k + " (" + img + ")");
-        if (!ClimateNotice.canShow(app)) return;
+        if (!SystemChanges.driveAlertOn(app) || !ClimateNotice.canShow(app)) return;
         try {
             if (up == null) {
                 DriveModePopup p = new DriveModePopup(app, body(img));
