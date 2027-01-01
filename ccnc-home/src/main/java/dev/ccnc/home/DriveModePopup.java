@@ -4,6 +4,7 @@ import android.animation.ValueAnimator;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -28,6 +29,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
+import dev.ccnc.common.Art;
 import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Lang;
 import dev.ccnc.common.Palette;
@@ -130,8 +132,9 @@ final class DriveModePopup {
         boolean own = look.fill != 0 && Palette.lum(look.fill) < 0.4f;
         String title = DriveKind.title(name);
         int color = k.color != 0 ? k.color : accent();
+        panel.logo = k.logo(title) ? Art.of(app, Fonts.brand(), "nmode") : null;
         panel.set(DriveKind.terrain(img) ? Lang.t("Terrain Mode") : Lang.t("Drive Mode"), title.length() == 0 ? Lang.t(k.label) : title, color, own ? look.fill : PANEL, own ? look.text : 0xFFFFFFFF);
-        scene.set(k, color, own ? look.fill : PANEL);
+        scene.set(panel.logo != null ? DriveKind.N : k, color, own ? look.fill : PANEL);   // N Custom: N's picture in Custom's colour
     }
 
     /** The theme's accent, read without moving the shared Palette (see OsdLook.of). */
@@ -221,6 +224,7 @@ final class DriveModePopup {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private String title = "", label = "";
         private int color, fill, text;
+        private Bitmap logo;   // the N, before the title, or null
 
         Panel(Context c) { super(c); setWillNotDraw(false); }
 
@@ -239,9 +243,10 @@ final class DriveModePopup {
             p.setTypeface(Fonts.get(getContext(), Fonts.REGULAR)); p.setTextSize(28); p.setColor(Palette.alpha(text, 0xA8));
             c.drawText(label, W / 2f, SCENE_H + 24, p);
             p.setTypeface(Fonts.get(getContext(), Fonts.SEMIBOLD)); p.setTextSize(60); p.setColor(text);
-            float w = p.measureText(title);
-            if (w > W - 80) p.setTextSize(60 * (W - 80) / w);
-            c.drawText(title, W / 2f, SCENE_H + 88, p);
+            float n = logo == null ? 0 : 112, w = n + p.measureText(title), k = Math.min(1, (W - 80) / w), x = (W - w * k) / 2, y = SCENE_H + 88;
+            p.setTextSize(60 * k);
+            if (logo != null) c.drawBitmap(logo, null, new RectF(x - 9 * k, y - 76 * k, x + 101 * k, y + 34 * k), p);   // its clear edges hang out: the N is as tall as a capital
+            c.drawText(title, (W + n * k) / 2, y, p);
             p.setColor(color);
             c.drawRoundRect(new RectF(W / 2f - 32, SCENE_H + 112, W / 2f + 32, SCENE_H + 116), 2, 2, p);
         }

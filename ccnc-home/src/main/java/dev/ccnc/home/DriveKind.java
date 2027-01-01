@@ -33,6 +33,9 @@ enum DriveKind {
         return NORMAL;
     }
 
+    /** An N mode the car names without the N: "Standard", or Custom with a number, which only N cars have. {@code title}: from {@link #title}. */
+    boolean logo(String title) { return title.length() > 0 && !title.startsWith("N") && (this == N || this == CUSTOM && title.matches(".* [12]")); }
+
     /** A terrain mode, which stock titles apart from the drive modes. */
     static boolean terrain(String img) { return img != null && (img.contains("_trmode_") || img.contains("_terrain_")); }
 
