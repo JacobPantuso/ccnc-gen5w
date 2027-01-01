@@ -33,7 +33,7 @@ public final class Art {
     }
 
     /** An icon out of one brand's set, whatever the car and the theme (CardStyle). */
-    static Bitmap of(Context c, String brand, String name) { return load(c, "ccnc/" + brand + "/icons/" + name + ".png"); }
+    public static Bitmap of(Context c, String brand, String name) { return load(c, "ccnc/" + brand + "/icons/" + name + ".png"); }
 
     /** Climate screen artwork by short name ("front", "driver_seat", "air_top_on"...); null if absent. */
     public static Bitmap climate(Context c, String name) {

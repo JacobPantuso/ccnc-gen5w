@@ -14,6 +14,8 @@ public final class DriveKindTest {
                 {"MUD", "split_bg_trmode_mud_n_mpv", "split_bg_mode_terrain_mud"}, {"SAND", "split_bg_trmode_sand_n_suv", "split_bg_mode_terrain_sand"}};
         for (String[] r : img) for (int i = 1; i < r.length; i++) is(r[0], DriveKind.of(r[i]).name(), r[i]);
         is("NORMAL", DriveKind.of(null).name(), "no picture");
+        is(true, DriveKind.N.logo("Standard") && DriveKind.CUSTOM.logo("Custom 1") && DriveKind.CUSTOM.logo("Custom 2"), "N logo");
+        is(false, DriveKind.N.logo("N") || DriveKind.N.logo("") || DriveKind.CUSTOM.logo("Custom") || DriveKind.SPORT.logo("Sport"), "no N logo");
         is(true, DriveKind.terrain("split_bg_trmode_mud_n_suv") && DriveKind.terrain("split_bg_mode_terrain_snow") && !DriveKind.terrain("split_bg_mode_snow_sedan_ev") && !DriveKind.terrain(null), "terrain");
         String[][] names = {{"NORMAL", "Normal"}, {"SPORT+", "Sport+"}, {"N", "N"}, {"GT", "GT"}, {"DEEP SNOW", "Deep Snow"}, {"Comfort", "Comfort"}, {" ECO ", "Eco"}, {"", ""}, {"\uC5D0\uCF54", "\uC5D0\uCF54"}};
         for (String[] n : names) is(n[1], DriveKind.title(n[0]), n[0]);
