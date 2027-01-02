@@ -67,7 +67,8 @@ final class Actions {
         @Override public String toString() { return (ok ? "done" : "failed") + (why.isEmpty() ? "" : ": " + why); }
     }
 
-    static Result run(Context c, Model.Step s) {
+    /** {@code pressed}: the driver started it with a star button, which opens apps in any gear by itself, too. */
+    static Result run(Context c, Model.Step s, boolean pressed) {
         String y = s.type;
         try {
             if (y.equals("climate")) return command(c, "dev.ccnc.climate", "climate.power", on(s.a), null, Float.NaN, 0);
@@ -78,6 +79,7 @@ final class Actions {
             if (y.equals("heat_mode")) return command(c, "dev.ccnc.climate", "climate.heat", on(s.a), null, Float.NaN, 0);
             if (y.equals("ac")) return command(c, "dev.ccnc.climate", "climate.ac", on(s.a), null, Float.NaN, 0);
             if (y.equals("defrost")) return command(c, "dev.ccnc.climate", "climate.defrost", on(s.a), null, Float.NaN, 0);
+            if (y.equals("rear_defog")) return command(c, "dev.ccnc.climate", "climate.rear_defog", on(s.a), null, Float.NaN, 0);
             if (y.equals("sync")) return command(c, "dev.ccnc.climate", "climate.sync", on(s.a), null, Float.NaN, 0);
             if (y.equals("driver_only")) return command(c, "dev.ccnc.climate", "climate.driver_only", on(s.a), null, Float.NaN, 0);
             if (y.equals("airflow")) return airflow(c, s.a);
@@ -93,7 +95,7 @@ final class Actions {
             if (y.equals("source")) return source(c, s.a);
             if (y.equals("play")) return play(c, s.a != 0);
             if (y.equals("volume")) return volume(c, s.a);
-            if (y.equals("app")) return app(c, s.s);
+            if (y.equals("app")) return app(c, s.s, pressed);
             if (y.equals("notice")) { if (!s.s.trim().isEmpty()) Notice.show(c, dev.ccnc.common.Lang.asIs(s.s.trim())); return new Result(true, null); }
             if (y.equals("wait")) { SystemClock.sleep(Math.max(1, Math.min(Model.MAX_WAIT, s.a)) * 1000L); return new Result(true, null); }
         } catch (Throwable t) {
@@ -132,6 +134,10 @@ final class Actions {
             java.util.Calendar now = java.util.Calendar.getInstance();
             if (k.equals("time")) return Model.within(a, now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE));
             return (a & 0x7f) == 0 || (a & (1 << (now.get(java.util.Calendar.DAY_OF_WEEK) - 1))) != 0;
+        }
+        if (k.startsWith(Model.FRONT)) {
+            String top = topPackage(c), key = k.substring(Model.FRONT.length());
+            return top == null ? null : top.equals(key.indexOf('/') < 0 ? key : key.substring(0, key.indexOf('/')));
         }
         if (Hvac.is(k)) return ClimateRead.check(c, k, a, from);
         String[] ext = Extensions.parse(k);
@@ -366,10 +372,10 @@ final class Actions {
         return new Result(false, r == CarMedia.NOT_AVAILABLE ? "Android Auto isn't connected." : "Android Auto didn't open.");
     }
 
-    private static Result app(Context c, String pkg) {
+    private static Result app(Context c, String pkg, boolean pressed) {
         if (pkg == null || pkg.isEmpty()) return new Result(false, "No app chosen.");
         // CarPlay and Android Auto are made for driving: they open in any gear. Other apps only in P (unknown counts as driving).
-        if (!Apps.projection(pkg) && Signals.parked(c) != 1) return new Result(false, "Apps open only in P.");
+        if (!pressed && !Apps.projection(pkg) && Signals.parked(c) != 1) return new Result(false, "Apps open only in P.");
         if (Runner.reversing) return new Result(false, "Not while the camera is showing.");
         if (Apps.androidAuto(pkg)) return androidAuto(c);
         Intent i = Apps.launch(c, pkg);

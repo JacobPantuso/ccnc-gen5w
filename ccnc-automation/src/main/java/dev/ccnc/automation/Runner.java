@@ -26,6 +26,7 @@ import dev.ccnc.common.Lang;
 import dev.ccnc.common.Notice;
 import dev.ccnc.common.NowPlayingArt;
 import dev.ccnc.common.Profiles;
+import dev.ccnc.common.StarKey;
 import dev.ccnc.common.WeatherFeed;
 
 /**
@@ -305,6 +306,7 @@ public final class Runner extends Service {
     private void event(String a, Bundle x) { event(a, x, false); }
 
     private void event(String a, Bundle x, boolean sticky) {
+        if (StarKey.RUN_HEAD.equals(a) || StarKey.RUN_WHEEL.equals(a)) { star(StarKey.RUN_WHEEL.equals(a) ? 1 : 0); return; }
         if (a == null) return;
         long now = SystemClock.elapsedRealtime();
         if (a.equals(ACC) && accOff(x)) carOffSeen("ACC " + accDesc(x));
@@ -887,6 +889,12 @@ public final class Runner extends Service {
 
     // ---- demo (emulator only) ----
 
+    /** A star button set to Run Automations was pressed. */
+    private void star(int wheel) {
+        for (Model.Routine r : routines) if (r.on && r.when.type.equals("star") && r.when.a == wheel) { fire("star", wheel); return; }
+        Notice.show(this, "No routine uses this button yet.");
+    }
+
     private void demo(String type, int a) {
         if (Signals.onCar(this) || type == null) return;
         Log.i(Store.TAG, "demo " + type + " " + a);
@@ -899,6 +907,7 @@ public final class Runner extends Service {
         else if (type.equals("belt_passenger")) Signals.demoPassengerBelt = a;
         else if (type.equals("source")) Signals.demoSource = a;
         else if (type.equals("bt")) phone(a, "");
+        else if (type.equals("star")) star(a);
         else if (type.equals("car_off")) { if (Signals.demoReady == 1) Signals.demoReady = 0; else fire("car_off", 0); }   // READY off: the poll fires it
         else if (type.equals("navi")) { navigating = a == 1; fire("navi", a); }
         else if (type.equals("carplay")) Signals.demoCarPlay = a;
@@ -1051,7 +1060,7 @@ public final class Runner extends Service {
                 if (s.type.equals("end")) { if (depth > 0) depth--; continue; }
                 if (!active) continue;
                 if (dogMode(c)) { Log.i(Store.TAG, "  stopped: Dog Mode is on"); break; }   // started during a wait
-                Actions.Result res = Actions.run(c, s);
+                Actions.Result res = Actions.run(c, s, !now && r.when.type.equals("star"));
                 Log.i(Store.TAG, "  " + Text.step(s) + ": " + res);
                 if (!res.ok) {
                     failed++;

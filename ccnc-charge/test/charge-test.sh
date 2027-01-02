@@ -151,6 +151,6 @@ if want stuck; then
 fi
 c badarg;   ok "refused" '[ "$(cat "$D/exit")" = 2 ] && never'
 for d in "$T"/*/; do [ "$(grep -vE 'Terminated|Killed' "$d/out")" = "" ] || { echo "output from ${d##*/T}: "; head -5 "$d/out"; fail=1; }; done
-J=$(mktemp -d); javac -d "$J" ../../ccnc-common/java/dev/ccnc/common/Charge.java ../src/main/java/dev/ccnc/charge/Glow.java ChargeTest.java GlowTest.java && java -cp "$J" dev.ccnc.charge.ChargeTest && java -cp "$J" dev.ccnc.charge.GlowTest || fail=1; rm -rf "$J"
+J=$(mktemp -d); javac -d "$J" ../../ccnc-common/java/dev/ccnc/common/Charge.java ../../ccnc-common/java/dev/ccnc/common/ChargeLog.java ../src/main/java/dev/ccnc/charge/Glow.java ChargeTest.java GlowTest.java && java -cp "$J" dev.ccnc.charge.ChargeTest && java -cp "$J" dev.ccnc.charge.GlowTest || fail=1; rm -rf "$J"
 [ $fail = 0 ] && echo "charge-test: $n checks passed" || echo "charge-test: FAILED"
 exit $fail

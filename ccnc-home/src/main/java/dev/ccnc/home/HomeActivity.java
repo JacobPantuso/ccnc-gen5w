@@ -63,7 +63,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     private final List<CardView> hiddenCards = new ArrayList<CardView>();
     /** The welcome page's cards not on the app pages: offered by Add Widget in edit mode, not among the hidden apps. */
     private List<AppRepo.Entry> hiddenWidgets = new ArrayList<AppRepo.Entry>();
-    private dev.ccnc.common.Popup widgetPopup;   // Add Widget's list, closed with edit mode and Home
+    private WidgetMenu widgetPopup;   // Add Widget's menu, closed with edit mode and Home
     private CardChooser cardChooser;   // closed when Home is left: its widgets are read while it's open
     private boolean resumed;
 
@@ -179,7 +179,11 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         };
         loadSlots();
 
-        root = new FrameLayout(this);
+        root = new FrameLayout(this) {
+            @Override protected boolean drawChild(android.graphics.Canvas c, View child, long time) {
+                return (intro == null || !intro.hides(child)) && super.drawChild(c, child, time);
+            }
+        };
         root.addView(new ChromeViews.Background(this), match());
 
         topBar = new ChromeViews.TopBar(this, bold, regular);
@@ -313,7 +317,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
         });
 
         setContentView(root);
-        intro = new Intro(this, root, bold, regular);
+        intro = new Intro(this, root, pager, profileChip, bold, regular);
 
         IntentFilter pf = new IntentFilter();
         pf.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -445,6 +449,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
 
     @Override protected void onDestroy() {
         if (valet != null) valet.stop();
+        if (intro != null) intro.destroy();
         if (MapHost.changed == mapChanged) MapHost.changed = null;
         closeWidgetPopup();
         try { unregisterReceiver(popupActive); } catch (Throwable ignored) { }
@@ -533,11 +538,7 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
             int active = ((Number) c.getMethod("getUserType").invoke(m)).intValue();
             String n = (String) c.getMethod("getUserName", int.class).invoke(m, active);
             android.util.Log.i("ccncHome", "profile " + active + " name=" + n);
-            if (n == null) return null;
-            n = n.trim();
-            if (n.isEmpty() || n.matches("(?i)(guest|driver|user|profile)\\s*\\d*")) return null;
-            int sp = n.indexOf(' ');
-            return sp > 0 ? n.substring(0, sp) : n;
+            return dev.ccnc.common.Profiles.firstName(n);
         } catch (Throwable t) {
             return null;
         }
@@ -1359,14 +1360,11 @@ public class HomeActivity extends Activity implements CardView.Listener, Welcome
     /** Add Widget: the welcome page's cards that aren't on the app pages yet; the one picked goes after the apps. */
     private void chooseWidget() {
         if (hiddenWidgets.isEmpty()) return;
-        final List<AppRepo.Entry> list = new ArrayList<AppRepo.Entry>(hiddenWidgets);
-        String[] labels = new String[list.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = list.get(i).label;
         if (widgetPopup != null) widgetPopup.dismiss();
-        widgetPopup = new dev.ccnc.common.Popup(this, "Add Widget", null).options(labels, -1, new dev.ccnc.common.Popup.Pick() {
-            @Override public void onPick(int i) {
-                final String key = list.get(i).key();
-                unhideEntry(list.get(i));
+        widgetPopup = new WidgetMenu(this, new ArrayList<AppRepo.Entry>(hiddenWidgets), new WidgetMenu.Pick() {
+            @Override public void onPick(AppRepo.Entry e) {
+                final String key = e.key();
+                unhideEntry(e);
                 pager.post(new Runnable() { @Override public void run() {
                     int at = indexOfKey(key);
                     if (at >= 0) pager.toPage(slots().page(at) + (landing ? 1 : 0), true);

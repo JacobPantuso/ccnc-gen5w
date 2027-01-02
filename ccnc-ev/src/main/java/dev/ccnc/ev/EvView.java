@@ -77,11 +77,18 @@ final class EvView extends View {
     private EvData.Snapshot lastCharging;
     /** DC: the charging screen's page in place of the ring. */
     private final ChargePage dcPage;
+    /** DC: a swipe to the left brings the graphs of the charge. page: 0 the charging page, 1 the graphs, between while it moves. */
+    private final ChargeGraphs graphs;
+    private float page, pageDown, downX, downY;
+    private boolean swiping;
+    private android.animation.ValueAnimator settle;
+    private android.view.VelocityTracker speed;
 
     EvView(Context c, Actions a) {
         super(c);
         actions = a;
         dcPage = new ChargePage(c);
+        graphs = new ChargeGraphs(c);
         for (int i = 0; i < tabBox.length; i++) tabBox[i] = new RectF();
         setClickable(true);
     }
@@ -92,7 +99,7 @@ final class EvView extends View {
      * Charging Now comes in when charging starts (and opens unless a tab was picked) and goes two quiet polls after it
      * stops (back to Home if it was showing). Polls without car data change nothing.
      */
-    void setSnapshot(EvData.Snapshot snap) {
+    void setSnapshot(EvData.Snapshot snap, dev.ccnc.common.ChargeLog log) {
         s = snap;
         if (s.live) {
             boolean first = fresh;
@@ -100,12 +107,13 @@ final class EvView extends View {
             if (s.charging()) {
                 quiet = 0;
                 lastCharging = s;
-                if (s.fast > 0) dcPage.set(charge(s));
+                if (s.fast > 0) { Charge g = charge(s); dcPage.set(g); graphs.set(log, g); if (!graphs.ready()) page(0); }
                 if (!liveShown) { liveShown = true; pressed = -1; if (!picked) tab = LIVE; }
             } else if (liveShown && (first || ++quiet >= 2)) {
                 // Just opened or back: no waiting, the charge ended while the app was away.
                 quiet = 0;
                 liveShown = false;
+                page(0);
                 pressed = -1;
                 if (tab == LIVE) { tab = 0; picked = false; }
             }
@@ -120,11 +128,57 @@ final class EvView extends View {
     void reopened() {
         picked = false;
         fresh = true;
+        page(0);
         if (liveShown) tab = LIVE;
         invalidate();
     }
 
+    private void page(float to) { if (settle != null) settle.cancel(); page = to; swiping = false; }
+
+    private boolean swipes() { return tab == LIVE && (s.charging() || lastCharging == null ? s : lastCharging).fast > 0 && graphs.ready(); }
+
+    /** The graphs follow the finger. true: this touch is a swipe and nothing else. */
+    private boolean swipe(MotionEvent e) {
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            swiping = false;
+            downX = e.getX(); downY = e.getY();
+            if (settle != null) settle.cancel();
+            pageDown = page;
+            if (speed != null) speed.recycle();
+            speed = android.view.VelocityTracker.obtain();
+        }
+        if (speed == null) return false;
+        speed.addMovement(e);
+        if (a == MotionEvent.ACTION_MOVE) {
+            float dx = e.getX() - downX, slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+            if (!swiping && swipes() && Math.abs(dx) > slop && Math.abs(dx) > Math.abs(e.getY() - downY)) { swiping = true; downX += Math.signum(dx) * slop; dx = e.getX() - downX; }
+            if (swiping) { page = Math.max(0, Math.min(1, pageDown - dx / getWidth())); invalidate(); }
+        } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            speed.computeCurrentVelocity(1000);
+            float v = speed.getXVelocity();
+            speed.recycle(); speed = null;
+            if (page != 0 && page != 1) {
+                float moved = page - pageDown;
+                // A flick, or a seventh of the screen, is enough.
+                settle(a != MotionEvent.ACTION_UP ? Math.round(page) : Math.abs(v) > getWidth() * 0.25f ? v < 0 ? 1 : 0 : Math.abs(moved) > 0.14f ? moved > 0 ? 1 : 0 : Math.round(pageDown));
+            }
+        }
+        return swiping;
+    }
+
+    private void settle(float to) {
+        settle = android.animation.ValueAnimator.ofFloat(page, to);
+        settle.setDuration(260);
+        settle.setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f));
+        settle.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) { page = (Float) a.getAnimatedValue(); invalidate(); }
+        });
+        settle.start();
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (swipe(e)) { pressed = -1; schedPressed = -1; invalidate(); return true; }
         int hit = -1;
         int[] o = order();
         for (int i = 0; i < o.length; i++) if (tabBox[i].contains(e.getX(), e.getY())) hit = i;
@@ -278,19 +332,37 @@ final class EvView extends View {
         return g;
     }
 
-    /** Charging Now on DC: the car-off charging screen's page, in the theme's colours, centred above the tab row. */
+    /** Charging Now on DC: the car-off charging screen's page, in the theme's colours, centred above the tab row, and the graphs beside it. */
     private void dc(Canvas c) {
         float h = getHeight() - X(96f), f = h / (ChargePage.BOTTOM - ChargePage.TOP + 90f);
         dcPage.colors(normal(), dim(), track());
         dcPage.width(getWidth() / f);
-        c.save();
-        c.translate(0, h / 2f);
-        c.scale(f, f);
-        c.translate(0, -(ChargePage.TOP + ChargePage.BOTTOM) / 2f);
-        dcPage.draw(c);
-        c.restore();
-        // Only the page moves, not the tabs.
-        postInvalidateOnAnimation(0, 0, getWidth(), (int) h);
+        graphs.colors(normal(), dim(), track());
+        graphs.width(getWidth() / f);
+        float top = h / 2f - f * (ChargePage.TOP + ChargePage.BOTTOM) / 2f;
+        if (page < 1) {
+            c.save();
+            c.translate(-page * getWidth(), top);
+            c.scale(f, f);
+            dcPage.draw(c);
+            c.restore();
+            // Only the page moves, not the tabs.
+            postInvalidateOnAnimation(0, 0, getWidth(), (int) h);
+        }
+        if (!graphs.ready()) return;
+        if (page > 0) {
+            c.save();
+            c.translate((1 - page) * getWidth(), top);
+            for (RectF g : new RectF[]{graphs.left, graphs.right}) card(c, g.left * f / k, g.top * f / k, g.width() * f / k, g.height() * f / k);
+            c.scale(f, f);
+            graphs.draw(c);
+            c.restore();
+        }
+        for (int i = 0; i < 2; i++) {
+            float on = 1 - Math.abs(page - i);
+            p.setColor(Palette.alpha(Palette.LIGHT ? Palette.TEXT : NORMAL, Math.round(70 + 185 * on)));
+            c.drawCircle(getWidth() / 2f + X(i == 0 ? -12f : 12f), h - X(4f), X(5f), p);
+        }
     }
 
     private void home(Canvas c, int soc) {

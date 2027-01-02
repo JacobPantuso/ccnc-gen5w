@@ -36,7 +36,7 @@ import dev.ccnc.common.menu.Look;
  * emulator the bottom row has Demo, which fakes the triggers only a car can give.
  */
 public final class MainActivity extends Activity {
-    private static final int CARD_W = 420, CARD_H = 430, GAP = 24;
+    private static final int CARD_W = 420, CARD_H = 474, GAP = 24;
     private static final List<WeakReference<MainActivity>> open = new ArrayList<WeakReference<MainActivity>>();
 
     private LinearLayout row;
@@ -226,6 +226,8 @@ public final class MainActivity extends Activity {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), bmp = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final RectF sw = new RectF();
         private boolean onSwitch;
+        /** From one step's line to the next. */
+        private static final int LINE = 48;
 
         Card(Context c, final Model.Routine r) {
             super(c);
@@ -263,13 +265,13 @@ public final class MainActivity extends Activity {
             p.setTextSize(36);
             while (p.getTextSize() > 28 && p.measureText(r.title()) > w - 2 * x) p.setTextSize(p.getTextSize() - 1);   // long titles shrink a little first
             p.setColor(Palette.alpha(Look.fg(), (int) (255 * a)));
-            c.drawText(Views.fit(p, r.title(), w - 2 * x), x, 166, p);
+            c.drawText(Views.fit(p, r.title(), w - 2 * x), x, 172, p);
             p.setTypeface(Fonts.get(getContext(), Fonts.REGULAR));
             p.setTextSize(26);
             p.setColor(Palette.alpha(Palette.ACCENT, (int) (255 * a)));
             String when = Text.trigger(r.when) + (r.when.delay > 0 ? " · " + Text.delay(r.when.delay) : "");
-            if (!r.name.trim().isEmpty()) c.drawText(Views.fit(p, when, w - 2 * x), x, 206, p);
-            float y = r.name.trim().isEmpty() ? 220 : 262;
+            if (!r.name.trim().isEmpty()) c.drawText(Views.fit(p, when, w - 2 * x), x, 216, p);
+            float y = r.name.trim().isEmpty() ? 240 : 280;
             p.setTextSize(28);
             int shown = 0;
             List<Model.Step> lines = new ArrayList<Model.Step>();
@@ -281,7 +283,7 @@ public final class MainActivity extends Activity {
             }
             for (Model.Step s : lines) {
                 int left = lines.size() - shown;
-                if (left > 1 && y + 44 > h - 76) {   // no room for the rest: say how many more
+                if (left > 1 && y + LINE > h - 84) {   // no room for the rest: say how many more
                     p.setColor(Palette.alpha(Look.sub(), (int) (255 * a)));
                     c.drawText(Lang.f("+{} More", left), x, y, p);
                     break;
@@ -290,7 +292,7 @@ public final class MainActivity extends Activity {
                 c.drawCircle(x + 6, y - 9, 4, p);
                 p.setColor(Palette.alpha(Look.fg(), (int) (230 * a)));
                 c.drawText(Views.fit(p, Text.brief(s), w - 2 * x - 24), x + 24, y, p);
-                y += 44;
+                y += LINE;
                 shown++;
             }
             if (r.steps.isEmpty()) { p.setColor(Look.sub()); c.drawText(Lang.part("No Steps Yet"), x, y, p); }
@@ -299,7 +301,7 @@ public final class MainActivity extends Activity {
             if (ran != null) {
                 p.setTextSize(24);
                 p.setColor(Look.sub());
-                c.drawText(Views.fit(p, ran, w - 2 * x), x, h - 34, p);
+                c.drawText(Views.fit(p, ran, w - 2 * x), x, h - 38, p);
             }
         }
     }

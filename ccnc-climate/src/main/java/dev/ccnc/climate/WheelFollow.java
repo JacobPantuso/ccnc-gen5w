@@ -51,14 +51,31 @@ final class WheelFollow {
         on = v == 1;
     }
 
+    private static int carSaid = -1;
+
+    /** The wheel's value from the car; kept until the wheel is followed, which can be decided after the first message. */
+    private static synchronized void last(int v) {
+        carSaid = v;
+        if (wheel) heard(v, android.os.SystemClock.uptimeMillis());
+    }
+
     private static Binder listener;
     private static IBinder registeredWith;
     private static Boolean known;
     private static volatile boolean failed;
+    /** The wheel is followed too: only on cars whose USM doesn't report it. The rear defogger always is. */
+    private static volatile boolean wheel;
+    private static final Object REGISTER = new Object();   // never held by the car's own calls into the listener
+
+    static synchronized void followWheel() {
+        if (wheel) return;
+        wheel = true;
+        if (carSaid >= 0) heard(carSaid, android.os.SystemClock.uptimeMillis());
+    }
 
     /** Starts listening (once; again if the car's service restarted). Called on the worker thread. */
     static void start(IBinder bcm) {
-        try { register(bcm); } catch (Throwable t) {
+        try { synchronized (REGISTER) { register(bcm); } } catch (Throwable t) {
             if (!failed) Log.w(TAG, "wheel: can't follow the car", t);   // once: it is tried again at every poll
             failed = true;
         }
@@ -118,7 +135,8 @@ final class WheelFollow {
                         back = n < 0 ? null : new byte[n];
                     } else if (code == L_HEAT) {
                         int v = data.readInt(), defogger = data.readInt();
-                        heard(v, android.os.SystemClock.uptimeMillis());
+                        RearDefog.heard(defogger);
+                        last(v);
                         Log.i(TAG, "wheel: car says " + v + " (defogger " + defogger + "), shown " + (on ? "on" : "off"));
                     }
                 } catch (Throwable t) {

@@ -25,6 +25,7 @@ import dev.ccnc.common.Fonts;
 import dev.ccnc.common.Lang;
 import dev.ccnc.common.Notice;
 import dev.ccnc.common.Palette;
+import dev.ccnc.common.StarKey;
 import dev.ccnc.common.Themes;
 import dev.ccnc.common.menu.Look;
 
@@ -410,7 +411,8 @@ public final class EditorActivity extends Activity {
         else if (type.equals("hv_fan")) t.b = 4;
         else if (type.equals("hv_temp")) t.b = 220;
         changed();
-        if (type.equals("outside")) pickOutside();
+        if (type.equals("star")) checkStar(t.a == 1);
+        else if (type.equals("outside")) pickOutside();
         else if (type.equals("place")) pickPlace();
         else if (hasValue(t)) pickValue();
     }
@@ -498,33 +500,50 @@ public final class EditorActivity extends Activity {
         if (key.equals("hv_flow")) {
             Pick.options(this, name, java.util.Arrays.copyOfRange(Text.AIRFLOW, 1, Text.AIRFLOW.length), Math.max(0, a - 1), new Pick.Int() { @Override public void set(int i) { done.set(i + 1, 0, ""); } });
         } else if (key.equals("hv_fan")) {
-            Pick.options(this, name, new String[]{"Above", "Below"}, a == 1 ? 0 : 1, new Pick.Int() { @Override public void set(final int i) {
-                Pick.number(EditorActivity.this, i == 0 ? "Fan Speed Above" : "Fan Speed Below", i == 0 ? 1 : 2, i == 0 ? 7 : 8, 1, b, plain(), new Pick.Int() { @Override public void set(int v) { done.set(i == 0 ? 1 : 0, v, ""); } });
-            } });
+            final Views.Segments way = ways(a == 1);
+            final Views.Slider level = new Views.Slider(this, 1, 8, 1, b, false, plain());
+            Pick.sheet(this, name, new Runnable() { @Override public void run() {
+                // above 8 or below 1 never happens
+                done.set(way.value == 0 ? 1 : 0, way.value == 0 ? Math.min(7, level.value) : Math.max(2, level.value), "");
+            } }, way, level);
         } else if (key.equals("hv_temp")) {
-            Pick.options(this, name, new String[]{"Driver Above", "Driver Below", "Passenger Above", "Passenger Below"}, (side.equals("passenger") ? 2 : 0) + (a == 1 ? 0 : 1), new Pick.Int() { @Override public void set(final int i) {
-                pickDegrees(name, b, new Pick.Int() { @Override public void set(int v) { done.set(i % 2 == 0 ? 1 : 0, v, i < 2 ? "driver" : "passenger"); } });
-            } });
+            final Views.Segments who = new Views.Segments(this, new String[]{"Driver", "Passenger"}, side.equals("passenger") ? 1 : 0), way = ways(a == 1);
+            final Views.Slider degrees = degrees(b);
+            Pick.sheet(this, name, new Runnable() { @Override public void run() {
+                done.set(way.value == 0 ? 1 : 0, tenths(degrees.value), who.value == 0 ? "driver" : "passenger");
+            } }, who, way, degrees);
         } else if (Hvac.seat(key)) {
-            Pick.options(this, name, Text.SEAT_NAMES, b, new Pick.Int() { @Override public void set(final int seat) {
-                Pick.options(EditorActivity.this, Text.climate(key, seat), new String[]{"On", "Off"}, a == 1 ? 0 : 1, new Pick.Int() { @Override public void set(int i) { done.set(i == 0 ? 1 : 0, seat, ""); } });
-            } });
+            final Views.Segments seat = new Views.Segments(this, Text.SEAT_NAMES, b),
+                    level = new Views.Segments(this, new String[]{"Off", "Any Level", Text.LEVELS[1], Text.LEVELS[2], Text.LEVELS[3]}, a == 0 ? 0 : 1 + Hvac.level(side));
+            Pick.sheet(this, name, new Runnable() { @Override public void run() {
+                done.set(level.value == 0 ? 0 : 1, seat.value, level.value < 2 ? "" : String.valueOf(level.value - 1));
+            } }, seat, level);
         } else Pick.options(this, name, new String[]{"On", "Off"}, a == 1 ? 0 : 1, new Pick.Int() { @Override public void set(int i) { done.set(i == 0 ? 1 : 0, 0, ""); } });
     }
 
-    /** A set temperature in tenths of C. Fahrenheit: whole degrees F; Celsius: half degrees. */
-    private void pickDegrees(String title, int tenths, final Pick.Int done) {
+    private Views.Segments ways(boolean above) { return new Views.Segments(this, new String[]{"Above", "Below"}, above ? 0 : 1); }
+
+    /** A set temperature (tenths of C). Fahrenheit: whole degrees F; Celsius: half degrees. {@link #tenths} gives it back. */
+    private Views.Slider degrees(int tenths) {
         final boolean f = Text.fahrenheit;
-        Pick.number(this, title, f ? 60 : 32, f ? 90 : 64, 1, f ? Math.round(tenths / 10f * 1.8f + 32) : Math.round(tenths / 5f), new Views.Stepper.Show() {
+        return new Views.Slider(this, f ? 60 : 32, f ? 90 : 64, 1, f ? Math.round(tenths / 10f * 1.8f + 32) : Math.round(tenths / 5f), true, new Views.Stepper.Show() {
             @Override public String text(int x) { return f ? x + "°" : Model.tenths(x * 5) + "°"; }
-        }, new Pick.Int() { @Override public void set(int x) { done.set(f ? Math.round((x - 32) / 1.8f * 10) : x * 5); } });
+        });
     }
+
+    private static int tenths(int shown) { return Text.fahrenheit ? Math.round((shown - 32) / 1.8f * 10) : shown * 5; }
 
     private void pickOutside() {
         final Model.Trigger t = r.when;
-        Pick.number(this, t.a == 1 ? "Outside Above" : "Outside Below", -30, 45, 1, t.b, new Views.Stepper.Show() {
+        final Views.Slider degrees = outside(t.b);
+        Pick.sheet(this, t.a == 1 ? "Outside Above" : "Outside Below", new Runnable() { @Override public void run() { t.b = degrees.value; changed(); } }, degrees);
+    }
+
+    /** An outside temperature, in whole degrees C. */
+    private Views.Slider outside(int c) {
+        return new Views.Slider(this, -30, 45, 1, c, true, new Views.Stepper.Show() {
             @Override public String text(int c) { return Text.degrees(c * 10); }
-        }, new Pick.Int() { @Override public void set(int c) { t.b = c; changed(); } });
+        });
     }
 
     private void pickPlace() {
@@ -684,27 +703,27 @@ public final class EditorActivity extends Activity {
         final String y = s.type;
         final String[] onOff = {"On", "Off"};
         if (y.equals("climate")) Pick.options(this, "Climate", new String[]{"On (Auto)", "Off"}, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
-        else if (y.equals("auto") || y.equals("heat_mode") || y.equals("recirc") || y.equals("ac") || y.equals("defrost") || y.equals("sync") || y.equals("driver_only") || y.equals("wheel"))
+        else if (y.equals("auto") || y.equals("heat_mode") || y.equals("recirc") || y.equals("ac") || y.equals("defrost") || y.equals("rear_defog") || y.equals("sync") || y.equals("driver_only") || y.equals("wheel"))
             Pick.options(this, Text.stepName(y), onOff, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
         else if (y.equals("temp")) {
-            final String[] sides = {"Driver", "Passenger", "Both Sides"};
             final String[] keys = {"driver", "passenger", "both"};
-            int sel = s.s.equals("passenger") ? 1 : s.s.equals("both") ? 2 : 0;
-            final Pick.Int degrees = set(s, done);
-            Pick.options(this, "Temperature", sides, sel, new Pick.Int() { @Override public void set(int i) {
-                s.s = keys[i];
-                pickDegrees("Temperature", s.a, degrees);
-            } });
+            final Views.Segments who = new Views.Segments(this, new String[]{"Driver", "Passenger", "Both Sides"}, s.s.equals("passenger") ? 1 : s.s.equals("both") ? 2 : 0);
+            final Views.Slider degrees = degrees(s.a);
+            Pick.sheet(this, "Temperature", new Runnable() { @Override public void run() {
+                s.s = keys[who.value]; s.a = tenths(degrees.value); done.run();
+            } }, who, degrees);
         } else if (y.equals("fan")) Pick.number(this, "Fan Speed", 1, 8, 1, s.a, plain(), set(s, done));
         else if (y.equals("airflow")) {
             String[] l = {Text.AIRFLOW[1], Text.AIRFLOW[2], Text.AIRFLOW[3], Text.AIRFLOW[4]};
             Pick.options(this, "Air Flow", l, Math.max(0, s.a - 1), new Pick.Int() { @Override public void set(int i) { s.a = i + 1; done.run(); } });
         } else if (y.equals("seat_heat") || y.equals("seat_vent")) {
-            Pick.options(this, y.equals("seat_heat") ? "Seat Heat" : "Seat Ventilation", Text.SIDE_NAMES, java.util.Arrays.asList(Text.SIDES).indexOf(s.s),
-                    new Pick.Int() { @Override public void set(int i) {
-                        s.s = Text.SIDES[i];
-                        Pick.options(EditorActivity.this, Text.SIDE_NAMES[i], Text.LEVELS, s.a, new Pick.Int() { @Override public void set(int l) { s.a = l; done.run(); } });
-                    } });
+            final Views.Segments who = new Views.Segments(this, Text.SIDE_NAMES, java.util.Arrays.asList(Text.SIDES).indexOf(s.s));
+            final Views.Slider level = new Views.Slider(this, 0, 3, 1, s.a, false, new Views.Stepper.Show() {
+                @Override public String text(int v) { return Text.LEVELS[v]; }
+            });
+            Pick.sheet(this, y.equals("seat_heat") ? "Seat Heat" : "Seat Ventilation", new Runnable() { @Override public void run() {
+                s.s = Text.SIDES[who.value]; s.a = level.value; done.run();
+            } }, who, level);
         } else if (y.equals("battery")) Pick.options(this, "Battery Conditioning", new String[]{"Start", "Stop"}, s.a != 0 ? 0 : 1, set(s, done, 1, 0));
         else if (y.equals("source")) {
             int sel = -1;
@@ -719,7 +738,7 @@ public final class EditorActivity extends Activity {
             if (t.isEmpty()) return;
             s.s = t; done.run();
         } });
-        else if (y.equals("app")) pickApp(s, done);
+        else if (y.equals("app")) pickApp("Open an App", s.s, new Pick.Chosen() { @Override public void set(Apps.App x) { s.s = x.key; s.t = x.label; done.run(); } });
         else if (y.equals("set") || y.equals("ext")) pickSetting(s, at, done);
         else if (y.equals("window")) {
             final int was = Windows.cmd(s.a);
@@ -746,22 +765,27 @@ public final class EditorActivity extends Activity {
                 pickClimate(key, flow ? s.a : value ? (k.endsWith("_above") ? 1 : 0) : s.s.startsWith("!") ? 0 : 1, s.a, s.t, new Climate() { @Override public void set(int a, int b, String side) {
                     if (value) { s.s = key + (a == 1 ? "_above" : "_below"); s.a = b; s.t = side; }
                     else if (key.equals("hv_flow")) s.a = a;
-                    else { s.s = (a == 1 ? "" : "!") + key; s.a = b; }
+                    else { s.s = (a == 1 ? "" : "!") + key; s.a = b; if (Hvac.seat(key)) s.t = side; }
                     done.run();
                 } });
             }
-            else if (k.startsWith("soc")) Pick.options(this, "Battery Level", new String[]{"Above", "Below"}, k.equals("soc_below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
-                final String key = i == 0 ? "soc_above" : "soc_below";
-                Pick.number(EditorActivity.this, i == 0 ? "Battery Above" : "Battery Below", 5, 100, 5, Math.max(5, s.a), new Views.Stepper.Show() {
+            else if (k.startsWith(Model.FRONT)) pickApp("App on Screen", k.substring(Model.FRONT.length()), new Pick.Chosen() { @Override public void set(Apps.App x) {
+                s.s = Model.FRONT + x.key; s.t = x.label; done.run();
+            } });
+            else if (k.startsWith("soc")) {
+                final Views.Segments way = ways(!k.equals("soc_below"));
+                final Views.Slider level = new Views.Slider(this, 5, 100, 5, s.a, false, new Views.Stepper.Show() {
                     @Override public String text(int v) { return v + "%"; }
-                }, new Pick.Int() { @Override public void set(int v) { s.s = key; s.a = v; done.run(); } });
-            } });
-            else if (k.startsWith("range")) Pick.options(this, "Range", new String[]{"Above", "Below"}, k.equals("range_below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
-                final String key = i == 0 ? "range_above" : "range_below";
-                Pick.number(EditorActivity.this, i == 0 ? "Range Above" : "Range Below", 10, 500, 10, Math.max(10, s.a), new Views.Stepper.Show() {
+                });
+                Pick.sheet(this, "Battery Level", new Runnable() { @Override public void run() { s.s = way.value == 0 ? "soc_above" : "soc_below"; s.a = level.value; done.run(); } }, way, level);
+            }
+            else if (k.startsWith("range")) {
+                final Views.Segments way = ways(!k.equals("range_below"));
+                final Views.Slider level = new Views.Slider(this, 10, 500, 10, s.a, false, new Views.Stepper.Show() {
                     @Override public String text(int v) { return v + " " + Text.rangeUnit(); }
-                }, new Pick.Int() { @Override public void set(int v) { s.s = key; s.a = v; done.run(); } });
-            } });
+                });
+                Pick.sheet(this, "Range", new Runnable() { @Override public void run() { s.s = way.value == 0 ? "range_above" : "range_below"; s.a = level.value; done.run(); } }, way, level);
+            }
             else if (k.equals("time")) Pick.time(this, "From", s.a / 1440, new Pick.Int() { @Override public void set(final int from) {
                 Pick.time(EditorActivity.this, "To", s.a % 1440, new Pick.Int() { @Override public void set(int to) {
                     if (from == to) { Notice.show(EditorActivity.this, "Choose two different times."); return; }
@@ -779,14 +803,13 @@ public final class EditorActivity extends Activity {
                 Pick.options(this, "Day or Night", new String[]{"If It's Night", "If It's Day"}, s.s.equals("day") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
                     s.s = i == 0 ? "night" : "day"; done.run();
                 } });
-            else Pick.options(this, "Outside Temperature", new String[]{"Above", "Below"}, s.s.equals("below") ? 1 : 0, new Pick.Int() { @Override public void set(int i) {
-                final String dir = i == 0 ? "above" : "below";
-                Pick.options(EditorActivity.this, "Temperature From", Text.TEMP_FROM, Text.tempFrom(s.t), new Pick.Int() { @Override public void set(final int f) {
-                    Pick.number(EditorActivity.this, dir.equals("above") ? "Outside Above" : "Outside Below", -30, 45, 1, Math.round(s.a / 10f), new Views.Stepper.Show() {
-                        @Override public String text(int c) { return Text.degrees(c * 10); }
-                    }, new Pick.Int() { @Override public void set(int c) { s.s = dir; s.a = c * 10; s.t = Text.TEMP_FROM_KEYS[f]; done.run(); } });
-                } });
-            } });
+            else {
+                final Views.Segments way = ways(!s.s.equals("below")), from = new Views.Segments(this, Text.TEMP_FROM, Text.tempFrom(s.t));
+                final Views.Slider degrees = outside(Math.round(s.a / 10f));
+                Pick.sheet(this, "Outside Temperature", new Runnable() { @Override public void run() {
+                    s.s = way.value == 0 ? "above" : "below"; s.a = degrees.value * 10; s.t = Text.TEMP_FROM_KEYS[from.value]; done.run();
+                } }, from, way, degrees);
+            }
         }
     }
 
@@ -827,7 +850,7 @@ public final class EditorActivity extends Activity {
         Pick.options(this, x.label, names, sel, new Pick.Int() { @Override public void set(int i) { CarSettings.fill(s, x, values[i]); done.run(); } });
     }
 
-    private void pickApp(final Model.Step s, final Runnable done) {
+    private void pickApp(String title, String cur, final Pick.Chosen done) {
         final List<Apps.App> apps = Apps.list(this);
         String[] labels = new String[apps.size()];
         int sel = -1;
@@ -835,13 +858,20 @@ public final class EditorActivity extends Activity {
             Apps.App x = apps.get(i);
             labels[i] = Lang.asIs(Lang.t(x.label));   // the step keeps the English name, so it follows the unit's language
             // a step saved before this list kept only the package
-            if (x.key.equals(s.s) || (sel < 0 && x.pkg().equals(s.s))) sel = i;
+            if (x.key.equals(cur) || (sel < 0 && x.pkg().equals(cur))) sel = i;
         }
         if (labels.length == 0) { Notice.warn(this, "No apps found."); return; }
-        Pick.options(this, "Open an App", labels, sel, new Pick.Int() { @Override public void set(int i) {
-            s.s = apps.get(i).key;
-            s.t = apps.get(i).label;
-            done.run();
-        } });
+        Pick.options(this, title, labels, sel, new Pick.Int() { @Override public void set(int i) { done.set(apps.get(i)); } });
+    }
+
+    /** A star button starts routines only when it is set to Run Automations: offers to set it. */
+    private void checkStar(final boolean wheel) {
+        final String run = wheel ? StarKey.RUN_WHEEL : StarKey.RUN_HEAD;
+        if (!Signals.onCar(this) || run.equals(StarKey.current(wheel))) return;
+        new dev.ccnc.common.Popup(this, "Use This Button for Automations?", "It will stop doing what it does now.").buttons(new String[]{"Not Now", "Use Button"}, new dev.ccnc.common.Popup.Pick() {
+            @Override public void onPick(int k) {
+                if (k == 1 && !StarKey.set(EditorActivity.this, wheel, run)) Notice.warn(EditorActivity.this, "The button couldn't be changed.");
+            }
+        }).show();
     }
 }

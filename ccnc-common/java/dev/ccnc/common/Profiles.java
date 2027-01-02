@@ -128,6 +128,15 @@ public final class Profiles {
         return DEFAULT_NAMES[id];
     }
 
+    /** A profile name's first word; null for the car's own names ("Driver 1", "Guest"...). */
+    public static String firstName(String n) {
+        if (n == null) return null;
+        n = n.trim();
+        if (n.isEmpty() || n.matches("(?i)(guest|driver|user|profile)\\s*\\d*")) return null;
+        int sp = n.indexOf(' ');
+        return sp > 0 ? n.substring(0, sp) : n;
+    }
+
     /** The stock avatar number (UserProfileManager.getUserImg: 1-3, 5-12 built-in, 4 = Bluelink photo), or 0. */
     public static int stockImage(Context c, int id) {
         if (!onCar(c) || id == GUEST) return id == GUEST ? 0 : id;

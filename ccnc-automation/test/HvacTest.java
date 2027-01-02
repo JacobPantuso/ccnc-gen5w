@@ -56,6 +56,8 @@ public final class HvacTest {
         ok("air flow to feet", polls(L, "hv_flow", 3, 0, "", "power=1 flow=1", "power=1 flow=1", "power=1 flow=3", "power=1 flow=3"), "...F");
         ok("seat heat on, passenger", polls(L, "hv_seat_heat", 1, 1, "", "seat_heat_passenger=0", "seat_heat_passenger=0", "seat_heat_passenger=2", "seat_heat_passenger=2", "seat_heat_passenger=3", "seat_heat_passenger=3"), "...F..");
         ok("seat heat off", polls(L, "hv_seat_heat", 0, 0, "", "seat_heat_driver=3", "seat_heat_driver=3", "seat_heat_driver=0", "seat_heat_driver=0"), "...F");
+        ok("seat heat to High", polls(L, "hv_seat_heat", 1, 0, "3", "seat_heat_driver=1", "seat_heat_driver=1", "seat_heat_driver=2", "seat_heat_driver=2", "seat_heat_driver=3", "seat_heat_driver=3"), ".....F");
+        ok("if seat heat is Medium", "" + Hvac.check(r("seat_heat_driver=2"), "hv_seat_heat", 0, "2") + Hvac.check(r("seat_heat_driver=3"), "hv_seat_heat", 0, "2") + Hvac.check(r("seat_heat_driver=3"), "hv_seat_heat", 0, ""), "truefalsetrue");
         ok("if Auto", Hvac.check(r(on), "hv_auto", 0, ""), true);
         ok("if Auto, climate off", Hvac.check(Hvac.settle(r(off)), "hv_auto", 0, ""), false);
         ok("if Auto, not read", Hvac.check(r(""), "hv_auto", 0, ""), null);
@@ -63,6 +65,9 @@ public final class HvacTest {
         ok("if passenger temperature above", Hvac.check(r("temp_driver=200 temp_passenger=230"), "hv_temp_above", 220, "passenger"), true);
         ok("if air flow", Hvac.check(r("power=1 flow=2"), "hv_flow", 1, ""), false);
         ok("if rear seat ventilation", Hvac.check(r("seat_vent_rear=1"), "hv_seat_vent", 2, ""), true);
+        ok("if rear defog on", Hvac.check(r("rear_defog=1"), "hv_rear_defog", 0, ""), true);
+        ok("rear defog with the climate off", Hvac.check(Hvac.settle(r("power=0 rear_defog=1")), "hv_rear_defog", 0, ""), true);
+        ok("rear defog not said", Hvac.check(r("power=1"), "hv_rear_defog", 0, ""), null);
         ok("if steering wheel heat", Hvac.check(r("wheel=0"), "hv_wheel", 0, ""), false);
         Hvac.Limit l = new Hvac.Limit();
         ok("limit", "" + l.allow(1, 0) + l.allow(1, 4000) + l.allow(1, 8000) + l.allow(1, 12000) + l.allow(2, 12000) + l.allow(1, 61000) + l.allow(1, 62000),

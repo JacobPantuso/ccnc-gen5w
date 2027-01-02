@@ -76,6 +76,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
 
         if (cmd.equals("seat.heat") || cmd.equals("seat.vent")) return seats(c, usm, i, cmd.equals("seat.heat"));
         if (cmd.equals("wheel.heat")) return wheel(usm, i);
+        if (cmd.equals("climate.rear_defog") || cmd.equals("climate.defrost") && saysRear(i)) return rearDefog(usm, i);
 
         Front front = car ? Front.connect(c) : null;
         boolean frontOk = car ? front != null && front.allowed : true;   // the emulator acts as a car that allows it
@@ -219,9 +220,6 @@ public final class VoiceReceiver extends BroadcastReceiver {
                     : T("I've turned the heat off.", "J'ai éteint le chauffage.", "Apagué la calefacción.")).card(T("Heat", "Chauffage", "Calefacción"), "", onOff(on));
         }
         if (cmd.equals("climate.defrost")) {
-            String t = String.valueOf(i.getStringExtra("text")).toLowerCase(java.util.Locale.US);
-            if (t.contains("rear") || t.contains("back") || t.contains("arrière") || t.contains("arriere") || t.contains("lunette"))
-                return new Reply(UNAVAILABLE, T("I can't change the rear defroster.", "Je ne peux pas régler le dégivrage arrière.", "No puedo cambiar el desempañador trasero."));
             if (front != null && !front.control(DatcSource.C_FRONT_DEFOG, on ? 1 : 0)) return failed();
             if (front == null) demoState.frontDefrost = on;
             return new Reply(DONE, on ? T("I've turned on the front defrost.", "J'ai activé le dégivrage avant.", "Encendí el desempañador delantero.") : T("I've turned off the front defrost.", "J'ai désactivé le dégivrage avant.", "Apagué el desempañador delantero."))
@@ -292,7 +290,7 @@ public final class VoiceReceiver extends BroadcastReceiver {
     /** The emulator's front climate (no car): what live() reports there. */
     private static final Climate.State demoState = demo();
     private static Climate.State demo() { Climate.State s = new Climate.State(); s.celsius = false; s.driverTemp = TempRange.celsius(70, false); s.passengerTemp = s.driverTemp; s.power = true;
-        s.dual = true; s.heatAvail = true; s.driverOnlyAvail = true; s.ccMode = 1; s.equipRead = true; s.wheelAvail = true; return s; }
+        s.dual = true; s.heatAvail = true; s.driverOnlyAvail = true; s.ccMode = 1; s.equipRead = true; s.wheelAvail = true; s.rearAvail = true; return s; }
 
     /** The emulator's climate, seats and wheel as these commands left them ({@link StateProvider}). */
     static Climate.State demoReading() {
@@ -556,6 +554,28 @@ public final class VoiceReceiver extends BroadcastReceiver {
         return new Reply(DONE, say).card(seatIcon(v == 0, h > 0 || v > 0), T("Driver Seat", "Siège conducteur", "Asiento del conductor"), h > 0 ? T("Heat", "Chauffage", "Calefacción") : v > 0 ? T("Ventilation", "Ventilation", "Ventilación") : "",
                 lv > 0 ? T(levelName(lv), Character.toUpperCase(niveau(lv).charAt(0)) + niveau(lv).substring(1),
                         Character.toUpperCase(nivel(lv).charAt(0)) + nivel(lv).substring(1)) : T("Off", "Arrêt", "Apagado"));
+    }
+
+    /** "Turn on the rear defroster": the words as heard, with the front defrost's command. */
+    private static boolean saysRear(Intent i) {
+        String t = String.valueOf(i.getStringExtra("text")).toLowerCase(java.util.Locale.US);
+        return t.contains("rear") || t.contains("back") || t.contains("arrière") || t.contains("arriere") || t.contains("lunette") || t.contains("traser");
+    }
+
+    private static Reply rearDefog(Usm u, Intent i) {
+        boolean on = !i.hasExtra("on") || i.getBooleanExtra("on", true);
+        if (u == null) demoState.rearDefrost = on;
+        else {
+            if (!Usm.rearAvailable()) return new Reply(UNAVAILABLE, T("I can't change the rear defroster.", "Je ne peux pas régler le dégivrage arrière.", "No puedo cambiar el desempañador trasero."));
+            if (!u.setRear(on)) return failed();
+            // A car that reports it answers within a moment; one that isn't in READY ignores the command.
+            for (int k = 0; k < 20 && RearDefog.car() >= 0 && RearDefog.car() != (on ? 1 : 0); k++)
+                try { Thread.sleep(100); } catch (InterruptedException e) { break; }
+            if (RearDefog.car() == (on ? 0 : 1)) return failed();
+        }
+        return new Reply(DONE, on ? T("I've turned on the rear defroster.", "J'ai activé le dégivrage arrière.", "Encendí el desempañador trasero.")
+                : T("I've turned off the rear defroster.", "J'ai désactivé le dégivrage arrière.", "Apagué el desempañador trasero."))
+                .card(T("Rear Defog", "Désembuage arrière", "Desempañador trasero"), "", onOff(on));
     }
 
     private static Reply wheel(Usm u, Intent i) {

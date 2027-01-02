@@ -675,7 +675,8 @@ public final class DevMenu {
                     + "for f in .3 .2 .1 ''; do [ -f " + DIR + "/dog/logcat.txt$f ] && { grep -a -v /MicomD " + DIR + "/dog/logcat.txt$f || grep -v /MicomD " + DIR + "/dog/logcat.txt$f; }; done > \"$R/dogmode-recording.txt\" 2>/dev/null\n"
                     // The charging screen's (chargescreen.sh), kept over restarts too.
                     + "cat " + DIR + "/charge/log.old " + DIR + "/charge/log " + DIR + "/charge/status > \"$R/charging.txt\" 2>/dev/null\n"
-                    + "for f in charging dogmode dogmode-previous dogmode-recording; do [ -s \"$R/$f.txt\" ] || rm -f \"$R/$f.txt\"; done\n"
+                    + "cat /data/data/dev.ccnc.charge/files/charge.csv > \"$R/charge-graph.txt\" 2>/dev/null\n"   // the last DC charge (ChargeLog)
+                    + "for f in charging charge-graph dogmode dogmode-previous dogmode-recording; do [ -s \"$R/$f.txt\" ] || rm -f \"$R/$f.txt\"; done\n"
                     + "[ -f /data/anr/traces.txt ] && cp /data/anr/traces.txt \"$R/anr-traces.txt\"\n"
                     + "ls -l /data/tombstones > \"$R/tombstones.txt\" 2>&1\n"
                     + "chmod 777 \"$R\"; chmod 666 \"$R\"/*\n"

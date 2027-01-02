@@ -171,6 +171,7 @@ final class Usm {
 
     /** Re-read everything; logs changes (grep ccncUsm). */
     void read() {
+        if (rearAvailable()) WheelFollow.start(bcm());   // the rear defogger's state comes with the wheel's
         if (!connect()) return;
         int[] n = {get("getFrontSeatHeat_DrvOption", G_DRV_OPT), get("getFrontSeatHeat_AstOption", G_AST_OPT),
                 get("getRearSeatHeat_LeftOption", G_RL_OPT), get("getRearSeatHeat_RightOption", G_RR_OPT),
@@ -198,7 +199,7 @@ final class Usm {
         for (int i = 0; i < n.length; i++) if (n[i] != o[i]) ch = true;
         drvOpt = n[0]; astOpt = n[1]; rlOpt = n[2]; rrOpt = n[3]; drv = n[4]; ast = n[5]; rl = n[6]; rr = n[7];
         swOpt = n[8]; swInf = n[9]; swStep1 = n[10]; swStep2 = n[11];
-        if (swStep2 < 0 && vrWheel()) WheelFollow.start(bcm);   // the wheel's own button (a Kia EV6)
+        if (swStep2 < 0 && vrWheel()) { WheelFollow.followWheel(); WheelFollow.start(bcm()); }   // the wheel's own button (a Kia EV6)
         if (ch) Log.i(TAG, "STATE drvOpt=" + drvOpt + " astOpt=" + astOpt + " rlOpt=" + rlOpt + " rrOpt=" + rrOpt
                 + " drv=" + drv + " ast=" + ast + " rl=" + rl + " rr=" + rr + " swOpt=" + swOpt + " swInf=" + swInf
                 + " swStep1=" + swStep1 + " swStep2=" + swStep2);
@@ -212,8 +213,7 @@ final class Usm {
     private boolean bcmTried;
     private String lastBcm = "";
 
-    /** {drvOpt, astOpt, drvState, astState} from the BCM, or null without the service. */
-    private int[] bcmFront() {
+    private IBinder bcm() {
         if (!bcmTried) {
             bcmTried = true;
             try {
@@ -226,7 +226,12 @@ final class Usm {
             } catch (Throwable t) { bcm = null; }
             Log.i(TAG, "bcm service = " + (bcm != null));
         }
-        if (bcm == null) return null;
+        return bcm;
+    }
+
+    /** {drvOpt, astOpt, drvState, astState} from the BCM, or null without the service. */
+    private int[] bcmFront() {
+        if (bcm() == null) return null;
         // getStrgWhlHeatingOpt has no known fixed number: asked only when this firmware names it (-1 otherwise).
         int[] r = {bcmGet("getDrvSeatHeatOption", 0x14), bcmGet("getAstSeatHeatOption", 0x16),
                 bcmGet("getDrvSeatHeatState", 0x15), bcmGet("getAstSeatHeatState", 0x17),
@@ -307,7 +312,26 @@ final class Usm {
         return sportage = dir != null && dir.trim().toLowerCase(java.util.Locale.US).startsWith("nq5");
     }
 
-    private boolean vrWheelSet(int v) {
+    private boolean vrWheelSet(int v) { return vrSet("set_StrgWhlHeated_Cmd_AVN", v); }
+
+    private static Boolean rear;
+
+    /** This firmware has the rear defogger's command (the stock voice app's "turn on the rear defroster"). */
+    static boolean rearAvailable() {
+        if (rear != null) return rear;
+        boolean ok = false;
+        try { ok = Class.forName("com.hkmc.vr.IVRService").getMethod("set_RrDefogger_Cmd_AVN", int.class) != null; } catch (Throwable ignored) { }
+        return rear = ok;
+    }
+
+    /** Turns the rear defogger on or off, as the stock voice app does: 1 on, 0 off, no release. The car follows in READY only. */
+    boolean setRear(boolean on) {
+        if (!vrSet("set_RrDefogger_Cmd_AVN", on ? 1 : 0)) return false;
+        RearDefog.pressed(on, android.os.SystemClock.uptimeMillis());
+        return true;
+    }
+
+    private boolean vrSet(String method, int v) {
         try {
             String name = "com.hkmc.micom.vr";
             try {
@@ -315,14 +339,14 @@ final class Usm {
                 if (n instanceof String) name = (String) n;
             } catch (Throwable ignored) { }
             IBinder b = (IBinder) Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, name);
-            if (b == null) { Log.w(TAG, "vr service " + name + " missing: wheel by USM press"); return false; }
+            if (b == null) { Log.w(TAG, "vr service " + name + " missing: no " + method); return false; }
             Object vr = Class.forName("com.hkmc.vr.IVRService$Stub").getMethod("asInterface", IBinder.class).invoke(null, b);
             lastWrite = System.currentTimeMillis();
-            vr.getClass().getMethod("set_StrgWhlHeated_Cmd_AVN", int.class).invoke(vr, v);
-            Log.i(TAG, "SENT vr set_StrgWhlHeated_Cmd_AVN(" + v + ")");
+            vr.getClass().getMethod(method, int.class).invoke(vr, v);
+            Log.i(TAG, "SENT vr " + method + "(" + v + ")");
             return true;
         } catch (Throwable t) {
-            Log.w(TAG, "vr wheel refused: wheel by USM press", t);
+            Log.w(TAG, "vr refused " + method, t);
             return false;
         }
     }

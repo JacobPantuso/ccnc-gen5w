@@ -245,6 +245,7 @@ public final class MainActivity extends Activity implements Climate.Source.Liste
                 seats.rearLeftHeat = state.rearLeftHeat; seats.rearLeftVent = state.rearLeftVent;
                 seats.rearRightHeat = state.rearRightHeat; seats.rearRightVent = state.rearRightVent;
                 seats.wheelHeat = state.wheelHeat;
+                seats.rearDefrost = state.rearDefrost;
                 boolean frontTapped = !state.sameControls(seats);
                 Climate.State base = tapBase();
                 held(seats);

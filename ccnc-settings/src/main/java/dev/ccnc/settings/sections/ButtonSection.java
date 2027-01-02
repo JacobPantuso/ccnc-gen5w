@@ -232,7 +232,7 @@ public final class ButtonSection extends Section {
         final Context x = c.context();
         final java.util.List<String> actions = new java.util.ArrayList<String>(), labels = new java.util.ArrayList<String>();
         boolean ev = dev.ccnc.settings.api.Car.pkg(x, "com.hkmc.daudio.app.ev3") != null;
-        for (String[] a : StarKey.list(x)) { actions.add(a[0]); labels.add(a[1]); }
+        for (String[] a : StarKey.list(x, swrc)) { actions.add(a[0]); labels.add(a[1]); }
         for (String[] e : ACTIONS) {
             if (SKIP.contains(e[1]) || !swrc && SWRC_ONLY.contains(e[1])) continue;
             if (e[1].equals("custom_button_setting_ev") && !ev) continue;
@@ -250,6 +250,12 @@ public final class ButtonSection extends Section {
         final String[] ls = labels.toArray(new String[0]);
         c.tab(title, new Fn.Build() {
             @Override public void build(final Page p) {
+                final String now = current(prop, swrc);
+                if (StarKey.pkg(now) != null) p.choice("When It's Already Open", StarKey.AGAIN, new Fn.Int() {
+                    @Override public int get() { return dev.ccnc.settings.api.Sys.getInt(x, StarKey.againKey(now), StarKey.AGAIN_NOTHING); }
+                }, new Fn.SetInt() {
+                    @Override public void set(int v) { dev.ccnc.settings.api.Sys.putInt(x, StarKey.againKey(now), v); }
+                });
                 p.radios(ls, new Fn.Int() {
                     @Override public int get() { return actions.indexOf(current(prop, swrc)); }
                 }, new Fn.SetInt() {

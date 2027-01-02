@@ -48,7 +48,7 @@ public final class GlowService extends Service implements Runnable {
         try { c.startService(i); } catch (Throwable t) { Log.w(TAG, "light: " + t); }
     }
 
-    private Thread thread;
+    private Thread thread, recording;
     private volatile boolean quit;
     private volatile Boolean on;
     private volatile long offAt;
@@ -88,6 +88,8 @@ public final class GlowService extends Service implements Runnable {
             registerReceiver(answers, f);
             thread = new Thread(this, "ccnc-charge-light");
             thread.start();
+            recording = new Thread(record, "ccnc-charge-record");
+            recording.start();
         }
         wake();
         return START_STICKY;
@@ -118,6 +120,17 @@ public final class GlowService extends Service implements Runnable {
             wake();
         }
     };
+
+    /** Writes down a DC charge as long as the car is on, whatever is on the screen and also with the light switched off. */
+    private final Runnable record = new Runnable() { @Override public void run() {
+        Car car = new Car(GlowService.this);
+        while (!quit) {
+            boolean dc = false;
+            try { dc = !isOff() && car.watch(); } catch (Throwable t) { Log.w(TAG, "charge", t); }
+            pause(dc ? 2000 : 4000);
+        }
+        Recorder.get(GlowService.this).flush();
+    } };
 
     private synchronized void wake() { notifyAll(); }
     private synchronized void rest(long ms) { if (!quit) try { wait(ms); } catch (InterruptedException ignored) { } }

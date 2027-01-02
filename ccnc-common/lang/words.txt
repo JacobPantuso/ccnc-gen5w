@@ -98,8 +98,9 @@ An install is running. Restart once it's done.|Hay una instalación en curso. Re
 The head unit didn't restart. Turn the car off and on again.|La pantalla no se reinició. Apaga y enciende el auto.|Le système n'a pas redémarré. Éteignez puis rallumez la voiture.
 Welcome to ccNC|Te damos la bienvenida a ccNC|Bienvenue dans ccNC
 ccNC {} installed successfully.|ccNC {} se instaló correctamente.|ccNC {} a été installé.
-Get Started|Comenzar|Commencer
-What's New|Novedades|Nouveautés
+Here's What's New|Estas son las novedades|Voici les nouveautés
+Welcome|Te damos la bienvenida|Bienvenue
+Welcome, {}|Te damos la bienvenida, {}|Bienvenue, {}
 ccNC updated to {} successfully.|ccNC se actualizó a {}.|ccNC a été mis à jour à la version {}.
 Continue|Continuar|Continuer
 Release Notes|Notas de la versión|Notes de version
@@ -751,18 +752,8 @@ No saved networks yet.|Aún no hay redes guardadas.|Aucun réseau enregistré.
 No paired phones yet.|Aún no hay teléfonos vinculados.|Aucun téléphone jumelé.
 Above|Por encima de|Au-dessus de
 Below|Por debajo de|En dessous de
-Fan Speed Above|Ventilador por encima de|Ventilateur au-dessus de
-Fan Speed Below|Ventilador por debajo de|Ventilateur en dessous de
-Driver Above|Conductor por encima de|Conducteur au-dessus de
-Driver Below|Conductor por debajo de|Conducteur en dessous de
-Passenger Above|Pasajero por encima de|Passager au-dessus de
-Passenger Below|Pasajero por debajo de|Passager en dessous de
 Outside Above|Exterior por encima de|Extérieur au-dessus de
 Outside Below|Exterior por debajo de|Extérieur en dessous de
-Battery Above|Batería por encima de|Batterie au-dessus de
-Battery Below|Batería por debajo de|Batterie en dessous de
-Range Above|Autonomía por encima de|Autonomie au-dessus de
-Range Below|Autonomía por debajo de|Autonomie en dessous de
 Home|Casa|Domicile
 Work|Trabajo|Travail
 This Spot|Este lugar|Cet endroit
@@ -845,6 +836,7 @@ Passenger Seatbelt Disengaged|Cinturón del pasajero desabrochado|Ceinture passa
 Heat|Calefacción|Chauffage
 Recirculation|Recirculación|Recirculation
 Front Defrost|Desempañador delantero|Dégivrage avant
+Rear Defog|Desempañador trasero|Désembuage arrière
 Sync|Sync|Synchro
 Driver Only|Solo conductor|Conducteur seul
 Steering Wheel Heat|Volante calefactado|Volant chauffant
@@ -942,6 +934,7 @@ HEAT|CALOR|CHAUD
 VENT|VENT.|VENT.
 SYNC|SYNC|SYNC
 DRIVER ONLY|SOLO CONDUCTOR|CONDUCTEUR SEUL
+REAR|ATRÁS|ARRIÈRE
 This car doesn't allow climate control from the head unit|Este auto no permite controlar el clima desde la pantalla|Cette voiture ne permet pas de régler la climatisation à l'écran
 View only: turn on Vehicle control to change settings|Solo vista: activa el control del vehículo para hacer cambios|Affichage seul : activez le contrôle du véhicule pour modifier
 View only: turn on Vehicle control in Climate to change settings|Solo vista: activa el control del vehículo en Clima para hacer cambios|Affichage seul : activez le contrôle du véhicule dans Climatisation pour modifier
@@ -1321,6 +1314,25 @@ Immersion|Inmersión|Immersion
 Imaging|Imagen sonora|Image sonore
 Authentic|Auténtico|Authentique
 # Automation, whole lines
+Star Button Pressed|Botón de estrella presionado|Bouton étoile pressé
+Steering Wheel Star Button Pressed|Botón de estrella del volante presionado|Bouton étoile du volant pressé
+Run Automations|Ejecutar automatizaciones|Lancer les automatisations
+When It's Already Open|Cuando ya está abierta|Si elle est déjà ouverte
+Do Nothing|No hacer nada|Ne rien faire
+Return to the Last App|Volver a la última app|Revenir à la dernière app
+Open CarPlay or Android Auto|Abrir CarPlay o Android Auto|Ouvrir CarPlay ou Android Auto
+Go Home|Ir al inicio|Aller à l'accueil
+No phone is connected.|No hay ningún teléfono conectado.|Aucun téléphone n'est connecté.
+Use This Button for Automations?|¿Usar este botón para automatizaciones?|Utiliser ce bouton pour les automatisations ?
+It will stop doing what it does now.|Dejará de hacer lo que hace ahora.|Il ne fera plus ce qu'il fait actuellement.
+Use Button|Usar botón|Utiliser
+The button couldn't be changed.|No se pudo cambiar el botón.|Le bouton n'a pas pu être modifié.
+No routine uses this button yet.|Ninguna rutina usa este botón todavía.|Aucune routine n'utilise encore ce bouton.
+App on Screen|App en pantalla|App à l'écran
+{} Is on Screen|{} está en pantalla|{} est à l'écran
+Any Level|Cualquier nivel|Tout niveau
+{} Set to {}|{}: {}|{} : {}
+{} Is {}|{}: {}|{} : {}
 {} Above {}|{} por encima de {}|{} au-dessus de {}
 {} Below {}|{} por debajo de {}|{} en dessous de {}
 Above {}|Por encima de {}|Au-dessus de {}

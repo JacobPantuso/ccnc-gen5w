@@ -18,6 +18,7 @@ final class Pick {
     private Pick() {}
 
     interface Int { void set(int v); }
+    interface Chosen { void set(Apps.App x); }
     interface Str { void set(String s); }
 
     static void options(Activity a, String title, String[] labels, int selected, final Int done) {
@@ -25,9 +26,22 @@ final class Pick {
     }
 
     static void number(Activity a, String title, int min, int max, int step, int value, Views.Stepper.Show show, final Int done) {
-        final Views.Stepper s = new Views.Stepper(a, min, max, step, value, show);
-        new Popup(a, title, null).view(pad(a, s)).buttons(new String[]{"Cancel", "Done"}, new Popup.Pick() {
-            @Override public void onPick(int i) { if (i == 1) done.set(s.value); }
+        final Views.Slider s = new Views.Slider(a, min, max, step, value, false, show);
+        sheet(a, title, new Runnable() { @Override public void run() { done.set(s.value); } }, s);
+    }
+
+    /** Several controls in one popup, top to bottom; {@code done} reads them. */
+    static void sheet(Activity a, String title, final Runnable done, View... controls) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, 10, 0, 10);
+        for (int i = 0; i < controls.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            if (i > 0) lp.topMargin = 22;
+            box.addView(controls[i], lp);
+        }
+        new Popup(a, title, null).view(box).buttons(new String[]{"Cancel", "Done"}, new Popup.Pick() {
+            @Override public void onPick(int i) { if (i == 1) done.run(); }
         }).show();
     }
 

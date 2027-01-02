@@ -70,6 +70,9 @@
                 <action android:name="com.hkmc.intent.action.ACTION_ACC_STATUS_CHANGED" />
                 <action android:name="com.hkmc.intent.action.VALET_ON" />
                 <action android:name="com.hkmc.intent.action.VALET_OFF" />
+                <!-- A star button set to Run Automations (dev.ccnc.common.StarKey). -->
+                <action android:name="dev.ccnc.star.run_head" />
+                <action android:name="dev.ccnc.star.run_wheel" />
             </intent-filter>
         </receiver>
     </application>

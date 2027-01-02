@@ -6,12 +6,12 @@ import java.util.Map;
 /**
  * The climate's triggers and conditions, from the readings ccNC Climate gives (ClimateRead). No Android here
  * (test/hvac-test.sh). A key is "hv_" + the reading's name:
- *   switches     hv_power, hv_auto, hv_ac, hv_recirc, hv_defrost, hv_sync, hv_driver_only, hv_heat, hv_wheel
+ *   switches     hv_power, hv_auto, hv_ac, hv_recirc, hv_defrost, hv_rear_defog, hv_sync, hv_driver_only, hv_heat, hv_wheel
  *   seats        hv_seat_heat, hv_seat_vent: on at any level, for a side (SEATS)
  *   values       hv_fan (level 1..8), hv_temp (the temperature set, tenths of C, for a side), hv_flow (Text.AIRFLOW)
  * Trigger: a = 1 turned on / above, 0 turned off / below; b = the level, the temperature or the seat (index in SEATS);
- * label = the temperature's side; hv_flow: a = the air flow. Condition: a switch's key, "!" in front for off (seats: a =
- * the seat); hv_fan_above / _below and hv_temp_above / _below (a = the value, t = the temperature's side); hv_flow (a).
+ * label = the temperature's side, or a seat's level "1".."3" ("" any); hv_flow: a = the air flow. Condition: a switch's key, "!" in front for off (seats: a =
+ * the seat, t = its level); hv_fan_above / _below and hv_temp_above / _below (a = the value, t = the temperature's side); hv_flow (a).
  */
 final class Hvac {
     private Hvac() {}
@@ -21,12 +21,15 @@ final class Hvac {
     /** Readings, by index: ClimateRead asks for these names. */
     static final String[] NAMES = {"power", "auto", "ac", "recirc", "defrost", "sync", "driver_only", "heat", "wheel", "fan", "flow",
             "temp_driver", "temp_passenger", "seat_heat_driver", "seat_heat_passenger", "seat_heat_rear",
-            "seat_vent_driver", "seat_vent_passenger", "seat_vent_rear"};
+            "seat_vent_driver", "seat_vent_passenger", "seat_vent_rear", "rear_defog"};
 
     static final String[] SEATS = {"driver", "passenger", "rear"};
 
     static boolean is(String key) { return key != null && (key.startsWith("hv_") || key.startsWith("!hv_")); }
     static boolean seat(String key) { return key.equals("hv_seat_heat") || key.equals("hv_seat_vent"); }
+
+    /** A seat's level from a label: 1..3, or 0 for any. */
+    static int level(String label) { return label != null && label.length() == 1 && label.charAt(0) >= '1' && label.charAt(0) <= '3' ? label.charAt(0) - '0' : 0; }
 
     static int[] none() { int[] r = new int[NAMES.length]; java.util.Arrays.fill(r, UNKNOWN); return r; }
 
@@ -60,7 +63,8 @@ final class Hvac {
         }
         if (type.equals("hv_flow")) { int v = get(r, "flow"); return v < 0 ? null : v == a; }
         int v = get(r, type.substring(3) + (seat(type) ? "_" + SEATS[Math.max(0, Math.min(SEATS.length - 1, b))] : ""));
-        return v < 0 ? null : (v > 0) == (a != 0);
+        int level = a != 0 && seat(type) ? level(side) : 0;
+        return v < 0 ? null : level > 0 ? v == level : (v > 0) == (a != 0);
     }
 
     /** An "if" step's condition, without its "!". */

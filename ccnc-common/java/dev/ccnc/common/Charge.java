@@ -42,13 +42,16 @@ public final class Charge {
      * power reading of the car's is known, and AC without {@link #acPower}. Known after two whole half-percent steps over a minute or more; gone when the steps stop.
      */
     public static final class Power {
-        private static final long WINDOW = 5 * 60000L, STALE = 3 * 60000L;
+        private static final long WINDOW = 2 * 60000L, STALE = 3 * 60000L, PAUSE = 60000L;
         private final long[] at = new long[64];
         private final int[] level = new int[64];
         private int n, last = NONE;
+        private long fedAt;
 
         public float add(long now, int raw, int capacityWh) {
             if (raw < 0 || raw > 200) return 0;
+            if (last != NONE && now - fedAt > PAUSE) { n = 0; last = NONE; }   // not read for a while: when the steps came isn't known
+            fedAt = now;
             if (last != NONE && raw < last) n = 0;
             else if (last != NONE && raw > last) {   // the first reading is no step: when it began isn't known
                 if (n == at.length) drop(1);

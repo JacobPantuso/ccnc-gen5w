@@ -30,8 +30,11 @@
             android:screenOrientation="landscape"
             android:configChanges="mcc|mnc|orientation|screenSize|keyboardHidden|keyboard|navigation|locale|layoutDirection|uiMode" />
 
-        <!-- The green ambient light while the car is on and charging. -->
+        <!-- The green ambient light and the recording of a DC charge while the car is on. -->
         <service android:name=".GlowService" android:exported="false" />
+
+        <!-- The recording, for ccNC EV's graphs: read only, battery level and power of the charge going on. -->
+        <provider android:name=".LogProvider" android:authorities="dev.ccnc.charge.log" android:exported="true" />
 
         <!-- Starts bin/chargescreen.sh when the car is switched off, and when the head unit starts. -->
         <receiver android:name=".Wake" android:exported="true">

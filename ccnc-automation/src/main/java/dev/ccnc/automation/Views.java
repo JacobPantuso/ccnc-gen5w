@@ -217,7 +217,6 @@ final class Views {
         private final int min, max, step;
         private final Show show;
         private final TextView label;
-        private final Handler h = new Handler(Looper.getMainLooper());
 
         Stepper(Context c, int min, int max, int step, int value, Show show) {
             super(c);
@@ -240,21 +239,164 @@ final class Views {
         }
 
         private View button(Context c, final boolean up) {
-            final TextView b = text(c, up ? "+" : "−", 48, Palette.TEXT, Fonts.REGULAR);
-            b.setGravity(Gravity.CENTER);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(dev.ccnc.common.Popup.softFill());
-            b.setBackgroundDrawable(g);
-            final Runnable repeat = new Runnable() { @Override public void run() { move(up); h.postDelayed(this, 90); } };
-            b.setOnTouchListener(new OnTouchListener() {
-                @Override public boolean onTouch(View v, MotionEvent e) {
-                    if (e.getAction() == MotionEvent.ACTION_DOWN) { Chrome.beep(getContext()); move(up); h.postDelayed(repeat, 450); b.setAlpha(0.6f); }
-                    else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) { h.removeCallbacks(repeat); b.setAlpha(1f); }
-                    return true;
+            return Views.button(c, up, new Runnable() { @Override public void run() { move(up); } });
+        }
+    }
+
+    /** A round − or +: once on a press, again and again while held. */
+    static View button(final Context c, boolean up, final Runnable move) {
+        final Handler h = new Handler(Looper.getMainLooper());
+        final TextView b = text(c, up ? "+" : "−", 48, Palette.TEXT, Fonts.REGULAR);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(dev.ccnc.common.Popup.softFill());
+        b.setBackgroundDrawable(g);
+        final Runnable repeat = new Runnable() { @Override public void run() { move.run(); h.postDelayed(this, 90); } };
+        b.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_DOWN) { Chrome.beep(c); move.run(); h.postDelayed(repeat, 450); b.setAlpha(0.6f); }
+                else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) { h.removeCallbacks(repeat); b.setAlpha(1f); }
+                return true;
+            }
+        });
+        return b;
+    }
+
+    /** A value with a bar to drag between − and +. {@code heat}: the bar runs from blue to red. */
+    static final class Slider extends LinearLayout {
+        int value;
+        private final int min, max, step;
+        private final Stepper.Show show;
+        private final TextView label;
+        private final Bar bar;
+
+        Slider(Context c, int min, int max, int step, int value, boolean heat, Stepper.Show show) {
+            super(c);
+            this.min = min; this.max = max; this.step = step; this.show = show;
+            this.value = Math.max(min, Math.min(max, value));
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+            label = text(c, "", 64, Palette.TEXT, Fonts.NUMERIC_SEMIBOLD);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0, 22, 0, 14);   // clear of the title or buttons above and the bar below
+            addView(label, new LayoutParams(-1, -2));
+            LinearLayout row = new LinearLayout(c);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(button(c, false, new Runnable() { @Override public void run() { to(Slider.this.value - Slider.this.step); } }), new LayoutParams(96, 96));
+            bar = new Bar(c, heat);
+            LayoutParams lp = new LayoutParams(0, 120, 1);
+            lp.leftMargin = lp.rightMargin = 14;
+            row.addView(bar, lp);
+            row.addView(button(c, true, new Runnable() { @Override public void run() { to(Slider.this.value + Slider.this.step); } }), new LayoutParams(96, 96));
+            LayoutParams rp = new LayoutParams(-1, -2);
+            rp.topMargin = 10;
+            addView(row, rp);
+            write();
+        }
+
+        /** A word ("Medium") isn't in the numbers' font. */
+        private void write() {
+            String s = Lang.part(show.text(value));
+            label.setTypeface(Fonts.get(getContext(), !s.isEmpty() && Character.isLetter(s.charAt(0)) ? Fonts.SEMIBOLD : Fonts.NUMERIC_SEMIBOLD));
+            label.setText(s);
+        }
+
+        private void to(int v) {
+            v = Math.max(min, Math.min(max, v));
+            if (v == value) return;
+            value = v;
+            write();
+            bar.invalidate();
+        }
+
+        private final class Bar extends View {
+            private static final float EDGE = 34, R = 26, T = 9;
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF r = new RectF();
+            private final boolean heat;
+            private android.graphics.LinearGradient warm;
+
+            Bar(Context c, boolean heat) { super(c); this.heat = heat; }
+
+            @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+                warm = new android.graphics.LinearGradient(EDGE, 0, w - EDGE, 0, new int[]{0xFF3FA9F5, 0xFFB98BD0, 0xFFFF6B4A}, null, android.graphics.Shader.TileMode.CLAMP);
+            }
+
+            @Override public boolean onTouchEvent(MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) { getParent().requestDisallowInterceptTouchEvent(true); Chrome.beep(getContext()); }
+                if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
+                    float f = Math.max(0, Math.min(1, (e.getX() - EDGE) / (getWidth() - 2 * EDGE)));
+                    to(f >= 1 ? max : min + Math.round(f * (max - min) / step) * step);
                 }
-            });
-            return b;
+                return true;
+            }
+
+            @Override protected void onDraw(Canvas c) {
+                float w = getWidth() - 2 * EDGE, y = getHeight() / 2f, x = EDGE + w * (value - min) / (max - min);
+                p.setShader(null);
+                p.setColor(dev.ccnc.common.Popup.softFill());
+                r.set(EDGE - T, y - T, EDGE + w + T, y + T);
+                c.drawRoundRect(r, T, T, p);
+                int n = (max - min) / step;
+                if (n <= 8) {
+                    p.setColor(Palette.alpha(Palette.TEXT, 0x66));
+                    for (int i = 0; i <= n; i++) c.drawCircle(EDGE + w * i / n, y, 4, p);
+                }
+                p.setColor(heat ? 0xFFFFFFFF : dev.ccnc.common.Popup.mainColor());
+                if (heat) p.setShader(warm);
+                r.right = x;
+                c.drawRoundRect(r, T, T, p);
+                p.setShader(null);
+                p.setColor(0x40000000);
+                c.drawCircle(x, y + 2, R + 2, p);
+                p.setColor(0xFFFFFFFF);
+                c.drawCircle(x, y, R, p);
+            }
+        }
+    }
+
+    /** One choice of a few, side by side; the chosen one is filled. */
+    static final class Segments extends LinearLayout {
+        int value;
+        private final TextView[] t;
+
+        Segments(Context c, String[] labels, int selected) {
+            super(c);
+            value = Math.max(0, Math.min(labels.length - 1, selected));
+            setPadding(6, 6, 6, 6);
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(42);
+            g.setColor(dev.ccnc.common.Popup.softFill());
+            setBackgroundDrawable(g);
+            t = new TextView[labels.length];
+            for (int i = 0; i < t.length; i++) {
+                final int at = i;
+                t[i] = text(c, labels[i], 28, Palette.TEXT, Fonts.SEMIBOLD);
+                t[i].setGravity(Gravity.CENTER);
+                t[i].setPadding(10, 0, 10, 0);
+                t[i].setSoundEffectsEnabled(false);
+                t[i].setOnClickListener(new OnClickListener() { @Override public void onClick(View v) {
+                    Chrome.beep(getContext());
+                    value = at;
+                    paint();
+                } });
+                addView(t[i], new LayoutParams(0, 72, 1));
+            }
+            paint();
+        }
+
+        private void paint() {
+            int main = dev.ccnc.common.Popup.mainColor();
+            for (int i = 0; i < t.length; i++) {
+                GradientDrawable g = new GradientDrawable();
+                g.setCornerRadius(36);
+                g.setColor(i == value ? main : 0);
+                t[i].setBackgroundDrawable(g);
+                t[i].setPadding(10, 0, 10, 0);
+                t[i].setTextColor(i == value ? Palette.on(main) : Palette.TEXT);
+            }
         }
     }
 }

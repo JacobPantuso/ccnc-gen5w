@@ -149,6 +149,18 @@ final class EvData {
         return ok;
     }
 
+    /** And a made-up charge for it: up to the peak, then down in steps. */
+    static dev.ccnc.common.ChargeLog demoLog() {
+        dev.ccnc.common.ChargeLog l = new dev.ccnc.common.ChargeLog(0);
+        double raw = 24;
+        for (int t = 0; raw <= 152; t += 10) {
+            double soc = raw / 2, kw = soc < 48 ? 205 + soc * 0.5 : soc < 62 ? 229 - (soc - 48) * 2.2 : 198 - (soc - 62) * 2.1;
+            l.add(t, (int) raw, t < 70 ? 0 : (int) (10 * (t < 150 ? kw - (150 - t) * 0.9 : kw)), null);
+            raw += kw * 10 / 3600 / 77.4 * 200;
+        }
+        return l;
+    }
+
     /** Made-up values for the preview mode (no car): a typical evening at 76 %, charging optional. */
     static Snapshot demo(boolean charging, boolean dc) {
         Snapshot s = new Snapshot();

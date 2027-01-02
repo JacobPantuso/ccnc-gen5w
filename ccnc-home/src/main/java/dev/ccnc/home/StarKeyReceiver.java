@@ -27,12 +27,46 @@ public final class StarKeyReceiver extends BroadcastReceiver {
         if (StarKey.HEAD_NONE.equals(a) || StarKey.WHEEL_NONE.equals(a)) { held(c, i, StarKey.WHEEL_NONE.equals(a)); return; }
         String pkg = StarKey.pkg(a);
         if (pkg == null) return;
+        String top = HardKeyReceiver.top(c);
+        android.content.SharedPreferences before = c.getSharedPreferences("star", Context.MODE_PRIVATE);
+        if (pkg.equals(top)) { again(c, StarKey.again(c, a), before.getString(a, "")); return; }
+        before.edit().putString(a, top).apply();
         try {
             Intent open = c.getPackageManager().getLaunchIntentForPackage(pkg);
             if (open == null) { Notice.warn(c.getApplicationContext(), "That app isn't installed."); return; }
             c.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             Log.i(HardKeyReceiver.TAG, "star button -> " + pkg);
         } catch (Throwable t) { Log.w(HardKeyReceiver.TAG, "star button: can't open " + pkg, t); }
+    }
+
+    /** Pressed with the button's app already on screen: what ccNC Setup says to do then. {@code last}: what it was opened over. */
+    private static void again(Context c, int what, String last) {
+        Log.i(HardKeyReceiver.TAG, "star button again: " + what + " last=" + last);
+        try {
+            if (what == StarKey.AGAIN_HOME) home(c);
+            else if (what == StarKey.AGAIN_PHONE) {
+                Projection.State s = Projection.read(c);
+                if (s.none()) Notice.warn(c.getApplicationContext(), "No phone is connected.");
+                else if (s.carplay) carPlay(c);
+                else Projection.openAndroidAuto(c);
+            } else if (what == StarKey.AGAIN_LAST) {
+                // A phone that has disconnected since has no screen to go back to.
+                Intent i = null;
+                if (Projection.CARPLAY_PKG.equals(last)) { if (Projection.read(c).carplay) { carPlay(c); return; } }
+                else if (Projection.ANDROID_AUTO_PKG.equals(last)) { if (Projection.read(c).androidAuto && Projection.openAndroidAuto(c)) return; }
+                else if (!last.isEmpty() && !last.equals(c.getPackageName())) i = c.getPackageManager().getLaunchIntentForPackage(last);
+                if (i == null) home(c); else c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+        } catch (Throwable t) { Log.w(HardKeyReceiver.TAG, "star button again", t); }
+    }
+
+    private static void carPlay(Context c) {
+        c.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(Projection.CARPLAY_PKG, Projection.CARPLAY_PKG + ".ui.DipoActivity").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private static void home(Context c) {
+        c.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     private void held(Context c, Intent i, boolean wheel) {

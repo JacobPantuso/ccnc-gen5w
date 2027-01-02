@@ -155,6 +155,7 @@ final class DatcSource implements Climate.Source {
         state.rearRightHeat = Usm.heatLevel(usm.rr); state.rearRightVent = Usm.ventLevel(usm.rr);
         state.seatsRead = (usm.drv >= 0 ? 1 : 0) | (usm.ast >= 0 ? 2 : 0) | (usm.rl >= 0 && usm.rr >= 0 ? 4 : 0) | (usm.wheelKnown() ? 8 : 0);
         state.wheelAvail = usm.wheelAvailable(); state.wheelHeat = usm.wheelOn();
+        state.rearAvail = Usm.rearAvailable(); state.rearDefrost = RearDefog.on(android.os.SystemClock.uptimeMillis());
         state.drvOpt = usm.drvOpt; state.astOpt = usm.astOpt; state.rlOpt = usm.rlOpt; state.rrOpt = usm.rrOpt;
         state.swOpt = usm.swOpt; state.swInf = usm.swInf;
         state.seatProp = prop("persist.sys.showSWRCFrontSeat");
@@ -415,7 +416,8 @@ final class DatcSource implements Climate.Source {
         if (from.wheelHeat != to.wheelHeat) {
             if (!usm.setWheel(to.wheelHeat)) sendFailed = true; // on the worker thread, like every write
         }
-        if (seatsChanged(from, to)) rereadSeats();
+        if (from.rearDefrost != to.rearDefrost && !usm.setRear(to.rearDefrost)) sendFailed = true;
+        if (seatsChanged(from, to) || from.rearDefrost != to.rearDefrost) rereadSeats();
         if (!frontAllowed()) return;
         // Climate off (OFF, or the fan stepped down from 1): the stock OFF button's own request (NewClimateControl
         // onClickBlowerOffButton: setFrontClimateControl(0x33, 1)) and nothing else. A fan level of 0 can't be sent

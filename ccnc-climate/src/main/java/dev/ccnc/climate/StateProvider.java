@@ -38,7 +38,7 @@ public final class StateProvider extends ContentProvider {
         Context c = getContext();
         if (c == null || !"state".equals(method)) return null;
         if (c.checkCallingOrSelfPermission("dev.ccnc.permission.VOICE") != PackageManager.PERMISSION_GRANTED) return null;
-        if (!QuickCar.onCar(c)) return bundle(c, VoiceReceiver.demoReading(), true, true, true);
+        if (!QuickCar.onCar(c)) return bundle(c, VoiceReceiver.demoReading(), false, true, true, true);
         DatcSource s;
         synchronized (this) {
             main.removeCallbacks(stop);
@@ -49,10 +49,10 @@ public final class StateProvider extends ContentProvider {
         }
         boolean status = s.hasStatus(), temps = s.hasTemps(), seats = s.hasSeats();   // before the copy: it has at least these
         Climate.State now = s.running() ? s.snapshot() : null;
-        return now == null ? new Bundle() : bundle(c, now, status, temps, seats);
+        return now == null ? new Bundle() : bundle(c, now, true, status, temps, seats);
     }
 
-    private static Bundle bundle(Context c, Climate.State s, boolean status, boolean temps, boolean seats) {
+    private static Bundle bundle(Context c, Climate.State s, boolean car, boolean status, boolean temps, boolean seats) {
         Bundle b = new Bundle();
         if (status) {
             put(b, "power", s.power);
@@ -71,6 +71,7 @@ public final class StateProvider extends ContentProvider {
             b.putInt("temp_passenger", tenths(s, s.dual ? s.passengerTemp : s.driverTemp));
         }
         if (seats) {
+            if (!car || RearDefog.known()) put(b, "rear_defog", s.rearDefrost);
             if ((s.seatsRead & 8) != 0) put(b, "wheel", s.wheelHeat);
             if ((s.seatsRead & 1) != 0) b.putInt("seat_heat_driver", s.driverSeatHeat);
             if ((s.seatsRead & 2) != 0) b.putInt("seat_heat_passenger", s.passengerSeatHeat);
@@ -90,6 +91,7 @@ public final class StateProvider extends ContentProvider {
             if (!e.wheel && seatOpt) lacks.add("wheel");
             if (seatOpt && !(e.drvHeat || e.astHeat || e.rlHeat || e.rrHeat)) lacks.add("seat_heat");
             if (seatOpt && !(e.drvVent || e.astVent || e.rlVent || e.rrVent)) lacks.add("seat_vent");
+            if (!s.rearAvail) lacks.add("rear_defog");
             b.putStringArrayList("lacks", lacks);
         }
         return b;

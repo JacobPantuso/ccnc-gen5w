@@ -33,6 +33,8 @@ final class Text {
             {0, "belt_driver", 0, "Driver Seatbelt Disengaged", "vehicle"},
             {0, "belt_passenger", 1, "Passenger Seatbelt Engaged", "vehicle"},
             {0, "belt_passenger", 0, "Passenger Seatbelt Disengaged", "vehicle"},
+            {0, "star", 0, "Star Button Pressed", "vehicle"},
+            {0, "star", 1, "Steering Wheel Star Button Pressed", "vehicle"},
             {0, "valet", 1, "Valet Mode On", "vehicle"},
             {0, "valet", 0, "Valet Mode Off", "vehicle"},
             {1, "hv_power", 1, "Climate", "climate"},
@@ -44,6 +46,7 @@ final class Text {
             {1, "hv_flow", 1, "Air Flow", "climate"},
             {1, "hv_recirc", 1, "Recirculation", "climate"},
             {1, "hv_defrost", 1, "Front Defrost", "climate"},
+            {1, "hv_rear_defog", 1, "Rear Defog", "climate"},
             {1, "hv_sync", 1, "Sync", "climate"},
             {1, "hv_driver_only", 1, "Driver Only", "climate"},
             {1, "hv_seat_heat", 1, "Seat Heat", "climate"},
@@ -104,6 +107,7 @@ final class Text {
         if (y.equals("hv_flow")) return Lang.f("Air Flow Changes to {}", airflow(t.a));
         if (y.equals("hv_fan")) return way("Fan Speed", t.a == 1, String.valueOf(t.b));
         if (y.equals("hv_temp")) return way(tempSide(t.label) + " Temperature", t.a == 1, degrees(t.b));
+        if (t.a == 1 && Hvac.seat(y) && Hvac.level(t.label) > 0) return Lang.f("{} Set to {}", climate(y, t.b), LEVELS[Hvac.level(t.label)]);
         if (Hvac.is(y)) return Lang.f(t.a == 1 ? "{} Turned On" : "{} Turned Off", climate(y, t.b));
         if (y.equals("outside")) return way(outside(t.label), t.a == 1, degrees(t.b * 10));
         if (y.equals("place")) return Lang.f(t.a == 1 ? "Arrive at {}" : "Leave {}", place(t));
@@ -152,7 +156,7 @@ final class Text {
         if (t.type.equals("hv_flow")) return airflow(t.a);
         if (t.type.equals("hv_fan")) return Lang.f(t.a == 1 ? "Above {}" : "Below {}", t.b);
         if (t.type.equals("hv_temp")) return way(tempSide(t.label), t.a == 1, degrees(t.b));
-        return Hvac.seat(t.type) ? pair(SEAT_NAMES[Math.max(0, Math.min(2, t.b))], onOff(t.a)) : Lang.part(onOff(t.a));
+        return Hvac.seat(t.type) ? pair(SEAT_NAMES[Math.max(0, Math.min(2, t.b))], t.a == 1 && Hvac.level(t.label) > 0 ? LEVELS[Hvac.level(t.label)] : onOff(t.a)) : Lang.part(onOff(t.a));
     }
 
     /** Triggers that can be for one phone or network: what the row is called, or null. */
@@ -245,6 +249,7 @@ final class Text {
                     {"airflow", 1, "", "Air Flow"},
                     {"recirc", 1, "", "Recirculation"},
                     {"defrost", 1, "", "Front Defrost"},
+                    {"rear_defog", 1, "", "Rear Defog"},
                     {"sync", 1, "", "Sync"},
                     {"driver_only", 1, "", "Driver Only"},
             },
@@ -281,6 +286,7 @@ final class Text {
                     {"if", 1, "hv_flow", "Air Flow"},
                     {"if", 0, "hv_recirc", "Recirculation"},
                     {"if", 0, "hv_defrost", "Front Defrost"},
+                    {"if", 0, "hv_rear_defog", "Rear Defog"},
                     {"if", 0, "hv_sync", "Sync"},
                     {"if", 0, "hv_driver_only", "Driver Only"},
                     {"if", 0, "hv_seat_heat", "Seat Heat"},
@@ -296,6 +302,7 @@ final class Text {
                     {"if", 0, "belt_passenger", "Passenger Seatbelt"},
                     {"if", 0, "charging", "Charging"},
                     {"if", 50, "soc_above", "Battery Level"},
+                    {"if", 0, Model.FRONT, "App on Screen"},
                     {"if", 0, "carplay", "CarPlay"},
                     {"if", 0, "aa", "Android Auto"},
                     {"if", 0, "call", "Phone Call"},
@@ -362,6 +369,7 @@ final class Text {
         }
         if (y.equals("airflow")) return dots("Air Flow", airflow(x.a));
         if (y.equals("defrost")) return pair("Front Defrost", onOff(x.a));
+        if (y.equals("rear_defog")) return pair("Rear Defog", onOff(x.a));
         if (y.equals("sync")) return pair("Sync", onOff(x.a));
         if (y.equals("driver_only")) return pair("Driver Only", onOff(x.a));
         if (y.equals("seat_heat") || y.equals("seat_vent"))
@@ -440,7 +448,9 @@ final class Text {
         if (k.startsWith("hv_fan")) return way("Fan Speed", k.endsWith("_above"), String.valueOf(x.a));
         if (k.startsWith("hv_temp")) return way(tempSide(x.t) + " Temperature", k.endsWith("_above"), degrees(x.a));
         if (k.equals("hv_flow")) return Lang.f("Air Flow Is {}", airflow(x.a));
+        if (!not && Hvac.seat(k) && Hvac.level(x.t) > 0) return Lang.f("{} Is {}", climate(k, x.a), LEVELS[Hvac.level(x.t)]);
         if (Hvac.is(k)) return Lang.f(not ? "{} Is Off" : "{} Is On", climate(k, x.a));
+        if (k.startsWith(Model.FRONT)) return Lang.f("{} Is on Screen", x.t.isEmpty() ? "App" : Lang.asIs(Lang.t(x.t)));
         if (k.equals("day")) return Lang.part("It's Day");
         if (k.equals("above") || k.equals("below")) return way(outside(x.t), k.equals("above"), degrees(x.a));
         if (k.equals("soc_above")) return way("Battery", true, x.a + "%");
@@ -511,6 +521,7 @@ final class Text {
         if (y.equals("if")) {
             String k = x.s.startsWith("!") ? x.s.substring(1) : x.s;
             if (Hvac.is(k)) return "climate";
+            if (k.startsWith(Model.FRONT)) return Apps.androidAuto(k.substring(Model.FRONT.length())) ? "aa" : Apps.projection(k.substring(Model.FRONT.length())) ? "carplay" : APP_ICON;
             if (k.equals("night") || k.equals("day")) return "display";
             if (k.equals("parked")) return "drive";
             if (k.startsWith("belt_")) return "vehicle";

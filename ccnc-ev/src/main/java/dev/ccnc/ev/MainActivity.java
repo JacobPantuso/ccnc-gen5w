@@ -35,14 +35,40 @@ public final class MainActivity extends Activity implements EvView.Actions {
         @Override public void run() {
             EvData.Snapshot s;
             if (demo) s = EvData.demo(getIntent().getBooleanExtra("charging", false), getIntent().getBooleanExtra("dc", false));
-            else { s = data.snapshot(); session.update(s); }
+            else {
+                s = data.snapshot();
+                session.update(s);
+                if (s.fast > 0) {
+                    log();
+                    // Measured all along by ccnc-charge, also while another app was open.
+                    if (log != null && logKw > 0) s.chargeKw = logKw;
+                } else log = null;
+            }
             if (wantDepart != null) s.depart = wantDepart;
             if (wantOffPeak != null) s.offPeak = wantOffPeak;
             last = s;
-            view.setSnapshot(s);
+            view.setSnapshot(s, demo && s.fast > 0 ? EvData.demoLog() : log);
             handler.postDelayed(this, 3000);
         }
     };
+
+    /** The DC charge as ccnc-charge recorded it, null while there's none. Asked for off the UI thread: its app may have to start. */
+    private dev.ccnc.common.ChargeLog log;
+    private float logKw;
+    private boolean asking;
+
+    private void log() {
+        if (asking) return;
+        asking = true;
+        new Thread(new Runnable() { @Override public void run() {
+            Bundle b = null;
+            try { b = getContentResolver().call(android.net.Uri.parse("content://" + dev.ccnc.common.ChargeLog.AUTHORITY), dev.ccnc.common.ChargeLog.CALL, null, null); }
+            catch (Throwable t) { android.util.Log.w(EvData.TAG, "charge log: " + t); }
+            final dev.ccnc.common.ChargeLog l = b == null ? null : dev.ccnc.common.ChargeLog.read(b.getString("log"));
+            final float kw = b == null ? 0 : b.getFloat("kw");
+            handler.post(new Runnable() { @Override public void run() { asking = false; log = l; logKw = kw; } });
+        } }, "ccnc-ev-log").start();
+    }
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);

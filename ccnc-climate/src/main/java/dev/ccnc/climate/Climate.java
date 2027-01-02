@@ -185,7 +185,8 @@ final class Climate {
         boolean ac = true;
         boolean recirculated;
         boolean frontDefrost;
-        boolean rearDefrost;
+        /** The rear window defogger ({@link RearDefog}); rearAvail: this firmware can set it. */
+        boolean rearDefrost, rearAvail;
         int driverSeatHeat;   // 0..3
         int passengerSeatHeat;
         int driverSeatVent;
@@ -244,7 +245,7 @@ final class Climate {
         final State state = new State();
         { state.drvOpt = 6; state.astOpt = 6; state.rlOpt = 1; state.rrOpt = 1; state.wheelAvail = true; // like the car
           state.swOpt = 1; state.swInf = 1; state.equipRead = true;
-          state.driverOnlyAvail = true; state.autoLevels = true; state.heatAvail = true; }   // the demo car: Driver Only, three AUTO levels, HEAT
+          state.driverOnlyAvail = true; state.autoLevels = true; state.heatAvail = true; state.rearAvail = true; }   // the demo car: Driver Only, three AUTO levels, HEAT
         private Listener listener;
 
         @Override public void start(Listener l) {
@@ -262,7 +263,6 @@ final class Climate {
                 s.blower = 0;
                 s.ac = false;
                 s.frontDefrost = false;
-                s.rearDefrost = false;
             } else if (s.auto && s.blower == 0) {
                 s.blower = 3;
             }

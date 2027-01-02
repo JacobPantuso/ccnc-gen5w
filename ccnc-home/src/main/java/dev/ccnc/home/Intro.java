@@ -26,9 +26,8 @@ import java.io.File;
  *               post.sh asked NEMESIS for a restart; while that request is waiting (other jobs queued, or its
  *               countdown up) or an install is still running, nothing shows. Once the owner chose Later there, this
  *               asks again, then every {@link #NAG_MS}. Restart Now restarts through NEMESIS root.
- *   Welcome     once, after the first install (Home's first install = its last update) and its restart: installed, and
- *               the release's highlights, and QR codes to its GitHub release (the notes) and Buy Me a Coffee.
- *   What's New  the first start after an update: updated, and the same. Both: {@link #showDone}.
+ *   Welcome     once, after the first install (Home's first install = its last update) and its restart.
+ *   What's New  the first start after an update. Both are {@link WelcomeFlow}, with "installed" or "updated".
  * All three look the same whatever the theme.
  * The installed version is the package's (/data/ccnc/version, written by post.sh), not an app's. Without it (an app
  * installed by hand) only Restart can show.
@@ -56,16 +55,19 @@ final class Intro {
 
     private final Activity a;
     private final FrameLayout root;
-    private final Typeface bold, regular;
+    private final View home, chip;   // Home's pages and profile chip, for WelcomeFlow's way out
+    final Typeface bold, regular;
     private final float dp;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameLayout shown;
+    private WelcomeFlow flow;
+    private boolean covers;   // the screen is up and nothing under it shows
     private Runnable back;
     private boolean active;   // Home is resumed
     private final Runnable recheck = new Runnable() { @Override public void run() { if (active) check(); } };
 
-    Intro(Activity a, FrameLayout root, Typeface bold, Typeface regular) {
-        this.a = a; this.root = root; this.bold = bold; this.regular = regular;
+    Intro(Activity a, FrameLayout root, View home, View chip, Typeface bold, Typeface regular) {
+        this.a = a; this.root = root; this.home = home; this.chip = chip; this.bold = bold; this.regular = regular;
         dp = a.getResources().getDisplayMetrics().density;
     }
 
@@ -94,6 +96,22 @@ final class Intro {
 
     boolean showing() { return shown != null; }
 
+    /** The full-screen gradient hides {@code child} of Home's root: drawing it on every frame would be for nothing. */
+    boolean hides(View child) { return covers && shown != null && root.indexOfChild(child) < root.indexOfChild(shown); }
+
+    /** Home shows through again. */
+    void uncover() {
+        covers = false;
+        root.invalidate();
+    }
+
+    /** Home is closing. */
+    void destroy() {
+        pause();
+        ui.removeCallbacksAndMessages(null);
+        if (flow != null) flow.cancel();
+    }
+
     /** Valet Mode: takes the screen down and stops re-asking until {@link #resume()}. */
     void hide() {
         pause();
@@ -120,7 +138,7 @@ final class Intro {
         else if (kind == WHATS_NEW) showWhatsNew(installed);
     }
 
-    /** Back on a screen: Restart = Later, Welcome / What's New = their button. True = handled. */
+    /** Back on a screen: Restart = Later, Welcome / What's New = {@link WelcomeFlow#back}. True = handled. */
     boolean onBack() {
         if (shown == null) return false;
         if (back != null) back.run();
@@ -235,6 +253,9 @@ final class Intro {
     }
 
     private void close() {
+        if (flow != null) flow.cancel();
+        flow = null;
+        if (covers) uncover();
         if (shown != null) root.removeView(shown);
         shown = null;
         back = null;
@@ -243,7 +264,7 @@ final class Intro {
     // ---- Restart ----
 
     private void showRestart(String version) {
-        FrameLayout o = overlay();
+        FrameLayout o = overlay(new Backdrop(a));
         LinearLayout col = column();
         TextView title = text("Restart to Finish Updating", 36, FG, bold);
         title.setGravity(Gravity.CENTER);
@@ -301,62 +322,30 @@ final class Intro {
     // ---- Welcome / What's New ----
 
     private void showWelcome(String version) {
-        showDone("Welcome to ccNC", dev.ccnc.common.Lang.f("ccNC {} installed successfully.", version), "Get Started", version);
+        showDone(dev.ccnc.common.Lang.f("ccNC {} installed successfully.", version), version);
     }
 
     private void showWhatsNew(String version) {
-        showDone("What's New", dev.ccnc.common.Lang.f("ccNC updated to {} successfully.", version), "Continue", version);
+        showDone(dev.ccnc.common.Lang.f("ccNC updated to {} successfully.", version), version);
     }
 
-    /**
-     * Title, status, the release's highlights ({@link Highlights}, none for a version without a list) and the button on
-     * the left; QR codes to its release notes and to Buy Me a Coffee on the right, one above the other.
-     */
-    private void showDone(String title, String status, String button, final String version) {
-        FrameLayout o = overlay();
-        LinearLayout row = new LinearLayout(a);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        java.util.List<Highlights> news = Highlights.of(version, driveModes());
-        // Both columns within the screen less its margins; the 8" unit gets narrower cards.
-        boolean narrow = narrow();
-        // 480 dp high (720 px at 240 dpi): this comes to about 457, so there is no room for a third row or line.
-        int gap = px(narrow ? 28 : 64), qr = px(150);
-        int cards = dev.ccnc.common.Screen.width(a) - px(narrow ? 56 : 112) - gap - qr;
-
-        LinearLayout left = new LinearLayout(a);
-        left.setOrientation(LinearLayout.VERTICAL);
-        TextView t = text(title, 34, FG, bold), st = text(status, 18, SUB, regular);
-        t.setSingleLine(true);   // one line each: the column is as wide as the longer one
-        st.setSingleLine(true);
-        left.addView(t, new LinearLayout.LayoutParams(-2, -2));   // wrap: a match-parent title wouldn't size the column
-        left.addView(st, margins(-2, -2, 0, 6, 0, 0));
-        for (int i = 0; i < news.size(); i += 3) {
-            LinearLayout line = new LinearLayout(a);
-            for (int k = i; k < i + 3; k++) {
-                View card = k < news.size() ? card(news.get(k)) : new View(a);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
-                if (k > i) lp.leftMargin = px(12);
-                line.addView(card, lp);
-            }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cards, px(128));
-            lp.topMargin = px(i == 0 ? 18 : 12);
-            left.addView(line, lp);
-        }
-        TextView done = pill(button, true);
-        left.addView(done, margins(-2, -2, 0, news.isEmpty() ? 32 : 18, 0, 0));
-        row.addView(left, new LinearLayout.LayoutParams(-2, -2));
-
-        LinearLayout right = column();
-        addQr(right, REPO + "/releases/tag/v" + version, "Release Notes", qr, 0);
-        addQr(right, COFFEE, "Support the Project", qr, 20);
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
-        rp.leftMargin = news.isEmpty() ? px(narrow ? 60 : 120) : gap;
-        row.addView(right, rp);
-
-        o.addView(row, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        final Runnable finish = new Runnable() { @Override public void run() { seen(version); close(); } };
-        done.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { beep(); finish.run(); } });
-        back = finish;
+    private void showDone(String status, final String version) {
+        GlowField glow = new GlowField(a);
+        final FrameLayout o = overlay(glow);
+        // The gradient fades in by itself, not the whole layer: that would need a second full-screen buffer.
+        o.animate().cancel();
+        o.setAlpha(1f);
+        glow.setAlpha(0f);
+        glow.animate().alpha(1f).setDuration(350).withEndAction(new Runnable() { @Override public void run() {
+            if (shown != o) return;
+            covers = true;
+            root.invalidate();
+        } }).start();
+        flow = new WelcomeFlow(a, this, o, glow, home, chip, status, version, driveModes(), new WelcomeFlow.Done() {
+            @Override public void seen() { Intro.this.seen(version); }
+            @Override public void gone() { close(); }
+        });
+        back = new Runnable() { @Override public void run() { if (flow != null) flow.back(); } };
     }
 
     /** The cars whose drive mode popup is ccNC's ({@link DriveModePopup}): the wide screen, specification 25 or later. */
@@ -367,43 +356,13 @@ final class Intro {
 
     private boolean narrow() { return dev.ccnc.common.Screen.narrow(a); }
 
-    private void addQr(LinearLayout to, String url, String label, int size, float top) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-        lp.topMargin = px(top);
-        to.addView(qrCard(url), lp);
-        TextView cap = text(label, 15, FG, bold);   // "Support the Project" as wide as the code
-        cap.setGravity(Gravity.CENTER);
-        cap.setSingleLine(true);
-        to.addView(cap, margins(-2, -2, 0, 8, 0, 0));
-    }
-
-    /** One feature: icon, name and a line about it. */
-    private View card(Highlights h) {
-        LinearLayout c = new LinearLayout(a);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setPadding(px(narrow() ? 12 : 14), 0, px(narrow() ? 3 : 10), 0);
-        GradientDrawable d = new GradientDrawable();
-        d.setCornerRadius(px(18));
-        d.setColor(0x14FFFFFF);
-        c.setBackground(d);
-        c.addView(new Highlights.Icon(a, h), new LinearLayout.LayoutParams(px(36), px(36)));
-        TextView n = text(h.title, narrow() ? 16 : 19, FG, bold), s = text(h.text, 16, SUB, regular);
-        n.setSingleLine(true);
-        s.setMaxLines(2);
-        s.setLineSpacing(0, 1f);
-        c.addView(n, margins(-2, -2, 0, 8, 0, 0));
-        c.addView(s, margins(-2, -2, 0, 2, 0, 0));
-        return c;
-    }
-
     // ---- views ----
 
-    /** The full-screen layer: a fixed dark background, taking every touch so nothing under it reacts. */
-    private FrameLayout overlay() {
+    /** The full-screen layer: its own background whatever the theme, taking every touch so nothing under it reacts. */
+    private FrameLayout overlay(View backdrop) {
         close();
         FrameLayout o = new FrameLayout(a);
-        o.addView(new Backdrop(a), new FrameLayout.LayoutParams(-1, -1));
+        o.addView(backdrop, new FrameLayout.LayoutParams(-1, -1));
         o.setClickable(true);
         o.setSoundEffectsEnabled(false);   // a tap beside the buttons does nothing, so no click sound either
         o.setTag("intro");
@@ -414,14 +373,14 @@ final class Intro {
         return o;
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout c = new LinearLayout(a);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         return c;
     }
 
-    private TextView text(String s, float sp, int color, Typeface face) {
+    TextView text(String s, float sp, int color, Typeface face) {
         TextView t = new TextView(a);
         t.setText(dev.ccnc.common.Lang.part(s));
         t.setTextSize(sp);
@@ -432,7 +391,7 @@ final class Intro {
         return t;
     }
 
-    private TextView pill(String s, boolean primary) {
+    TextView pill(String s, boolean primary) {
         TextView t = text(s, 19, primary ? 0xFF10161C : FG, bold);
         t.setGravity(Gravity.CENTER);
         t.setMinWidth(px(180));
@@ -446,7 +405,7 @@ final class Intro {
     }
 
     /** A QR code on a white card (a phone camera needs dark on light), sized by its layout. */
-    private View qrCard(final String url) {
+    View qrCard(final String url) {
         final dev.ccnc.common.Qr q = dev.ccnc.common.Qr.encode(url);
         return new View(a) {
             private final Paint card = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -467,7 +426,7 @@ final class Intro {
         };
     }
 
-    /** The screens' own background: a dark gradient in Nebula's colours, whatever the theme. */
+    /** The Restart screen's background: a dark gradient in Nebula's colours, whatever the theme. */
     private static final class Backdrop extends View {
         private final Paint p = new Paint();
         Backdrop(Context c) { super(c); }
@@ -478,12 +437,12 @@ final class Intro {
         @Override protected void onDraw(Canvas c) { c.drawRect(0, 0, getWidth(), getHeight(), p); }
     }
 
-    private LinearLayout.LayoutParams margins(int w, int h, int l, int t, int r, int b) {
+    LinearLayout.LayoutParams margins(int w, int h, int l, int t, int r, int b) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
         lp.setMargins(px(l), px(t), px(r), px(b));
         return lp;
     }
 
-    private void beep() { dev.ccnc.common.Chrome.beep(a); }
-    private int px(float d) { return Math.round(d * dp); }
+    void beep() { dev.ccnc.common.Chrome.beep(a); }
+    int px(float d) { return Math.round(d * dp); }
 }

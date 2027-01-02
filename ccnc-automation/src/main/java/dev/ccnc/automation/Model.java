@@ -20,6 +20,7 @@ import java.util.Locale;
  *   gear                         a = 0 shifted out of P, 1 into P
  *   belt_driver / belt_passenger a = 1 engaged (also when the car starts with it engaged), 0 disengaged
  *   charge                       a = 1 charging started, 0 stopped
+ *   star                         a star button set to Run Automations was pressed: a = 0 head unit, 1 steering wheel
  *   valet                        a = 1 Valet Mode on, 0 off
  *   daynight                     a = 1 night begins, 0 day begins
  *   outside                      a = 1 above, 0 below; b = degrees C; label: where the reading comes from, "" the car's
@@ -34,7 +35,7 @@ import java.util.Locale;
  *
  * Steps (type: a, s):
  *   temp (a = tenths of C, s = driver / passenger / both), fan (a = 1..8), climate / auto / ac / recirc / heat_mode /
- *   defrost / sync / driver_only / wheel (a = 1 on, 0 off), airflow (a = 1 face, 2 face and feet, 3 feet, 4 feet and windshield),
+ *   defrost / rear_defog / sync / driver_only / wheel (a = 1 on, 0 off), airflow (a = 1 face, 2 face and feet, 3 feet, 4 feet and windshield),
  *   seat_heat / seat_vent (s = driver / passenger / both / rear, a = 0..3), battery (a = 1 start, 0 stop),
  *   source (a = car mode, or SCREEN_CARPLAY / SCREEN_AA / USB_APP), play (a = 1 play, 0 pause), volume (a = 0..45),
  *   app (s = package, t = its name), notice (s = text), wait (a = seconds),
@@ -50,6 +51,8 @@ final class Model {
     private Model() {}
 
     static final int SCREEN_CARPLAY = -1, SCREEN_AA = -2, USB_APP = -3;
+    /** An "if" step's "this app is on screen": FRONT + the app as Apps keeps it, t = its name. */
+    static final String FRONT = "front/";
     /** Where an outside temperature comes from, when chosen ("" is automatic). */
     static final String SENSOR = "car", WEATHER = "weather";
     static final int MAX_VOLUME = 45, MAX_WAIT = 600, MAX_DELAY = 120;

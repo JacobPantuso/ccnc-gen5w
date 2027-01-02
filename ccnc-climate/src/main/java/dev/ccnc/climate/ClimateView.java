@@ -22,10 +22,10 @@ import dev.ccnc.common.Screen;
 /**
  * The ccNC climate screen on ccNC's 1920 x 720 grid: a card for the driver and one for the passenger (temperature, seat
  * heat and vent, the driver's wheel heat), the cabin card between them (fan, the seat with the air flowing at it, the
- * air-flow modes), and a row of buttons below (back, AUTO, OFF, seats, A/C, HEAT, SYNC, DRIVER ONLY). The art is ccNC's
+ * air-flow modes), and a row of buttons below (back, AUTO, OFF, seats, A/C, HEAT, SYNC, DRIVER ONLY, REAR DEFOG). The art is ccNC's
  * own (climatehmi, seathmi). The seat popup is drawn here too, also alone over other apps ({@link SeatOverlay}).
  *
- * <p>Not on this screen in ccNC, so not here: recirculation, rear defrost and power (physical buttons).
+ * <p>Not on this screen in ccNC, so not here: recirculation and power (physical buttons).
  * All touch targets are rebuilt on every draw.
  *
  * <p>Controls the car doesn't have are left out and the rest closes up ({@link Equipment}): a card's seat buttons share
@@ -837,7 +837,7 @@ final class ClimateView extends View {
         // OFF and A/C are on every car; the rest only where the car has them.
         boolean seatPop = eq.anySeatControl();
         boolean drvOnly = eq.dual && s.driverOnlyAvail;
-        int n = 2 + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0) + (s.heatAvail ? 1 : 0), i = 0;
+        int n = 2 + (eq.auto ? 1 : 0) + (seatPop ? 1 : 0) + (eq.dual ? 1 : 0) + (drvOnly ? 1 : 0) + (s.heatAvail ? 1 : 0) + (s.rearAvail ? 1 : 0), i = 0;
         final float gap = 14f, x0 = 160f, w = (1880f - x0 - gap * (n - 1)) / n, st = w + gap;
 
         // AUTO: on cars with AUTO levels, three bars like the seat buttons show the level (low 1, medium 2, high 3),
@@ -869,8 +869,21 @@ final class ClimateView extends View {
             s.heat = !s.heat; } });
         if (eq.dual) button(c, mx(x0 + st * i++, w), w, "SYNC", !s.dual, Palette.ACCENT, -1, new Runnable() { @Override public void run() {
             s.dual = !s.dual; if (!s.dual) s.passengerTemp = s.driverTemp; } });
-        if (drvOnly) button(c, mx(x0 + st * i++, w), w, "DRIVER ONLY", s.driverOnly && s.power, Palette.ACCENT, -1, new Runnable() { @Override public void run() {
+        // The defogger's button is narrower, and the long DRIVER ONLY gets the room.
+        final float dw = drvOnly && s.rearAvail ? w * 1.25f : w, rw = drvOnly ? w * 0.75f : w, rx = x0 + st * i + (drvOnly ? dw + gap : 0f);
+        if (drvOnly) button(c, mx(x0 + st * i, dw), dw, "DRIVER ONLY", s.driverOnly && s.power, Palette.ACCENT, -1, new Runnable() { @Override public void run() {
             s.driverOnly = !s.driverOnly; } });
+        // Works with the climate off too, like the car's own button.
+        if (s.rearAvail) {
+            float x = mx(rx, rw);
+            RectF b = box(x, 630f, rw, 76f);
+            plate(c, b, 22f, s.rearDefrost, HEAT);
+            // ccNC has no rear defogger picture: its defog symbol with a word under it, as its AUTO defog and REAR OFF are.
+            // (In the 186 x 92 picture the symbol is centred at 73.5, 23.)
+            img(c, "clm_ic_defog_off", x + rw / 2f - 73.5f * 1.25f, 654f - 23f * 1.25f, 186f * 1.25f, 255);
+            label(c, "REAR", x + rw / 2f, 687f, 20f, rw - 24f, Palette.TEXT, Fonts.SEMIBOLD);
+            hit(b, true, new Runnable() { @Override public void run() { s.rearDefrost = !s.rearDefrost; } });
+        }
     }
 
     /** A bottom-row button, lit in {@code color} while on, with three level bars when {@code lit} is 0..3 (-1: none). */
